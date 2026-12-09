@@ -125,7 +125,13 @@ is large compared to the object, alignment failed and the row means nothing.
 Geometry, synthetic tier only, in millimetres, from 200,000 area-weighted samples on each surface:
 accuracy is the mean distance from prediction to ground truth, completeness the reverse, Chamfer
 their mean, and F-scores combine both at 0.1 and 0.25 mm. Floaters and leftover background count
-against accuracy.
+against accuracy, and one missing thin part can dominate Chamfer, so read the F-scores first.
+Normal consistency (`NC`) is the mean |cos| between the surface normal at each sample and at the
+nearest sample on the other surface, both ways, with normals averaged over 0.25 mm so that the
+faceting of single triangles, which smooth shading hides, does not count. `N>30°` is the share of
+samples off by more than 30 degrees. They drop for bumps and shallow dents that stay inside the
+F-score thresholds, and also for fine detail drawn differently from the ground truth (a fold or
+ridge 0.1 mm off), so they cannot tell noise from invented detail on their own.
 
 Images, both tiers, on the held-out frames: the aligned prediction is rendered unlit from each
 held-out camera. IoU compares the silhouettes, PSNR covers the pixels inside the ground-truth mask,

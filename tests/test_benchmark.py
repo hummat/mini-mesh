@@ -99,6 +99,19 @@ def test_geometry_metrics_match_sphere_offset(
     assert m["fscore_0.25mm"] == pytest.approx(f025, abs=0.01)
 
 
+def test_normal_consistency_flags_noise_the_fscore_misses() -> None:
+    """±0.1 mm radial noise stays inside F@0.25 but tilts the normals; flipped faces do not."""
+    o3d = pytest.importorskip("open3d")
+    sphere = o3d.geometry.TriangleMesh.create_sphere(radius=10.0, resolution=80)
+    verts, faces = np.asarray(sphere.vertices), np.asarray(sphere.triangles)
+    noise = np.random.default_rng(0).uniform(-0.01, 0.01, (len(verts), 1))
+    flipped = bench.geometry_metrics((verts, faces), (verts, faces[:, ::-1]), n=20000)
+    noisy = bench.geometry_metrics((verts, faces), (verts * (1 + noise), faces), n=20000)
+    assert flipped["normal_consistency"] > 0.999, "face orientation must not count"
+    assert noisy["fscore_0.25mm"] > 0.99
+    assert noisy["normal_consistency"] < 0.97, noisy["normal_consistency"]
+
+
 def test_image_metrics_for_shifted_square() -> None:
     pytest.importorskip("skimage")
     gt = np.zeros((100, 100, 4), np.uint8)

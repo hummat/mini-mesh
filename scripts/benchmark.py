@@ -62,6 +62,7 @@ import numpy as np
 
 BLENDER_SCRIPT = Path(__file__).with_name("benchmark_blender.py")
 FSCORE_MM = (0.1, 0.25)
+NORMAL_RADIUS_MM = 0.25
 VIEW_BUDGETS = (4, 8)
 OBJAVERSE_URL = "https://huggingface.co/datasets/allenai/objaverse/resolve/main/"
 
@@ -393,17 +394,21 @@ def object_points(
 # --- Alignment ------------------------------------------------------------------------------------
 
 
-def sample_surface(verts: np.ndarray, faces: np.ndarray, n: int, seed: int = 0) -> np.ndarray:
-    """N area-weighted uniform samples on a triangle mesh."""
+def sample_surface(
+    verts: np.ndarray, faces: np.ndarray, n: int, seed: int = 0
+) -> tuple[np.ndarray, np.ndarray]:
+    """N area-weighted uniform samples on a triangle mesh, and each sample's unit face normal."""
     rng = np.random.default_rng(seed)
     tri = verts[faces]
-    area = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
+    cross = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    area = np.linalg.norm(cross, axis=1)
     idx = rng.choice(len(faces), n, p=area / area.sum())
     a, b = rng.random((2, n, 1))
     flip = a + b > 1
     a, b = np.where(flip, 1 - a, a), np.where(flip, 1 - b, b)
     t = tri[idx]
-    return t[:, 0] + a * (t[:, 1] - t[:, 0]) + b * (t[:, 2] - t[:, 0])
+    pts = t[:, 0] + a * (t[:, 1] - t[:, 0]) + b * (t[:, 2] - t[:, 0])
+    return pts, cross[idx] / area[idx, None]
 
 
 def candidate_rotations() -> list[np.ndarray]:
@@ -507,19 +512,47 @@ def surface_distance(verts: np.ndarray, faces: np.ndarray, pts: np.ndarray) -> n
     return scene.compute_distance(o3d.core.Tensor(pts.astype(np.float32))).numpy()
 
 
+def smooth_normals(pts: np.ndarray, normals: np.ndarray, radius: float, k: int = 16) -> np.ndarray:
+    """Mean unit normal of each sample's K nearest samples within RADIUS, each flipped to agree with
+    the sample's own: surface orientation at the scale of RADIUS, blind to the faceting of single
+    triangles that smooth shading hides, and to inconsistent face orientation."""
+    from scipy.spatial import cKDTree
+
+    _, idx = cKDTree(pts).query(pts, k=k, distance_upper_bound=radius)
+    valid = idx < len(pts)
+    nb = normals[np.where(valid, idx, 0)] * valid[..., None]
+    nb *= np.sign((nb * normals[:, None]).sum(-1, keepdims=True))
+    mean = nb.sum(1)
+    return mean / np.linalg.norm(mean, axis=1, keepdims=True)
+
+
 def geometry_metrics(
     gt: tuple[np.ndarray, np.ndarray], pred: tuple[np.ndarray, np.ndarray], n: int = 200_000
 ) -> dict:
     """Accuracy (prediction to GT), completeness (GT to prediction), Chamfer and F-scores, in the
-    GT's units (mm)."""
-    acc = surface_distance(*gt, sample_surface(*pred, n, seed=1))
-    comp = surface_distance(*pred, sample_surface(*gt, n, seed=2))
+    GT's units (mm), plus normal consistency: the mean |cos| between each sample's normal and that
+    of the nearest sample on the other surface, both directions, with normals averaged over
+    NORMAL_RADIUS_MM, and the share off by more than 30 degrees. Bumps, dents and misplaced fine
+    detail too shallow to move the F-scores still tilt the normals."""
+    from scipy.spatial import cKDTree
+
+    pred_pts, pred_n = sample_surface(*pred, n, seed=1)
+    gt_pts, gt_n = sample_surface(*gt, n, seed=2)
+    acc = surface_distance(*gt, pred_pts)
+    comp = surface_distance(*pred, gt_pts)
+    pred_n = smooth_normals(pred_pts, pred_n, NORMAL_RADIUS_MM)
+    gt_n = smooth_normals(gt_pts, gt_n, NORMAL_RADIUS_MM)
+    to_gt = cKDTree(gt_pts).query(pred_pts)[1]
+    to_pred = cKDTree(pred_pts).query(gt_pts)[1]
+    cos = np.abs(np.concatenate([(pred_n * gt_n[to_gt]).sum(1), (gt_n * pred_n[to_pred]).sum(1)]))
     out = {
         "accuracy_mm": float(acc.mean()),
         "completeness_mm": float(comp.mean()),
         "chamfer_mm": float((acc.mean() + comp.mean()) / 2),
         "accuracy_p90_mm": float(np.percentile(acc, 90)),
         "completeness_p90_mm": float(np.percentile(comp, 90)),
+        "normal_consistency": float(cos.mean()),
+        "normal_off_30deg": float((cos < np.cos(np.radians(30))).mean()),
     }
     for tau in FSCORE_MM:
         p, r = (acc < tau).mean(), (comp < tau).mean()
@@ -565,12 +598,12 @@ def score(args: argparse.Namespace) -> None:
     out: Path = args.out
     out.mkdir(parents=True, exist_ok=True)
     pred = load_triangles(args.mesh, out)
-    pred_pts = sample_surface(*pred, 200_000, seed=3)
+    pred_pts, _ = sample_surface(*pred, 200_000, seed=3)
     gt = None
     if scene["tier"] == "synthetic":
         gt_npz = np.load(ref / "gt_mesh.npz")
         gt = (gt_npz["vertices"], gt_npz["faces"])
-        ref_pts = sample_surface(*gt, 200_000, seed=4)
+        ref_pts, _ = sample_surface(*gt, 200_000, seed=4)
     else:
         import open3d as o3d
 
@@ -622,8 +655,10 @@ def report(paths: list[Path]) -> str:
         "PSNR",
         "SSIM",
         "LPIPS",
-        "CD mm",
         *(f"F@{t}" for t in FSCORE_MM),
+        "NC",
+        "N>30°",
+        "CD mm",
         "align res",
         "min",
     ]
@@ -644,8 +679,10 @@ def report(paths: list[Path]) -> str:
             fmt(img["psnr"], ".2f"),
             fmt(img["ssim"], ".3f"),
             fmt(img.get("lpips"), ".3f"),
-            fmt(geo.get("chamfer_mm"), ".3f"),
             *(fmt(geo.get(f"fscore_{t}mm"), ".3f") for t in FSCORE_MM),
+            fmt(geo.get("normal_consistency"), ".3f"),
+            fmt(geo.get("normal_off_30deg"), ".3f"),
+            fmt(geo.get("chamfer_mm"), ".3f"),
             fmt(m["alignment"]["median_residual"], ".3g"),
             fmt(meth.get("time_s", 0) / 60 if "time_s" in meth else None, ".1f"),
         ]
