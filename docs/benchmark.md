@@ -102,7 +102,10 @@ scripts/validate.sh --runs /data/benchmark/runs /data/benchmark/scenes/* -- trai
 ```
 
 Its `time_s` is the wall time of the last pipeline call, so a run that resumed after an
-interruption reports only the resumed part.
+interruption reports only the resumed part. By default the pipeline estimates its own poses with
+SfM. With `--poses given`, `validate.sh` first turns `input/cameras.json` into the run's COLMAP
+model (`benchmark.py colmap`: SIFT points triangulated at the fixed poses, about 30 s on the CPU),
+so the pipeline skips SfM and trains on the same cameras that methods taking poses get.
 
 Methods that take few images use `input/views.json`, which lists 4 and 8 training frames at equal
 azimuth steps from the first frame, at the median elevation; with 4 views the order is front,

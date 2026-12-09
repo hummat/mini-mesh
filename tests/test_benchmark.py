@@ -112,6 +112,32 @@ def test_normal_consistency_flags_noise_the_fscore_misses() -> None:
     assert noisy["normal_consistency"] < 0.97, noisy["normal_consistency"]
 
 
+def test_pose_model_holds_the_given_cameras(tmp_path: Path) -> None:
+    """validate.sh --poses given trains on this model, so COLMAP must read back the same pinhole
+    intrinsics and world-to-camera poses that cameras.json holds."""
+    pycolmap = pytest.importorskip("pycolmap")
+    pytest.importorskip("scipy")
+    frames = []
+    for k in range(3):
+        eye = np.array([100 * np.cos(k), 100 * np.sin(k), 40.0])
+        c2w = bench.look_at(eye, np.zeros(3), np.array([0, 0, 1.0]))
+        frames.append(
+            {"name": f"{k:04d}", "w": 1080, "h": 1440, "fx": 2000.0 + k, "fy": 2001.0,
+             "cx": 540.0, "cy": 720.5, "c2w": c2w.tolist()}
+        )  # fmt: skip
+    bench.write_pose_model([(k + 1, k + 1, f) for k, f in enumerate(frames)], tmp_path)
+    rec = pycolmap.Reconstruction(str(tmp_path))
+    by_name = {f"{f['name']}.png": f for f in frames}
+    assert sorted(img.name for img in rec.images.values()) == sorted(by_name)
+    for img in rec.images.values():
+        f = by_name[img.name]
+        cam_from_world = img.cam_from_world().matrix()
+        np.testing.assert_allclose(cam_from_world, np.linalg.inv(f["c2w"])[:3], atol=1e-9)
+        cam = rec.cameras[img.camera_id]
+        assert (cam.width, cam.height) == (f["w"], f["h"])
+        np.testing.assert_allclose(cam.params, [f["fx"], f["fy"], f["cx"], f["cy"]])
+
+
 def test_image_metrics_for_shifted_square() -> None:
     pytest.importorskip("skimage")
     gt = np.zeros((100, 100, 4), np.uint8)

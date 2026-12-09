@@ -39,9 +39,9 @@ Cameras are {name, w, h, fx, fy, cx, cy, c2w}: c2w 4x4 with OpenCV axes, intrins
 pixel convention. Meshes are read and rendered through Blender (scripts/benchmark_blender.py), so
 every mesh format a method emits goes through one loader.
 
-Subcommands: synthetic, assets, real, score, report. `uv run scripts/benchmark.py` installs the
-dependencies above into a separate environment, so the pipeline's own environment stays as it is;
-rendering needs Blender on PATH (or $BLENDER).
+Subcommands: synthetic, assets, real, colmap, score, report. `uv run scripts/benchmark.py`
+installs the dependencies above into a separate environment, so the pipeline's own environment
+stays as it is; rendering needs Blender on PATH (or $BLENDER).
 """
 
 from __future__ import annotations
@@ -121,6 +121,53 @@ def look_at(eye: np.ndarray, target: np.ndarray, up: np.ndarray) -> np.ndarray:
     c2w[:3, :3] = np.column_stack([x, np.cross(z, x), z])
     c2w[:3, 3] = eye
     return c2w
+
+
+def write_pose_model(posed: list[tuple[int, int, dict]], out: Path) -> None:
+    """Binary COLMAP model in OUT with no 3D points, one PINHOLE camera per image, from
+    (image_id, camera_id, frame) triples; images are named <name>.png."""
+    import struct
+
+    from scipy.spatial.transform import Rotation
+
+    out.mkdir(parents=True, exist_ok=True)
+    cams = [struct.pack("<Q", len(posed))]
+    imgs = [struct.pack("<Q", len(posed))]
+    for image_id, camera_id, f in posed:
+        intr = (f["fx"], f["fy"], f["cx"], f["cy"])
+        cams.append(struct.pack("<iiQQ4d", camera_id, 1, f["w"], f["h"], *intr))  # 1 = PINHOLE
+        w2c = np.linalg.inv(np.asarray(f["c2w"], dtype=float))
+        x, y, z, w = Rotation.from_matrix(w2c[:3, :3]).as_quat()
+        imgs.append(struct.pack("<i7di", image_id, w, x, y, z, *w2c[:3, 3], camera_id))
+        imgs.append(f"{f['name']}.png".encode() + b"\0" + struct.pack("<Q", 0))
+    (out / "cameras.bin").write_bytes(b"".join(cams))
+    (out / "images.bin").write_bytes(b"".join(imgs))
+    (out / "points3D.bin").write_bytes(struct.pack("<Q", 0))
+
+
+def colmap_model(scene: Path, out: Path) -> None:
+    """COLMAP model in OUT of the scene's training cameras, with SIFT points triangulated at those
+    fixed poses, so a pipeline that finds it skips SfM. The feature database goes next to OUT."""
+    import pycolmap
+
+    images = scene / "input" / "images"
+    cameras = json.loads((scene / "input" / "cameras.json").read_text())["frames"]
+    frames = {f"{f['name']}.png": f for f in cameras}
+    db = out.parent / "database.db"
+    reader = pycolmap.ImageReaderOptions()
+    reader.camera_model = "PINHOLE"
+    pycolmap.extract_features(
+        db, images, camera_mode=pycolmap.CameraMode.PER_IMAGE, reader_options=reader
+    )
+    pycolmap.match_exhaustive(db)
+    with pycolmap.Database.open(db) as database:
+        posed = [(im.image_id, im.camera_id, frames[im.name]) for im in database.read_all_images()]
+    # The pose model takes the database's IDs, which triangulation requires to match.
+    with tempfile.TemporaryDirectory() as tmp:
+        write_pose_model(posed, Path(tmp))
+        reconstruction = pycolmap.Reconstruction(tmp)
+    out.mkdir(parents=True, exist_ok=True)
+    pycolmap.triangulate_points(reconstruction, db, images, out)
 
 
 def orbit_frames(
@@ -719,6 +766,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("out", type=Path)
     p.add_argument("--max-side", type=int, default=1920)
     p.add_argument("--holdout-every", type=int, default=8)
+    p = sub.add_parser("colmap", help="write a scene's training cameras as a COLMAP model")
+    p.add_argument("scene", type=Path)
+    p.add_argument("out", type=Path, help="model directory, e.g. <run>/sparse")
     p = sub.add_parser("score", help="align a predicted mesh and write metrics.json")
     p.add_argument("scene", type=Path)
     p.add_argument("mesh", type=Path, help=".glb, .gltf, .obj or .ply")
@@ -741,6 +791,8 @@ def main(argv: list[str] | None = None) -> int:
             build_assets(args.table, args.root, **opts)
     elif args.cmd == "real":
         prepare_real(args)
+    elif args.cmd == "colmap":
+        colmap_model(args.scene, args.out)
     elif args.cmd == "score":
         score(args)
     else:

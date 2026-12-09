@@ -19,6 +19,8 @@ Options:
   --name <str>      Method name in the report (default: mini-mesh)
   --runner <path>   Pipeline entry point (default: docker/run.sh; scripts/run.sh when
                     the pipeline is installed locally)
+  --poses <mode>    estimated (default): the pipeline runs SfM; given: points are
+                    triangulated at the scene's input/cameras.json and SfM is skipped
   --score-only      Skip the pipeline and rescore existing meshes
   --help            Show this help and exit
 
@@ -31,6 +33,7 @@ runs="benchmark-runs"
 name="mini-mesh"
 runner="$repo_dir/docker/run.sh"
 score_only=false
+poses=estimated
 scenes=()
 pipeline_args=()
 
@@ -40,6 +43,7 @@ while [[ $# -gt 0 ]]; do
     --name) name="$2"; shift 2 ;;
     --runner) runner="$2"; shift 2 ;;
     --score-only) score_only=true; shift ;;
+    --poses) poses="$2"; shift 2 ;;
     --help|-h) usage; exit 0 ;;
     --) shift; pipeline_args=("$@"); break ;;
     -*) echo "[ERROR]: Unknown option $1" >&2; usage >&2; exit 1 ;;
@@ -49,6 +53,11 @@ done
 
 if [[ ${#scenes[@]} -eq 0 ]]; then
   usage >&2
+  exit 1
+fi
+
+if [[ "$poses" != estimated && "$poses" != given ]]; then
+  echo "[ERROR]: --poses must be estimated or given, not '$poses'" >&2
   exit 1
 fi
 
@@ -69,11 +78,14 @@ for scene in "${scenes[@]}"; do
     if ! [ -d "$run_dir/images" ] && ! [ -d "$run_dir/images_orig" ]; then
       cp -R "$scene/input/images" "$scene/input/masks" "$run_dir/"
     fi
+    if [ "$poses" = given ] && ! [ -d "$run_dir/sparse" ]; then
+      bench colmap "$scene" "$run_dir/sparse"
+    fi
     start=$(date +%s)
     "$runner" "$run_dir/images" process --mask true "${pipeline_args[@]}"
     views=$(find "$scene/input/images" -name '*.png' | wc -l)
-    printf '{"name": "%s", "views": %d, "poses": "estimated", "time_s": %d}\n' \
-      "$name" "$views" "$(($(date +%s) - start))" > "$run_dir/method.json"
+    printf '{"name": "%s", "views": %d, "poses": "%s", "time_s": %d}\n' \
+      "$name" "$views" "$poses" "$(($(date +%s) - start))" > "$run_dir/method.json"
   fi
   mesh=$(find "$run_dir/train" -name mesh.glb -print -quit 2>/dev/null)
   if [ -z "$mesh" ]; then
