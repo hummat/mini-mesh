@@ -458,6 +458,7 @@ For advanced tuning (BRDF flags, regularizers, NeuS parameters), see **[docs/tro
 - **[BRDF & Shading](docs/brdf_and_shading_effects.md)** — Handling reflective and glossy surfaces
 - **[Examples](docs/examples.md)** — Additional usage examples
 - **[Evaluating splat quality](docs/evaluation.md)** — Why PSNR/SSIM/LPIPS undersell splat quality differences
+- **[Benchmark](docs/benchmark.md)** — Scoring meshes against ground truth on synthetic and real miniatures
 
 ## Demos
 

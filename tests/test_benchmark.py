@@ -1,0 +1,161 @@
+"""Benchmark scorer: alignment, metrics and the Blender camera model (scripts/benchmark.py).
+
+A wrong camera convention or alignment would shift every reported number without failing a run,
+so these check the scorer against closed-form answers.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import math
+import shutil
+from pathlib import Path
+from types import ModuleType
+
+import numpy as np
+import pytest
+
+
+def _load_module() -> ModuleType:
+    module_path = Path(__file__).resolve().parents[1] / "scripts" / "benchmark.py"
+    spec = importlib.util.spec_from_file_location("benchmark", module_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+bench = _load_module()
+
+
+def _rotation(seed: int) -> np.ndarray:
+    q, r = np.linalg.qr(np.random.default_rng(seed).normal(size=(3, 3)))
+    q = q * np.sign(np.diag(r))
+    return q if np.linalg.det(q) > 0 else -q
+
+
+def _figure(n: int, seed: int) -> np.ndarray:
+    """Points on an asymmetric figure: base disc, body, head pushed forward, one arm out."""
+    rng = np.random.default_rng(seed)
+    k = n // 4
+    t = rng.uniform(0, 2 * np.pi, (4, k))
+    base = np.column_stack(
+        [
+            12 * np.sqrt(rng.random(k)) * np.cos(t[0]),
+            12 * np.sqrt(rng.random(k)) * np.sin(t[0]),
+            np.zeros(k),
+        ]
+    )
+    body = np.column_stack([5 * np.cos(t[1]), 3 * np.sin(t[1]), rng.uniform(0, 22, k)])
+    head = rng.normal(size=(k, 3))
+    head = 3 * head / np.linalg.norm(head, axis=1, keepdims=True) + [0, -2, 26]
+    arm = np.column_stack([rng.uniform(5, 14, k), np.cos(t[3]), 17 + np.sin(t[3])])
+    return np.concatenate([base, body, head, arm])
+
+
+def test_register_recovers_similarity_despite_extra_geometry() -> None:
+    pytest.importorskip("open3d")
+    pytest.importorskip("scipy")
+    ref = _figure(8000, seed=0)
+    true = bench.similarity(0.037, _rotation(1), np.array([3.0, -1.0, 0.5]))
+    pred = bench.apply(true, _figure(40000, seed=1))
+    rng = np.random.default_rng(2)
+    table = bench.apply(
+        true, np.column_stack([rng.uniform(-40, 40, (8000, 2)), np.full(8000, -0.5)])
+    )
+    floaters = bench.apply(true, rng.uniform(-30, 30, (500, 3)) + [0, 0, 15])
+    to_ref, residual = bench.register(ref, np.concatenate([pred, table, floaters]))
+    err = np.linalg.norm(bench.apply(to_ref @ true, ref) - ref, axis=1)
+    assert err.max() < 0.3, f"recovered transform is off by up to {err.max():.3f} mm"
+    assert residual < 0.3
+
+
+@pytest.mark.parametrize("offset, chamfer, f01, f025", [(0.0, 0.0, 1.0, 1.0), (0.2, 0.2, 0.0, 1.0)])
+def test_geometry_metrics_match_sphere_offset(
+    offset: float, chamfer: float, f01: float, f025: float
+) -> None:
+    o3d = pytest.importorskip("open3d")
+    sphere = o3d.geometry.TriangleMesh.create_sphere(radius=10.0, resolution=80)
+    verts, faces = np.asarray(sphere.vertices), np.asarray(sphere.triangles)
+    m = bench.geometry_metrics((verts, faces), (verts * (10 + offset) / 10, faces), n=20000)
+    assert m["chamfer_mm"] == pytest.approx(chamfer, abs=0.01)
+    assert m["fscore_0.1mm"] == pytest.approx(f01, abs=0.01)
+    assert m["fscore_0.25mm"] == pytest.approx(f025, abs=0.01)
+
+
+def test_image_metrics_for_shifted_square() -> None:
+    pytest.importorskip("skimage")
+    gt = np.zeros((100, 100, 4), np.uint8)
+    gt[30:70, 20:60] = (128, 128, 128, 255)
+    pred = np.roll(gt, 10, axis=1)
+    same = bench.image_metrics(gt, gt)
+    assert same["iou"] == 1.0 and same["ssim"] == pytest.approx(1.0)
+    m = bench.image_metrics(gt, pred)
+    assert m["iou"] == pytest.approx(30 * 40 / (50 * 40))
+    # A quarter of the GT mask is uncovered, where pred is black and GT is 128/255 grey.
+    assert m["psnr"] == pytest.approx(-10 * math.log10(0.25 * (128 / 255) ** 2))
+
+
+def _coverage(poly: np.ndarray, w: int, h: int, ss: int = 8) -> np.ndarray:
+    """Per-pixel area fraction of a counter-clockwise convex polygon in COLMAP pixel coords."""
+    x, y = np.meshgrid((np.arange(w * ss) + 0.5) / ss, (np.arange(h * ss) + 0.5) / ss)
+    inside = np.ones(x.shape, bool)
+    for a, b in zip(poly, np.roll(poly, -1, axis=0), strict=True):
+        inside &= (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) >= 0
+    return inside.reshape(h, ss, w, ss).mean(axis=(1, 3))
+
+
+@pytest.mark.skipif(shutil.which("blender") is None, reason="Blender not on PATH")
+def test_blender_render_matches_pinhole_projection(tmp_path: Path) -> None:
+    """A cube's silhouette is the convex hull of its projected corners, so the render must match
+    it for non-square pixels, an off-centre principal point and a moved mesh."""
+    spatial = pytest.importorskip("scipy.spatial")
+    from PIL import Image
+
+    corners = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], float)
+    faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    ply = tmp_path / "cube.ply"
+    ply.write_text(
+        "\n".join(
+            [
+                "ply",
+                "format ascii 1.0",
+                "element vertex 8",
+                "property float x",
+                "property float y",
+                "property float z",
+                "element face 6",
+                "property list uchar int vertex_indices",
+                "end_header",
+                *(" ".join(map(str, c)) for c in corners),
+                *("4 " + " ".join(map(str, f)) for f in faces),
+            ]
+        )
+        + "\n"
+    )
+    move = bench.similarity(1.5, _rotation(3), np.array([0.4, -0.3, 0.2]))
+    c2w = bench.look_at(
+        np.array([2.0, -9.0, 4.0]), np.array([0.8, 0.3, 0.0]), np.array([0.0, 0.0, 1.0])
+    )
+    frame = {
+        "name": "view",
+        "w": 160,
+        "h": 120,
+        "fx": 120.0,
+        "fy": 140.0,
+        "cx": 71.3,
+        "cy": 66.8,
+        "c2w": c2w.tolist(),
+    }
+    bench.render(ply, [frame], tmp_path / "out", matrix=move)
+    alpha = np.asarray(Image.open(tmp_path / "out" / "view.png"))[..., 3] / 255.0
+    uv, _ = bench.project(bench.apply(move, corners), frame)
+    expected = _coverage(uv[spatial.ConvexHull(uv).vertices], 160, 120)
+
+    def centroid(a: np.ndarray) -> np.ndarray:
+        y, x = np.indices(a.shape)
+        return np.array([(a * x).sum(), (a * y).sum()]) / a.sum()
+
+    shift = np.linalg.norm(centroid(alpha) - centroid(expected))
+    assert shift < 0.15, f"silhouette centroid off by {shift:.2f} px"
+    assert np.abs(alpha - expected).sum() / expected.sum() < 0.04

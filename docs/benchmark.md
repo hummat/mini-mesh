@@ -1,0 +1,135 @@
+# Benchmark
+
+`scripts/benchmark.py` scores reconstructions of miniatures against ground truth, so pipeline
+changes and other reconstruction methods can be compared on the same scenes (issue #5). It has two
+tiers. Synthetic scenes render textured scans of painted miniatures from known cameras, which gives
+exact geometry and appearance ground truth. Real scenes reuse our own captures with every eighth
+frame held out; they have no ground-truth geometry, so they score only how well a method predicts
+the held-out photos.
+
+Setup: uv, and Blender 4.2 or newer on `PATH` (or in `$BLENDER`; tested with 5.3).
+`uv run scripts/benchmark.py` reads the dependencies from the script header and installs them into
+an environment of their own (CPU PyTorch for LPIPS, Open3D, pycolmap), so the pipeline's CUDA
+environment is not touched. Blender loads and renders every mesh, so all mesh formats a method
+emits go through one loader. It renders with Cycles on the first GPU backend it finds (OptiX,
+CUDA, HIP, oneAPI, Metal), else on the CPU; `CYCLES_DEVICE=CPU` (or `OPTIX`, `CUDA`, ...) picks
+one, for example to leave a busy GPU alone. LPIPS downloads AlexNet weights on first use.
+
+`make test` skips every test in `tests/test_benchmark.py`, because the pipeline environment lacks
+Open3D, SciPy and scikit-image. The script's environment runs them:
+
+```bash
+uv run --no-project --with pytest --python "$(uv python find --script scripts/benchmark.py)" \
+  python -m pytest tests/test_benchmark.py -o addopts=""
+```
+
+## Scenes
+
+A scene splits into what a method may see and what only the scorer sees:
+
+```
+<scene>/input/images/<frame>.png       RGB training frames
+<scene>/input/masks/<frame>.png        RGBA cutouts, alpha = object
+<scene>/input/cameras.json             training cameras
+<scene>/input/views.json               view subsets for methods that take few images
+<scene>/reference/scene.json           tier, units, all cameras, held-out frame names
+<scene>/reference/heldout/<frame>.png  RGBA held-out frames, alpha = object
+<scene>/reference/gt_mesh.glb          synthetic: ground truth in mm, z up, base on z = 0
+<scene>/reference/points.ply           real: object SfM points, used for alignment
+```
+
+`input/` is laid out as a mini-mesh input with `process --mask true`. Cameras are
+`{name, w, h, fx, fy, cx, cy, c2w}` with OpenCV axes (x right, y down, z forward) and the COLMAP
+pixel convention, where pixel (i, j) covers [i, i+1) x [j, j+1).
+
+### Synthetic
+
+```bash
+uv run scripts/benchmark.py assets scripts/benchmark-assets.tsv /data/benchmark
+uv run scripts/benchmark.py synthetic model.glb /data/benchmark/scenes/my_mini --height-mm 32
+```
+
+`assets` downloads each asset listed in `scripts/benchmark-assets.tsv` from Objaverse, writes its
+licence next to it, and renders its scene. `synthetic` does the same for one mesh: it scales the
+figure to `--height-mm` (base included), puts the base on z = 0, and renders three rings of 32
+frames at 15, 35 and 55 degrees elevation, 1080 x 1440 px with a 30 degree horizontal field of
+view. Every eighth frame (12 of 96) is held out.
+
+The ten assets are CC-BY 4.0 scans of painted miniatures: infantry, robed casters, cavalry,
+monsters with thin wings, and metallic paint. The licence covers the scan; most of the sculpts are
+commercial designs. The files carry no real-world scale, so the heights in the table are estimates
+from the figure type, and each comes with a single 1024 x 1024 texture, which is coarser than a
+close-up photo.
+
+Training frames show the figure on a procedurally textured ground plane, which gives SfM the
+background features a table would; the masks come from a second render without the plane.
+Renders are unlit: each material's base colour goes straight to the image, so the scan's baked
+lighting is the appearance ground truth. There is no blur, noise, or exposure change, so this tier
+measures reconstruction under ideal capture. The ground truth is the scan, holes under the base
+and smoothed detail included.
+
+### Real
+
+```bash
+uv run scripts/benchmark.py real /data/reconstruction/aragorn /data/benchmark/scenes/aragorn
+```
+
+This needs a capture with a COLMAP model in `sparse/`, the frames it was solved on (`images_orig/`
+or `images/`), and masks (`masks/` from `process --mask rembg`, or RGBA frames). Frames are
+undistorted to pinhole and downsampled to at most 1920 px. The object points are the SfM points
+that fall inside the masks in at least 90% of the views that see them. The reference cameras come
+from SfM over all frames, held-out ones included; a method that uses `input/cameras.json` gets
+slightly better poses than it could have estimated from the training frames alone.
+
+## Scoring a method
+
+A method reads `input/` and writes one textured mesh (`.glb`, `.gltf`, `.obj` or `.ply` with
+vertex colours), plus optionally a JSON file with `name`, `views`, `poses` (`given` or
+`estimated`) and `time_s`:
+
+```bash
+uv run scripts/benchmark.py score <scene> mesh.glb --out <run>/score --meta method.json
+uv run scripts/benchmark.py report runs/*/*/score/metrics.json > report.md
+```
+
+For mini-mesh itself, `scripts/validate.sh` copies `input/` into a run directory, runs the
+pipeline there (`docker/run.sh` by default, `--runner scripts/run.sh` for a local install),
+scores the mesh, and rewrites `report.md` over every `metrics.json` under `--runs`, so the
+results of other methods written to the same tree land in the same table:
+
+```bash
+scripts/validate.sh --runs /data/benchmark/runs /data/benchmark/scenes/* -- train --config neus-facto-short
+```
+
+Its `time_s` is the wall time of the last pipeline call, so a run that resumed after an
+interruption reports only the resumed part.
+
+Methods that take few images use `input/views.json`, which lists 4 and 8 training frames at equal
+azimuth steps from the first frame, at the median elevation; with 4 views the order is front,
+left, back, right. Every method that runs on a view subset should use the same subset, and the
+report lists each method's view count, so compare at a matched budget as well as at each method's
+best.
+
+## Metrics
+
+Every prediction is aligned the same way, whether it came back in the reference frame or in a
+frame of its own: scaled ICP fits a similarity transform (scale, rotation, translation) from the
+reference points (ground-truth surface samples, or the object SfM points) onto the predicted
+surface. It starts from 72 rotations and the identity, and keeps the result with the lowest
+symmetric truncated Chamfer distance. Because the scale is fitted, a method loses nothing for a
+global scale error. The `align res` column is the median distance from the reference points to
+the aligned prediction, in scene units; when it is large compared to the object, alignment failed
+and the row means nothing.
+
+Geometry, synthetic tier only, in millimetres, from 200,000 area-weighted samples on each surface:
+accuracy is the mean distance from prediction to ground truth, completeness the reverse, Chamfer
+their mean, and F-scores combine both at 0.1 and 0.25 mm. Floaters and leftover background count
+against accuracy.
+
+Images, both tiers, on the held-out frames: the aligned prediction is rendered unlit from each
+held-out camera. IoU compares the silhouettes, PSNR covers the pixels inside the ground-truth mask,
+and SSIM and LPIPS (AlexNet, as in `ns-eval`) compare the crop around both masks, with colours
+composited on black. On real scenes the photos carry shading that an unlit render of a de-lit
+texture lacks, so methods that output albedo (TRELLIS.2 and its derivatives) lose PSNR there for
+reasons unrelated to reconstruction. `metrics.json` keeps the per-frame values, so the paired
+comparisons from [evaluation.md](evaluation.md) apply.

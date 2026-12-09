@@ -1,0 +1,702 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11,<3.13"
+# dependencies = [
+#     "numpy<2",
+#     "open3d>=0.19",
+#     "opencv-python-headless>=4.9",
+#     "pillow>=10",
+#     "pycolmap>=3.10",
+#     "scikit-image>=0.22",
+#     "scipy>=1.11",
+#     "torch>=2.4",
+#     "torchmetrics[image]>=1.4",
+#     "torchvision>=0.19",
+# ]
+#
+# [tool.uv]
+# sources = { torch = { index = "pytorch-cpu" }, torchvision = { index = "pytorch-cpu" } }
+#
+# [[tool.uv.index]]
+# name = "pytorch-cpu"
+# url = "https://download.pytorch.org/whl/cpu"
+# explicit = true
+# ///
+"""Ground-truth benchmark for miniature reconstruction (docs/benchmark.md).
+
+A scene splits into what a method may see and what only the scorer sees:
+
+  <scene>/input/images/<frame>.png      RGB training frames
+  <scene>/input/masks/<frame>.png       RGBA cutouts, alpha = object (`process --mask true`)
+  <scene>/input/cameras.json            training cameras, for methods that take poses
+  <scene>/input/views.json              matched-budget view subsets, e.g. {"4": [...]}
+  <scene>/reference/scene.json          tier, units, source, all cameras, held-out frame names
+  <scene>/reference/heldout/<frame>.png RGBA held-out frames, alpha = object
+  <scene>/reference/gt_mesh.glb|.npz    synthetic tier: ground truth in mm, z up, base on z=0
+  <scene>/reference/points.ply          real tier: object SfM points, used for alignment
+
+Cameras are {name, w, h, fx, fy, cx, cy, c2w}: c2w 4x4 with OpenCV axes, intrinsics in the COLMAP
+pixel convention. Meshes are read and rendered through Blender (scripts/benchmark_blender.py), so
+every mesh format a method emits goes through one loader.
+
+Subcommands: synthetic, assets, real, score, report. `uv run scripts/benchmark.py` installs the
+dependencies above into a separate environment, so the pipeline's own environment stays as it is;
+rendering needs Blender on PATH (or $BLENDER).
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+
+BLENDER_SCRIPT = Path(__file__).with_name("benchmark_blender.py")
+FSCORE_MM = (0.1, 0.25)
+VIEW_BUDGETS = (4, 8)
+OBJAVERSE_URL = "https://huggingface.co/datasets/allenai/objaverse/resolve/main/"
+
+
+# --- Blender --------------------------------------------------------------------------------------
+
+
+def run_blender(*args: str | Path | float) -> None:
+    """Run one benchmark_blender.py mode; Blender's log is shown only on failure."""
+    cmd = [os.environ.get("BLENDER", "blender"), "-b", "--factory-startup"]
+    cmd += ["--python-exit-code", "1", "--python", str(BLENDER_SCRIPT), "--", *map(str, args)]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode:
+        sys.stderr.write(proc.stdout[-5000:] + proc.stderr[-5000:])
+        raise RuntimeError(f"Blender {args[0]} failed on {args[1]}")
+
+
+def load_triangles(mesh: Path, work: Path) -> tuple[np.ndarray, np.ndarray]:
+    """Vertices and faces of MESH in Blender world coordinates."""
+    npz = work / f"{mesh.stem}_geometry.npz"
+    run_blender("geometry", mesh, npz)
+    data = np.load(npz)
+    return data["vertices"], data["faces"]
+
+
+def render(
+    mesh: Path,
+    frames: list[dict],
+    out_dir: Path,
+    matrix: np.ndarray | None = None,
+    plane: bool = False,
+) -> None:
+    """Render MESH, moved by the 4x4 MATRIX, from FRAMES into OUT_DIR/<name>.png."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cams = out_dir / "cameras.json"
+    cams.write_text(json.dumps({"frames": frames}))
+    args: list[str | Path] = ["render", mesh, cams, out_dir]
+    if matrix is not None:
+        args += ["--matrix", *(repr(float(x)) for x in matrix.ravel())]
+    if plane:
+        args.append("--plane")
+    run_blender(*args)
+    cams.unlink()
+
+
+# --- Cameras --------------------------------------------------------------------------------------
+
+
+def look_at(eye: np.ndarray, target: np.ndarray, up: np.ndarray) -> np.ndarray:
+    """OpenCV camera-to-world matrix at EYE looking at TARGET, image up along UP."""
+    z = target - eye
+    z = z / np.linalg.norm(z)
+    x = np.cross(z, up)
+    x = x / np.linalg.norm(x)
+    c2w = np.eye(4)
+    c2w[:3, :3] = np.column_stack([x, np.cross(z, x), z])
+    c2w[:3, 3] = eye
+    return c2w
+
+
+def orbit_frames(
+    center: np.ndarray,
+    radius: float,
+    *,
+    elevations: tuple[float, ...] = (15, 35, 55),
+    per_ring: int = 32,
+    w: int = 1080,
+    h: int = 1440,
+    hfov_deg: float = 30.0,
+    fill: float = 0.8,
+) -> list[dict]:
+    """Phone-like rings around a z-up object; azimuth 0 looks at its front (from -y)."""
+    fx = w / 2 / math.tan(math.radians(hfov_deg) / 2)
+    half_fov = min(math.atan(w / 2 / fx), math.atan(h / 2 / fx))
+    dist = radius / math.sin(fill * half_fov)
+    frames = []
+    for ring, elev in enumerate(np.radians(elevations)):
+        for k in range(per_ring):
+            az = 2 * math.pi * (k + ring / len(elevations)) / per_ring
+            d = np.array(
+                [math.sin(az) * math.cos(elev), -math.cos(az) * math.cos(elev), math.sin(elev)]
+            )
+            c2w = look_at(center + dist * d, center, np.array([0.0, 0.0, 1.0]))
+            frames.append(
+                {
+                    "name": f"{len(frames) + 1:04d}",
+                    "w": w,
+                    "h": h,
+                    "fx": fx,
+                    "fy": fx,
+                    "cx": w / 2,
+                    "cy": h / 2,
+                    "c2w": c2w.tolist(),
+                }
+            )
+    return frames
+
+
+def heldout_names(frames: list[dict], every: int) -> list[str]:
+    """Every EVERY-th frame in name order, starting mid-stride."""
+    names = sorted(f["name"] for f in frames)
+    return [n for i, n in enumerate(names) if i % every == every // 2]
+
+
+def select_views(frames: list[dict], center: np.ndarray, n: int) -> list[str]:
+    """N frames nearest to equal azimuth steps from the first frame, counter-clockwise seen from
+    above, at the median elevation; with 4 that is front, left, back, right."""
+    c2w = np.array([f["c2w"] for f in frames])
+    up = -c2w[:, :3, 1].mean(0)
+    up /= np.linalg.norm(up)
+    d = c2w[:, :3, 3] - center
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    elev = np.degrees(np.arcsin(np.clip(d @ up, -1, 1)))
+    flat = d - np.outer(d @ up, up)
+    e0 = flat[0] / np.linalg.norm(flat[0])
+    e1 = np.cross(up, e0)
+    az = np.degrees(np.arctan2(flat @ e1, flat @ e0)) % 360
+    picks: list[str] = []
+    for k in range(n):
+        diff = np.abs((az - 360 * k / n + 180) % 360 - 180)
+        cost = diff + np.abs(elev - np.median(elev))
+        cost[[i for i, f in enumerate(frames) if f["name"] in picks]] = np.inf
+        picks.append(frames[int(np.argmin(cost))]["name"])
+    return picks
+
+
+def write_scene(out: Path, scene: dict, train: list[dict], center: np.ndarray) -> None:
+    (out / "reference" / "scene.json").write_text(json.dumps(scene, indent=1))
+    (out / "input" / "cameras.json").write_text(json.dumps({"frames": train}, indent=1))
+    views = {str(n): select_views(train, center, n) for n in VIEW_BUDGETS}
+    (out / "input" / "views.json").write_text(json.dumps(views, indent=1))
+
+
+# --- Scene preparation ----------------------------------------------------------------------------
+
+
+def prepare_synthetic(
+    asset: Path,
+    out: Path,
+    height_mm: float,
+    *,
+    per_ring: int = 32,
+    width: int = 1080,
+    height: int = 1440,
+    hfov: float = 30.0,
+    holdout_every: int = 8,
+) -> None:
+    """Normalize ASSET to HEIGHT_MM and render a synthetic scene into OUT."""
+    ref, inp = out / "reference", out / "input"
+    for d in (ref / "heldout", inp / "images", inp / "masks"):
+        d.mkdir(parents=True, exist_ok=True)
+    gt = ref / "gt_mesh.glb"
+    run_blender("normalize", asset, gt, ref / "gt_mesh.npz", "--height-mm", height_mm)
+    verts = np.load(ref / "gt_mesh.npz")["vertices"]
+    lo, hi = verts.min(0), verts.max(0)
+    center = (lo + hi) / 2
+    frames = orbit_frames(
+        center,
+        float(np.linalg.norm(hi - lo)) / 2,
+        per_ring=per_ring,
+        w=width,
+        h=height,
+        hfov_deg=hfov,
+    )
+    held = heldout_names(frames, holdout_every)
+    train = [f for f in frames if f["name"] not in held]
+    with tempfile.TemporaryDirectory(dir=out) as tmp:
+        objects, scenes = Path(tmp) / "objects", Path(tmp) / "scenes"
+        render(gt, frames, objects)
+        render(gt, train, scenes, plane=True)
+        for f in frames:
+            name = f["name"] + ".png"
+            if f["name"] in held:
+                shutil.move(objects / name, ref / "heldout" / name)
+            else:
+                shutil.move(objects / name, inp / "masks" / name)
+                shutil.move(scenes / name, inp / "images" / name)
+    licence = asset.parent / "LICENSE.txt"
+    if licence.exists():
+        shutil.copy(licence, out / "LICENSE.txt")
+    scene = {
+        "tier": "synthetic",
+        "units": "mm",
+        "source": str(asset),
+        "height_mm": height_mm,
+        "heldout": held,
+        "frames": frames,
+    }
+    write_scene(out, scene, train, center)
+
+
+def build_assets(table: Path, root: Path, **render_opts) -> None:
+    """Fetch every asset in TABLE from Objaverse with its licence, then render its scene.
+
+    Rows without an Objaverse path need a manual Sketchfab download into
+    ROOT/assets/<slug>/model.glb; they are rendered once that file exists.
+    """
+    with table.open(newline="") as fh:
+        rows = list(csv.DictReader(fh, delimiter="\t"))
+    for row in rows:
+        asset_dir = root / "assets" / row["slug"]
+        glb = asset_dir / "model.glb"
+        if not glb.exists():
+            if not row["objaverse_path"]:
+                print(f"skip {row['slug']}: download {row['sketchfab_url']} to {glb}")
+                continue
+            asset_dir.mkdir(parents=True, exist_ok=True)
+            urllib.request.urlretrieve(OBJAVERSE_URL + row["objaverse_path"], glb)
+        licence = asset_dir / "LICENSE.txt"
+        if not licence.exists():
+            licence.write_text(
+                f"{row['name']} by {row['author']}\n{row['license']}\n{row['sketchfab_url']}\n"
+            )
+        scene = root / "scenes" / row["slug"]
+        if not (scene / "reference" / "scene.json").exists():
+            print(f"rendering {row['slug']}")
+            prepare_synthetic(glb, scene, float(row["height_mm"]), **render_opts)
+
+
+def colmap_intrinsics(cam) -> tuple[np.ndarray, np.ndarray]:
+    """K and OpenCV distortion coefficients of a pycolmap camera."""
+    model = getattr(cam, "model_name", None) or cam.model.name
+    p = list(cam.params)
+    if model in {"SIMPLE_PINHOLE", "SIMPLE_RADIAL", "RADIAL"}:
+        f, cx, cy, *k = p
+        fx = fy = f
+        dist = (k + [0.0, 0.0])[:2] + [0.0, 0.0]
+    elif model in {"PINHOLE", "OPENCV", "FULL_OPENCV"}:
+        fx, fy, cx, cy, *dist = p
+    else:
+        raise SystemExit(f"unsupported COLMAP camera model {model}")
+    K = np.array([[fx, 0, cx], [0, fy, cy], [0, 0, 1.0]])
+    return K, np.array(dist or [0.0, 0.0, 0.0, 0.0])
+
+
+def prepare_real(args: argparse.Namespace) -> None:
+    import cv2
+    import open3d as o3d
+    import pycolmap
+    from PIL import Image
+
+    cap: Path = args.capture
+    rec = pycolmap.Reconstruction(str(cap / "sparse"))
+    images = sorted(rec.images.values(), key=lambda im: im.name)
+    img_dir = next(
+        d for d in (cap / "images_orig", cap / "images") if (d / images[0].name).exists()
+    )
+    out: Path = args.out
+    ref, inp = out / "reference", out / "input"
+    for d in (ref / "heldout", inp / "images", inp / "masks"):
+        d.mkdir(parents=True, exist_ok=True)
+    frames, masks = [], {}
+    for im in images:
+        cam = rec.cameras[im.camera_id]
+        K, dist = colmap_intrinsics(cam)
+        rgba = np.array(Image.open(img_dir / im.name).convert("RGBA"))
+        mask_file = cap / "masks" / (Path(im.name).stem + ".png")
+        if mask_file.exists():
+            rgba[..., 3] = np.array(Image.open(mask_file).convert("RGBA"))[..., 3]
+        elif rgba[..., 3].min() == 255:
+            raise SystemExit(f"no mask for {im.name}: real scenes need masks/ or RGBA images")
+        # cv2 puts pixel centres on integers, COLMAP on +0.5; undistort in cv2's frame.
+        K_cv = K - np.array([[0, 0, 0.5], [0, 0, 0.5], [0, 0, 0]])
+        rgba = cv2.undistort(rgba, K_cv, dist)
+        f = math.ceil(max(rgba.shape[:2]) / args.max_side)
+        h, w = rgba.shape[0] // f, rgba.shape[1] // f
+        rgba = cv2.resize(rgba[: h * f, : w * f], (w, h), interpolation=cv2.INTER_AREA)
+        cfw = im.cam_from_world() if callable(im.cam_from_world) else im.cam_from_world
+        w2c = np.eye(4)
+        w2c[:3] = cfw.matrix()
+        name = Path(im.name).stem
+        frames.append(
+            {
+                "name": name,
+                "w": w,
+                "h": h,
+                "fx": K[0, 0] / f,
+                "fy": K[1, 1] / f,
+                "cx": K[0, 2] / f,
+                "cy": K[1, 2] / f,
+                "c2w": np.linalg.inv(w2c).tolist(),
+            }
+        )
+        masks[name] = rgba[..., 3] > 127
+        Image.fromarray(rgba).save(inp / "masks" / f"{name}.png")
+        Image.fromarray(rgba[..., :3]).save(inp / "images" / f"{name}.png")
+    held = heldout_names(frames, args.holdout_every)
+    for name in held:
+        shutil.move(inp / "masks" / f"{name}.png", ref / "heldout" / f"{name}.png")
+        (inp / "images" / f"{name}.png").unlink()
+    points = np.array([p.xyz for p in rec.points3D.values()])
+    points = points[object_points(points, frames, masks)]
+    o3d.io.write_point_cloud(
+        str(ref / "points.ply"), o3d.geometry.PointCloud(o3d.utility.Vector3dVector(points))
+    )
+    train = [f for f in frames if f["name"] not in held]
+    scene = {
+        "tier": "real",
+        "units": "colmap",
+        "source": str(cap),
+        "heldout": held,
+        "frames": frames,
+    }
+    write_scene(out, scene, train, points.mean(0))
+
+
+def project(points: np.ndarray, frame: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Pixel coordinates (COLMAP convention) and depths of world POINTS in FRAME."""
+    w2c = np.linalg.inv(np.array(frame["c2w"]))
+    x = points @ w2c[:3, :3].T + w2c[:3, 3]
+    uv = x[:, :2] / x[:, 2:] * [frame["fx"], frame["fy"]] + [frame["cx"], frame["cy"]]
+    return uv, x[:, 2]
+
+
+def object_points(
+    points: np.ndarray, frames: list[dict], masks: dict[str, np.ndarray]
+) -> np.ndarray:
+    """Visual-hull test: inside the mask in >= 90% of at least 3 views that see the point."""
+    inside, seen = np.zeros(len(points)), np.zeros(len(points))
+    for f in frames:
+        uv, z = project(points, f)
+        u, v = np.floor(uv).astype(int).T
+        ok = (z > 0) & (u >= 0) & (u < f["w"]) & (v >= 0) & (v < f["h"])
+        seen += ok
+        inside[ok] += masks[f["name"]][v[ok], u[ok]]
+    return (seen >= 3) & (inside >= 0.9 * seen)
+
+
+# --- Alignment ------------------------------------------------------------------------------------
+
+
+def sample_surface(verts: np.ndarray, faces: np.ndarray, n: int, seed: int = 0) -> np.ndarray:
+    """N area-weighted uniform samples on a triangle mesh."""
+    rng = np.random.default_rng(seed)
+    tri = verts[faces]
+    area = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
+    idx = rng.choice(len(faces), n, p=area / area.sum())
+    a, b = rng.random((2, n, 1))
+    flip = a + b > 1
+    a, b = np.where(flip, 1 - a, a), np.where(flip, 1 - b, b)
+    t = tri[idx]
+    return t[:, 0] + a * (t[:, 1] - t[:, 0]) + b * (t[:, 2] - t[:, 0])
+
+
+def candidate_rotations() -> list[np.ndarray]:
+    """The 24 axis-aligned rotations, each also turned 30 and 60 degrees about z: no orientation is
+    further than about 30 degrees from a candidate."""
+    cube = []
+    for perm in ([0, 1, 2], [1, 2, 0], [2, 0, 1], [0, 2, 1], [2, 1, 0], [1, 0, 2]):
+        for signs in np.array(np.meshgrid([1, -1], [1, -1], [1, -1])).T.reshape(-1, 3):
+            r = np.eye(3)[perm] * signs[:, None]
+            if np.linalg.det(r) > 0:
+                cube.append(r)
+    out = []
+    for deg in (0, 30, 60):
+        c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+        rz = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+        out += [rz @ r for r in cube]
+    return out
+
+
+def similarity(scale: float, rot: np.ndarray, trans: np.ndarray) -> np.ndarray:
+    m = np.eye(4)
+    m[:3, :3] = scale * rot
+    m[:3, 3] = trans
+    return m
+
+
+def apply(m: np.ndarray, pts: np.ndarray) -> np.ndarray:
+    return pts @ m[:3, :3].T + m[:3, 3]
+
+
+def register(ref: np.ndarray, pred: np.ndarray) -> tuple[np.ndarray, float]:
+    """Similarity transform taking PRED points onto REF points, and the median distance of REF
+    points to the aligned PRED cloud in REF units.
+
+    Scaled ICP moves REF onto PRED, so extra geometry in PRED (floaters, table) attracts no
+    correspondences. Starts are the 72 candidate rotations about the centroids with RMS-radius
+    scale, plus the identity for methods that already output in the reference frame; the start
+    with the lowest symmetric truncated Chamfer distance wins.
+    """
+    import open3d as o3d
+    from scipy.spatial import cKDTree
+
+    reg = o3d.pipelines.registration
+    rng = np.random.default_rng(0)
+
+    def cloud(p: np.ndarray, n: int) -> o3d.geometry.PointCloud:
+        p = p[rng.choice(len(p), min(n, len(p)), replace=False)]
+        return o3d.geometry.PointCloud(o3d.utility.Vector3dVector(p))
+
+    src, dst = cloud(ref, 4000), cloud(pred, 40000)
+    src_pts, dst_pts = np.asarray(src.points), np.asarray(dst.points)
+    dst_tree = cKDTree(dst_pts)
+    cs, cd = src_pts.mean(0), dst_pts.mean(0)
+    rs = np.sqrt(((src_pts - cs) ** 2).sum(1).mean())
+    rd = np.sqrt(((dst_pts - cd) ** 2).sum(1).mean())
+    est = reg.TransformationEstimationPointToPoint(with_scaling=True)
+    crit = reg.ICPConvergenceCriteria(max_iteration=30)
+
+    def refine(m: np.ndarray, fractions: tuple[float, ...]) -> tuple[np.ndarray, float]:
+        for frac in fractions:
+            m = reg.registration_icp(src, dst, frac * rd, m, est, crit).transformation
+        moved = apply(m, src_pts)
+        cap = 0.1 * rd
+        d1 = np.minimum(dst_tree.query(moved)[0], cap).mean()
+        d2 = np.minimum(cKDTree(moved).query(dst_pts)[0], cap).mean()
+        return m, float(d1 + d2)
+
+    starts = [np.eye(4)]
+    starts += [similarity(rd / rs, r, cd - rd / rs * r @ cs) for r in candidate_rotations()]
+    coarse = sorted((refine(m, (0.5, 0.2)) for m in starts), key=lambda t: t[1])
+    m = min((refine(m, (0.1, 0.03, 0.01)) for m, _ in coarse[:5]), key=lambda t: t[1])[0]
+    to_ref = np.linalg.inv(m)
+    residual = np.median(cKDTree(apply(to_ref, pred)).query(ref)[0])
+    return to_ref, float(residual)
+
+
+# --- Metrics --------------------------------------------------------------------------------------
+
+
+def surface_distance(verts: np.ndarray, faces: np.ndarray, pts: np.ndarray) -> np.ndarray:
+    """Unsigned distance of PTS to the triangle mesh."""
+    import open3d as o3d
+
+    scene = o3d.t.geometry.RaycastingScene()
+    scene.add_triangles(
+        o3d.core.Tensor(verts.astype(np.float32)), o3d.core.Tensor(faces.astype(np.uint32))
+    )
+    return scene.compute_distance(o3d.core.Tensor(pts.astype(np.float32))).numpy()
+
+
+def geometry_metrics(
+    gt: tuple[np.ndarray, np.ndarray], pred: tuple[np.ndarray, np.ndarray], n: int = 200_000
+) -> dict:
+    """Accuracy (prediction to GT), completeness (GT to prediction), Chamfer and F-scores, in the
+    GT's units (mm)."""
+    acc = surface_distance(*gt, sample_surface(*pred, n, seed=1))
+    comp = surface_distance(*pred, sample_surface(*gt, n, seed=2))
+    out = {
+        "accuracy_mm": float(acc.mean()),
+        "completeness_mm": float(comp.mean()),
+        "chamfer_mm": float((acc.mean() + comp.mean()) / 2),
+        "accuracy_p90_mm": float(np.percentile(acc, 90)),
+        "completeness_p90_mm": float(np.percentile(comp, 90)),
+    }
+    for tau in FSCORE_MM:
+        p, r = (acc < tau).mean(), (comp < tau).mean()
+        out[f"fscore_{tau}mm"] = float(2 * p * r / (p + r)) if p + r else 0.0
+    return out
+
+
+def image_metrics(gt: np.ndarray, pred: np.ndarray, lpips=None) -> dict:
+    """Silhouette IoU, PSNR inside the GT mask, and SSIM/LPIPS on the crop around both masks.
+
+    GT and PRED are uint8 RGBA of the same size; colours are composited on black first.
+    """
+    from skimage.metrics import structural_similarity
+
+    g, p = gt.astype(np.float64) / 255, pred.astype(np.float64) / 255
+    gm, pm = g[..., 3] > 0.5, p[..., 3] > 0.5
+    union = gm | pm
+    g_rgb, p_rgb = g[..., :3] * g[..., 3:], p[..., :3] * p[..., 3:]
+    mse = max(float(((g_rgb - p_rgb)[gm] ** 2).mean()), 1e-10)
+    out = {"iou": float((gm & pm).sum() / union.sum()), "psnr": 10 * math.log10(1 / mse)}
+    ys, xs = np.nonzero(union)
+    y0, y1 = max(ys.min() - 8, 0), min(ys.max() + 9, g.shape[0])
+    x0, x1 = max(xs.min() - 8, 0), min(xs.max() + 9, g.shape[1])
+    gc, pc = g_rgb[y0:y1, x0:x1], p_rgb[y0:y1, x0:x1]
+    out["ssim"] = float(structural_similarity(gc, pc, channel_axis=2, data_range=1.0))
+    if lpips is not None:
+        import torch
+
+        def t(a: np.ndarray) -> torch.Tensor:
+            return torch.from_numpy(a).permute(2, 0, 1)[None].float()
+
+        with torch.no_grad():
+            out["lpips"] = float(lpips(t(pc), t(gc)))
+    return out
+
+
+def score(args: argparse.Namespace) -> None:
+    from PIL import Image
+    from torchmetrics.image.lpip import LearnedPerceptualImagePatchSimilarity
+
+    ref = args.scene / "reference"
+    scene = json.loads((ref / "scene.json").read_text())
+    out: Path = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    pred = load_triangles(args.mesh, out)
+    pred_pts = sample_surface(*pred, 200_000, seed=3)
+    gt = None
+    if scene["tier"] == "synthetic":
+        gt_npz = np.load(ref / "gt_mesh.npz")
+        gt = (gt_npz["vertices"], gt_npz["faces"])
+        ref_pts = sample_surface(*gt, 200_000, seed=4)
+    else:
+        import open3d as o3d
+
+        ref_pts = np.asarray(o3d.io.read_point_cloud(str(ref / "points.ply")).points)
+    to_ref, residual = register(ref_pts, pred_pts)
+    metrics: dict = {
+        "scene": args.scene.name,
+        "tier": scene["tier"],
+        "mesh": str(args.mesh),
+        "method": json.loads(args.meta.read_text()) if args.meta else {},
+        "alignment": {
+            "matrix": to_ref.tolist(),
+            "scale": float(np.cbrt(np.linalg.det(to_ref[:3, :3]))),
+            "median_residual": residual,
+            "units": scene["units"],
+        },
+    }
+    metrics["method"].setdefault("name", args.mesh.parent.name)
+    if gt is not None:
+        metrics["geometry"] = geometry_metrics(gt, (apply(to_ref, pred[0]), pred[1]))
+    held = [f for f in scene["frames"] if f["name"] in scene["heldout"]]
+    render(args.mesh, held, out / "renders", matrix=to_ref)
+    lpips = LearnedPerceptualImagePatchSimilarity(net_type="alex", normalize=True)
+    per_frame = {}
+    for f in held:
+        g = np.array(Image.open(ref / "heldout" / f"{f['name']}.png").convert("RGBA"))
+        p = np.array(Image.open(out / "renders" / f"{f['name']}.png").convert("RGBA"))
+        per_frame[f["name"]] = image_metrics(g, p, lpips)
+    metrics["images"] = {
+        k: float(np.mean([m[k] for m in per_frame.values()]))
+        for k in next(iter(per_frame.values()))
+    }
+    metrics["images_per_frame"] = per_frame
+    (out / "metrics.json").write_text(json.dumps(metrics, indent=1))
+    print(json.dumps({k: metrics.get(k) for k in ("scene", "geometry", "images")}, indent=1))
+
+
+# --- Report ---------------------------------------------------------------------------------------
+
+
+def report(paths: list[Path]) -> str:
+    """Markdown table, one row per metrics.json, sorted by scene then method."""
+    cols = [
+        "scene",
+        "method",
+        "views",
+        "poses",
+        "IoU",
+        "PSNR",
+        "SSIM",
+        "LPIPS",
+        "CD mm",
+        *(f"F@{t}" for t in FSCORE_MM),
+        "align res",
+        "min",
+    ]
+    lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    rows = [json.loads(p.read_text()) for p in paths]
+    for m in sorted(rows, key=lambda m: (m["scene"], m["method"]["name"])):
+        meth, img, geo = m["method"], m["images"], m.get("geometry") or {}
+
+        def fmt(v: float | None, spec: str) -> str:
+            return "" if v is None else format(v, spec)
+
+        cells = [
+            m["scene"],
+            meth["name"],
+            str(meth.get("views", "")),
+            meth.get("poses", ""),
+            fmt(img["iou"], ".3f"),
+            fmt(img["psnr"], ".2f"),
+            fmt(img["ssim"], ".3f"),
+            fmt(img.get("lpips"), ".3f"),
+            fmt(geo.get("chamfer_mm"), ".3f"),
+            *(fmt(geo.get(f"fscore_{t}mm"), ".3f") for t in FSCORE_MM),
+            fmt(m["alignment"]["median_residual"], ".3g"),
+            fmt(meth.get("time_s", 0) / 60 if "time_s" in meth else None, ".1f"),
+        ]
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    render_options = argparse.ArgumentParser(add_help=False)
+    render_options.add_argument("--per-ring", type=int, default=32, help="frames per ring, 3 rings")
+    render_options.add_argument("--width", type=int, default=1080)
+    render_options.add_argument("--height", type=int, default=1440)
+    render_options.add_argument("--hfov", type=float, default=30.0, help="horizontal FOV, degrees")
+    render_options.add_argument("--holdout-every", type=int, default=8)
+    p = sub.add_parser(
+        "synthetic", parents=[render_options], help="render a scene from a textured asset"
+    )
+    p.add_argument("asset", type=Path, help="textured mesh, upright (z up after import)")
+    p.add_argument("out", type=Path)
+    p.add_argument("--height-mm", type=float, default=32.0, help="figure height incl. base")
+    p = sub.add_parser(
+        "assets",
+        parents=[render_options],
+        help="fetch the assets of a TSV table and render their scenes",
+    )
+    p.add_argument("table", type=Path, help="e.g. scripts/benchmark-assets.tsv")
+    p.add_argument("root", type=Path, help="writes <root>/assets/<slug>, <root>/scenes/<slug>")
+    p = sub.add_parser("real", help="build a scene from a mini-mesh capture with masks")
+    p.add_argument("capture", type=Path, help="dir with sparse/, images_orig/ or images/, masks/")
+    p.add_argument("out", type=Path)
+    p.add_argument("--max-side", type=int, default=1920)
+    p.add_argument("--holdout-every", type=int, default=8)
+    p = sub.add_parser("score", help="align a predicted mesh and write metrics.json")
+    p.add_argument("scene", type=Path)
+    p.add_argument("mesh", type=Path, help=".glb, .gltf, .obj or .ply")
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--meta", type=Path, help="JSON with name, views, poses, time_s")
+    p = sub.add_parser("report", help="Markdown table of metrics.json files")
+    p.add_argument("metrics", type=Path, nargs="+")
+    args = parser.parse_args(argv)
+    if args.cmd in {"synthetic", "assets"}:
+        opts = dict(
+            per_ring=args.per_ring,
+            width=args.width,
+            height=args.height,
+            hfov=args.hfov,
+            holdout_every=args.holdout_every,
+        )
+        if args.cmd == "synthetic":
+            prepare_synthetic(args.asset, args.out, args.height_mm, **opts)
+        else:
+            build_assets(args.table, args.root, **opts)
+    elif args.cmd == "real":
+        prepare_real(args)
+    elif args.cmd == "score":
+        score(args)
+    else:
+        sys.stdout.write(report(args.metrics))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
