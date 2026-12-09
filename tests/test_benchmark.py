@@ -70,6 +70,22 @@ def test_register_recovers_similarity_despite_extra_geometry() -> None:
     assert residual < 0.3
 
 
+def test_register_keeps_pose_when_prediction_lacks_a_thin_part() -> None:
+    """Regression: a Pixal3D mesh already in the reference frame but missing the polearm came back
+    24x too large, because scaled ICP at wide distances let the polearm's points shrink the fit."""
+    pytest.importorskip("open3d")
+    pytest.importorskip("scipy")
+    rng = np.random.default_rng(3)
+    s = rng.uniform(0, 1, 3000)
+    t = rng.uniform(0, 2 * np.pi, 3000)
+    pole = np.column_stack([8 + 0.4 * np.cos(t) - 6 * s, -4 + 0.4 * np.sin(t), -2 + 48 * s])
+    ref = np.concatenate([_figure(8000, seed=0), pole])
+    to_ref, _ = bench.register(ref, _figure(40000, seed=1))
+    body = ref[:8000]
+    err = np.linalg.norm(bench.apply(to_ref, body) - body, axis=1)
+    assert err.max() < 0.5, f"a prediction already in place moved by up to {err.max():.3f} mm"
+
+
 @pytest.mark.parametrize("offset, chamfer, f01, f025", [(0.0, 0.0, 1.0, 1.0), (0.2, 0.2, 0.0, 1.0)])
 def test_geometry_metrics_match_sphere_offset(
     offset: float, chamfer: float, f01: float, f025: float

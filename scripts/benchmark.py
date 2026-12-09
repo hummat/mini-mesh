@@ -438,10 +438,14 @@ def register(ref: np.ndarray, pred: np.ndarray) -> tuple[np.ndarray, float]:
     """Similarity transform taking PRED points onto REF points, and the median distance of REF
     points to the aligned PRED cloud in REF units.
 
-    Scaled ICP moves REF onto PRED, so extra geometry in PRED (floaters, table) attracts no
+    ICP moves REF onto PRED, so extra geometry in PRED (floaters, table) attracts no
     correspondences. Starts are the 72 candidate rotations about the centroids with RMS-radius
-    scale, plus the identity for methods that already output in the reference frame; the start
-    with the lowest symmetric truncated Chamfer distance wins.
+    scale, plus the identity for methods that already output in the reference frame. Each start
+    gets rigid ICP at its own scale and, separately, scaled ICP; the best five get scaled ICP at
+    tighter distances. Scaled ICP fixes a start scale that extra geometry threw off, but at wide
+    distances it can also shrink toward parts the prediction lacks (a missing polearm), which the
+    rigid branch avoids. Each stage keeps the pose with the lowest symmetric truncated Chamfer
+    distance seen, its start included, and that distance also picks the winner.
     """
     import open3d as o3d
     from scipy.spatial import cKDTree
@@ -459,22 +463,31 @@ def register(ref: np.ndarray, pred: np.ndarray) -> tuple[np.ndarray, float]:
     cs, cd = src_pts.mean(0), dst_pts.mean(0)
     rs = np.sqrt(((src_pts - cs) ** 2).sum(1).mean())
     rd = np.sqrt(((dst_pts - cd) ** 2).sum(1).mean())
-    est = reg.TransformationEstimationPointToPoint(with_scaling=True)
+    rigid = reg.TransformationEstimationPointToPoint(with_scaling=False)
+    scaled = reg.TransformationEstimationPointToPoint(with_scaling=True)
     crit = reg.ICPConvergenceCriteria(max_iteration=30)
 
-    def refine(m: np.ndarray, fractions: tuple[float, ...]) -> tuple[np.ndarray, float]:
-        for frac in fractions:
-            m = reg.registration_icp(src, dst, frac * rd, m, est, crit).transformation
+    def score(m: np.ndarray) -> float:
         moved = apply(m, src_pts)
         cap = 0.1 * rd
         d1 = np.minimum(dst_tree.query(moved)[0], cap).mean()
         d2 = np.minimum(cKDTree(moved).query(dst_pts)[0], cap).mean()
-        return m, float(d1 + d2)
+        return float(d1 + d2)
+
+    def refine(m: np.ndarray, fractions: tuple[float, ...], est) -> tuple[np.ndarray, float]:
+        best = (m, score(m))
+        for frac in fractions:
+            m = reg.registration_icp(src, dst, frac * rd, m, est, crit).transformation
+            if (s := score(m)) < best[1]:
+                best = (m, s)
+        return best
 
     starts = [np.eye(4)]
     starts += [similarity(rd / rs, r, cd - rd / rs * r @ cs) for r in candidate_rotations()]
-    coarse = sorted((refine(m, (0.5, 0.2)) for m in starts), key=lambda t: t[1])
-    m = min((refine(m, (0.1, 0.03, 0.01)) for m, _ in coarse[:5]), key=lambda t: t[1])[0]
+    coarse = sorted(
+        (refine(m, (0.5, 0.2), est) for m in starts for est in (rigid, scaled)), key=lambda t: t[1]
+    )
+    m = min((refine(m, (0.1, 0.03, 0.01), scaled) for m, _ in coarse[:5]), key=lambda t: t[1])[0]
     to_ref = np.linalg.inv(m)
     residual = np.median(cKDTree(apply(to_ref, pred)).query(ref)[0])
     return to_ref, float(residual)

@@ -113,13 +113,14 @@ best.
 ## Metrics
 
 Every prediction is aligned the same way, whether it came back in the reference frame or in a
-frame of its own: scaled ICP fits a similarity transform (scale, rotation, translation) from the
+frame of its own: ICP fits a similarity transform (scale, rotation, translation) from the
 reference points (ground-truth surface samples, or the object SfM points) onto the predicted
-surface. It starts from 72 rotations and the identity, and keeps the result with the lowest
-symmetric truncated Chamfer distance. Because the scale is fitted, a method loses nothing for a
-global scale error. The `align res` column is the median distance from the reference points to
-the aligned prediction, in scene units; when it is large compared to the object, alignment failed
-and the row means nothing.
+surface. It starts from 72 rotations and the identity, runs rigid ICP at each start's scale, and
+fits the scale only at tight distances, where parts the prediction lacks find no partners to pull
+it smaller. Each step keeps the pose with the lowest symmetric truncated Chamfer distance. Because
+the scale is fitted, a method loses nothing for a global scale error. The `align res` column is
+the median distance from the reference points to the aligned prediction, in scene units; when it
+is large compared to the object, alignment failed and the row means nothing.
 
 Geometry, synthetic tier only, in millimetres, from 200,000 area-weighted samples on each surface:
 accuracy is the mean distance from prediction to ground truth, completeness the reverse, Chamfer
