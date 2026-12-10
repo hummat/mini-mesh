@@ -29,7 +29,7 @@ A scene splits into what a method may see and what only the scorer sees:
 
 ```
 <scene>/input/images/<frame>.png       RGB training frames
-<scene>/input/masks/<frame>.png        RGBA cutouts, alpha = object
+<scene>/input/masks/<frame>.png        RGBA cutouts, alpha = object, black outside it
 <scene>/input/cameras.json             training cameras
 <scene>/input/views.json               view subsets for methods that take few images
 <scene>/reference/scene.json           tier, units, all cameras, held-out frame names

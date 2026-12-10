@@ -27,7 +27,7 @@
 A scene splits into what a method may see and what only the scorer sees:
 
   <scene>/input/images/<frame>.png      RGB training frames
-  <scene>/input/masks/<frame>.png       RGBA cutouts, alpha = object (`process --mask true`)
+  <scene>/input/masks/<frame>.png       RGBA cutouts on black (`process --mask true`)
   <scene>/input/cameras.json            training cameras, for methods that take poses
   <scene>/input/views.json              matched-budget view subsets, e.g. {"4": [...]}
   <scene>/reference/scene.json          tier, units, source, all cameras, held-out frame names
@@ -208,10 +208,9 @@ def orbit_frames(
     return frames
 
 
-def heldout_names(frames: list[dict], every: int) -> list[str]:
-    """Every EVERY-th frame in name order, starting mid-stride."""
-    names = sorted(f["name"] for f in frames)
-    return [n for i, n in enumerate(names) if i % every == every // 2]
+def heldout_names(names: list[str], every: int) -> list[str]:
+    """Every EVERY-th of NAMES in sorted order, starting mid-stride."""
+    return [n for i, n in enumerate(sorted(names)) if i % every == every // 2]
 
 
 def select_views(frames: list[dict], center: np.ndarray, n: int) -> list[str]:
@@ -274,7 +273,7 @@ def prepare_synthetic(
         h=height,
         hfov_deg=hfov,
     )
-    held = heldout_names(frames, holdout_every)
+    held = heldout_names([f["name"] for f in frames], holdout_every)
     train = [f for f in frames if f["name"] not in held]
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         objects, scenes = Path(tmp) / "objects", Path(tmp) / "scenes"
@@ -361,12 +360,14 @@ def prepare_real(args: argparse.Namespace) -> None:
     ref, inp = out / "reference", out / "input"
     for d in (ref / "heldout", inp / "images", inp / "masks"):
         d.mkdir(parents=True, exist_ok=True)
+    held = heldout_names([Path(im.name).stem for im in images], args.holdout_every)
     frames, masks = [], {}
     for im in images:
+        name = Path(im.name).stem
         cam = rec.cameras[im.camera_id]
         K, dist = colmap_intrinsics(cam)
         rgba = np.array(Image.open(img_dir / im.name).convert("RGBA"))
-        mask_file = cap / "masks" / (Path(im.name).stem + ".png")
+        mask_file = cap / "masks" / f"{name}.png"
         if mask_file.exists():
             rgba[..., 3] = np.array(Image.open(mask_file).convert("RGBA"))[..., 3]
         elif rgba[..., 3].min() == 255:
@@ -380,7 +381,6 @@ def prepare_real(args: argparse.Namespace) -> None:
         cfw = im.cam_from_world() if callable(im.cam_from_world) else im.cam_from_world
         w2c = np.eye(4)
         w2c[:3] = cfw.matrix()
-        name = Path(im.name).stem
         frames.append(
             {
                 "name": name,
@@ -394,12 +394,15 @@ def prepare_real(args: argparse.Namespace) -> None:
             }
         )
         masks[name] = rgba[..., 3] > 127
-        Image.fromarray(rgba).save(inp / "masks" / f"{name}.png")
+        if name in held:
+            Image.fromarray(rgba).save(ref / "heldout" / f"{name}.png")
+            continue
+        # sdfstudio drops alpha unless given a background colour, so training cutouts are black
+        # outside the object, like the pipeline's own rembg cutouts.
+        cutout = rgba.copy()
+        cutout[..., :3] = np.round(rgba[..., :3] * (rgba[..., 3:] / 255.0)).astype(np.uint8)
+        Image.fromarray(cutout).save(inp / "masks" / f"{name}.png")
         Image.fromarray(rgba[..., :3]).save(inp / "images" / f"{name}.png")
-    held = heldout_names(frames, args.holdout_every)
-    for name in held:
-        shutil.move(inp / "masks" / f"{name}.png", ref / "heldout" / f"{name}.png")
-        (inp / "images" / f"{name}.png").unlink()
     points = np.array([p.xyz for p in rec.points3D.values()])
     points = points[object_points(points, frames, masks)]
     o3d.io.write_point_cloud(

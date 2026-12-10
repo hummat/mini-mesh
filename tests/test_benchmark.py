@@ -138,6 +138,50 @@ def test_pose_model_holds_the_given_cameras(tmp_path: Path) -> None:
         np.testing.assert_allclose(cam.params, [f["fx"], f["fy"], f["cx"], f["cy"]])
 
 
+def test_real_scene_trains_on_black_background_cutouts(tmp_path: Path) -> None:
+    """sdfstudio drops a cutout's alpha, so a real scene's training cutouts must be black outside
+    the mask (aragorn trained on the table when they were not); held-out frames keep the photo."""
+    import argparse
+    import struct
+
+    for module in ("cv2", "open3d", "pycolmap", "scipy"):
+        pytest.importorskip(module)
+    from PIL import Image
+
+    cap = tmp_path / "capture"
+    frames = []
+    for k in range(4):
+        eye = np.array([10 * np.cos(k), 10 * np.sin(k), 4.0])
+        c2w = bench.look_at(eye, np.zeros(3), np.array([0, 0, 1.0]))
+        frames.append(
+            {"name": f"{k:04d}", "w": 64, "h": 48, "fx": 60.0, "fy": 60.0, "cx": 32.0,
+             "cy": 24.0, "c2w": c2w.tolist()}
+        )  # fmt: skip
+    bench.write_pose_model([(k + 1, k + 1, f) for k, f in enumerate(frames)], cap / "sparse")
+    # One SfM point at the object's centre, which every camera looks at; empty track.
+    point = struct.pack("<QQ3d3BdQ", 1, 1, 0.0, 0.0, 0.0, 0, 0, 0, 0.0, 0)
+    (cap / "sparse" / "points3D.bin").write_bytes(point)
+    photo = np.full((48, 64, 3), 200, np.uint8)
+    alpha = np.zeros((48, 64), np.uint8)
+    alpha[16:32, 24:40] = 255
+    for d in ("images", "masks"):
+        (cap / d).mkdir()
+    for f in frames:
+        Image.fromarray(photo).save(cap / "images" / f"{f['name']}.png")
+        Image.fromarray(np.dstack([photo, alpha])).save(cap / "masks" / f"{f['name']}.png")
+
+    out = tmp_path / "scene"
+    bench.prepare_real(argparse.Namespace(capture=cap, out=out, max_side=64, holdout_every=4))
+
+    cutout = np.array(Image.open(out / "input" / "masks" / "0000.png"))
+    outside = cutout[..., 3] == 0
+    assert outside.any() and (cutout[outside, :3] == 0).all(), "background left in the cutout"
+    assert (cutout[20:28, 28:36, :3] == 200).all(), "object colour changed"
+    held = np.array(Image.open(out / "reference" / "heldout" / "0002.png"))
+    assert (held[..., :3] == 200).all(), "held-out reference must keep straight alpha"
+    assert not (out / "input" / "masks" / "0002.png").exists()
+
+
 def test_image_metrics_for_shifted_square() -> None:
     pytest.importorskip("skimage")
     gt = np.zeros((100, 100, 4), np.uint8)
