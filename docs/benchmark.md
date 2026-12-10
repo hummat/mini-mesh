@@ -136,6 +136,12 @@ samples off by more than 30 degrees. They drop for bumps and shallow dents that 
 F-score thresholds, and also for fine detail drawn differently from the ground truth (a fold or
 ridge 0.1 mm off), so they cannot tell noise from invented detail on their own.
 
+`F@… vis` repeat the F-scores over the samples a training camera sees, ray cast against the
+sample's own surface and against the table under the ground-truth base. Most assets are open
+underneath or hollow under a cloak, while NeuS closes every surface, so its cap under the base
+can hold most of its error beyond 1 mm although no camera could check it. The visible scores
+drop such caps; dents and filled concavities in view still count against them.
+
 Images, both tiers, on the held-out frames: the aligned prediction is rendered unlit from each
 held-out camera. IoU compares the silhouettes, PSNR covers the pixels inside the ground-truth mask,
 and SSIM and LPIPS (AlexNet, as in `ns-eval`) compare the crop around both masks, with colours

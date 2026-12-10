@@ -112,6 +112,35 @@ def test_normal_consistency_flags_noise_the_fscore_misses() -> None:
     assert noisy["normal_consistency"] < 0.97, noisy["normal_consistency"]
 
 
+def test_visible_fscore_drops_a_cap_no_camera_sees() -> None:
+    """NeuS closes the open underside of a GT base below the table, where no camera looks; the
+    visible F-score must drop that cap and still count a sunken top that the cameras see."""
+    o3d = pytest.importorskip("open3d")
+    pytest.importorskip("scipy")
+
+    def cylinder(bottom: float, top: float, open_bottom: bool = False):
+        m = o3d.geometry.TriangleMesh.create_cylinder(10.0, 1.0, resolution=64, split=1)
+        verts, faces = np.asarray(m.vertices).copy(), np.asarray(m.triangles)
+        low = verts[:, 2] < 0
+        verts[:, 2] = np.where(low, bottom, top)
+        return verts, faces[~low[faces].all(1)] if open_bottom else faces
+
+    frames = []
+    for k in range(8):
+        eye = np.array([80 * np.cos(k * np.pi / 4), 80 * np.sin(k * np.pi / 4), 60.0])
+        c2w = bench.look_at(eye, np.array([0, 0, 10.0]), np.array([0, 0, 1.0]))
+        frames.append(
+            {"w": 1000, "h": 1000, "fx": 800.0, "fy": 800.0, "cx": 500.0, "cy": 500.0,
+             "c2w": c2w.tolist()}
+        )  # fmt: skip
+    gt = cylinder(0, 20, open_bottom=True)
+    capped = bench.geometry_metrics(gt, cylinder(-1, 20), frames, n=20000)
+    sunken = bench.geometry_metrics(gt, cylinder(0, 19.5), frames, n=20000)
+    assert capped["fscore_0.25mm"] < 0.92, "the cap is off the GT, so it counts over all samples"
+    assert capped["fscore_0.25mm_visible"] > 0.99, capped["fscore_0.25mm_visible"]
+    assert sunken["fscore_0.25mm_visible"] < 0.85, sunken["fscore_0.25mm_visible"]
+
+
 def test_pose_model_holds_the_given_cameras(tmp_path: Path) -> None:
     """validate.sh --poses given trains on this model, so COLMAP must read back the same pinhole
     intrinsics and world-to-camera poses that cameras.json holds."""

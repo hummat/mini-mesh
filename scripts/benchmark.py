@@ -63,6 +63,7 @@ import numpy as np
 BLENDER_SCRIPT = Path(__file__).with_name("benchmark_blender.py")
 FSCORE_MM = (0.1, 0.25)
 NORMAL_RADIUS_MM = 0.25
+VISIBLE_TOL_MM = 0.01
 VIEW_BUDGETS = (4, 8)
 OBJAVERSE_URL = "https://huggingface.co/datasets/allenai/objaverse/resolve/main/"
 
@@ -576,14 +577,56 @@ def smooth_normals(pts: np.ndarray, normals: np.ndarray, radius: float, k: int =
     return mean / np.linalg.norm(mean, axis=1, keepdims=True)
 
 
+def visible_samples(
+    verts: np.ndarray, faces: np.ndarray, pts: np.ndarray, frames: list[dict], floor_z: float
+) -> np.ndarray:
+    """Which of PTS, samples on the mesh VERTS/FACES, some camera in FRAMES sees: inside its
+    image, with neither the mesh itself nor the table at FLOOR_Z in front of them."""
+    import open3d as o3d
+
+    scene = o3d.t.geometry.RaycastingScene()
+    scene.add_triangles(
+        o3d.core.Tensor(verts.astype(np.float32)), o3d.core.Tensor(faces.astype(np.uint32))
+    )
+    r, z = 1e6, floor_z - VISIBLE_TOL_MM
+    table = np.array([[-r, -r, z], [r, -r, z], [r, r, z], [-r, r, z]], np.float32)
+    scene.add_triangles(
+        o3d.core.Tensor(table), o3d.core.Tensor(np.array([[0, 1, 2], [0, 2, 3]], np.uint32))
+    )
+    seen = np.zeros(len(pts), bool)
+    for f in frames:
+        uv, depth = project(pts, f)
+        inside = (depth > 0) & (uv >= 0).all(1) & (uv < [f["w"], f["h"]]).all(1)
+        idx = np.flatnonzero(inside & ~seen)
+        eye = np.array(f["c2w"])[:3, 3]
+        ray = pts[idx] - eye
+        dist = np.linalg.norm(ray, axis=1)
+        rays = np.hstack([np.broadcast_to(eye, ray.shape), ray / dist[:, None]])
+        hit = scene.cast_rays(o3d.core.Tensor(rays.astype(np.float32)))["t_hit"].numpy()
+        seen[idx[hit >= dist - VISIBLE_TOL_MM]] = True
+    return seen
+
+
+def fscore(acc: np.ndarray, comp: np.ndarray, tau: float) -> float:
+    """Harmonic mean of the shares of ACC (prediction to GT) and COMP (GT to prediction) below
+    TAU."""
+    p, r = (acc < tau).mean(), (comp < tau).mean()
+    return float(2 * p * r / (p + r)) if p + r else 0.0
+
+
 def geometry_metrics(
-    gt: tuple[np.ndarray, np.ndarray], pred: tuple[np.ndarray, np.ndarray], n: int = 200_000
+    gt: tuple[np.ndarray, np.ndarray],
+    pred: tuple[np.ndarray, np.ndarray],
+    frames: list[dict] | None = None,
+    n: int = 200_000,
 ) -> dict:
     """Accuracy (prediction to GT), completeness (GT to prediction), Chamfer and F-scores, in the
     GT's units (mm), plus normal consistency: the mean |cos| between each sample's normal and that
     of the nearest sample on the other surface, both directions, with normals averaged over
     NORMAL_RADIUS_MM, and the share off by more than 30 degrees. Bumps, dents and misplaced fine
-    detail too shallow to move the F-scores still tilt the normals."""
+    detail too shallow to move the F-scores still tilt the normals. Given the training FRAMES,
+    the F-scores are repeated over the samples those cameras see on each surface (`_visible`),
+    with the table under the GT base as an occluder."""
     from scipy.spatial import cKDTree
 
     pred_pts, pred_n = sample_surface(*pred, n, seed=1)
@@ -605,8 +648,13 @@ def geometry_metrics(
         "normal_off_30deg": float((cos < np.cos(np.radians(30))).mean()),
     }
     for tau in FSCORE_MM:
-        p, r = (acc < tau).mean(), (comp < tau).mean()
-        out[f"fscore_{tau}mm"] = float(2 * p * r / (p + r)) if p + r else 0.0
+        out[f"fscore_{tau}mm"] = fscore(acc, comp, tau)
+    if frames is not None:
+        floor = float(gt[0][:, 2].min())
+        pred_seen = visible_samples(*pred, pred_pts, frames, floor)
+        gt_seen = visible_samples(*gt, gt_pts, frames, floor)
+        for tau in FSCORE_MM:
+            out[f"fscore_{tau}mm_visible"] = fscore(acc[pred_seen], comp[gt_seen], tau)
     return out
 
 
@@ -673,7 +721,8 @@ def score(args: argparse.Namespace) -> None:
     }
     metrics["method"].setdefault("name", args.mesh.parent.name)
     if gt is not None:
-        metrics["geometry"] = geometry_metrics(gt, (apply(to_ref, pred[0]), pred[1]))
+        train = [f for f in scene["frames"] if f["name"] not in scene["heldout"]]
+        metrics["geometry"] = geometry_metrics(gt, (apply(to_ref, pred[0]), pred[1]), train)
     held = [f for f in scene["frames"] if f["name"] in scene["heldout"]]
     render(args.mesh, held, out / "renders", matrix=to_ref)
     lpips = LearnedPerceptualImagePatchSimilarity(net_type="alex", normalize=True)
@@ -706,6 +755,7 @@ def report(paths: list[Path]) -> str:
         "SSIM",
         "LPIPS",
         *(f"F@{t}" for t in FSCORE_MM),
+        *(f"F@{t} vis" for t in FSCORE_MM),
         "NC",
         "N>30°",
         "CD mm",
@@ -730,6 +780,7 @@ def report(paths: list[Path]) -> str:
             fmt(img["ssim"], ".3f"),
             fmt(img.get("lpips"), ".3f"),
             *(fmt(geo.get(f"fscore_{t}mm"), ".3f") for t in FSCORE_MM),
+            *(fmt(geo.get(f"fscore_{t}mm_visible"), ".3f") for t in FSCORE_MM),
             fmt(geo.get("normal_consistency"), ".3f"),
             fmt(geo.get("normal_off_30deg"), ".3f"),
             fmt(geo.get("chamfer_mm"), ".3f"),
