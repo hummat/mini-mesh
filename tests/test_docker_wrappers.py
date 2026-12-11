@@ -133,6 +133,29 @@ def test_run_wrapper_masks_host_checkout_dependency_paths(tmp_path: Path) -> Non
     assert "TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor" in docker_args
 
 
+def test_run_wrapper_forwards_hugging_face_credentials(tmp_path: Path) -> None:
+    """Gated SAM 3 weights need the host token without putting its value on the command line."""
+    repo_root = Path(__file__).resolve().parents[1]
+    input_path = tmp_path / "input.mp4"
+    input_path.write_bytes(b"")
+
+    result, docker_args, _ = _run_wrapper(
+        repo_root,
+        "run.sh",
+        [str(input_path), "--help"],
+        tmp_path,
+        env_overrides={"MINI_MESH_IMAGE": "hummat/mini-mesh:test", "HF_TOKEN": "hf_secret"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "HF_TOKEN" in docker_args
+    assert not any("hf_secret" in arg for arg in docker_args)
+    # HF_HOME inside the mounted host cache picks up the token from `hf auth login`
+    # and keeps downloaded weights across runs.
+    assert "HF_HOME=/.cache/huggingface" in docker_args
+    assert f"{Path.home()}/.cache:/.cache" in docker_args
+
+
 def test_run_wrapper_can_use_baked_image_scripts(tmp_path: Path) -> None:
     """Image app mode should not bind-mount the checkout."""
     repo_root = Path(__file__).resolve().parents[1]

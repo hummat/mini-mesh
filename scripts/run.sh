@@ -209,7 +209,8 @@ function show_help {
   echo "                       default auto: <=150 colmap exhaustive, >150 glomap exhaustive"
   echo "                                     video inputs with >500 frames use glomap sequential"
   echo "  process [...args]  Additional arguments for sdf-process-data:"
-  echo "                       --mask <str>                           Mask background: rembg, sam2, true, none (default: none)"
+  echo "                       --mask <str>                           Mask background: rembg, sam3, true, none (default: none)"
+  echo "                       --mask-prompt <str>                    Object for --mask sam3 to keep (default: figurine)"
   echo "                       --min-match-ratio <float>              Acceptable percentage of estimated camera poses"
   echo "                       --crop-factor <top bot left rgt>       Crop ratio for images"
   echo "  train [...args]    Additional arguments for train.sh:"
@@ -290,6 +291,7 @@ overwrite=false
 current_context=global
 sfm_method=""
 mask=none
+mask_prompt=""
 model=neus-facto
 name=$(basename "$input_dir")
 config=neus-facto-short
@@ -359,15 +361,24 @@ while [ $# -gt 0 ]; do
       ;;
     --mask)
       if [ "$current_context" = "process" ]; then
-        if [ "$2" = rembg ] || [ "$2" = sam2 ] || [ "$2" = true ] || [ "$2" = none ]; then
+        if [ "$2" = rembg ] || [ "$2" = sam3 ] || [ "$2" = true ] || [ "$2" = none ]; then
           mask="$2"
           shift 2
         else
-          echo "Error: Unsupported mask method '$2'. Supported: rembg, sam2, true, none"
+          echo "Error: Unsupported mask method '$2'. Supported: rembg, sam3, true, none"
           exit 1
         fi
       else
         echo "Error: --mask can only be used with the process context"
+        exit 1
+      fi
+      ;;
+    --mask-prompt)
+      if [ "$current_context" = "process" ]; then
+        mask_prompt="$2"
+        shift 2
+      else
+        echo "Error: --mask-prompt can only be used with the process context"
         exit 1
       fi
       ;;
@@ -466,6 +477,11 @@ if [ "$train_resume" = true ]; then
     echo "[ERROR]: train --resume cannot be combined with --overwrite" >&2
     exit 1
   fi
+fi
+
+if [ -n "$mask_prompt" ] && [ "$mask" != sam3 ]; then
+  echo "[ERROR]: process --mask-prompt requires --mask sam3" >&2
+  exit 1
 fi
 
 # Set up logging if --mail is specified
@@ -590,8 +606,13 @@ else
       echo "Masking images using $mask"
       if [ "$mask" = rembg ]; then
         run_cmd rembg p "$input_dir/images_orig" "$input_dir/masks"
-      elif [ "$mask" = sam2 ]; then
-        run_cmd sam2 --data "$input_dir/images_orig" --output_dir "$input_dir/masks" --model.huggingface
+      elif [ "$mask" = sam3 ]; then
+        sam3_args=()
+        if [ -n "$mask_prompt" ]; then
+          sam3_args+=(--prompt "$mask_prompt")
+        fi
+        run_cmd python "$script_dir/sam3_masks.py" "$input_dir/images_orig" "$input_dir/masks" \
+          "${sam3_args[@]}"
       elif [ "$mask" != true ]; then
         echo "[ERROR]: Unsupported mask method '$mask'"
         exit 1

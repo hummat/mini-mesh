@@ -161,6 +161,8 @@ mini_mesh_build_docker_args() {
   mini_mesh_add_port_args
   docker_args+=(
     -e HOME=/tmp
+    -e HF_HOME=/.cache/huggingface
+    -e HF_TOKEN
     -e LOGNAME=mini-mesh
     -e MINI_MESH_VENV_BIN=/opt/conda/bin
     -e MINI_MESH_LOCAL_PREFIX=/usr/local

@@ -38,7 +38,7 @@ def test_local_extra_uses_splat_stack() -> None:
     pyproject = _pyproject()
     extras = pyproject["project"]["optional-dependencies"]  # type: ignore[index]
 
-    assert extras["local"] == ["mini-mesh[core,rembg,splat,sam,vggsfm]"]  # type: ignore[index]
+    assert extras["local"] == ["mini-mesh[core,rembg,splat,sam3,vggsfm]"]  # type: ignore[index]
 
 
 def test_unit_tests_do_not_import_torch_at_module_scope() -> None:

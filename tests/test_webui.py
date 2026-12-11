@@ -270,7 +270,8 @@ class TestProcessContextValidation:
 
         valid_commands = [
             "scripts/run.sh /path/to/video.mp4 process --mask rembg",
-            "scripts/run.sh /path/to/video.mp4 process --mask sam2",
+            "scripts/run.sh /path/to/video.mp4 process --mask sam3",
+            'scripts/run.sh /path/to/video.mp4 process --mask sam3 --mask-prompt "coffee pot"',
             "scripts/run.sh /path/to/video.mp4 process --min-match-ratio 0.5",
             "scripts/run.sh /path/to/video.mp4 process --crop-factor 1.2",
             "scripts/run.sh /path/to/video.mp4 process --skip",
@@ -734,14 +735,28 @@ class TestRunPipelineProcessContext:
         cmd = run_pipeline(
             input_path="/path/to/video.mp4",
             process_enable=True,
-            process_mask="sam2",
+            process_mask="sam3",
             process_crop_factor=1.5,
             process_overwrite=True,
         )
         assert (
             cmd
-            == "scripts/run.sh /path/to/video.mp4 process --mask sam2 --crop-factor 1.5 --overwrite"
+            == "scripts/run.sh /path/to/video.mp4 process --mask sam3 --crop-factor 1.5 --overwrite"
         )
+
+    def test_process_mask_prompt_survives_shell_split(self):
+        """A multi-word SAM 3 prompt must reach run.sh as one argument."""
+        import shlex
+
+        from webui import run_pipeline
+
+        cmd = run_pipeline(
+            input_path="/path/to/video.mp4",
+            process_enable=True,
+            process_mask="sam3",
+            process_mask_prompt="coffee pot",
+        )
+        assert shlex.split(cmd)[-4:] == ["--mask", "sam3", "--mask-prompt", "coffee pot"]
 
 
 class TestRunPipelineTrainContext:
@@ -1217,7 +1232,8 @@ class TestIntegration:
                 "sfm_enable": True,
                 "sfm_method": "colmap",
                 "process_enable": True,
-                "process_mask": "sam2",
+                "process_mask": "sam3",
+                "process_mask_prompt": "lego set",
             },
             # All contexts
             {

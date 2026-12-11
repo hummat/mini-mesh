@@ -147,6 +147,7 @@ def test_cmd(cmd: str, run_cmd: str) -> Optional[str]:
         "--min-match-ratio",
         "--crop-factor",
         "--mask",
+        "--mask-prompt",
         "--skip",
         "--overwrite",
     ]
@@ -268,6 +269,7 @@ def build_pipeline_argv(
     # Process context
     process_enable: bool = False,
     process_mask: Optional[str] = None,
+    process_mask_prompt: Optional[str] = None,
     process_crop_factor: Optional[float] = None,
     process_min_match_ratio: Optional[float] = None,
     process_skip: bool = False,
@@ -360,7 +362,8 @@ def build_pipeline_argv(
         sfm_skip: Skip SfM processing
         sfm_overwrite: Overwrite SfM outputs
         process_enable: Enable process context
-        process_mask: Background masking method (rembg, sam2)
+        process_mask: Background masking method (rembg, sam3, true)
+        process_mask_prompt: Text prompt naming the object for sam3 masking
         process_crop_factor: Crop factor for processing
         process_min_match_ratio: Minimum match ratio
         process_skip: Skip processing
@@ -491,6 +494,8 @@ def build_pipeline_argv(
         cmd_parts.append("process")
         if process_mask:
             cmd_parts.extend(["--mask", process_mask])
+        if process_mask_prompt:
+            cmd_parts.extend(["--mask-prompt", process_mask_prompt])
         if process_crop_factor is not None:
             cmd_parts.extend(["--crop-factor", str(process_crop_factor)])
         if process_min_match_ratio is not None:
@@ -1161,9 +1166,17 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                 with gr.Accordion("3. Process", open=False):
                     process_mask = gr.Dropdown(
                         label="Background Mask",
-                        choices=["none", "rembg", "sam2"],
+                        choices=["none", "rembg", "sam3", "true"],
                         value="none",
-                        info="Background masking method",
+                        info="Background masking method (true: use existing masks/)",
+                    )
+                    process_mask_prompt = gr.Textbox(
+                        label="Mask Prompt",
+                        placeholder="figurine",
+                        info=(
+                            "Object SAM 3 keeps (sam3 only), e.g. 'coffee pot'. "
+                            "Leave empty for figurine."
+                        ),
                     )
                     process_crop_factor = gr.Textbox(
                         label="Crop Factor",
@@ -1530,6 +1543,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             sfm_skip_val,
             sfm_overwrite_val,
             process_mask_val,
+            process_mask_prompt_val,
             process_crop_factor_val,
             process_min_match_ratio_val,
             process_skip_val,
@@ -1609,9 +1623,12 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                 # File component with type="filepath" returns a filesystem path string
                 resolved_input_path = str(input_video_file_val)
 
-            # Convert "none" mask to None
+            # Convert "none" mask to None; the prompt only applies to sam3
             if process_mask_val == "none":
                 process_mask_val = None
+            mask_prompt = str(process_mask_prompt_val or "").strip()
+            use_prompt = process_mask_val == "sam3" and mask_prompt
+            process_mask_prompt_val = mask_prompt if use_prompt else None
 
             # Normalize numeric inputs: drop zero/empty to avoid overriding defaults
             video_fps_val = _norm_num(video_fps_val)
@@ -1801,6 +1818,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                 sfm_overwrite=sfm_overwrite_val,
                 process_enable=process_enable,
                 process_mask=process_mask_val,
+                process_mask_prompt=process_mask_prompt_val,
                 process_crop_factor=process_crop_factor_val if process_crop_factor_val else None,
                 process_min_match_ratio=float(process_min_match_ratio_val)
                 if process_min_match_ratio_val is not None
@@ -2010,6 +2028,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             sfm_skip,
             sfm_overwrite,
             process_mask,
+            process_mask_prompt,
             process_crop_factor,
             process_min_match_ratio,
             process_skip,

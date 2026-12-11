@@ -90,15 +90,13 @@ class TestDockerfileCudaWheels:
         splatfactow_install = dockerfile.index(
             "git+https://github.com/KevinXu02/splatfacto-w.git@${SPLATFACTOW_REF}"
         )
-        sam2_install = dockerfile.index(
-            "git+https://github.com/hummat/sam2.git@98f488a540f87260b8e51146dc3ab15694dd174c"
-        )
+        transformers_install = dockerfile.index('"transformers==5.17.0"')
 
         assert splatfactow_ref < splatfactow_install
-        assert nerfstudio_install < splatfactow_install < sam2_install
+        assert nerfstudio_install < splatfactow_install < transformers_install
         assert (
             "--no-deps -c /tmp/constraints.txt"
-            in dockerfile[splatfactow_install - 200 : sam2_install]
+            in dockerfile[splatfactow_install - 200 : transformers_install]
         )
 
     def test_constraints_generation_fails_closed(self) -> None:

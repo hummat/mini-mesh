@@ -223,7 +223,7 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     "pillow==${PILLOW_VERSION}" \
     "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@v0.9.0"
 
-# Build tools only if optional deps enabled (SAM2 JIT-compiles CUDA extension at runtime)
+# Build tools only if optional deps enabled (source installs below may compile extensions)
 ARG INSTALL_OPTIONAL_DEPS=ON
 ARG SPLATFACTOW_REF=119a3bfb3aa03669278e174ff11c4dfdcbcf97d7
 RUN if [ "$INSTALL_OPTIONAL_DEPS" = "ON" ]; then \
@@ -262,11 +262,10 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     git+https://github.com/KevinXu02/splatfacto-w.git@${SPLATFACTOW_REF}; \
     fi
 
-# sam2 for segmentation
+# transformers for SAM 3 text-prompted masking (scripts/sam3_masks.py)
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     if [ "$INSTALL_OPTIONAL_DEPS" = "ON" ]; then \
-    pip install --no-build-isolation -c /tmp/constraints.txt \
-    git+https://github.com/hummat/sam2.git@98f488a540f87260b8e51146dc3ab15694dd174c; \
+    pip install -c /tmp/constraints.txt "transformers==5.17.0"; \
     fi
 
 # hloc for hierarchical localization (advanced SfM)

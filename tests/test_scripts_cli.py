@@ -2038,6 +2038,71 @@ class TestRunScript:
         assert "[INFO]: Running train stage" in result.stdout
         assert "[INFO]: Running export stage" in result.stdout
 
+    def test_run_script_sam3_mask_passes_prompt_and_feeds_masks(self, tmp_path: Path) -> None:
+        """--mask sam3 writes masks/ from images_orig and hands masks/ to sdf-process-data."""
+        repo_root = Path(__file__).resolve().parents[1]
+        scene_dir = tmp_path / "scene"
+        images_dir = scene_dir / "images"
+        self._make_images(images_dir, 1)
+
+        log_path = tmp_path / "stub_run_sam3.log"
+        bin_dir = tmp_path / "bin"
+        self._make_pipeline_stubs(bin_dir, log_path)
+        python_args = tmp_path / "python_args.txt"
+        python_stub = bin_dir / "python"
+        python_stub.write_text(
+            f'#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" > "{python_args}"\n',
+            encoding="utf-8",
+        )
+        python_stub.chmod(0o755)
+
+        result = _run_script(
+            repo_root,
+            "scripts/run.sh",
+            [
+                str(images_dir),
+                "sfm",
+                "--skip",
+                "process",
+                "--mask",
+                "sam3",
+                "--mask-prompt",
+                "coffee pot",
+                "train",
+                "--skip",
+                "export",
+                "--skip",
+            ],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+        assert result.returncode == 0, result.stderr
+
+        assert python_args.read_text(encoding="utf-8").splitlines() == [
+            str(repo_root / "scripts" / "sam3_masks.py"),
+            str(scene_dir / "images_orig"),
+            str(scene_dir / "masks"),
+            "--prompt",
+            "coffee pot",
+        ]
+        assert f"sdf-process-data images --data {scene_dir}/masks" in log_path.read_text(
+            encoding="utf-8"
+        )
+
+    def test_run_script_rejects_mask_prompt_without_sam3(self, tmp_path: Path) -> None:
+        """A prompt has no effect on other mask methods, so run.sh refuses it."""
+        repo_root = Path(__file__).resolve().parents[1]
+        images_dir = tmp_path / "scene" / "images"
+        self._make_images(images_dir, 1)
+
+        result = _run_script(
+            repo_root,
+            "scripts/run.sh",
+            [str(images_dir), "process", "--mask", "rembg", "--mask-prompt", "figurine"],
+        )
+
+        assert result.returncode != 0
+        assert "--mask-prompt requires --mask sam3" in result.stderr
+
     def test_run_script_reports_stage_skip_reasons(self, tmp_path: Path) -> None:
         """run.sh should make stage decisions visible in stdout."""
         repo_root = Path(__file__).resolve().parents[1]

@@ -315,7 +315,7 @@ radiance field** behind the unit sphere. This is controlled by `--pipeline.model
 
 `scripts/run.sh` wires this up to masking:
 
-- when you run `process --mask rembg|sam2|true … train …`, SDF models are launched with
+- when you run `process --mask rembg|sam3|true … train …`, SDF models are launched with
   `--pipeline.model.background-model none`, because the images have been masked to foreground and a background field
   would only reintroduce background colors;  
 - without masking (`--mask none`), SDF models keep the default `background-model mlp` to avoid the SDF having to
@@ -807,6 +807,6 @@ reasonable SfM and no ground-truth masks.
 
    - For **unmasked captures** (what this workflow assumes), keep `background-model mlp` (mini-mesh default). Turning it
      off forces the SDF to model every wall as geometry.  
-   - If you generate masks via `process --mask rembg|sam2`, let `scripts/run.sh` switch SDF models to
+   - If you generate masks via `process --mask rembg|sam3`, let `scripts/run.sh` switch SDF models to
      `background-model none` for you; in that regime, focus on `bias`/`beta-init`/bounds again rather than trying to
      micro-tune the background.

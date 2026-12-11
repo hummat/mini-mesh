@@ -19,7 +19,7 @@ mini-mesh (scripts/*.sh, webui.py)
 ├── hummat/hloc-cli ............ CLI for HLoc deep-learning SfM
 │   └── cvg/Hierarchical-Localization  (requires manual recursive clone)
 ├── hummat/vggsfm .............. visual-geometry-grounded SfM
-├── hummat/sam2 ................ interactive segmentation for background masking
+├── transformers (SAM 3) ....... text-prompted segmentation for background masking
 ├── rembg ...................... automatic background removal
 ├── nvdiffrast ................. NVIDIA differentiable rasterizer (GPU texture baking)
 └── ffmpeg ..................... video frame extraction
@@ -72,20 +72,6 @@ expects the plugin's Phototourism/Nerf-W dataparser and dataset layout. The
 supported path is `splatfacto-w-light`, which uses Nerfstudio data and the
 local exporter in `scripts/export_splatfactow.py`.
 
-### hummat/sam2
-
-| | |
-|---|---|
-| **Upstream** | [facebookresearch/sam2](https://github.com/facebookresearch/sam2) |
-| **Fork** | [hummat/sam2](https://github.com/hummat/sam2) `@98f488a` |
-| **Role** | Interactive segmentation for background masking (`--mask sam2`) |
-| **Divergence** | 19 commits, 10 files changed |
-
-Key fork changes:
-- **Added full CLI** (`sam2/cli.py`, ~614 lines) — upstream has no CLI
-- Supports multiple points, bounding boxes, and interactive mask prediction
-- Relaxed torch/torchvision version constraints
-
 ### hummat/vggsfm
 
 | | |
@@ -113,6 +99,25 @@ Key fork changes:
 
 Provides an `hloc` CLI command for running SuperGlue/SuperPoint-based feature
 extraction and matching through a COLMAP-like SfM pipeline.
+
+## Python Packages
+
+### transformers (SAM 3)
+
+| | |
+|---|---|
+| **Package** | [transformers](https://github.com/huggingface/transformers) `==5.17.0` |
+| **Model** | [`facebook/sam3`](https://huggingface.co/facebook/sam3) (gated, Meta SAM License) |
+| **Role** | Text-prompted background masking (`--mask sam3`, `scripts/sam3_masks.py`) |
+
+5.17.0 is the newest release whose requirements the Docker base image already
+meets: 5.18 raises the huggingface-hub floor to 1.31 (the image ships 1.16) and
+5.20 requires torch 2.6 (the image ships 2.5.1). `facebook/sam3.1` ships only a
+native checkpoint, so `Sam3VideoModel.from_pretrained` cannot load it.
+
+The weights are gated. `docker/run.sh` and `docker/start.sh` forward `HF_TOKEN`
+and set `HF_HOME` inside the mounted host `~/.cache`, so a host `hf auth login`
+works in the container too.
 
 ## C/C++ Dependencies (built from source)
 

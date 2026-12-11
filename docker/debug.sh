@@ -333,9 +333,8 @@ if [ "$INSTALL_OPTIONAL_DEPS" = "ON" ]; then
   run_step 8b1 "pip install splatfacto-w" pip install --no-cache-dir --no-build-isolation --no-deps \
     "git+https://github.com/KevinXu02/splatfacto-w.git@${SPLATFACTOW_REF}"
 
-  echo "=== Step 8c: sam2 ==="
-  run_step 8c "pip install sam2" pip install --no-cache-dir --no-build-isolation \
-    git+https://github.com/hummat/sam2.git@98f488a540f87260b8e51146dc3ab15694dd174c
+  echo "=== Step 8c: transformers (SAM 3) ==="
+  run_step 8c "pip install transformers" pip install --no-cache-dir "transformers==5.17.0"
 
   echo "=== Step 8d: hloc (requires local clone with --recursive for submodules) ==="
   rm -rf Hierarchical-Localization

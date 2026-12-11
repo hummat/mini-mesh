@@ -54,7 +54,7 @@ repository wrapper. Add `--help` for options.
 | Image | Size | Use when |
 |-------|------|----------|
 | `hummat/mini-mesh:latest` | ~11.6GB | Default — includes all features |
-| `hummat/mini-mesh:slim` | ~9GB | Limited VRAM or disk space (no rembg, nerfstudio, sam2, hloc, vggsfm) |
+| `hummat/mini-mesh:slim` | ~9GB | Limited VRAM or disk space (no rembg, nerfstudio, SAM 3, hloc, vggsfm) |
 
 The full image prebuilds CUDA wheels for `nvdiffrast` and `gsplat`, so texture baking and
 nerfstudio Gaussian splatting methods do not compile CUDA extensions at runtime.
@@ -125,7 +125,7 @@ Manual setup requires:
 <summary><strong>Optional dependencies</strong></summary>
 
 `make build` installs the local optional stack used by Web UI `local` mode:
-nerfstudio, Splatfacto-W, rembg, SAM2, VGGSfM, HLoc, tiny-cuda-nn,
+nerfstudio, Splatfacto-W, rembg, SAM 3 (via transformers), VGGSfM, HLoc, tiny-cuda-nn,
 nvdiffrast, and gsplat.
 The CUDA extension sources are pinned to the same refs as the Docker image.
 
@@ -139,7 +139,7 @@ uv pip install git+https://github.com/KevinXu02/splatfacto-w.git@119a3bfb3aa0366
 
 # Background masking
 uv pip install "rembg[gpu,cli]==2.0.69"
-uv pip install git+https://github.com/hummat/sam2.git@98f488a540f87260b8e51146dc3ab15694dd174c
+uv pip install "transformers==5.17.0"  # SAM 3 (--mask sam3)
 
 # Advanced SfM (HLoc) - requires manual clone
 git clone --recursive https://github.com/cvg/Hierarchical-Localization.git
@@ -360,9 +360,17 @@ second: the compressed formats quantize what they are given, so a Gaussian remov
 <details markdown="1">
 <summary><strong>Process options</strong></summary>
 
-- `--mask <method>` — Background masking: `rembg`, `sam2`, `true`, `none`
+- `--mask <method>` — Background masking: `rembg`, `sam3`, `true` (use existing `masks/`), `none`
+- `--mask-prompt <text>` — Object `--mask sam3` keeps (default: `figurine`). Name the object you
+  captured, e.g. `"coffee pot"` or `"lego set"`. SAM 3 finds every instance of the prompt and
+  tracks it through the frames; if no frame gets a mask, try another prompt.
 - `--min-match-ratio <float>` — Fail if fewer than this fraction of images get poses (default: 0.5)
 - `--crop-factor <top bot left right>` — Crop images before processing
+
+`--mask sam3` uses the [`facebook/sam3`](https://huggingface.co/facebook/sam3) weights, which are
+gated: accept the license on the model page, then run `hf auth login` or export `HF_TOKEN`.
+`docker/run.sh` forwards `HF_TOKEN` and keeps the Hugging Face cache (including a stored login)
+in the host's `~/.cache/huggingface`.
 
 </details>
 
@@ -485,7 +493,7 @@ libraries where upstream is stale or we need faster iteration.
 |-----------|----------|------|------|
 | **SDFStudio** | [autonomousvision/sdfstudio](https://github.com/autonomousvision/sdfstudio) | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) | NeuS/VolSDF surface reconstruction, mesh extraction, texture baking. Fork modernizes PyTorch, adds RTX 40XX support and PBR export fixes. |
 | **nerfstudio** | [nerfstudio-project/nerfstudio](https://github.com/nerfstudio-project/nerfstudio) | [hummat/nerfstudio](https://github.com/hummat/nerfstudio) | NeRF and Gaussian splatting training + export. Fork fixes deprecated PyTorch imports. |
-| **SAM 2** | [facebookresearch/sam2](https://github.com/facebookresearch/sam2) | [hummat/sam2](https://github.com/hummat/sam2) | Interactive segmentation for background masking. Fork adds a full CLI (upstream has none). |
+| **SAM 3** | [facebookresearch/sam3](https://github.com/facebookresearch/sam3) | — | Text-prompted segmentation for background masking (`--mask sam3`), run through Hugging Face transformers. The `facebook/sam3` weights are gated under Meta's SAM License. |
 | **VGGSfM** | [facebookresearch/vggsfm](https://github.com/facebookresearch/vggsfm) | [hummat/vggsfm](https://github.com/hummat/vggsfm) | Deep-learning SfM. Fork makes it pip-installable and fixes CUDA compatibility. |
 | **HLoc CLI** | — | [hummat/hloc-cli](https://github.com/hummat/hloc-cli) | CLI wrapper for [Hierarchical-Localization](https://github.com/cvg/Hierarchical-Localization) deep-learning SfM. |
 | **COLMAP** | [colmap/colmap](https://github.com/colmap/colmap) | — | Classical SfM (feature extraction, matching, mapping) |

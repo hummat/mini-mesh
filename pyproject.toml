@@ -60,10 +60,9 @@ splat = [
     "mini-mesh[nerf]",
     "splatfacto-w @ git+https://github.com/KevinXu02/splatfacto-w.git@119a3bfb3aa03669278e174ff11c4dfdcbcf97d7",
 ]
-# SAM2 segmentation
-sam = [
-    "sam2 @ git+https://github.com/hummat/sam2.git@98f488a540f87260b8e51146dc3ab15694dd174c",
-]
+# SAM 3 text-prompted masking (scripts/sam3_masks.py). 5.17 is the newest release that
+# installs on the Docker base image's torch 2.5 and huggingface-hub 1.16 unchanged.
+sam3 = ["transformers==5.17.0"]
 # VGGSfM for visual-geometry-grounded SfM
 vggsfm = [
     "vggsfm @ git+https://github.com/hummat/vggsfm.git@d597df629a312a662544006ac3bdbc2782b82834",
@@ -74,7 +73,7 @@ vggsfm = [
 #   pip install git+https://github.com/hummat/hloc-cli.git@1b714e1183bbc3cb6f4031ddedcc4bd5190ece29
 # All optional deps for local install (excludes hloc; CUDA extensions are built by scripts/build.sh)
 local = [
-    "mini-mesh[core,rembg,splat,sam,vggsfm]",
+    "mini-mesh[core,rembg,splat,sam3,vggsfm]",
 ]
 
 [project.urls]

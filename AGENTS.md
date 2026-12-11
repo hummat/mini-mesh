@@ -30,6 +30,7 @@ Pipeline orchestrated by Bash scripts (`scripts/`). Configuration in `config/*.s
 - `webui.py` — Gradio UI wrapping run.sh
 - `docker/run.sh` — Docker wrapper for run.sh
 - `scripts/clean_splat.py` — post-export splat filter (opacity, size, anisotropy, outliers)
+- `scripts/sam3_masks.py` — SAM 3 text-prompted background masks (`process --mask sam3`)
 
 Key flows:
 - `video` → extract frames (ffmpeg)

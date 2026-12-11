@@ -36,6 +36,7 @@ The Docker image runs with:
 ### Environment Variables
 
 - `WANDB_API_KEY`: If using Weights & Biases logging, this is forwarded into containers. Keep your API key secure.
+- `HF_TOKEN`: Forwarded into containers so `--mask sam3` can download the gated SAM 3 weights. The containers also mount the host's `~/.cache`, which holds a token stored by `hf auth login`.
 
 ### External Dependencies
 
