@@ -285,7 +285,7 @@ Full `splatfacto-w` is intentionally not exposed: it expects the plugin's
 Phototourism/Nerf-W dataparser and dataset layout, not mini-mesh's processed
 `transforms.json` data.
 
-**Config suffixes:** `-test` (3K iters), `-min` (7K), `-short` (10-30K), (none) (100K), `-long` (200K+)
+**Config suffixes:** `-test` (3K iters), `-min` (3K for NeRF and splat models, 10K for SDF models), `-short` (10-30K), (none) (100K), `-long` (200K+)
 
 **Capacity:** `-small`, (none), `-large` — e.g. `neus-facto-small-short`
 
