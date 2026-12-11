@@ -1707,7 +1707,7 @@ requires-dist = [
     { name = "pybind11", marker = "extra == 'core'", specifier = ">=2.6" },
     { name = "rembg", extras = ["gpu", "cli"], marker = "extra == 'rembg'", specifier = "==2.0.69" },
     { name = "scikit-build-core", marker = "extra == 'core'", specifier = ">=0.11" },
-    { name = "sdfstudio", extras = ["cuda", "export"], marker = "extra == 'core'", git = "https://github.com/hummat/sdfstudio.git?rev=v0.9.0" },
+    { name = "sdfstudio", extras = ["cuda", "export"], marker = "extra == 'core'", git = "https://github.com/hummat/sdfstudio.git?rev=v0.10.0" },
     { name = "splatfacto-w", marker = "extra == 'splat'", git = "https://github.com/KevinXu02/splatfacto-w.git?rev=119a3bfb3aa03669278e174ff11c4dfdcbcf97d7" },
     { name = "transformers", marker = "extra == 'sam3'", specifier = "==5.17.0" },
     { name = "vggsfm", marker = "extra == 'vggsfm'", git = "https://github.com/hummat/vggsfm.git?rev=d597df629a312a662544006ac3bdbc2782b82834" },
@@ -3144,8 +3144,8 @@ wheels = [
 
 [[package]]
 name = "sdfstudio"
-version = "0.9.0"
-source = { git = "https://github.com/hummat/sdfstudio.git?rev=v0.9.0#c28955b52bf429a2d518f5119a81e0457c4f52c1" }
+version = "0.10.0"
+source = { git = "https://github.com/hummat/sdfstudio.git?rev=v0.10.0#4685e625f047627ea2a4df4130ddced3c3afcd9d" }
 dependencies = [
     { name = "appdirs" },
     { name = "imageio" },

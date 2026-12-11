@@ -292,7 +292,7 @@ function show_help {
   echo "                              --num-pixels-per-side <int>               Pixels per side (default: 2048)"
   echo "                              --target-num-faces <int>                  Target number of faces (default: 50000)"
   echo "                              --use-average-appearance-embedding <bool> Use average appearance embedding (default: True)"
-  echo "                              --num-directions <int>                    Viewing directions for texturing (default: 1)"
+  echo "                              --num-cameras <int>                       Training cameras averaged per texel for texturing (default: 3)"
   echo "                              --texture-method <string>                 Texturing method: legacy, cpu, gpu, open3d (default: gpu)"
   echo "                              --pad-px <int>                            Chart edge dilation pixels (default: 32)"
   echo "                              --normal-map-convention <string>          Normal map convention: opengl, directx (default: opengl)"
@@ -387,10 +387,16 @@ while [ $i -lt ${#export_args[@]} ]; do
       nerf_tsdf_args+=("${export_args[$i]}" "${export_args[$((i+1))]}" "${export_args[$((i+2))]}" "${export_args[$((i+3))]}")
       i=$((i+4))
       ;;
-    --px-per-uv-triangle|--num-pixels-per-side|--target-num-faces|--num-directions|--pad-px)
+    --px-per-uv-triangle|--num-pixels-per-side|--target-num-faces)
       require_args "${export_args[$i]}" 1 "$remaining"
       texture_mesh_args+=("${export_args[$i]}" "${export_args[$((i+1))]}")
       nerf_args+=("${export_args[$i]}" "${export_args[$((i+1))]}")
+      i=$((i+2))
+      ;;
+    # sdfstudio's texture bake only; ns-export rejects them.
+    --num-cameras|--pad-px)
+      require_args "${export_args[$i]}" 1 "$remaining"
+      texture_mesh_args+=("${export_args[$i]}" "${export_args[$((i+1))]}")
       i=$((i+2))
       ;;
     --appearance-idx|--appearance-index)

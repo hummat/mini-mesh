@@ -32,7 +32,7 @@ mini-mesh (scripts/*.sh, webui.py)
 | | |
 |---|---|
 | **Upstream** | [autonomousvision/sdfstudio](https://github.com/autonomousvision/sdfstudio) (last commit 2023, effectively abandoned) |
-| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@v0.9.0` |
+| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@v0.10.0` |
 | **Role** | NeuS/VolSDF/BakedSDF surface reconstruction, mesh extraction, texture baking |
 | **Divergence** | ~40 commits, 320 files changed |
 
@@ -42,6 +42,7 @@ Key fork changes:
 - Expects local/Docker builds to prebuild tiny-cuda-nn and nvdiffrast before install
 - Portable config paths and `--data` override for cross-environment usage
 - PBR/GLB export fixes (dielectric defaults, metallic channel)
+- Texture bake from the training cameras that face each texel (`--num-cameras`), not along the normal
 - CPU/CUDA variant selection via pip extras
 - CI, docs, and release infrastructure
 

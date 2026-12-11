@@ -466,6 +466,32 @@ class TestExportScriptNerfWorkflow:
         assert log.index("ns-export pointcloud") < log.index("ns-export poisson")
         assert "ns-export tsdf" not in log
 
+    def test_texture_bake_flags_reach_only_sdf_texturing(self, tmp_path: Path) -> None:
+        """Regression: --num-cameras and --pad-px went to ns-export too, which rejects them."""
+        repo_root = Path(__file__).resolve().parents[1]
+        log_path = tmp_path / "stub.log"
+        bin_dir = tmp_path / "bin"
+        _make_stub_binaries(bin_dir, log_path)
+        env_overrides = {
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+            "MINI_MESH_STUB_LOG": str(log_path),
+        }
+        flags = ["--num-cameras", "2", "--pad-px", "8"]
+        for model in ("nerfacto", "neus-facto"):
+            exp_path = tmp_path / "train" / "scene" / model
+            exp_path.mkdir(parents=True)
+            (exp_path / "config.yml").write_text("dummy: true\n", encoding="utf-8")
+            (exp_path / "mesh.ply").write_text("ply\n", encoding="utf-8")
+            result = _run_export_script(repo_root, exp_path, flags, env_overrides)
+            assert result.returncode == 0, result.stderr
+
+        lines = log_path.read_text(encoding="utf-8").splitlines()
+        nerf = [line for line in lines if "ns-export" in line]
+        texture = [line for line in lines if "sdf-texture-mesh" in line]
+        assert nerf and not any("--pad-px" in line or "--num-cameras" in line for line in nerf)
+        assert texture
+        assert all("--num-cameras 2" in line and "--pad-px 8" in line for line in texture)
+
     def test_nerf_export_runs_comma_separated_methods(self, tmp_path: Path) -> None:
         """A single --method value may request multiple NeRF exporters."""
         repo_root = Path(__file__).resolve().parents[1]
