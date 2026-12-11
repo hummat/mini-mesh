@@ -467,6 +467,7 @@ For advanced tuning (BRDF flags, regularizers, NeuS parameters), see **[docs/tro
 - **[Examples](docs/examples.md)** — Additional usage examples
 - **[Evaluating splat quality](docs/evaluation.md)** — Why PSNR/SSIM/LPIPS undersell splat quality differences
 - **[Benchmark](docs/benchmark.md)** — Scoring meshes against ground truth on synthetic and real miniatures
+- **[Reconstruction and generation](docs/recon_and_generation.md)** — Generative 3D models against NeuS on the benchmark, and how to combine them
 
 ## Demos
 
