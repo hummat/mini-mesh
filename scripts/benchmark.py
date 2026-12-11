@@ -33,6 +33,7 @@ A scene splits into what a method may see and what only the scorer sees:
   <scene>/reference/scene.json          tier, units, source, all cameras, held-out frame names
   <scene>/reference/heldout/<frame>.png RGBA held-out frames, alpha = object
   <scene>/reference/gt_mesh.glb|.npz    synthetic tier: ground truth in mm, z up, base on z=0
+  <scene>/reference/gt_mesh.npz         real tier with --gt-mesh: the same, registered to the SfM
   <scene>/reference/points.ply          real tier: object SfM points, used for alignment
 
 Cameras are {name, w, h, fx, fy, cx, cy, c2w}: c2w 4x4 with OpenCV axes, intrinsics in the COLMAP
@@ -65,6 +66,9 @@ FSCORE_MM = (0.1, 0.25)
 NORMAL_RADIUS_MM = 0.25
 VISIBLE_TOL_MM = 0.01
 VIEW_BUDGETS = (4, 8)
+# Held-out silhouette IoU of a registered prediction below which `score` stops: failed
+# registrations measured 0.07-0.52, the poorest correct one (ReconViaGen, 8 views) 0.65.
+MIN_ALIGNED_SILHOUETTE_IOU = 0.6
 OBJAVERSE_URL = "https://huggingface.co/datasets/allenai/objaverse/resolve/main/"
 
 
@@ -406,17 +410,33 @@ def prepare_real(args: argparse.Namespace) -> None:
         Image.fromarray(rgba[..., :3]).save(inp / "images" / f"{name}.png")
     points = np.array([p.xyz for p in rec.points3D.values()])
     points = points[object_points(points, frames, masks)]
+    scene: dict = {"tier": "real", "units": "colmap", "source": str(cap), "heldout": held}
+    if args.gt_mesh:
+        to_scene, gt, residual_mm = place_ground_truth(
+            args.gt_mesh, points, frames, masks, args.height_mm
+        )
+        np.savez(ref / "gt_mesh.npz", vertices=gt[0], faces=gt[1])
+        points = apply(to_scene, points)
+        frames = [move_camera(f, to_scene) for f in frames]
+        iou = silhouette_iou(sample_surface(*gt, 200_000)[0], frames, masks)
+        scene.update(
+            units="mm",
+            height_mm=args.height_mm,
+            gt_mesh=str(args.gt_mesh),
+            gt_residual_mm=residual_mm,
+            gt_mask_iou=iou,
+        )
+        # A low residual alone does not show success: scaled ICP can shrink a few stray SfM
+        # points onto any patch of the GT. The silhouettes test the whole registration.
+        print(
+            f"GT registered to the SfM points: median residual {residual_mm:.3f} mm, "
+            f"mean silhouette IoU with the masks {iou:.2f}"
+        )
     o3d.io.write_point_cloud(
         str(ref / "points.ply"), o3d.geometry.PointCloud(o3d.utility.Vector3dVector(points))
     )
+    scene["frames"] = frames
     train = [f for f in frames if f["name"] not in held]
-    scene = {
-        "tier": "real",
-        "units": "colmap",
-        "source": str(cap),
-        "heldout": held,
-        "frames": frames,
-    }
     write_scene(out, scene, train, points.mean(0))
 
 
@@ -440,6 +460,129 @@ def object_points(
         seen += ok
         inside[ok] += masks[f["name"]][v[ok], u[ok]]
     return (seen >= 3) & (inside >= 0.9 * seen)
+
+
+def silhouette_iou(
+    points: np.ndarray, frames: list[dict], masks: dict[str, np.ndarray], step: int = 8
+) -> float:
+    """Mean IoU over FRAMES between the silhouette of POINTS (dense surface samples) and the
+    masks, on a grid STEP pixels coarse."""
+    import cv2
+
+    ious = []
+    for f in frames:
+        m = masks[f["name"]][step // 2 :: step, step // 2 :: step]
+        uv, z = project(points, f)
+        u, v = np.floor(uv[z > 0] / step).astype(int).T
+        ok = (u >= 0) & (u < m.shape[1]) & (v >= 0) & (v < m.shape[0])
+        sil = np.zeros(m.shape, np.uint8)
+        sil[v[ok], u[ok]] = 1
+        sil = cv2.morphologyEx(sil, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)) > 0
+        ious.append((sil & m).sum() / max((sil | m).sum(), 1))
+    return float(np.mean(ious))
+
+
+def check_registration(
+    points: np.ndarray, frames: list[dict], masks: dict[str, np.ndarray]
+) -> float:
+    """Mean silhouette IoU of a registered prediction's surface samples POINTS with the held-out
+    MASKS of FRAMES. Exits below MIN_ALIGNED_SILHOUETTE_IOU: scaled ICP can lock onto a patch of a
+    prediction that carries extra geometry and still report a small residual, so only the
+    silhouettes show a failed registration (or a mesh that is mostly not the object)."""
+    iou = silhouette_iou(points, frames, masks)
+    if iou < MIN_ALIGNED_SILHOUETTE_IOU:
+        raise SystemExit(
+            f"registration failed: held-out silhouette IoU {iou:.2f} < "
+            f"{MIN_ALIGNED_SILHOUETTE_IOU}; no metrics written"
+        )
+    return iou
+
+
+def refine_by_silhouettes(
+    m: np.ndarray, points: np.ndarray, frames: list[dict], masks: dict[str, np.ndarray]
+) -> np.ndarray:
+    """The similarity M, which places surface samples POINTS among FRAMES, adjusted to maximise
+    their mean silhouette IoU with the masks: Nelder-Mead over a rotation, a translation and a log
+    scale about the placed samples' centroid, on about 40 of the frames."""
+    from scipy.optimize import minimize
+    from scipy.spatial.transform import Rotation
+
+    fit = frames[:: max(1, len(frames) // 40)]
+    placed = apply(m, points)
+    c = placed.mean(0)
+    r = np.sqrt(((placed - c) ** 2).sum(1).mean())
+
+    def delta(x: np.ndarray) -> np.ndarray:  # x: rotation vector, shift in RMS radii, log scale
+        rot = np.exp(x[6]) * Rotation.from_rotvec(x[:3]).as_matrix()
+        return similarity(1.0, rot, c + r * x[3:6] - rot @ c)
+
+    x0 = np.zeros(7)
+    res = minimize(
+        lambda x: -silhouette_iou(apply(delta(x), placed), fit, masks, step=4),
+        x0,
+        method="Nelder-Mead",
+        options={
+            "initial_simplex": np.vstack([x0, np.diag([0.03] * 3 + [0.02] * 4)]),
+            "xatol": 1e-4,
+            "fatol": 1e-5,
+            "maxfev": 600,
+        },
+    )
+    return delta(res.x) @ m
+
+
+def place_ground_truth(
+    mesh: Path,
+    points: np.ndarray,
+    frames: list[dict],
+    masks: dict[str, np.ndarray],
+    height_mm: float,
+) -> tuple[np.ndarray, tuple[np.ndarray, np.ndarray], float]:
+    """Register the ground-truth MESH to a capture's object SfM POINTS, refine the fit on the
+    frames' MASKS, and pick the scene frame of the synthetic tier: the GT axis nearest the
+    cameras' mean up becomes z, the base sits on z=0 centred on the z axis, and the height becomes
+    HEIGHT_MM. Returns the similarity from capture to scene coordinates, the GT triangles in scene
+    coordinates, and the median distance of the SfM points to the GT in mm."""
+    from scipy.spatial import cKDTree
+
+    with tempfile.TemporaryDirectory() as tmp:
+        verts, faces = load_triangles(mesh, Path(tmp))
+    gt_pts, _ = sample_surface(verts, faces, 200_000, seed=4)
+    cam_up = -np.mean([np.array(f["c2w"])[:3, 1] for f in frames], axis=0)
+    # ICP moves REF onto PRED, so the partial SfM cloud goes onto the complete GT surface. Phones
+    # orbit an object upright, so the cameras' mean up lands on one of the GT's signed axes and
+    # only the turn about it is open; unconstrained, partial coverage can fit the GT far off
+    # upright.
+    to_capture, _ = register(points, gt_pts, upright_rotations(cam_up))
+    # Noisy or unevenly spread SfM points can leave that fit degrees and percent off; the masks
+    # pin the whole outline from every side. The samples are random, so a prefix is a subsample.
+    to_capture = refine_by_silhouettes(to_capture, gt_pts[:40_000], frames, masks)
+    residual = np.median(cKDTree(apply(to_capture, gt_pts)).query(points)[0])
+    to_gt = np.linalg.inv(to_capture)
+    up = cam_up @ to_gt[:3, :3].T
+    up /= np.linalg.norm(up)
+    axis = int(np.argmax(np.abs(up)))
+    if abs(up[axis]) < math.cos(math.radians(30)):
+        raise SystemExit(f"{mesh}: no GT axis within 30 degrees of the cameras' mean up")
+    z = np.sign(up[axis]) * np.eye(3)[axis]
+    x = np.eye(3)[(axis + 1) % 3]
+    rot = np.stack([x, np.cross(z, x), z])
+    v = verts @ rot.T
+    lo, hi = v.min(0), v.max(0)
+    k = height_mm / (hi[2] - lo[2])
+    gt_to_scene = similarity(k, rot, -k * np.array([(lo + hi)[0] / 2, (lo + hi)[1] / 2, lo[2]]))
+    to_scene = gt_to_scene @ to_gt
+    scale = float(np.cbrt(np.linalg.det(to_scene[:3, :3])))
+    return to_scene, (apply(gt_to_scene, verts), faces), residual * scale
+
+
+def move_camera(frame: dict, m: np.ndarray) -> dict:
+    """FRAME with its pose moved by the similarity M; intrinsics stay."""
+    c2w = np.array(frame["c2w"])
+    moved = np.eye(4)
+    moved[:3, :3] = m[:3, :3] @ c2w[:3, :3] / np.cbrt(np.linalg.det(m[:3, :3]))
+    moved[:3, 3] = apply(m, c2w[:3, 3])
+    return {**frame, "c2w": moved.tolist()}
 
 
 # --- Alignment ------------------------------------------------------------------------------------
@@ -479,6 +622,26 @@ def candidate_rotations() -> list[np.ndarray]:
     return out
 
 
+def upright_rotations(up: np.ndarray) -> list[np.ndarray]:
+    """Rotations taking the direction UP onto one of the six signed axes, each at 12 turns of 30
+    degrees about that axis."""
+
+    def frame(z: np.ndarray) -> np.ndarray:  # right-handed, columns x, y, z
+        x = np.cross(z, [1.0, 0.0, 0.0] if abs(z[0]) < 0.9 else [0.0, 1.0, 0.0])
+        x /= np.linalg.norm(x)
+        return np.stack([x, np.cross(z, x), z], axis=1)
+
+    c = frame(up / np.linalg.norm(up))
+    out = []
+    for z in np.vstack([np.eye(3), -np.eye(3)]):
+        g = frame(z)
+        for deg in range(0, 360, 30):
+            co, si = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+            rz = np.array([[co, -si, 0], [si, co, 0], [0, 0, 1]])
+            out.append(g @ rz @ c.T)
+    return out
+
+
 def similarity(scale: float, rot: np.ndarray, trans: np.ndarray) -> np.ndarray:
     m = np.eye(4)
     m[:3, :3] = scale * rot
@@ -490,13 +653,16 @@ def apply(m: np.ndarray, pts: np.ndarray) -> np.ndarray:
     return pts @ m[:3, :3].T + m[:3, 3]
 
 
-def register(ref: np.ndarray, pred: np.ndarray) -> tuple[np.ndarray, float]:
+def register(
+    ref: np.ndarray, pred: np.ndarray, rotations: list[np.ndarray] | None = None
+) -> tuple[np.ndarray, float]:
     """Similarity transform taking PRED points onto REF points, and the median distance of REF
     points to the aligned PRED cloud in REF units.
 
     ICP moves REF onto PRED, so extra geometry in PRED (floaters, table) attracts no
     correspondences. Starts are the 72 candidate rotations about the centroids with RMS-radius
-    scale, plus the identity for methods that already output in the reference frame. Each start
+    scale, plus the identity for methods that already output in the reference frame; ROTATIONS
+    (taking REF directions to PRED ones) replaces both when the caller knows more. Each start
     gets rigid ICP at its own scale and, separately, scaled ICP; the best five get scaled ICP at
     tighter distances. Scaled ICP fixes a start scale that extra geometry threw off, but at wide
     distances it can also shrink toward parts the prediction lacks (a missing polearm), which the
@@ -524,6 +690,11 @@ def register(ref: np.ndarray, pred: np.ndarray) -> tuple[np.ndarray, float]:
     crit = reg.ICPConvergenceCriteria(max_iteration=30)
 
     def score(m: np.ndarray) -> float:
+        # Scaled ICP can shrink REF onto one patch of PRED, and when PRED has much surface that
+        # REF does not cover (hidden interiors), the truncated Chamfer of that collapse beats the
+        # true pose. A REF shrunk to a quarter of its RMS-radius scale is never the answer.
+        if np.cbrt(np.linalg.det(m[:3, :3])) < 0.25 * rd / rs:
+            return math.inf
         moved = apply(m, src_pts)
         cap = 0.1 * rd
         d1 = np.minimum(dst_tree.query(moved)[0], cap).mean()
@@ -538,8 +709,9 @@ def register(ref: np.ndarray, pred: np.ndarray) -> tuple[np.ndarray, float]:
                 best = (m, s)
         return best
 
-    starts = [np.eye(4)]
-    starts += [similarity(rd / rs, r, cd - rd / rs * r @ cs) for r in candidate_rotations()]
+    starts = [np.eye(4)] if rotations is None else []
+    rots = candidate_rotations() if rotations is None else rotations
+    starts += [similarity(rd / rs, r, cd - rd / rs * r @ cs) for r in rots]
     coarse = sorted(
         (refine(m, (0.5, 0.2), est) for m in starts for est in (rigid, scaled)), key=lambda t: t[1]
     )
@@ -698,15 +870,25 @@ def score(args: argparse.Namespace) -> None:
     pred = load_triangles(args.mesh, out)
     pred_pts, _ = sample_surface(*pred, 200_000, seed=3)
     gt = None
-    if scene["tier"] == "synthetic":
+    if (ref / "gt_mesh.npz").exists():
         gt_npz = np.load(ref / "gt_mesh.npz")
         gt = (gt_npz["vertices"], gt_npz["faces"])
+    if scene["tier"] == "synthetic":
+        assert gt is not None
         ref_pts, _ = sample_surface(*gt, 200_000, seed=4)
     else:
         import open3d as o3d
 
         ref_pts = np.asarray(o3d.io.read_point_cloud(str(ref / "points.ply")).points)
     to_ref, residual = register(ref_pts, pred_pts)
+    held = [f for f in scene["frames"] if f["name"] in scene["heldout"]]
+    held_rgba = {
+        f["name"]: np.array(Image.open(ref / "heldout" / f"{f['name']}.png").convert("RGBA"))
+        for f in held
+    }
+    sil_iou = check_registration(
+        apply(to_ref, pred_pts), held, {n: a[..., 3] > 127 for n, a in held_rgba.items()}
+    )
     metrics: dict = {
         "scene": args.scene.name,
         "tier": scene["tier"],
@@ -716,6 +898,7 @@ def score(args: argparse.Namespace) -> None:
             "matrix": to_ref.tolist(),
             "scale": float(np.cbrt(np.linalg.det(to_ref[:3, :3]))),
             "median_residual": residual,
+            "silhouette_iou": sil_iou,
             "units": scene["units"],
         },
     }
@@ -723,12 +906,11 @@ def score(args: argparse.Namespace) -> None:
     if gt is not None:
         train = [f for f in scene["frames"] if f["name"] not in scene["heldout"]]
         metrics["geometry"] = geometry_metrics(gt, (apply(to_ref, pred[0]), pred[1]), train)
-    held = [f for f in scene["frames"] if f["name"] in scene["heldout"]]
     render(args.mesh, held, out / "renders", matrix=to_ref)
     lpips = LearnedPerceptualImagePatchSimilarity(net_type="alex", normalize=True)
     per_frame = {}
     for f in held:
-        g = np.array(Image.open(ref / "heldout" / f"{f['name']}.png").convert("RGBA"))
+        g = held_rgba[f["name"]]
         p = np.array(Image.open(out / "renders" / f"{f['name']}.png").convert("RGBA"))
         per_frame[f["name"]] = image_metrics(g, p, lpips)
     metrics["images"] = {
@@ -820,6 +1002,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("out", type=Path)
     p.add_argument("--max-side", type=int, default=1920)
     p.add_argument("--holdout-every", type=int, default=8)
+    p.add_argument(
+        "--gt-mesh", type=Path, help="ground-truth mesh of the object; adds geometry metrics"
+    )
+    p.add_argument("--height-mm", type=float, default=32.0, help="GT height in the scene")
     p = sub.add_parser("colmap", help="write a scene's training cameras as a COLMAP model")
     p.add_argument("scene", type=Path)
     p.add_argument("out", type=Path, help="model directory, e.g. <run>/sparse")

@@ -86,6 +86,31 @@ def test_register_keeps_pose_when_prediction_lacks_a_thin_part() -> None:
     assert err.max() < 0.5, f"a prediction already in place moved by up to {err.max():.3f} mm"
 
 
+def test_check_registration_stops_a_pose_that_misses_the_silhouettes() -> None:
+    """Regression: a mesh with extra geometry registered at 2.3 times its true scale with a small
+    residual and was scored as if aligned."""
+    cv2 = pytest.importorskip("cv2")
+    figure = _figure(40000, seed=1)
+    frames, masks = [], {}
+    for k in range(6):
+        eye = np.array([80 * np.cos(k), 80 * np.sin(k), 30.0])
+        c2w = bench.look_at(eye, np.array([0, 0, 13.0]), np.array([0, 0, 1.0]))
+        frame = {"name": f"{k:04d}", "w": 320, "h": 320, "fx": 400.0, "fy": 400.0, "cx": 160.0,
+                 "cy": 160.0, "c2w": c2w.tolist()}  # fmt: skip
+        u, v = np.floor(bench.project(_figure(40000, seed=0), frame)[0]).astype(int).T
+        mask = np.zeros((320, 320), np.uint8)
+        mask[v, u] = 1
+        masks[frame["name"]] = cv2.dilate(mask, np.ones((5, 5), np.uint8)) > 0
+        frames.append(frame)
+
+    iou = bench.check_registration(figure, frames, masks)
+    assert iou > 0.75, f"a correct pose matches the masks at IoU {iou:.2f} only"
+    centre = figure.mean(0)
+    too_large = bench.similarity(2.3, np.eye(3), centre - 2.3 * centre)
+    with pytest.raises(SystemExit, match="registration failed"):
+        bench.check_registration(bench.apply(too_large, figure), frames, masks)
+
+
 @pytest.mark.parametrize("offset, chamfer, f01, f025", [(0.0, 0.0, 1.0, 1.0), (0.2, 0.2, 0.0, 1.0)])
 def test_geometry_metrics_match_sphere_offset(
     offset: float, chamfer: float, f01: float, f025: float
@@ -200,7 +225,9 @@ def test_real_scene_trains_on_black_background_cutouts(tmp_path: Path) -> None:
         Image.fromarray(np.dstack([photo, alpha])).save(cap / "masks" / f"{f['name']}.png")
 
     out = tmp_path / "scene"
-    bench.prepare_real(argparse.Namespace(capture=cap, out=out, max_side=64, holdout_every=4))
+    bench.prepare_real(
+        argparse.Namespace(capture=cap, out=out, max_side=64, holdout_every=4, gt_mesh=None)
+    )
 
     cutout = np.array(Image.open(out / "input" / "masks" / "0000.png"))
     outside = cutout[..., 3] == 0

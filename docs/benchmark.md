@@ -4,8 +4,8 @@
 changes and other reconstruction methods can be compared on the same scenes (issue #5). It has two
 tiers. Synthetic scenes render textured scans of painted miniatures from known cameras, which gives
 exact geometry and appearance ground truth. Real scenes reuse our own captures with every eighth
-frame held out; they have no ground-truth geometry, so they score only how well a method predicts
-the held-out photos.
+frame held out. They score how well a method predicts the held-out photos, and its geometry too
+when the object has a ground-truth mesh.
 
 Setup: uv, and Blender 4.2 or newer on `PATH` (or in `$BLENDER`; tested with 5.3).
 `uv run scripts/benchmark.py` reads the dependencies from the script header and installs them into
@@ -35,6 +35,7 @@ A scene splits into what a method may see and what only the scorer sees:
 <scene>/reference/scene.json           tier, units, all cameras, held-out frame names
 <scene>/reference/heldout/<frame>.png  RGBA held-out frames, alpha = object
 <scene>/reference/gt_mesh.glb          synthetic: ground truth in mm, z up, base on z = 0
+<scene>/reference/gt_mesh.npz          the same as vertices and faces; real scenes with --gt-mesh
 <scene>/reference/points.ply           real: object SfM points, used for alignment
 ```
 
@@ -81,6 +82,21 @@ that fall inside the masks in at least 90% of the views that see them. The refer
 from SfM over all frames, held-out ones included; a method that uses `input/cameras.json` gets
 slightly better poses than it could have estimated from the training frames alone.
 
+With `--gt-mesh mesh.obj` the scene also gets geometry ground truth, for objects with a CAD or
+scanned model whose up direction is one of its axes. ICP registers the object SfM points to the
+mesh, starting only from orientations that turn the cameras' mean up onto a mesh axis: phones orbit
+upright, and from free starts a partly seen object can fit tilted or upside down. Scale, rotation
+and translation are then refined to maximise the mean IoU between the mesh's silhouette and the
+masks, since noisy SfM points can leave the ICP fit degrees and percent off. The scene then
+moves into the synthetic tier's frame: that mesh axis becomes z, the base sits on z = 0, and the
+object is scaled to `--height-mm` (32 by default), so the F-score thresholds keep their meaning for
+a miniature. `scene.json` records `gt_residual_mm`, the median distance of the SfM points to the
+mesh, which bounds how well any method can score, and `gt_mask_iou`, the mean IoU between the
+mesh's silhouette and the masks. The residual stays small even when registration
+fails, because scaled ICP can shrink a few stray points onto any patch of the mesh; a low IoU
+catches that, and also masks that cut out the wrong region. Masks must cover the object alone:
+rembg keeps the stand or stool an object sits on, and its SfM points then pull the registration.
+
 ## Scoring a method
 
 A method reads `input/` and writes one textured mesh (`.glb`, `.gltf`, `.obj` or `.ply` with
@@ -122,10 +138,16 @@ surface. It starts from 72 rotations and the identity, runs rigid ICP at each st
 fits the scale only at tight distances, where parts the prediction lacks find no partners to pull
 it smaller. Each step keeps the pose with the lowest symmetric truncated Chamfer distance. Because
 the scale is fitted, a method loses nothing for a global scale error. The `align res` column is
-the median distance from the reference points to the aligned prediction, in scene units; when it
-is large compared to the object, alignment failed and the row means nothing.
+the median distance from the reference points to the aligned prediction, in scene units. It can
+stay small when alignment failed, because scaled ICP can lock the reference onto one patch of a
+prediction that carries extra geometry. So `score` also projects the aligned prediction into the
+held-out frames and stops without writing metrics when its silhouettes match the masks at a mean
+IoU below 0.6 (`alignment.silhouette_iou` in `metrics.json`). Failed alignments have measured
+0.07 to 0.52, the poorest correct one 0.65, so a poor but correctly aligned reconstruction can
+still trip it.
 
-Geometry, synthetic tier only, in millimetres, from 200,000 area-weighted samples on each surface:
+Geometry, for scenes with a ground-truth mesh, in millimetres, from 200,000 area-weighted samples
+on each surface:
 accuracy is the mean distance from prediction to ground truth, completeness the reverse, Chamfer
 their mean, and F-scores combine both at 0.1 and 0.25 mm. Floaters and leftover background count
 against accuracy, and one missing thin part can dominate Chamfer, so read the F-scores first.
