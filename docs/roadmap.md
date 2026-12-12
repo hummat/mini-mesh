@@ -3,6 +3,10 @@
 Implementation roadmap for mini-mesh and its upstream forks.
 Tracked on the [project board](https://github.com/users/hummat/projects/4).
 
+The current research plan for reconstruction quality, speed and materials is the ordered list in
+[recon_and_generation.md](recon_and_generation.md#next-experiments); its material items overlap the
+PBR pipeline below.
+
 ## Dependency Graph
 
 ```
