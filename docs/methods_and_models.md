@@ -303,8 +303,9 @@ SDFStudio surface models always learn a **foreground SDF**; optionally they can 
 radiance field** behind the unit sphere. This is controlled by `--pipeline.model.background-model`:
 
 - `none` – only the SDF field is used; colors and geometry everywhere (foreground + background) must be explained by
-  the SDF. With good masks this gives clean object meshes; with cluttered, unmasked scenes it encourages large
-  background slabs in the SDF, which show up as colorful normals.
+  the SDF, and rays that miss the surface render black. With masks this is mini-mesh's choice (see below), but
+  without a mask loss a dark surface can vanish into the black background and leave holes; with cluttered, unmasked
+  scenes it encourages large background slabs in the SDF, which show up as colorful normals.
 - `mlp` – adds a small NeRF-style MLP background that is rendered behind the SDF foreground. The SDF still defines
   geometry everywhere, but the background MLP can soak up colors in empty space so the SDF is less pressured to fit
   room clutter. This is mini-mesh’s default via `config/defaults.sh` and is generally safest for **unmasked real
@@ -316,8 +317,11 @@ radiance field** behind the unit sphere. This is controlled by `--pipeline.model
 `scripts/run.sh` wires this up to masking:
 
 - when you run `process --mask rembg|sam3|true … train …`, SDF models are launched with
-  `--pipeline.model.background-model none`, because the images have been masked to foreground and a background field
-  would only reintroduce background colors;  
+  `--pipeline.model.background-model none` and `--trainer.mixed-precision False`, because the images have been masked
+  to foreground (background composited to black) and a background field would only reintroduce background colors;  
+- with masks, mini-mesh also sets `fg_mask_from_alpha` in `transforms.json`; sdfstudio fork releases that read it
+  (planned for v0.11.0) add the foreground-mask loss on the alpha channel (`--pipeline.model.fg-mask-loss-mult`,
+  default 0.01), which penalizes rendered opacity that disagrees with the mask, including transparent dark surfaces;  
 - without masking (`--mask none`), SDF models keep the default `background-model mlp` to avoid the SDF having to
   reconstruct every wall and piece of clutter as geometry.
 
@@ -729,8 +733,11 @@ reasonable SfM and no ground-truth masks.
    - Orientation loss: `--pipeline.model.orientation-loss-mult 1e-4` for wobbly or flipped normals.  
    - Distortion loss: `--pipeline.model.distortion-loss-mult 0.001–0.003` if you see double walls / smeared depth.  
    - Ref-NeRF-style flags (`use-diffuse-color`, `use-n-dot-v`, `use-reflections`) only after geometry is mostly
-     correct; they mainly help appearance and can hide geometric issues if used too early. Use `use-specular-tint`
-     only for metals / colored specular, not as a generic glossy-object setting.
+     correct, so you can tell what they change. On glossy objects they can improve geometry (chamfer 0.96 to 0.73 mm
+     on a glossy mokka pot), while the exported base-color map usually gets darker because the specular branch takes
+     the brightness (about 3x too dark on LEGO C-3PO); `specular-exclude-geo-features` limits that. Measurements are
+     in `troubleshooting.md`. Use `use-specular-tint` only for colored highlights (metals and metallic-pigment plastics
+     such as gold or pearl LEGO), not as a generic glossy-object setting.
 
 4. **When to switch methods**
 
@@ -809,4 +816,5 @@ reasonable SfM and no ground-truth masks.
      off forces the SDF to model every wall as geometry.  
    - If you generate masks via `process --mask rembg|sam3`, let `scripts/run.sh` switch SDF models to
      `background-model none` for you; in that regime, focus on `bias`/`beta-init`/bounds again rather than trying to
-     micro-tune the background.
+     micro-tune the background. Dark surfaces are the exception: they need the foreground-mask loss (section 4.2) so
+     they do not vanish into the black background.

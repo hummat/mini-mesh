@@ -32,14 +32,17 @@ DEFAULTS=(
   # --pipeline.model.sdf-field.specular-exclude-geo-features True
   # --pipeline.model.sdf-field.use-roughness-gated-specular True
   #
-  # Metals only (brass, gold, coated):
+  # Colored highlights (metals; metallic-pigment plastics such as gold or pearl LEGO).
+  # Alternative to learned-specular-scale, which the fork ignores when this is set:
   # --pipeline.model.sdf-field.use-specular-tint True
   #
   # Optional enhancements:
   # --pipeline.model.sdf-field.use-fresnel-term True
   # --pipeline.model.sdf-field.use-roughness-in-color-mlp True
-  # --pipeline.model.sdf-field.learned-specular-scale True
+  # --pipeline.model.sdf-field.learned-specular-scale True  # not with use-specular-tint
   # --pipeline.model.sdf-field.roughness-blend-space direction
+  #
+  # Not a BRDF flag: mip-NeRF 360 off-axis positional encoding for the SDF input.
   # --pipeline.model.sdf-field.off-axis True
   --pipeline.datamanager.camera-optimizer.optimizer.weight-decay 0
   --pipeline.datamanager.camera-optimizer.optimizer.lr 1e-5

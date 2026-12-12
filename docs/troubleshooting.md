@@ -88,11 +88,16 @@ For classical exhaustive COLMAP, camera optimization is usually unnecessary and 
 
 #### Reflective/glossy surfaces (view-dependent appearance)
 
-Specular highlights move with the camera and can confuse geometry learning. Enable Ref-NeRF-style BRDF flags based on material type.
+Specular highlights move with the camera and can confuse geometry learning. The Ref-NeRF-style BRDF flags give highlights their own view-dependent color path. We measured the core flags (`use-diffuse-color`, `use-reflections`, `use-n-dot-v`, `enable-pred-roughness`) on NeuS-facto against the same run without them:
+
+- Glossy mokka pot: geometry improved (chamfer 0.96 to 0.73 mm, share of normals off by more than 30° 0.32 to 0.25, F-score at 0.25 mm on the visible surface 0.52 to 0.56). The exported base color came out too dark on the glossy cream body because the specular branch took the brightness.
+- LEGO C-3PO: geometry on par (chamfer 0.22 to 0.21 mm, F-score 0.78 to 0.79), base color about 3x too dark (PSNR 17.2 to 10.0 dB). Adding `specular-exclude-geo-features` gave chamfer 0.19 mm, F-score 0.81 and PSNR 15.3 dB, still below the 17.2 dB without flags.
+
+So geometry can improve on glossy objects, while the base-color map usually gets worse; `specular-exclude-geo-features` limits that. The metal preset (`use-specular-tint`) and the full plastic preset (with `use-roughness-gated-specular`) are untested. Pick flags by material type.
 
 **When using BRDF/PBR flags**, the color MLP must learn more complex view-dependent effects. Recommended adjustments:
 
-- **Larger color MLP** — increase from default 2 to 4 layers:
+- **Larger color MLP**: `neus-facto` defaults to 2 color layers, so raise it to 4 (`neuralangelo`, `neus2` and `neus-facto-angelo` already default to 4):
   ```bash
   --pipeline.model.sdf-field.num-layers-color 4
   ```
@@ -115,7 +120,7 @@ Specular highlights move with the camera and can confuse geometry learning. Enab
 <details>
 <summary><strong>Glossy plastics (lego, toys, ceramics)</strong></summary>
 
-Dielectric materials have **white/neutral specular** highlights. Do NOT use `use-specular-tint` (that's for metals).
+Plain dielectrics have **white/neutral specular** highlights. Do NOT use `use-specular-tint` here; it is for colored highlights (next section).
 
 ```bash
 --pipeline.model.sdf-field.use-diffuse-color True
@@ -140,9 +145,9 @@ Optional enhancements:
 </details>
 
 <details>
-<summary><strong>Metals and colored specular (brass, gold, coated surfaces)</strong></summary>
+<summary><strong>Metals and colored specular (brass, gold, coated surfaces, gold or pearl LEGO)</strong></summary>
 
-Metals have **colored specular** that matches or tints the base color. Enable `use-specular-tint`:
+Metals and metallic-pigment plastics (gold or pearl LEGO, for example) have **colored specular** that matches or tints the base color. Enable `use-specular-tint`:
 
 ```bash
 --pipeline.model.sdf-field.use-diffuse-color True
@@ -159,7 +164,7 @@ Metals have **colored specular** that matches or tints the base color. Enable `u
 <details>
 <summary><strong>Very shiny/mirror-like objects</strong></summary>
 
-In addition to the above, consider:
+Start from the glossy-plastic or metal preset above and consider the options below. `learned-specular-scale` and `use-specular-tint` are alternatives: with both set, the fork ignores the learned scale, and the next fork release rejects the combination. Drop `use-specular-tint` when you add `learned-specular-scale`.
 
 ```bash
 --pipeline.model.sdf-field.learned-specular-scale True  # Per-point specular intensity
@@ -179,12 +184,12 @@ In addition to the above, consider:
 | `use-reflections` | Reflection-direction encoding | — |
 | `use-n-dot-v` | Angle of incidence input | — |
 | `use-fresnel-term` | Schlick Fresnel scalar input | — |
-| `use-specular-tint` | Colored specular (metals only) | — |
+| `use-specular-tint` | Colored specular (metals, metallic-pigment plastics) | Not with `learned-specular-scale` |
 | `enable-pred-roughness` | Predict roughness [0,1] | Reflection blend needs `use-reflections`; map export needs `use-diffuse-color` |
 | `use-roughness-in-color-mlp` | Feed roughness to color MLP | `enable-pred-roughness` |
 | `specular-exclude-geo-features` | Purely view-dependent specular | `use-diffuse-color` |
 | `use-roughness-gated-specular` | Gate specular by (1-roughness) | `enable-pred-roughness` + `use-diffuse-color` |
-| `learned-specular-scale` | Per-point specular intensity | `use-diffuse-color` |
+| `learned-specular-scale` | Per-point specular intensity | `use-diffuse-color`; not with `use-specular-tint` |
 | `roughness-blend-space` | "encoding" (default) or "direction" | `enable-pred-roughness` + `use-reflections` |
 
 #### Practical ablation order
@@ -193,10 +198,10 @@ In addition to the above, consider:
 2. Add `use-reflections` for glossy scenes
 3. Add `enable-pred-roughness` for roughness variation
 4. For plastic: add `specular-exclude-geo-features` + `use-roughness-gated-specular`
-5. For metals: add `use-specular-tint` instead
-6. Optional: `use-fresnel-term`, `learned-specular-scale`
+5. For metals and metallic-pigment plastics: add `use-specular-tint` instead
+6. Optional: `use-fresnel-term`, `learned-specular-scale` (without `use-specular-tint`)
 
-Check that geometry does not regress at each step.
+Check geometry and the exported base color at each step; a flag can improve one and darken the other.
 
 #### Transparency
 
@@ -301,10 +306,12 @@ For `-facto` methods, extremely wide near/far bounds make training unstable.
 |-------------------------------------|-------------|
 | `mlp` (default) | Simple MLP background. Robust for unmasked captures but reconstructs room clutter. |
 | `grid` | Hash-grid nerfacto-style background (heavier, more expressive) |
-| `none` | No background field. Ideal with good masks; without masks, SDF reconstructs background as geometry. |
+| `none` | No background field; rays that miss the surface render black. mini-mesh uses it with masks. Without a mask loss, a dark surface can vanish into the black background; without masks, the SDF reconstructs background as geometry. |
 
 `bakedangelo*` configs are the exception: they keep `background-model grid` and wide upstream-style scene bounds as
 large-scene/heritage presets.
+
+With masks, mini-mesh also sets `fg_mask_from_alpha` in `transforms.json`. sdfstudio fork releases that read it (planned for v0.11.0) add the foreground-mask loss on the alpha channel (`--pipeline.model.fg-mask-loss-mult`, default 0.01).
 
 **NeRF/splat/ngp models**: No SDF/background split. With masks, mini-mesh uses `--pipeline.model.background-color random`.
 
@@ -324,7 +331,7 @@ viewers. Regular `splatfacto`, `splatfacto-mcmc`, and `instant-ngp` do not have 
 
 1. Fix SfM and poses (stronger `sfm` settings, then camera-optimizer in `train`)
 2. Enable robust appearance flags (`use-diffuse-color`, `use-n-dot-v`, plus `use-reflections` for glossy;
-   `use-specular-tint` only for metals)
+   `use-specular-tint` only for colored highlights: metals and metallic-pigment plastics)
 3. Use geometry priors only with the matching SDFStudio data path; mini-mesh's default processed data does not supply
    mono priors or patch-warp source pairs yet
 4. Only then consider capture changes (matte spray, textured backgrounds, polarization) or research-level models
