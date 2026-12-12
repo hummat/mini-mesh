@@ -195,3 +195,32 @@ composited on black. On real scenes the photos carry shading that an unlit rende
 texture lacks, so methods that output albedo (TRELLIS.2 and its derivatives) lose PSNR there for
 reasons unrelated to reconstruction. `metrics.json` keeps the per-frame values, so the paired
 comparisons from [evaluation.md](evaluation.md) apply.
+
+## Viewing results
+
+```bash
+uv run scripts/benchmark_viewer.py runs/*/*/score/metrics.json --scenes /data/benchmark/scenes --out viewer
+python -m http.server --bind 127.0.0.1 -d viewer
+```
+
+`benchmark_viewer.py` takes the same `metrics.json` files as `report`, plus the directory that
+holds their scenes, and writes `index.html` and `manifest.json` into `--out`. It links each run's
+mesh directory and each scene into `--out` instead of copying them, since meshes run to tens of
+MB; the server follows the links, so keep it on localhost. A real scene's ground truth exists only
+as `gt_mesh.npz`, so the script writes it to `--out/gt/` as a GLB, double-sided with flat normals
+because CAD and hand-modelled meshes often have inconsistent winding. Only `.glb` and `.gltf`
+meshes show up; the script skips runs in other formats and says so. The page loads three.js and
+three CC0 HDRIs from Poly Haven over the network.
+
+Open http://127.0.0.1:8000 and pick a scene. Each run gets a pane, next to the ground truth where
+the scene has one, named after the method's `name` and `views` in `metrics.json` (runs that share
+both get the differing part of their path appended). Every mesh sits where the alignment of
+`score` put it, and all panes share one camera, so dragging in any pane orbits all of them about
+the cameras' mean up, starting from the front input view. A pane lists its scores (F@0.25,
+F@0.25 vis, F@0.1 vis, Chamfer, `N>30°` as `off>30°`, IoU, PSNR and LPIPS), the texture maps in
+its file and the file size. The buttons along the top, or keys 1 to 8, switch every pane between
+the lit mesh, base colour, metalness, roughness and normal map as stored values (unlit), a grey
+clay render with and without the normal map, and the normals. Lighting is image-based only, from
+two studio HDRIs, an outdoor one or a procedural room; it can turn with the camera or stay put,
+and has a rotation and an exposure slider. `inputs` shows the four input views below the panes,
+and the checkboxes hide panes.
