@@ -34,6 +34,7 @@ A scene splits into what a method may see and what only the scorer sees:
 <scene>/input/views.json               view subsets for methods that take few images
 <scene>/reference/scene.json           tier, units, all cameras, held-out frame names
 <scene>/reference/heldout/<frame>.png  RGBA held-out frames, alpha = object
+<scene>/reference/heldout_lit/<frame>.png  lit scenes: the held-out frames as lit
 <scene>/reference/gt_mesh.glb          synthetic: ground truth in mm, z up, base on z = 0
 <scene>/reference/gt_mesh.npz          the same as vertices and faces; real scenes with --gt-mesh
 <scene>/reference/points.ply           real: object SfM points, used for alignment
@@ -68,6 +69,29 @@ Renders are unlit: each material's base colour goes straight to the image, so th
 lighting is the appearance ground truth. There is no blur, noise, or exposure change, so this tier
 measures reconstruction under ideal capture. The ground truth is the scan, holes under the base
 and smoothed detail included.
+
+### Lit scenes
+
+```bash
+uv run scripts/benchmark.py polyhaven brass_goblets jug_01 /data/benchmark --hdri small_empty_room_1
+uv run scripts/benchmark.py polyhaven brass_goblets /data/benchmark --hdri small_empty_room_1 --turntable
+```
+
+`polyhaven` downloads CC0 models from [Poly Haven](https://polyhaven.com) with 2k textures and
+renders them as `synthetic` does, 32 mm tall unless `--height-mm` says otherwise. With `--hdri`
+(an `.hdr` or `.exr` file, or the name of a Poly Haven HDRI, cached in `~/.cache/mini-mesh/hdri`)
+the training frames show the authored materials under that environment light: shading, shadows on
+the ground, interreflections, and highlights on metal and gloss. The light is scaled to a mean
+radiance of 0.5 over the sphere, which keeps the exposure comparable between HDRIs. Without
+`--turntable` the light stays put while the camera circles, as when you walk around an object on a
+table; with it, the light turns with the camera, as for an object spinning on a turntable under
+fixed lamps. Both options also work with `synthetic` and `assets`, and they add the HDRI name and
+`-turntable` to the scene name.
+
+The held-out frames stay unlit, so the image metrics still compare a method's base colour with the
+asset's, and lighting baked into a method's texture costs it PSNR. The masks are cut from the lit
+frames and carry no base colour either. `reference/heldout_lit/` holds the lit renders of the
+held-out cameras for viewing, and `scene.json` records the lighting.
 
 ### Real
 

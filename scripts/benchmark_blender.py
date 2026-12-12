@@ -8,7 +8,7 @@ Modes:
       upright asset to millimetres, base on z=0, centred in x/y
   geometry MESH OUT_NPZ
       world-space triangles of MESH as loaded here
-  render MESH CAMERAS OUT_DIR [--matrix 16 floats] [--plane] [--samples N]
+  render MESH CAMERAS OUT_DIR [--matrix 16 floats] [--plane] [--hdri HDR] [--samples N]
       Cycles device from $CYCLES_DEVICE: AUTO (default; first GPU backend with a device, else
       CPU), CPU, OPTIX, CUDA, HIP, ONEAPI or METAL
 
@@ -17,12 +17,16 @@ the same way, so a transform estimated on `geometry` output applies unchanged to
 
 CAMERAS is JSON {"frames": [{name, w, h, fx, fy, cx, cy, c2w}]}: c2w is 4x4 with OpenCV axes
 (x right, y down, z forward), intrinsics in the COLMAP pixel convention (pixel (i, j) covers
-[i, i+1) x [j, j+1)). Materials are rendered unlit: each Principled BSDF is replaced by an
-emission of its base colour, so a render shows the texture as stored.
+[i, i+1) x [j, j+1)). Without --hdri, materials are rendered unlit: each Principled BSDF is
+replaced by an emission of its base colour, so a render shows the texture as stored. With --hdri
+they keep their authored PBR under that equirectangular environment, scaled to HDRI_MEAN mean
+radiance, with shadows and interreflections; a frame's optional light_z_deg turns the light by
+that angle about z.
 """
 
 import argparse
 import json
+import math
 import os
 import sys
 from pathlib import Path
@@ -32,6 +36,7 @@ import numpy as np
 from mathutils import Matrix
 
 CV_TO_BLENDER_CAMERA = np.diag([1.0, -1.0, -1.0, 1.0])
+HDRI_MEAN = 0.5  # mean radiance over the sphere; a uniform sky of 0.5 lights white paper to 0.5
 
 
 def load(path: Path) -> list:
@@ -140,12 +145,16 @@ def emissive(meshes: list) -> None:
         nt.links.new(emit.outputs["Emission"], out.inputs["Surface"])
 
 
-def add_ground_plane() -> None:
-    """Feature-rich emissive ground at z=0 so SfM has background texture, as a table would give."""
+def add_ground_plane(lit: bool) -> None:
+    """Feature-rich ground at z=0 so SfM has background texture, as a table would give: emissive
+    unlit, diffuse when LIT so it takes the object's shadow."""
     bpy.ops.mesh.primitive_plane_add(size=4000.0, location=(0.0, 0.0, -0.05))
     plane = bpy.context.active_object
     mat = bpy.data.materials.new("benchmark_ground")
     nt = mat.node_tree
+    for node in list(nt.nodes):
+        if node.type != "OUTPUT_MATERIAL":
+            nt.nodes.remove(node)
     out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
     coord = nt.nodes.new("ShaderNodeTexCoord")
     fine = nt.nodes.new("ShaderNodeTexNoise")
@@ -153,18 +162,53 @@ def add_ground_plane() -> None:
     fine.inputs["Detail"].default_value = 15.0
     coarse = nt.nodes.new("ShaderNodeTexVoronoi")
     coarse.inputs["Scale"].default_value = 0.05
-    shaders = []
-    for tex in (fine, coarse):
-        emit = nt.nodes.new("ShaderNodeEmission")
-        emit.inputs["Strength"].default_value = 0.5
+    add = nt.nodes.new("ShaderNodeVectorMath")
+    add.operation = "ADD"
+    half = nt.nodes.new("ShaderNodeVectorMath")
+    half.operation = "SCALE"
+    half.inputs["Scale"].default_value = 0.5
+    for i, tex in enumerate((fine, coarse)):
         nt.links.new(coord.outputs["Object"], tex.inputs["Vector"])
-        nt.links.new(tex.outputs["Color"], emit.inputs["Color"])
-        shaders.append(emit.outputs["Emission"])
-    add = nt.nodes.new("ShaderNodeAddShader")
-    nt.links.new(shaders[0], add.inputs[0])
-    nt.links.new(shaders[1], add.inputs[1])
-    nt.links.new(add.outputs["Shader"], out.inputs["Surface"])
+        nt.links.new(tex.outputs["Color"], add.inputs[i])
+    nt.links.new(add.outputs["Vector"], half.inputs[0])
+    if lit:
+        shader = nt.nodes.new("ShaderNodeBsdfPrincipled")
+        shader.inputs["Roughness"].default_value = 0.9
+        nt.links.new(half.outputs["Vector"], shader.inputs["Base Color"])
+        nt.links.new(shader.outputs["BSDF"], out.inputs["Surface"])
+    else:
+        shader = nt.nodes.new("ShaderNodeEmission")
+        nt.links.new(half.outputs["Vector"], shader.inputs["Color"])
+        nt.links.new(shader.outputs["Emission"], out.inputs["Surface"])
     plane.data.materials.append(mat)
+
+
+def hdri_world(path: Path):
+    """Light the scene with the equirectangular HDRI at PATH, scaled to mean radiance HDRI_MEAN
+    over the sphere; returns the mapping node whose z rotation turns the light."""
+    world = bpy.data.worlds.new("benchmark_world")
+    bpy.context.scene.world = world
+    nt = world.node_tree
+    for node in list(nt.nodes):
+        if node.type != "OUTPUT_WORLD":
+            nt.nodes.remove(node)
+    out = next(n for n in nt.nodes if n.type == "OUTPUT_WORLD")
+    env = nt.nodes.new("ShaderNodeTexEnvironment")
+    env.image = bpy.data.images.load(str(path))
+    w, h = env.image.size
+    px = np.empty(w * h * 4, np.float32)
+    env.image.pixels.foreach_get(px)
+    lum = (px.reshape(h, w, 4)[..., :3] @ np.array([0.2126, 0.7152, 0.0722], np.float32)).mean(1)
+    cos_lat = np.cos((np.arange(h) + 0.5) / h * np.pi - np.pi / 2)  # rows weighted by solid angle
+    bg = nt.nodes.new("ShaderNodeBackground")
+    bg.inputs["Strength"].default_value = HDRI_MEAN * cos_lat.sum() / float((lum * cos_lat).sum())
+    coord = nt.nodes.new("ShaderNodeTexCoord")
+    mapping = nt.nodes.new("ShaderNodeMapping")
+    nt.links.new(coord.outputs["Generated"], mapping.inputs["Vector"])
+    nt.links.new(mapping.outputs["Vector"], env.inputs["Vector"])
+    nt.links.new(env.outputs["Color"], bg.inputs["Color"])
+    nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
+    return mapping
 
 
 def set_camera(cam, scene, frame: dict, target: np.ndarray) -> None:
@@ -212,16 +256,18 @@ def render(args: argparse.Namespace) -> None:
         transform_scene(np.array(args.matrix, dtype=np.float64).reshape(4, 4))
     verts, _ = triangles(meshes)
     target = (verts.min(0) + verts.max(0)) / 2
-    emissive(meshes)
+    light = hdri_world(args.hdri) if args.hdri else None
+    if light is None:
+        emissive(meshes)
     if args.plane:
-        add_ground_plane()
+        add_ground_plane(lit=light is not None)
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     use_device(scene, os.environ.get("CYCLES_DEVICE", "AUTO").upper())
-    scene.cycles.samples = args.samples
+    scene.cycles.samples = args.samples or (128 if light else 16)
     scene.cycles.use_adaptive_sampling = False
-    scene.cycles.use_denoising = False
-    scene.cycles.max_bounces = 0
+    scene.cycles.use_denoising = light is not None
+    scene.cycles.max_bounces = 8 if light else 0
     scene.render.film_transparent = not args.plane
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
@@ -237,6 +283,9 @@ def render(args: argparse.Namespace) -> None:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     for frame in json.loads(args.cameras.read_text())["frames"]:
         set_camera(cam, scene, frame, target)
+        if light:
+            # The mapping rotates the lookup direction, so the light turns the opposite way.
+            light.inputs["Rotation"].default_value[2] = -math.radians(frame.get("light_z_deg", 0.0))
         scene.render.filepath = str(args.out_dir / f"{frame['name']}.png")
         bpy.ops.render.render(write_still=True)
 
@@ -258,7 +307,8 @@ def main(argv: list[str]) -> None:
     p.add_argument("out_dir", type=Path)
     p.add_argument("--matrix", type=float, nargs=16)
     p.add_argument("--plane", action="store_true")
-    p.add_argument("--samples", type=int, default=16)
+    p.add_argument("--hdri", type=Path, help="light with this HDRI and keep the PBR materials")
+    p.add_argument("--samples", type=int, help="default 16 unlit, 128 (denoised) with --hdri")
     args = parser.parse_args(argv)
     if args.mode == "normalize":
         normalize(args)

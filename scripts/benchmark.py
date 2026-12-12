@@ -99,8 +99,10 @@ def render(
     out_dir: Path,
     matrix: np.ndarray | None = None,
     plane: bool = False,
+    hdri: Path | None = None,
 ) -> None:
-    """Render MESH, moved by the 4x4 MATRIX, from FRAMES into OUT_DIR/<name>.png."""
+    """Render MESH, moved by the 4x4 MATRIX, from FRAMES into OUT_DIR/<name>.png; unlit, or
+    under the environment map HDRI with the mesh's own materials."""
     out_dir.mkdir(parents=True, exist_ok=True)
     cams = out_dir / "cameras.json"
     cams.write_text(json.dumps({"frames": frames}))
@@ -109,6 +111,8 @@ def render(
         args += ["--matrix", *(repr(float(x)) for x in matrix.ravel())]
     if plane:
         args.append("--plane")
+    if hdri is not None:
+        args += ["--hdri", hdri]
     run_blender(*args)
     cams.unlink()
 
@@ -260,8 +264,18 @@ def prepare_synthetic(
     height: int = 1440,
     hfov: float = 30.0,
     holdout_every: int = 8,
+    hdri: Path | None = None,
+    turntable: bool = False,
 ) -> None:
-    """Normalize ASSET to HEIGHT_MM and render a synthetic scene into OUT."""
+    """Normalize ASSET to HEIGHT_MM and render a synthetic scene into OUT.
+
+    Unlit, the training frames show the base colour as stored. With HDRI they show the asset's
+    materials lit by it, with shadows on the ground, and TURNTABLE turns the light with the camera
+    as if the object spun under fixed lamps. Held-out frames stay unlit either way, so the image
+    metrics score base colour; the lit held-out frames go to reference/heldout_lit for viewing.
+    """
+    from PIL import Image
+
     ref, inp = out / "reference", out / "input"
     for d in (ref / "heldout", inp / "images", inp / "masks"):
         d.mkdir(parents=True, exist_ok=True)
@@ -278,19 +292,32 @@ def prepare_synthetic(
         h=height,
         hfov_deg=hfov,
     )
+    if turntable:
+        for f in frames:
+            x, y = np.asarray(f["c2w"])[:2, 3] - center[:2]
+            f["light_z_deg"] = math.degrees(math.atan2(x, -y))  # the camera's azimuth
     held = heldout_names([f["name"] for f in frames], holdout_every)
     train = [f for f in frames if f["name"] not in held]
+    if hdri is not None:
+        (ref / "heldout_lit").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         objects, scenes = Path(tmp) / "objects", Path(tmp) / "scenes"
         render(gt, frames, objects)
-        render(gt, train, scenes, plane=True)
+        render(gt, train if hdri is None else frames, scenes, plane=True, hdri=hdri)
         for f in frames:
             name = f["name"] + ".png"
             if f["name"] in held:
                 shutil.move(objects / name, ref / "heldout" / name)
-            else:
+                if hdri is not None:
+                    shutil.move(scenes / name, ref / "heldout_lit" / name)
+                continue
+            if hdri is None:
                 shutil.move(objects / name, inp / "masks" / name)
-                shutil.move(scenes / name, inp / "images" / name)
+            else:  # the cutout shows the lit colours, never the stored base colour
+                alpha = np.array(Image.open(objects / name))[..., 3:]
+                lit = np.array(Image.open(scenes / name).convert("RGB")) * (alpha > 0)
+                Image.fromarray(np.concatenate([lit, alpha], -1)).save(inp / "masks" / name)
+            shutil.move(scenes / name, inp / "images" / name)
     licence = asset.parent / "LICENSE.txt"
     if licence.exists():
         shutil.copy(licence, out / "LICENSE.txt")
@@ -302,7 +329,52 @@ def prepare_synthetic(
         "heldout": held,
         "frames": frames,
     }
+    if hdri is not None:
+        scene["lighting"] = {"hdri": hdri.name, "turntable": turntable}
     write_scene(out, scene, train, center)
+
+
+def scene_name(slug: str, hdri: Path | None, turntable: bool) -> str:
+    """SLUG, suffixed with the lighting of a lit scene."""
+    if hdri is None:
+        return slug
+    return f"{slug}-{hdri.stem.removesuffix('_2k')}" + ("-turntable" if turntable else "")
+
+
+def polyhaven(url: str) -> bytes:
+    """GET from Poly Haven, whose API asks clients to identify themselves."""
+    req = urllib.request.Request(url, headers={"User-Agent": "mini-mesh-benchmark"})
+    with urllib.request.urlopen(req) as r:
+        return r.read()
+
+
+def fetch_hdri(name: str) -> Path:
+    """NAME if it is a file, else the Poly Haven HDRI of that slug at 2k, cached."""
+    if Path(name).is_file():
+        return Path(name)
+    cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "mini-mesh" / "hdri"
+    path = cache / f"{name}_2k.hdr"
+    if not path.exists():
+        files = json.loads(polyhaven(f"https://api.polyhaven.com/files/{name}"))
+        cache.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(polyhaven(files["hdri"]["2k"]["hdr"]["url"]))
+    return path
+
+
+def fetch_polyhaven_model(slug: str, out: Path) -> Path:
+    """The Poly Haven model SLUG as glTF with 2k textures in OUT, with its licence (CC0)."""
+    gltf = json.loads(polyhaven(f"https://api.polyhaven.com/files/{slug}"))["gltf"]["2k"]["gltf"]
+    path = out / Path(gltf["url"]).name
+    if not path.exists():
+        for rel, f in gltf.get("include", {}).items():
+            (out / rel).parent.mkdir(parents=True, exist_ok=True)
+            (out / rel).write_bytes(polyhaven(f["url"]))
+        path.write_bytes(polyhaven(gltf["url"]))
+    info = json.loads(polyhaven(f"https://api.polyhaven.com/info/{slug}"))
+    (out / "LICENSE.txt").write_text(
+        f"{info['name']} by {', '.join(info['authors'])}\nCC0 1.0\nhttps://polyhaven.com/a/{slug}\n"
+    )
+    return path
 
 
 def build_assets(table: Path, root: Path, **render_opts) -> None:
@@ -327,9 +399,10 @@ def build_assets(table: Path, root: Path, **render_opts) -> None:
             licence.write_text(
                 f"{row['name']} by {row['author']}\n{row['license']}\n{row['sketchfab_url']}\n"
             )
-        scene = root / "scenes" / row["slug"]
+        lit = render_opts.get("hdri"), render_opts.get("turntable", False)
+        scene = root / "scenes" / scene_name(row["slug"], *lit)
         if not (scene / "reference" / "scene.json").exists():
-            print(f"rendering {row['slug']}")
+            print(f"rendering {scene.name}")
             prepare_synthetic(glb, scene, float(row["height_mm"]), **render_opts)
 
 
@@ -984,6 +1057,12 @@ def main(argv: list[str] | None = None) -> int:
     render_options.add_argument("--height", type=int, default=1440)
     render_options.add_argument("--hfov", type=float, default=30.0, help="horizontal FOV, degrees")
     render_options.add_argument("--holdout-every", type=int, default=8)
+    render_options.add_argument(
+        "--hdri", help="light the training frames: an .hdr/.exr file or a Poly Haven HDRI slug"
+    )
+    render_options.add_argument(
+        "--turntable", action="store_true", help="with --hdri, turn the light with the camera"
+    )
     p = sub.add_parser(
         "synthetic", parents=[render_options], help="render a scene from a textured asset"
     )
@@ -997,6 +1076,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("table", type=Path, help="e.g. scripts/benchmark-assets.tsv")
     p.add_argument("root", type=Path, help="writes <root>/assets/<slug>, <root>/scenes/<slug>")
+    p = sub.add_parser(
+        "polyhaven",
+        parents=[render_options],
+        help="fetch Poly Haven models (CC0) and render their scenes",
+    )
+    p.add_argument("slugs", nargs="+", help="model slugs, e.g. brass_goblets")
+    p.add_argument("root", type=Path, help="writes <root>/assets/<slug>, <root>/scenes/<slug>")
+    p.add_argument("--height-mm", type=float, default=32.0, help="object height")
     p = sub.add_parser("real", help="build a scene from a mini-mesh capture with masks")
     p.add_argument("capture", type=Path, help="dir with sparse/, images_orig/ or images/, masks/")
     p.add_argument("out", type=Path)
@@ -1017,18 +1104,29 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("report", help="Markdown table of metrics.json files")
     p.add_argument("metrics", type=Path, nargs="+")
     args = parser.parse_args(argv)
-    if args.cmd in {"synthetic", "assets"}:
+    if args.cmd in {"synthetic", "assets", "polyhaven"}:
+        if args.turntable and not args.hdri:
+            parser.error("--turntable needs --hdri")
         opts = dict(
             per_ring=args.per_ring,
             width=args.width,
             height=args.height,
             hfov=args.hfov,
             holdout_every=args.holdout_every,
+            hdri=fetch_hdri(args.hdri) if args.hdri else None,
+            turntable=args.turntable,
         )
         if args.cmd == "synthetic":
             prepare_synthetic(args.asset, args.out, args.height_mm, **opts)
-        else:
+        elif args.cmd == "assets":
             build_assets(args.table, args.root, **opts)
+        else:
+            for slug in args.slugs:
+                gltf = fetch_polyhaven_model(slug, args.root / "assets" / slug)
+                scene = args.root / "scenes" / scene_name(slug, opts["hdri"], args.turntable)
+                if not (scene / "reference" / "scene.json").exists():
+                    print(f"rendering {scene.name}")
+                    prepare_synthetic(gltf, scene, args.height_mm, **opts)
     elif args.cmd == "real":
         prepare_real(args)
     elif args.cmd == "colmap":
