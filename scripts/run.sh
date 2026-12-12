@@ -631,6 +631,21 @@ else
       echo "[ERROR]: transforms.json not generated"
       exit 1
     fi
+    if [ "$mask" != none ]; then
+      # Masked images carry the object in alpha; the sdfstudio fork's dataparser reads this key
+      # to load alpha as the foreground-mask label (older fork versions ignore it).
+      run_cmd python3 - "$input_dir/transforms.json" <<'EOF'
+import json
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    meta = json.load(f)
+meta["fg_mask_from_alpha"] = True
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(meta, f, indent=4)
+EOF
+    fi
   else
     output_skip "Data processing" "$input_dir/transforms.json"
   fi

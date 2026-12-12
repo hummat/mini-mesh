@@ -6,6 +6,7 @@ without requiring COLMAP, ffmpeg, nerfstudio, GPUs, etc.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -2020,6 +2021,9 @@ class TestRunScript:
         # Process stage should call sdf-process-data and create transforms.json.
         assert "sdf-process-data images" in log
         assert (scene_dir / "transforms.json").is_file()
+        # Unmasked images have no alpha label, so the fg-mask flag must stay unset.
+        transforms = json.loads((scene_dir / "transforms.json").read_text(encoding="utf-8"))
+        assert "fg_mask_from_alpha" not in transforms
 
         # Train stage should call sdf-train with the model name.
         assert "sdf-train neus-facto" in log
@@ -2087,6 +2091,8 @@ class TestRunScript:
         assert f"sdf-process-data images --data {scene_dir}/masks" in log_path.read_text(
             encoding="utf-8"
         )
+        transforms = json.loads((scene_dir / "transforms.json").read_text(encoding="utf-8"))
+        assert transforms["fg_mask_from_alpha"] is True
 
     def test_run_script_rejects_mask_prompt_without_sam3(self, tmp_path: Path) -> None:
         """A prompt has no effect on other mask methods, so run.sh refuses it."""
