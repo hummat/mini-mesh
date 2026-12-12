@@ -179,3 +179,8 @@ The runtime image also contains a baked copy of `scripts/` and `config/` under
 `/opt/mini-mesh`. Set `MINI_MESH_DOCKER_APP=image` to test those baked scripts
 without mounting the checkout. Keep this path working when changing Docker
 runtime dependencies or wrapper behavior.
+
+To try a change to the sdfstudio fork before a release and image rebuild, set
+`MINI_MESH_SDFSTUDIO_SRC` to the fork checkout: the wrappers mount its
+`sdfstudio/` and `scripts/` read-only over the image's installed copies. This
+only works while the checkout needs no dependency the image lacks.

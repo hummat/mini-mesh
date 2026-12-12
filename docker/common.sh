@@ -147,6 +147,18 @@ mini_mesh_set_app_entrypoint() {
   esac
 }
 
+# MINI_MESH_SDFSTUDIO_SRC: an sdfstudio checkout whose `sdfstudio` and `scripts` packages replace the
+# image's installed copies (read-only), to try fork changes without rebuilding the image.
+mini_mesh_add_sdfstudio_src_args() {
+  local src="${MINI_MESH_SDFSTUDIO_SRC:-}"
+  local site=/opt/conda/lib/python3.11/site-packages
+  [[ -n "$src" ]] || return 0
+  [[ -d "$src/sdfstudio" && -d "$src/scripts" ]] ||
+    mini_mesh_die "MINI_MESH_SDFSTUDIO_SRC must be an sdfstudio checkout (no sdfstudio/ and scripts/ in $src)"
+  src="$(cd "$src" && pwd)"
+  docker_args+=(-v "$src/sdfstudio:$site/sdfstudio:ro" -v "$src/scripts:$site/scripts:ro")
+}
+
 mini_mesh_build_docker_args() {
   local default_tty="$1"
   docker_args=(run --rm)
@@ -179,4 +191,5 @@ mini_mesh_build_docker_args() {
     -v "$HOME/.config:/.config"
     -v "$mini_mesh_input_mount:/data"
   )
+  mini_mesh_add_sdfstudio_src_args
 }

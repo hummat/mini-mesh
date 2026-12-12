@@ -263,6 +263,7 @@ Environment variables:
 | `MINI_MESH_DOCKER_TTY` | `auto` for `run.sh`; `on` for `start.sh` without a command; otherwise `auto` | `auto`, `on`, or `off` |
 | `MINI_MESH_DOCKER_X11` | `auto` | `auto`, `on`, or `off` for COLMAP GUI/X11 forwarding |
 | `MINI_MESH_DOCKER_PORT` | `7007` | Host port mapped to container port `7007`; use `none` to disable |
+| `MINI_MESH_SDFSTUDIO_SRC` | unset | An sdfstudio checkout whose `sdfstudio/` and `scripts/` replace the image's installed copies (read-only), to try fork changes without rebuilding the image |
 
 Use the baked scripts in the image for release smoke tests:
 

@@ -15,6 +15,7 @@ Environment:
   MINI_MESH_DOCKER_TTY  auto, on, or off (default: auto)
   MINI_MESH_DOCKER_X11  auto, on, or off (default: auto)
   MINI_MESH_DOCKER_PORT Host port for viewer/tensorboard, or none (default: 7007)
+  MINI_MESH_SDFSTUDIO_SRC  sdfstudio checkout mounted over the image's installed copy (default: none)
 EOF
 }
 

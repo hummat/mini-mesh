@@ -178,6 +178,34 @@ def test_run_wrapper_can_use_baked_image_scripts(tmp_path: Path) -> None:
     assert "/opt/mini-mesh/scripts/run.sh" in docker_args
 
 
+def test_run_wrapper_mounts_sdfstudio_checkout_over_installed_copy(tmp_path: Path) -> None:
+    """A fork checkout must replace the packages Python imports, or runs use the image's code."""
+    repo_root = Path(__file__).resolve().parents[1]
+    input_path = tmp_path / "input.mp4"
+    input_path.write_bytes(b"")
+    checkout = tmp_path / "sdfstudio"
+    (checkout / "sdfstudio").mkdir(parents=True)
+    (checkout / "scripts").mkdir()
+    sdfstudio_mount = f"{checkout}/sdfstudio:/opt/conda/lib/python3.11/site-packages/sdfstudio:ro"
+    scripts_mount = f"{checkout}/scripts:/opt/conda/lib/python3.11/site-packages/scripts:ro"
+
+    result, docker_args, _ = _run_wrapper(
+        repo_root,
+        "run.sh",
+        [str(input_path), "--help"],
+        tmp_path,
+        env_overrides={
+            "MINI_MESH_IMAGE": "hummat/mini-mesh:test",
+            "MINI_MESH_SDFSTUDIO_SRC": str(checkout),
+        },
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert scripts_mount in docker_args
+    # docker reads options only before the image name
+    assert docker_args.index(sdfstudio_mount) < docker_args.index("hummat/mini-mesh:test")
+
+
 def test_wrapper_uses_latest_by_default_even_when_local_image_exists(tmp_path: Path) -> None:
     """A stale local image should not silently override the release image."""
     repo_root = Path(__file__).resolve().parents[1]
