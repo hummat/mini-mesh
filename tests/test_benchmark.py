@@ -70,6 +70,21 @@ def test_register_recovers_similarity_despite_extra_geometry() -> None:
     assert residual < 0.3
 
 
+def test_register_survives_a_start_with_one_correspondence() -> None:
+    """Regression: a NeuS mesh in its unit field frame touched the reference in mm at one point
+    from the identity start; scaled ICP on one correspondence returns a NaN pose, which crashed
+    scoring."""
+    pytest.importorskip("open3d")
+    pytest.importorskip("scipy")
+    ref = _figure(2000, seed=0)  # under register's sample sizes, so every point is kept
+    true = bench.similarity(0.037, _rotation(1), np.array([200.0, -1.0, 0.5]))
+    pred = bench.apply(true, _figure(8000, seed=1))
+    ref[0] = pred[0]
+    to_ref, _ = bench.register(ref, pred)
+    err = np.linalg.norm(bench.apply(to_ref @ true, ref[1:]) - ref[1:], axis=1)
+    assert err.max() < 0.5, f"recovered transform is off by up to {err.max():.3f} mm"
+
+
 def test_register_keeps_pose_when_prediction_lacks_a_thin_part() -> None:
     """Regression: a Pixal3D mesh already in the reference frame but missing the polearm came back
     24x too large, because scaled ICP at wide distances let the polearm's points shrink the fit."""

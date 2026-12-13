@@ -778,6 +778,8 @@ def register(
         best = (m, score(m))
         for frac in fractions:
             m = reg.registration_icp(src, dst, frac * rd, m, est, crit).transformation
+            if not np.isfinite(m).all():  # scaled ICP on a single correspondence: a dead start
+                break
             if (s := score(m)) < best[1]:
                 best = (m, s)
         return best
