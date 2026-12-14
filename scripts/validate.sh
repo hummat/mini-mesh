@@ -11,8 +11,8 @@ Usage: scripts/validate.sh [options] <scene_dir>... [-- pipeline args...]
 
 Copies each scene's input/ to <runs>/<name>/<scene>/, runs the pipeline there with
 'process --mask true', scores the exported mesh against the scene's reference/, and
-writes <runs>/report.md over every metrics.json under <runs>. Stages that already have
-outputs are skipped, so an interrupted run resumes.
+writes <runs>/report.md over every <name>/<scene>/score/metrics.json under <runs>. Stages
+that already have outputs are skipped, so an interrupted run resumes.
 
 Options:
   --runs <dir>      Output root (default: ./benchmark-runs)
@@ -99,6 +99,7 @@ for scene in "${scenes[@]}"; do
   bench score "$scene" "$mesh" --out "$run_dir/score" "${meta[@]}"
 done
 
-mapfile -t metrics < <(find "$runs" -name metrics.json | sort)
+# Only the scores this script writes: other tools may keep their own metrics.json in a run.
+mapfile -t metrics < <(find "$runs" -mindepth 4 -maxdepth 4 -path '*/score/metrics.json' | sort)
 bench report "${metrics[@]}" > "$runs/report.md"
 echo "Report: $runs/report.md"
