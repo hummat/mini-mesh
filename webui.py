@@ -1172,10 +1172,10 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                     )
                     process_mask_prompt = gr.Textbox(
                         label="Mask Prompt",
-                        placeholder="figurine",
+                        placeholder="figurine with base",
                         info=(
                             "Object SAM 3 keeps (sam3 only), e.g. 'coffee pot'. "
-                            "Leave empty for figurine."
+                            "Leave empty for 'figurine with base'."
                         ),
                     )
                     process_crop_factor = gr.Textbox(

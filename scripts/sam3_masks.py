@@ -36,8 +36,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("output", type=Path, help="Directory for RGBA cutouts")
     parser.add_argument(
         "--prompt",
-        default="figurine",
-        help="Text naming the object to keep (default: figurine)",
+        default="figurine with base",
+        help="Text naming the object to keep (default: 'figurine with base')",
     )
     parser.add_argument("--model", default="facebook/sam3", help="Hugging Face model id")
     parser.add_argument(
@@ -100,25 +100,38 @@ def main(argv: list[str] | None = None) -> int:
     del frames
     processor.add_text_prompt(inference_session=session, text=args.prompt)
 
-    args.output.mkdir(parents=True, exist_ok=True)
-    empty: list[str] = []
+    # Frame index -> (union mask, instance scores). A track starts only on a confident detection, so
+    # frames before the first one stay empty in the forward pass; a reverse pass from that frame
+    # tracks the object back to them.
+    found: dict[int, tuple[np.ndarray, list[float]]] = {}
+
+    def collect(output) -> None:
+        result = processor.postprocess_outputs(session, output)
+        masks = result["masks"]
+        mask = masks.any(0).cpu().numpy() if len(masks) else np.zeros((height, width), dtype=bool)
+        found[output.frame_idx] = (mask, [float(score) for score in result["scores"]])
+
     with torch.inference_mode():
         for output in model.propagate_in_video_iterator(inference_session=session):
-            result = processor.postprocess_outputs(session, output)
-            masks = result["masks"]
-            if len(masks):
-                mask = masks.any(0).cpu().numpy()
-            else:
-                mask = np.zeros((height, width), dtype=bool)
-            path = paths[output.frame_idx]
-            coverage = write_cutout(path, mask, args.output / f"{path.stem}.png")
-            if coverage == 0:
-                empty.append(path.name)
-            scores = ", ".join(f"{float(score):.2f}" for score in result["scores"])
-            print(
-                f"{path.name}: {len(masks)} instance(s) [{scores}], {coverage:.1%} masked",
-                flush=True,
-            )
+            collect(output)
+        first = next((i for i in sorted(found) if found[i][0].any()), 0)
+        if first > 0:
+            print(f"tracking back from {paths[first].name} to the frames before it", flush=True)
+            for output in model.propagate_in_video_iterator(
+                inference_session=session, start_frame_idx=first, reverse=True
+            ):
+                if output.frame_idx < first:
+                    collect(output)
+
+    args.output.mkdir(parents=True, exist_ok=True)
+    empty: list[str] = []
+    for index, path in enumerate(paths):
+        mask, scores = found[index]
+        coverage = write_cutout(path, mask, args.output / f"{path.stem}.png")
+        if coverage == 0:
+            empty.append(path.name)
+        listed = ", ".join(f"{score:.2f}" for score in scores)
+        print(f"{path.name}: {len(scores)} instance(s) [{listed}], {coverage:.1%} masked")
 
     if len(empty) == len(paths):
         print(

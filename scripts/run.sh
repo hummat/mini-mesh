@@ -210,7 +210,7 @@ function show_help {
   echo "                                     video inputs with >500 frames use glomap sequential"
   echo "  process [...args]  Additional arguments for sdf-process-data:"
   echo "                       --mask <str>                           Mask background: rembg, sam3, true, none (default: none)"
-  echo "                       --mask-prompt <str>                    Object for --mask sam3 to keep (default: figurine)"
+  echo "                       --mask-prompt <str>                    Object for --mask sam3 to keep (default: 'figurine with base')"
   echo "                       --min-match-ratio <float>              Acceptable percentage of estimated camera poses"
   echo "                       --crop-factor <top bot left rgt>       Crop ratio for images"
   echo "  train [...args]    Additional arguments for train.sh:"
