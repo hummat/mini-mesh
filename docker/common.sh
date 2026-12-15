@@ -178,6 +178,7 @@ mini_mesh_build_docker_args() {
     -e LOGNAME=mini-mesh
     -e MINI_MESH_VENV_BIN=/opt/conda/bin
     -e MINI_MESH_LOCAL_PREFIX=/usr/local
+    -e PYTORCH_CUDA_ALLOC_CONF
     -e TORCH_HOME=/.cache/torch
     -e TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor
     -e USER=mini-mesh
