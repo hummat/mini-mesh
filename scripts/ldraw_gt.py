@@ -107,9 +107,10 @@ def ldraw_triangles(
     def lines_of(name: str) -> list[str] | None:
         if name in blocks:
             return blocks[name]
-        if name in files:
-            return files[name].read_text(encoding="utf-8-sig", errors="replace").splitlines()
-        return None
+        # BrickLink Studio writes some parts under their BrickLink id ('bl_3171.dat'); where that id
+        # is also an LDraw file, use it
+        path = files.get(name) or (files.get(name[3:]) if name.startswith("bl_") else None)
+        return path.read_text(encoding="utf-8-sig", errors="replace").splitlines() if path else None
 
     def prim(tok: list[str]) -> np.ndarray | None:
         """Triangles of a type 3 or 4 line."""
