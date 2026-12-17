@@ -285,7 +285,7 @@ install_python_deps() {
     .
 
   uv pip install --no-build-isolation --no-deps \
-    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@v0.11.1" \
+    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@v0.11.2" \
     "nerfstudio @ git+https://github.com/hummat/nerfstudio.git@55a1f83025bb28cbf792760c9b79f9eb22c3a2e4" \
     "splatfacto-w @ git+https://github.com/KevinXu02/splatfacto-w.git@$SPLATFACTOW_REF"
 }

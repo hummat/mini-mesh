@@ -34,7 +34,7 @@ mini-mesh (scripts/*.sh, webui.py)
 | | |
 |---|---|
 | **Upstream** | [autonomousvision/sdfstudio](https://github.com/autonomousvision/sdfstudio) (last commit 2023, effectively abandoned) |
-| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@v0.11.1` |
+| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@v0.11.2` |
 | **Role** | NeuS/VolSDF/BakedSDF surface reconstruction, mesh extraction, texture baking |
 | **Divergence** | ~40 commits, 320 files changed |
 
@@ -49,6 +49,7 @@ Key fork changes:
   background model), PBR colour model with ray-traced occlusion (`train --pbr`), finite-difference normal bake
   (`--normal-fd-step`, mini-mesh default 0.004), alpha-channel masks (`fg_mask_from_alpha`), monocular normal priors
 - v0.11.1: BakedSDF and BakedAngelo apply the mask loss and the monocular priors
+- v0.11.2: trains with matplotlib 3.11, which removed `cm.get_cmap`
 - CPU/CUDA variant selection via pip extras
 - CI, docs, and release infrastructure
 

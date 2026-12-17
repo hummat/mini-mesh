@@ -221,7 +221,7 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     ninja==1.13.0 \
     "numpy<2" \
     "pillow==${PILLOW_VERSION}" \
-    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@v0.11.1"
+    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@v0.11.2"
 
 # Build tools only if optional deps enabled (source installs below may compile extensions)
 ARG INSTALL_OPTIONAL_DEPS=ON

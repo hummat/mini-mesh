@@ -302,7 +302,7 @@ if [ "${INSTALL_SDFSTUDIO}" = "ON" ]; then
   echo "=== Step 7: install sdfstudio (Dockerfile match, constraints approximated) ==="
   run_step 7 "pip install sdfstudio" pip install --no-cache-dir \
     "pillow==${PILLOW_VERSION}" \
-    git+https://github.com/hummat/sdfstudio.git@v0.11.1
+    git+https://github.com/hummat/sdfstudio.git@v0.11.2
 else
   echo "=== Step 7: SKIPPED (INSTALL_SDFSTUDIO=${INSTALL_SDFSTUDIO}) ==="
 fi
