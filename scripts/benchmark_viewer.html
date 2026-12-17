@@ -216,10 +216,20 @@ async function showAsset(name) {
       group.matrixAutoUpdate = false;
       group.matrix.set(...p.info.matrix);
       group.add(gltf.scene);
-      // glTF leaves missing normals to the client (some re-exported runs have none)
+      // A file without materials gets GLTFLoader's default, a white metal; show it as grey clay instead.
+      const noMaterial = !gltf.parser.json.materials?.length;
+      // glTF leaves missing normals to the client (some re-exported runs have none). GLTFLoader then
+      // turns on flat shading, which would ignore the computed normals.
       gltf.scene.traverse((o) => {
         if (!o.isMesh) return;
-        if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+        if (noMaterial) {
+          o.material = new THREE.MeshStandardMaterial({ color: 0xa6a6a6, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+        }
+        if (!o.geometry.attributes.normal) {
+          o.geometry.computeVertexNormals();
+          o.material.flatShading = false;
+          o.material.needsUpdate = true;
+        }
         for (const v of Object.values(o.material)) if (v?.isTexture) v.anisotropy = aniso;
       });
       p.root = group;
