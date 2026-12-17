@@ -217,13 +217,15 @@ def crop_keep(
 ) -> tuple[np.ndarray, np.ndarray, float]:
     """Keep Gaussians within a sphere around the subject.
 
-    Object-centric captures carry a shell of background and reconstruction noise that no per-Gaussian
-    statistic separates from the subject: the noise is often as opaque and as compact as the object. Cropping
-    is the only stage that removes it. Stage masks compose by AND on the unfiltered population, so the
-    later quantile stages still describe the whole capture rather than the post-crop subject.
+    Object-centric captures carry a shell of background and reconstruction noise that no
+    per-Gaussian statistic separates from the subject: the noise is often as opaque and as
+    compact as the object. Cropping is the only stage that removes it. Stage masks compose by
+    AND on the unfiltered population, so the later quantile stages still describe the whole
+    capture rather than the post-crop subject.
 
-    The centre defaults to the per-axis median of the visible Gaussians, which an off-centre shell cannot drag
-    the way a mean can. The radius defaults to a quantile of the visible population's distance from it.
+    The centre defaults to the per-axis median of the visible Gaussians, which an off-centre
+    shell cannot drag the way a mean can. The radius defaults to a quantile of the visible
+    population's distance from it.
     """
     require(names, CENTRE_FIELDS, "crop")
     points = centres(data)
@@ -285,7 +287,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--crop-quantile",
         type=float,
         default=None,
-        help="keep Gaussians within this distance quantile of the subject centre, e.g. 0.85 (default: off)",
+        help=(
+            "keep Gaussians within this distance quantile of the subject centre, e.g. 0.85 "
+            "(default: off)"
+        ),
     )
     parser.add_argument(
         "--crop-radius",
