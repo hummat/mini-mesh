@@ -3,9 +3,10 @@
 Implementation roadmap for mini-mesh and its upstream forks.
 Tracked on the [project board](https://github.com/users/hummat/projects/4).
 
-The current research plan for reconstruction quality, speed and materials is the ordered list in
-[recon_and_generation.md](recon_and_generation.md#next-experiments); its material items overlap the
-PBR pipeline below.
+The December 2026 research round on reconstruction quality, speed and materials is written up in
+[recon_and_generation.md](recon_and_generation.md#the-december-2026-experiments), with the
+material measurements in [brdf_and_shading_effects.md](brdf_and_shading_effects.md#6-pbr-mode-on-the-lit-scenes).
+What it shipped and the directions it left open are below.
 
 ## Dependency Graph
 
@@ -16,7 +17,7 @@ PBR pipeline below.
                     │  #12 focus center ─┤── quality fixes (Ph.1)  │
                     │  #13 bakedsdf priors┘                        │
                     │  #14 audit branches ──── low-effort (Ph.1)   │
-                    │  #10 BRDF/PBR ────────── needs #11 (Ph.2)    │
+                    │  #10 BRDF/PBR ────────── done (v0.11.0)      │
                     └────────────┬─────────────────────────────────┘
                                  │ enables
                     ┌────────────▼─────────────────────────────────┐
@@ -26,7 +27,7 @@ PBR pipeline below.
                     │  #10 resume training             done         │
                     │                                               │
                     │  Phase 2 ─────────────────────────────────── │
-                    │  #11 PBR textures    ← sdfstudio #10   P2    │
+                    │  #11 PBR textures    done (PBR mode)         │
                     │  #13 Gaussian surface recon ← #8       P2    │
                     │  #6  retopology                        P2    │
                     │                                               │
@@ -37,6 +38,29 @@ PBR pipeline below.
                     │  #5  E2E validation                    P3    │
                     └───────────────────────────────────────────────┘
 ```
+
+## Completed with the December 2026 research round
+
+Together with version 0.11.0 of the sdfstudio fork:
+
+| Change | Where it is measured |
+|--------|----------------------|
+| PBR mode (`--pbr`): neus-facto with a metallic-roughness colour model and occlusion on masked data, exporting base colour, ORM and normal maps | [brdf_and_shading_effects.md](brdf_and_shading_effects.md#6-pbr-mode-on-the-lit-scenes) |
+| Masked runs keep the background model and mixed precision; the foreground-mask loss counts the object's opacity alone | [recon_and_generation.md](recon_and_generation.md#speed), item 3 |
+| SDF exports drop small components the masks do not support and cut the mesh at the table plane, by default | [recon_and_generation.md](recon_and_generation.md#miniatures), item 7 |
+| SDF exports bake the normal map from finite differences, by default | same, item 7 |
+| `--delight idarb`: IDArb's per-view base colour baked onto the mesh (optional; skip it for dark or mirror-like metal) | [recon_and_generation.md](recon_and_generation.md#what-to-use-when) |
+| Benchmark: base-colour, roughness and metallic scores, a relit score, a silhouette pose check, and downloadable scenes | [benchmark.md](benchmark.md) |
+
+## Open research directions
+
+Each is described in [recon_and_generation.md](recon_and_generation.md#later).
+
+- A trained adapter (LoRA) that pins TRELLIS.2 to the reconstruction; training-free pinning hands over NeuS's errors.
+- A hole fill gated on a generator's occupancy, so that unseen hollows close only where the object is solid.
+- IDArb in Pixal3D's material stage, for a de-lit colour on the parts no camera saw.
+- Transparent captures, which TRELLIS.2's opacity channel could represent and NeuS cannot.
+- Pixal3D as a fast path for glossy, one-sided or quick captures, once its mesh registers to the SfM cameras.
 
 ## Phase 1: Foundation & Unblocking
 
@@ -79,20 +103,21 @@ Requires Phase 1 completion for key dependencies.
 
 ### PBR pipeline
 
-| Issue | Repo | Summary | Depends on |
-|-------|------|---------|------------|
-| [sdfstudio#10](https://github.com/hummat/sdfstudio/issues/10) | sdfstudio | Integrate BRDF/PBR into training pipeline | sdfstudio #11 |
-| [#11](https://github.com/hummat/mini-mesh/issues/11) | mini-mesh | **Tracking issue** — PBR texture extraction and BRDF-aware training | sdfstudio #10, #7 |
-| [#19](https://github.com/hummat/mini-mesh/issues/19) | mini-mesh | glTF/GLB exporter with PBR channels (basecolor / ORM / normal) | — |
-| [#20](https://github.com/hummat/mini-mesh/issues/20) | mini-mesh | UV-space multi-view texel observation builder | — |
-| [#23](https://github.com/hummat/mini-mesh/issues/23) | mini-mesh | Differentiable GGX dielectric BRDF + UV-space optimizer | #20 |
-| [#24](https://github.com/hummat/mini-mesh/issues/24) | mini-mesh | Per-view environment lighting estimator (SH + Spherical Gaussians) | #20 |
-| [#21](https://github.com/hummat/mini-mesh/issues/21) | mini-mesh | PBR-NeRF energy conservation + NDF-weighted specular loss | sdfstudio#10, #5 |
-| [#22](https://github.com/hummat/mini-mesh/issues/22) | mini-mesh | Evaluate TensoIR / NeILF++ as inverse-rendering backends | #5 |
+| Issue | Repo | Summary | Status |
+|-------|------|---------|--------|
+| [sdfstudio#10](https://github.com/hummat/sdfstudio/issues/10) | sdfstudio | Integrate BRDF/PBR into training pipeline | Done: PBR colour model with occlusion (fork v0.11.0) |
+| [#11](https://github.com/hummat/mini-mesh/issues/11) | mini-mesh | **Tracking issue**: PBR texture extraction and BRDF-aware training | Done as PBR mode (`--pbr`) and the `--delight idarb` bake |
+| [#19](https://github.com/hummat/mini-mesh/issues/19) | mini-mesh | glTF/GLB exporter with PBR channels (basecolor / ORM / normal) | Done: PBR mode exports all three |
+| [#20](https://github.com/hummat/mini-mesh/issues/20) | mini-mesh | UV-space multi-view texel observation builder | Prototyped; the texture-space route is closed (below) |
+| [#23](https://github.com/hummat/mini-mesh/issues/23) | mini-mesh | Differentiable GGX dielectric BRDF + UV-space optimizer | Prototyped; closed |
+| [#24](https://github.com/hummat/mini-mesh/issues/24) | mini-mesh | Per-view environment lighting estimator (SH + Spherical Gaussians) | Prototyped; closed |
+| [#21](https://github.com/hummat/mini-mesh/issues/21) | mini-mesh | PBR-NeRF energy conservation + NDF-weighted specular loss | NDF-weighted loss in the fork, untested on the lit scenes; the energy loss is zero under split-sum shading |
+| [#22](https://github.com/hummat/mini-mesh/issues/22) | mini-mesh | Evaluate TensoIR / NeILF++ as inverse-rendering backends | TensoIR evaluated and dropped; NeILF++ not run |
 
-Stage decomposition: #19 (export container) ← #23 + #24 ← #20 (observations).
-Training-time regularizers: #21 (PBR-NeRF losses) on top of sdfstudio#10.
-Alternative path: #22 (TensoIR/NeILF++) as research investigation.
+The texture-space fit (#20, #23, #24) reaches 22.7 dB base colour on the lit vase given the true mesh and light, but
+with an estimated light it ties PBR mode on the vase and loses on the brass and the steel thermos. TensoIR gives
+14.7 dB on the vase against 23.3 for the IDArb bake. Details in
+[brdf_and_shading_effects.md](brdf_and_shading_effects.md#closed-routes).
 
 ### Gaussian surface reconstruction
 
