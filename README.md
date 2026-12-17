@@ -383,9 +383,9 @@ and SfM transform in the mesh's frame. `export --no-clean` skips both cleanups.
 bakes its albedo, roughness and metallic onto the cleaned mesh as `mesh.clean.idarb.glb` (`mesh.idarb.glb` with
 `--no-clean`). It needs masked data and about 11 GB of GPU memory, and on an RTX 4070 it takes about 6 s per frame
 plus a few minutes of baking. On matte and plastic objects the base colour matches or beats the PBR alternatives we
-tried (23.3 dB on a vase, 22.7 dB on a thermos); skip it for dark metal and glossy objects such as binoculars, a
-lighter or brass, where IDArb's albedo is wrong and the plain bake looks better. The weights (`lizb6626/IDArb`) come
-from the Hugging Face hub on first use.
+tried (23.3 dB on a vase, 22.7 dB on a thermos). Skip it for dark or mirror-like metal (binoculars, a chrome lighter,
+brass), where its base colour scored below the alternatives; `train --pbr` did best on brass. The weights
+(`lizb6626/IDArb`) come from the Hugging Face hub on first use.
 
 **Shipping to the web:** the container format is a larger lever than anything in this filter. One 250k-Gaussian
 export measures 43 MB as a PLY, 4.2 MB as `.spz`, and 2.0 MB as `.sog`; running the opacity filter first takes the
@@ -504,7 +504,7 @@ For advanced tuning (BRDF flags, regularizers, NeuS parameters), see **[docs/tro
 - **[BRDF & Shading](docs/brdf_and_shading_effects.md)** — Handling reflective and glossy surfaces
 - **[Examples](docs/examples.md)** — Additional usage examples
 - **[Evaluating splat quality](docs/evaluation.md)** — Why PSNR/SSIM/LPIPS undersell splat quality differences
-- **[Benchmark](docs/benchmark.md)** — Scoring meshes against ground truth on synthetic and real miniatures
+- **[Benchmark](docs/benchmark.md)** — Scoring meshes and materials against ground truth on synthetic and real scenes; `scripts/benchmark.py fetch scripts/benchmark-scenes.tsv ROOT` downloads the scenes
 - **[Reconstruction and generation](docs/recon_and_generation.md)** — Generative 3D models against NeuS on the benchmark, and how to combine them
 
 ## Demos
