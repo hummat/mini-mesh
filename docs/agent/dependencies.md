@@ -20,6 +20,8 @@ mini-mesh (scripts/*.sh, webui.py)
 │   └── cvg/Hierarchical-Localization  (requires manual recursive clone)
 ├── hummat/vggsfm .............. visual-geometry-grounded SfM
 ├── transformers (SAM 3) ....... text-prompted segmentation for background masking
+├── Lizb6626/IDArb ............. multi-view albedo/roughness/metallic (export --delight idarb)
+│   └── own venv /opt/idarb: diffusers 0.31 + transformers 4.46 (clashes with SAM 3's 5.x)
 ├── rembg ...................... automatic background removal
 ├── nvdiffrast ................. NVIDIA differentiable rasterizer (GPU texture baking)
 └── ffmpeg ..................... video frame extraction
@@ -32,7 +34,7 @@ mini-mesh (scripts/*.sh, webui.py)
 | | |
 |---|---|
 | **Upstream** | [autonomousvision/sdfstudio](https://github.com/autonomousvision/sdfstudio) (last commit 2023, effectively abandoned) |
-| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@v0.10.0` |
+| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@v0.11.0` |
 | **Role** | NeuS/VolSDF/BakedSDF surface reconstruction, mesh extraction, texture baking |
 | **Divergence** | ~40 commits, 320 files changed |
 
@@ -43,6 +45,9 @@ Key fork changes:
 - Portable config paths and `--data` override for cross-environment usage
 - PBR/GLB export fixes (dielectric defaults, metallic channel)
 - Texture bake from the training cameras that face each texel (`--num-cameras`), not along the normal
+- v0.11.0: mask loss on the object's opacity only, bf16 NeRF background (mixed precision with or without a
+  background model), PBR colour model with ray-traced occlusion (`train --pbr`), finite-difference normal bake
+  (`--normal-fd-step`, mini-mesh default 0.004), alpha-channel masks (`fg_mask_from_alpha`), monocular normal priors
 - CPU/CUDA variant selection via pip extras
 - CI, docs, and release infrastructure
 

@@ -30,6 +30,9 @@ Pipeline orchestrated by Bash scripts (`scripts/`). Configuration in `config/*.s
 - `webui.py` — Gradio UI wrapping run.sh
 - `docker/run.sh` — Docker wrapper for run.sh
 - `scripts/clean_splat.py` — post-export splat filter (opacity, size, anisotropy, outliers)
+- `scripts/mesh_frame.py` — writes `mesh_frame.json` (training cameras, masks, SfM transform in the SDF mesh frame)
+- `scripts/clean_mesh.py` — SDF mesh cleanup: drops small parts the masks don't support, cuts at the table plane, caps the cut (`mesh.clean.glb`)
+- `scripts/idarb_delight.py` — `export --delight idarb`: IDArb maps per frame (`predict`, GPU, runs under `IDARB_PYTHON`) and bake onto the mesh (`bake`)
 - `scripts/sam3_masks.py` — SAM 3 text-prompted background masks (`process --mask sam3`)
 
 Key flows:
@@ -37,7 +40,7 @@ Key flows:
 - `sfm` → structure from motion (COLMAP/GLOMAP/HLoc/VGGSfM)
 - `process` → prepare data for training
 - `train` → neural surface reconstruction (sdfstudio)
-- `export` → extract and texture mesh; splat exports are filtered by `clean_splat.py`
+- `export` → extract and texture mesh; splat exports are filtered by `clean_splat.py`, SDF meshes cleaned by `clean_mesh.py` (`--no-clean` skips both)
 
 ## Commands
 

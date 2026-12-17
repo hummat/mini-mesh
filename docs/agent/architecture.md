@@ -9,6 +9,9 @@
 │   ├── run.sh                # single source of truth for pipeline
 │   ├── train.sh              # config resolution and training dispatch
 │   ├── export.sh             # mesh extraction and texturing
+│   ├── mesh_frame.py         # SDF run's cameras, masks and SfM transform in the mesh frame (needs sdfstudio)
+│   ├── clean_mesh.py         # SDF mesh cleanup: small parts, table cut + cap -> mesh.clean.glb
+│   ├── idarb_delight.py      # export --delight idarb: IDArb maps per frame, bake to *.idarb.glb
 │   ├── ffmpeg.sh             # video frame extraction
 │   ├── sfm.sh                # structure-from-motion (COLMAP/GLOMAP)
 │   ├── dl_sfm.sh             # advanced SfM methods (hloc/vggsfm)
@@ -43,7 +46,8 @@ The `run.sh` script orchestrates a 5-stage pipeline:
 2. **sfm**: Structure-from-motion reconstruction (via `sfm.sh` or `dl_sfm.sh`)
 3. **process**: Data preprocessing (masking, transforms.json generation)
 4. **train**: Train 3D model (via `train.sh` dispatching to sdf-train or ns-train)
-5. **export**: Extract and texture mesh (via `export.sh`)
+5. **export**: Extract and texture mesh (via `export.sh`); SDF exports then run `mesh_frame.py` and
+   `clean_mesh.py` (unless `--no-clean`) and, with `--delight idarb`, `idarb_delight.py`
 
 ## Single Source of Truth
 - `scripts/run.sh` defines the complete pipeline contract: contexts, flags, skip/overwrite semantics

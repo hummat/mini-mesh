@@ -141,6 +141,14 @@ uv pip install git+https://github.com/KevinXu02/splatfacto-w.git@119a3bfb3aa0366
 uv pip install "rembg[gpu,cli]==2.0.69"
 uv pip install "transformers==5.17.0"  # SAM 3 (--mask sam3)
 
+# IDArb materials (export --delight idarb). Its diffusers needs transformers 4, which clashes
+# with SAM 3's, so give it its own environment and point IDARB_PYTHON at that interpreter.
+git clone https://github.com/Lizb6626/IDArb.git && git -C IDArb checkout df26b90e6ea47b803e1281fd9eed63cf00bb11a4
+uv venv --system-site-packages .venv-idarb
+uv pip install --python .venv-idarb "transformers==4.46.3" "diffusers==0.31.0" \
+  "huggingface-hub==0.26.5" "xformers==0.0.28.post3" "einops==0.8.2"
+export IDARB_PYTHON=$PWD/.venv-idarb/bin/python IDARB_ROOT=$PWD/IDArb
+
 # Advanced SfM (HLoc) - requires manual clone
 git clone --recursive https://github.com/cvg/Hierarchical-Localization.git
 cd Hierarchical-Localization && git checkout 3bdf494c852f157db57a1cf2039a6c826d52e702
@@ -288,12 +296,22 @@ Phototourism/Nerf-W dataparser and dataset layout, not mini-mesh's processed
 
 **Config suffixes:** `-test` (3K iters), `-min` (3K for NeRF and splat models, 10K for SDF models), `-short` (10-30K), (none) (100K), `-long` (200K+)
 
+**PBR colour (`train --pbr`, neus-facto models):** swaps the SDF colour head for base colour, roughness and
+metallic, shaded with ray-traced occlusion against the SDF. The export then writes a base colour texture and an
+ORM texture (occlusion, roughness, metallic) instead of baked radiance. Masked SDF runs keep the background model
+and mixed precision; the fork applies the mask loss to the object's opacity alone, so neither has to be switched
+off.
+
 **Capacity:** `-small`, (none), `-large` — e.g. `neus-facto-small-short`
 
 <details markdown="1">
 <summary><strong>Export methods</strong></summary>
 
 **SDF models** (automatic): Extracts mesh → creates texture coordinates → bakes colors onto texture → simplifies geometry
+→ cleans the mesh (`mesh.clean.glb`). The normal map uses finite differences of the SDF with a step of 0.4% of the
+object's diagonal, which drops the autodiff gradient's high-frequency ripple (per-channel spread of a test normal
+map: 8.9 / 8.9 / 7.6 with finite differences against 15.0 / 15.0 / 7.7). `export --normal-fd-step None` restores
+the autodiff normals, and any other value sets the step.
 
 **Export method selector** (`export --method <name>`):
 - `poisson` — Reconstructs smooth surface from rendered point cloud (default)
@@ -350,6 +368,24 @@ without re-exporting:
 scripts/clean_splat.py splat.ply --dry-run --sor          # report what each stage would remove
 scripts/clean_splat.py splat.ply -o splat_clean.ply --opacity 0.1
 ```
+
+**SDF mesh cleanup:** after the texture bake, `scripts/clean_mesh.py` writes `mesh.clean.glb` next to the untouched
+`mesh.glb`. It keeps the largest part of the mesh plus any small part the training masks cover in enough views, then
+fits the table plane to the SfM points under the object, cuts the mesh there, and closes the opening with a cap
+textured from the nearest surface. On a thermos scan the cut takes the chamfer distance to the ground truth from
+0.096 to 0.054 mm (F-score at 0.25 mm from 0.917 to 0.952). Without masks only the size rule runs (parts above 5% of
+the area), and without SfM points or a plane under the object the cut is skipped; the log says which. The script
+needs `mesh_frame.json`, which `scripts/mesh_frame.py` writes from the run's config: the training cameras, masks
+and SfM transform in the mesh's frame. `export --no-clean` skips both cleanups.
+
+**Materials from IDArb (`export --delight idarb`, SDF only, off by default):** runs
+[IDArb](https://github.com/Lizb6626/IDArb) on the masked training frames (`$exp/idarb/`, one `.npz` per frame) and
+bakes its albedo, roughness and metallic onto the cleaned mesh as `mesh.clean.idarb.glb` (`mesh.idarb.glb` with
+`--no-clean`). It needs masked data and about 11 GB of GPU memory, and on an RTX 4070 it takes about 6 s per frame
+plus a few minutes of baking. On matte and plastic objects the base colour matches or beats the PBR alternatives we
+tried (23.3 dB on a vase, 22.7 dB on a thermos); skip it for dark metal and glossy objects such as binoculars, a
+lighter or brass, where IDArb's albedo is wrong and the plain bake looks better. The weights (`lizb6626/IDArb`) come
+from the Hugging Face hub on first use.
 
 **Shipping to the web:** the container format is a larger lever than anything in this filter. One 250k-Gaussian
 export measures 43 MB as a PLY, 4.2 MB as `.spz`, and 2.0 MB as `.sog`; running the opacity filter first takes the
@@ -494,7 +530,8 @@ libraries where upstream is stale or we need faster iteration.
 
 | Component | Upstream | Fork | Role |
 |-----------|----------|------|------|
-| **SDFStudio** | [autonomousvision/sdfstudio](https://github.com/autonomousvision/sdfstudio) | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) | NeuS/VolSDF surface reconstruction, mesh extraction, texture baking. Fork modernizes PyTorch, adds RTX 40XX support and PBR export fixes. |
+| **SDFStudio** | [autonomousvision/sdfstudio](https://github.com/autonomousvision/sdfstudio) | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) | NeuS/VolSDF surface reconstruction, mesh extraction, texture baking. Fork modernizes PyTorch and adds RTX 40XX support, a foreground mask loss on the object's opacity, a bfloat16 NeRF background so mixed precision trains with or without a background model, a PBR colour model with ray-traced occlusion and PBR texture export (base colour + ORM), finite-difference normal baking (`sdf-texture-mesh --normal-fd-step`), masks from the image alpha channel (`"fg_mask_from_alpha": true` in `transforms.json`) and optional monocular normal priors. |
+| **IDArb** | [Lizb6626/IDArb](https://github.com/Lizb6626/IDArb) | — | Multi-view albedo, roughness and metallic prediction for `export --delight idarb`. Code under MIT; the `lizb6626/IDArb` weights on the Hugging Face hub state no licence. |
 | **nerfstudio** | [nerfstudio-project/nerfstudio](https://github.com/nerfstudio-project/nerfstudio) | [hummat/nerfstudio](https://github.com/hummat/nerfstudio) | NeRF and Gaussian splatting training + export. Fork fixes deprecated PyTorch imports. |
 | **SAM 3** | [facebookresearch/sam3](https://github.com/facebookresearch/sam3) | — | Text-prompted segmentation for background masking (`--mask sam3`), run through Hugging Face transformers. The `facebook/sam3` weights are gated under Meta's SAM License. |
 | **VGGSfM** | [facebookresearch/vggsfm](https://github.com/facebookresearch/vggsfm) | [hummat/vggsfm](https://github.com/hummat/vggsfm) | Deep-learning SfM. Fork makes it pip-installable and fixes CUDA compatibility. |
