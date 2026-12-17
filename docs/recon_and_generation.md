@@ -6,13 +6,43 @@ from 4 to 16 photos in 2 to 4 minutes once the model is loaded, and they fill in
 (under the base, inside a cloak, between the legs), where NeuS can only close the surface with a
 smooth cap. Where the photos do show the surface, a generator invents detail instead of measuring
 it. This document collects what we have measured on combining the two, what the literature offers,
-and which experiments come next. Status: 2026-12-11.
+and what the experiments of December 2026 showed. Status: 2026-12-17.
 
 The two can be combined in either direction. A generator can take a partial reconstruction as
 condition or constraint, so that it fills the gaps and keeps what was measured. Or the
 reconstruction can use generative models as priors: monocular normals and depth as losses, or a
 diffusion model that repairs renders, which then go back into the optimisation. The numbers below
 suggest that each direction suits a different capture budget.
+
+## What to use when
+
+These recommendations sum up the [December 2026 experiments](#the-december-2026-experiments).
+F@0.25 seen is the F-score at 0.25 mm on the part of the true surface the training cameras see.
+Pixal3D is not part of mini-mesh (see [Later](#later)).
+
+| capture | use | measured |
+|---|---|---|
+| full orbit of a matte, painted or textured object | NeuS | F@0.25 seen 0.99 to 1.00 against 0.74 for Pixal3D on knight-polearm, 0.55 against 0.42 on the binoculars; c3po ties (0.81, 0.80) |
+| glossy or mirror-like surfaces | Pixal3D | chrome lighter 0.94 against 0.73, glazed vase 1.00 against 0.80, brass goblets 0.87 against 0.73 |
+| one side only | NeuS for the seen side, Pixal3D for a closed object | binoculars, 16 views on a 120° arc: seen side 0.51 against 0.44, whole-object Chamfer 1.22 against 0.85 mm |
+| a result within minutes | Pixal3D | 2.5 to 5 minutes plus about 2 to load the model, against 37 to 67 for NeuS |
+| masks a few pixels off | neither; fix the masks | masks 14 px too small or too large drop NeuS on the vase from 0.80 to 0.49 and 0.62, Pixal3D from 1.00 to 0.83 and 0.76 |
+| poses from mini-mesh's own SfM | NeuS on matte objects; check the poses of shiny ones | Chamfer on knight-polearm 0.27 mm with SfM poses against 0.26 with the true ones; on the glazed vase 1.09 against 0.37 mm |
+
+For materials, the numbers are base-colour PSNR on the seven lit synthetic objects, after one
+brightness scale per run, since no method can know how bright the light was.
+
+| need | use | measured |
+|---|---|---|
+| base colour of matte, painted or plastic surfaces | the IDArb bake (`--delight idarb`) | vase 23.3 dB on the NeuS mesh, against 17.0 for Pixal3D's texture and 10.8 for PBR mode; plastic thermos 26.3 against 19.3 for Pixal3D's texture |
+| base colour of dark or mirror-like metal | PBR mode or Pixal3D's texture; skip IDArb | IDArb takes the binoculars from 25.3 to 20.3 dB, the lighter from 19.4 to 15.8 and the brass from 16.5 to 15.8; PBR mode reaches 16.8 on the brass |
+| material maps without an extra model | PBR mode (`--pbr`) | base colour 2.7 to 6.0 dB above mini-mesh's photo texture on five of seven objects, lower on the vase and the lighter; adds roughness and metallic maps |
+| metallic | no reliable source | Pixal3D calls the binoculars and the Bunsen burner metal; NeuS and IDArb under-call the steel thermos |
+
+Relit under two environments no run trained on, the IDArb bakes lead on the vase and the plastic
+thermos, PBR mode on the binoculars, brass, Bunsen burner and steel thermos, and Pixal3D on the
+lighter. IDArb's roughness also beats PBR mode's on six of the seven objects (mean error 0.08
+against 0.32 on the brass), but the addon bakes only the base colour.
 
 ## What the benchmark shows
 
@@ -116,6 +146,10 @@ widest gap is on mokka, the glossiest object, where 32% of mini-mesh's samples h
 more than 30 degrees, against 11% of Pixal3D's. Pixal3D's coffee_machine mesh skips the remesh step
 of the export, which ran out of memory at 1024 resolution.
 
+The scorer places each mesh by ICP against the SfM points. On mokka that placement ends up 6 px off
+at the held-out cameras, with the scale 2.7% small, so its numbers understate every method there:
+at the exact pose of the NeuS run, F@0.25 vis is 0.708 for mini-mesh and 0.778 for Pixal3D.
+
 ### Changes to mini-mesh's NeuS run
 
 Texture colour now comes from the training cameras. The export used to bake each texel by querying
@@ -140,6 +174,14 @@ on every scene, with aragorn's held-out PSNR falling from 15.8 to 9.9 dB, which 
 specular branch: it also receives the geometry features and takes over the colour. With those
 features removed from the specular branch (`core-rough-nogeo`), aragorn's base colour scores 15.8
 dB against 16.0 for the camera bake, while c3po's stays 2.0 dB below the baseline's.
+
+With version 0.11.0 of its sdfstudio fork, mini-mesh adds what the experiments below support.
+Masked runs apply the foreground-mask loss to the object's opacity alone and keep the background
+model and mixed precision (item 3 and [Beyond the plan](#beyond-the-plan)). PBR mode (`--pbr`)
+trains neus-facto with a metallic-roughness colour model and occlusion and exports base colour,
+roughness and metallic (item 6). SDF exports bake the normal map from finite differences, drop
+small components the masks do not support and cut the mesh at the table plane (item 7), and
+`--delight idarb` bakes IDArb's base colour onto the mesh (item 6).
 
 ## Two probes
 
@@ -281,156 +323,215 @@ frustum.
 
 ## Where this leaves us
 
-A 30-second phone video gives a dense capture. On the synthetic tier, no generator we tried comes
-within 0.35 of mini-mesh's F@0.1 on visible surfaces, and GenComplete reports the same loss on
-observed surfaces at room scale. On the six real captures with a reference mesh, Pixal3D with 16
-views leads on three, in 3 to 7 minutes instead of about 38, by the widest margin on the glossy
-mokka. A generator also covers what photometric reconstruction handles worst. It works from a few
-views, its prior can stand in where dark or reflective paint gives the photos little to match, and
-it fills what no camera saw, which on a miniature is mostly the underside. TRELLIS.2 also predicts
-an opacity channel, so it could represent transparent parts, which NeuS cannot; we have not tested
-this. Generators also predict what the photos do not measure: the albedo without the room's light,
-and PBR materials.
+A 30-second phone video gives a dense capture, and for a full orbit of a matte or painted figure
+NeuS stays the method to use: on the synthetic tier no generator comes within 0.35 of its F@0.1 on
+visible surfaces, and GenComplete reports the same loss on observed surfaces at room scale. Where
+photometry fails, the generator comes out ahead: on glossy and mirror-like objects, on one-sided
+captures and on the parts no camera saw, Pixal3D wins, in a few minutes instead of more than half
+an hour. Pinning it to the NeuS surface without training does not combine the two strengths. The
+pins hand over NeuS's errors along with its detail, and visibility cannot tell good surface from
+bad (item 8).
 
-We therefore pursue both directions: a faster and more accurate reconstruction, and a generator
-that keeps the surfaces the reconstruction measured well and completes or replaces the rest.
-Accuracy matters because people zoom in on their painted figures, and a generator left unpinned
-invents the detail they look at.
+Materials split along a different line. IDArb's per-view estimates, baked onto either mesh, give the
+best base colour on every lit object except dark or mirror-like metal, and PBR mode gives roughness
+and metallic maps without an extra model. None of the methods we tried gives a metallic map we
+would trust.
 
-None of the papers above tests painted figures, painted metal or objects 30 to 60 mm tall, so it is
-open which of their gains carry over. The benchmark also misses what a user looks at: it scores the
-triangles and the unlit base colour, while the exported mesh is viewed with its normal map and under
-light. The experiments below therefore start with two diagnostics.
+None of the papers above tests painted figures, painted metal or objects 30 to 60 mm tall. The
+miniatures have no material ground truth either, so whether a de-lit base colour keeps the
+painter's highlights rests on the eye, next to the source photos.
 
-## Next experiments
+## The December 2026 experiments
 
-The aim is better scans, not a benchmark: we judge real captures by eye and score only what the
-existing synthetic and real scenes can score, without new captures. In the viewer, the variants
-sit side by side or flip in place, from the same view and under the same light, next to the source
-photo from that view. The photo matters most for generated or repaired surfaces, which can look
-plausible without matching the figure. Every method reports minutes from video to finished asset,
-with and without loading its models, and its peak VRAM and RAM. The groups run in the order below.
+The plan of 2026-12-11 listed 13 items. Items 1 to 3 and 5 to 8 ran, together with the lit
+synthetic scenes from "Later" and a few tests the results called for; items 4 and 9 to 13 did not
+run and moved to [Later](#later). The lit scenes are seven Poly Haven objects (a glazed ceramic
+vase, brass goblets, a steel thermos, a plastic thermos, a Bunsen burner, binoculars and a chrome
+lighter) rendered under an indoor environment map. The benchmark scores their base colour against
+the asset's after one brightness scale per run, roughness and metallic by mean absolute error, and
+renders each result under two environments no run trained on. Two seeds of NeuS on c3po differ by
+0.003 F@0.25 vis, two of Pixal3D by 0.007 to 0.019, and two NeuS runs on the vase by 0.05, which
+bounds what one run per variant can show.
 
 ### Diagnostics
 
-1. Field or bake. aragorn's texture is blurrier than its photos. We render the trained field at the
-   held-out cameras and compare its masked PSNR with that of the baked texture, on aragorn and
-   mokka. If the field is sharp, the bake loses the detail and should take its colour from the
-   photos; if the field is blurred as well, training sees too few pixels of the figure, which covers
-   4% of aragorn's frames, and item 4 comes first.
-2. Monocular normals against the reference mesh. A normal prior can only help where it is more
-   accurate than the surface NeuS finds without it. We predict normals for the frames of the six
-   real scenes with Marigold normals (weights under OpenRAIL++), StableNormal (Apache 2.0) and
-   DSINE (non-commercial use only), and score them, together with mini-mesh's own normals rendered
-   from the same cameras, against the reference normals. There is room: mini-mesh's normals are
-   off by more than 30 degrees on 32% of mokka's samples and 57% of c3po's, against 7 to 20% on
-   the synthetic scenes. Item 5 goes ahead only if the predictions win. A winner with a
-   non-commercial licence becomes an option that mini-mesh downloads only on request.
+1. Field or bake. At the exact pose, aragorn's trained field renders the held-out views at 19.5 dB
+   masked PSNR and its camera bake at 16.3 dB, while both are about as sharp (mean gradient 0.48
+   and 0.54 of the photo's). The blur sits in the field, and part of the gap is view-dependent light
+   that one texture cannot hold. A bake that averages every photo seeing a texel, weighted by
+   cos⁴ and in linear light, reaches 17.3 dB on aragorn and 23.3 on mokka (camera bake 16.3 and
+   22.6). The same test showed that the scorer's ICP placement had cost mokka's bake 5 dB (see
+   [Real scenes](#real-scenes)).
+2. Monocular normals against the reference mesh. Median angular error, NeuS / DSINE / Marigold /
+   StableNormal: mokka 14.2 / 11.1 / 13.4 / 11.4, coffee_machine 10.4 / 16.5 / 11.6 / 11.4, c3po
+   23.7 / 23.8 / 24.0 / 25.2, jazz_quartett 28.2 / 22.1 / 20.5 / 19.3, typewriter 14.8 / 13.1 /
+   10.8 / 11.7 (r2d2's reference is too rough to score). The three models stay within a few degrees
+   of each other and beat NeuS on three of five scenes, and where NeuS is off by more than 30° they
+   are too on 52 to 76% of those pixels (mokka 17 to 25%). We counted that as a weak pass and took
+   Marigold to item 5: it needs 3.7 GiB and 0.4 to 0.7 s per crop, and its ensemble gives a
+   confidence.
 
 ### Speed
 
-3. A shorter NeuS run. A run trains 20,000 steps at 99 ms each, but its evaluation PSNR stops
-   rising after about 3,000, and neus-facto anneals the SDF-to-density conversion over 50,000
-   steps, so our runs end 40% of the way through. We test annealing over 5,000 to 15,000 steps,
-   checkpoints at 2,500, 5,000, 10,000 and 20,000 steps, BF16 mixed precision (mini-mesh turns mixed
-   precision off for masked runs), fewer evaluation and checkpoint passes, and 2,048 rays per batch.
-   A change counts if F@0.1 vis drops by at most 0.01 and the real captures look the same by eye.
-   The fastest such run is the fast path, which we compare with Pixal3D on 16 frames by F@0.1 vis,
-   held-out LPIPS and minutes per figure.
+3. A shorter NeuS run. The gate was a drop of at most 0.01 in F@0.1 vis. On knight-polearm, 10,000
+   steps with annealing over 5,000 score 0.957 against 0.975 and train in 1,535 instead of 2,277 s;
+   with 2,048 rays per batch 0.953 in 982 s; annealing over 15,000 of the 20,000 steps 0.973.
+   Held-out PSNR falls from 35.4 to 34.7 and 30.8 dB. None passes, so the default stays. On mokka
+   the shorter runs improve the geometry (F@0.25 vis 0.708 to 0.753, 0.758 with 2,048 rays).
+
+   Mixed precision on masked runs: masked runs dropped the background model, and without one a
+   fork bug made the gradient scaler fail at step 0, probably why mini-mesh trained them in
+   float32. The background model matters more than the precision. Without it, F@0.25 vis on the
+   vase falls from 0.800 to 0.66 to 0.72 and on the lighter from 0.712 to 0.62 to 0.64, in either
+   precision, and it stays within 0.015 on the other five lit objects. Masked runs now keep the
+   background model under mixed precision. A float16 overflow in that model's colour head, which
+   sent c3po runs to NaN after 3,700 to 6,300 steps, is gone with the background model in bfloat16,
+   at the same 135 ms per step.
 
 ### Miniatures
 
-4. Object crops at the source resolution, or a texture baked from the photos, depending on item 1.
-   The benchmark frames are 1080 by 1920 pixels, half the resolution of aragorn's source video, and
-   the figure covers 4% of each frame on aragorn and 6 to 9% on the synthetic scenes. Crops around
-   the mask at full resolution give the figure four times as many pixels.
-5. A monocular normal prior, if item 2 passes. mini-mesh's sdfstudio fork loads monocular normals
-   only in dataparsers mini-mesh does not use, and it weights the normal loss uniformly, which
-   flattens detail the views resolved, as ND-SDF reports for its uniform baseline. We load the
-   predicted normals with a per-pixel confidence and weight the loss by it, score mokka and c3po,
-   then judge aragorn by eye.
-6. Albedo and materials. The export doubles the diffuse colour of the Ref-NeRF variants before the
-   sRGB conversion, which brightens their base colour; we remove the factor and rescore
-   `core-rough-nogeo` first. The de-lit texture is an extra layer, and the captured texture stays
-   available next to it. We compare the camera bake with a fusion per texel that rejects
-   inconsistent samples instead of averaging them, and with per-frame predictions of
-   [Marigold-IID](https://arxiv.org/abs/2505.09358) (weights under OpenRAIL++) fused the same way;
-   IDArb's weights carry no licence, so it can only serve as a comparison. Metallic stays 0
-   and roughness constant unless the user marks real metal. We judge the result against the photos:
-   it has to lose the room's light and keep the painter's highlights. Material channels inside the
-   reconstruction (MatSpray or MaterialFusion style) follow only if fusion on the texture stays
-   inconsistent.
-7. Export clean-up. mini-mesh's mokka mesh lies more than four times as far from the reference
-   (accuracy 1.57 mm) as the reference lies from it (completeness 0.36 mm), with a spike under the
-   base. We drop the faces no training camera saw and cut the mesh at the table plane. The bumps in
-   the baked normal map go in the same step: on knight-polearm, a normal map baked from finite
-   differences over about 0.2 mm, instead of the analytic SDF gradient, removes them by eye.
+4. Crops at the source resolution did not run. Item 1 pointed to them; a larger colour field ran
+   first and showed that capacity does not limit knight-polearm (a hash table of 2²¹ entries up to
+   resolution 4096 with a four-layer colour head: 35.03 against 35.37 dB held-out PSNR, at 37% more
+   time), and the round then moved to materials.
+5. A monocular normal prior, Marigold weighted by its confidence. It helps the glossy real scan and
+   costs the synthetic figure its detail: mokka's F@0.25 vis rises from 0.708 to 0.803 (above
+   Pixal3D's 0.778) and its accuracy error falls from 1.55 to 0.82 mm, while knight-polearm falls
+   from 0.987 to 0.935 and from 0.975 to 0.866 at 0.1 mm, and c3po from 0.786 to 0.771. On c3po
+   Marigold is off by a median 36° near the surface NeuS misses, at the same confidence as
+   elsewhere, so the weight cannot filter it. The prior stays out.
+6. Albedo and materials. Removing the export's factor of 2 on the Ref-NeRF diffuse colour darkens
+   aragorn's base colour from 15.8 to 14.0 dB, since the specular branch already holds the
+   brightness, so the factor stays. Marigold-IID per frame gives a plausible albedo on mokka and
+   c3po, but on the miniatures it removes the painted shading, turns aragorn's cloak teal and calls
+   plastic handles metal; it stays a comparison.
+
+   The lit scenes made the rest measurable. PBR mode, a metallic-roughness colour model with a
+   learned environment light and occlusion traced through the SDF, beats mini-mesh's photo texture
+   in base colour by 2.7 to 6.0 dB on five objects and loses on the vase (10.7 against 12.1 dB) and
+   the lighter (15.2 against 17.2). Every PBR run closes the vase with a lid at its rim, and the
+   lid's base colour carries the darkness of the cavity below. Relit, PBR mode beats the photo
+   texture on all seven objects under both environments, by 0.2 to 6.6 dB. Its roughness comes out
+   too high, and [brdf_and_shading_effects.md](brdf_and_shading_effects.md#6-pbr-mode-on-the-lit-scenes)
+   traces why.
+
+   Of the per-image estimators, IDArb comes closest to the true roughness on the held-out lit frames
+   of the vase, brass and steel thermos (mean error 0.05 to 0.08, against 0.17 for Marigold-IID).
+   Baked onto Pixal3D's mesh by projecting each training frame's estimate, its base colour gains 4.5
+   to 7.0 dB over Pixal3D's own texture on the vase, both thermoses and the Bunsen burner, and as
+   much on the NeuS mesh (vase 23.3, steel thermos 22.7, plastic thermos 26.3 dB), so the gain
+   comes from IDArb, whichever mesh carries it. It loses on dark or mirror-like metal (see the
+   table at the top). Baking 16 frames instead of all costs about 0.6 dB, and IDArb takes about
+   6 s per frame on the RTX 4070. On c3po and mokka the bake removes the photos' shading and warm
+   cast by eye, with fewer panel lines than the photo texture keeps. IDArb's code is MIT; the model
+   card of its weights, fine-tuned from Stable Diffusion 2.1 base (OpenRAIL++-M), states no
+   licence.
+7. Export clean-up. mokka's accuracy error comes from shells inside the pot (a line through its
+   centre crosses the mesh six times), not from a spike under the base; dropping the faces fewer
+   than two training cameras see takes its accuracy from 1.54 to 0.24 mm. The export keeps a
+   simpler rule. It drops small components unless the training masks support them, which keeps 29
+   real parts of knight-polearm that a plain 5% area rule drops, and cuts the mesh at the support
+   plane with a cap. That plane comes from the SfM points under the object: the dominant plane of a
+   scene can be the floor (59 mm under mokka's stool), while the points under the object's
+   footprint find the table within 0.08° and 0.07 mm on the lit scenes. Chamfer falls from 0.593
+   to 0.539 mm on the brass goblets, from 0.096 to 0.053 on the steel thermos and from 0.228 to
+   0.185 on c3po (F@0.25 vis 0.809 to 0.824). Filling the hollows no camera sees would also close
+   the plastic thermos (0.455 to 0.031 mm), but it fills the vase's neck and knight-polearm's base
+   recess (0.366 to 0.461 mm), so the fill stays off. The normal map now comes from finite
+   differences of the SDF over about 0.2 mm, which removes the ripple of the analytic gradient (the
+   per-channel spread of knight-polearm's map falls from 15.0 to 8.9).
 
 ### Generation pinned to the reconstruction
 
-8. Masked sampling in TRELLIS.2. Its shape VAE keeps a miniature to within 0.04 mm (see above), so
-   we encode the NeuS mesh into its latent space, keep the latents fixed where enough training
-   cameras saw the surface, and let the flow model sample the rest, in the manner of RePaint. The
-   first test is whether this fits in 12 GB; Pixal3D and ReconViaGen, both built on TRELLIS.2, ran
-   on that card. Meta's DINOv3 licence, under which TRELLIS.2's image encoder comes, allows
-   redistribution and commercial use as long as the licence ships along, and excludes military and
-   other trade-controlled uses; the weights are gated on Hugging Face. The remaining check is
-   whether a transparent part keeps its opacity, which TRELLIS.2 predicts and its GLB export stores
-   in the texture's alpha channel while marking the material opaque. The ground-truth assets are
-   open underneath, so nothing scores a completed underside; the photos and the eye judge the rest.
+8. Masked sampling in TRELLIS.2, through Pixal3D. It fits in 12 GB (86 to 106 s and 8.6 to 9.8 GiB
+   per scene; coffee_machine runs out of memory), and the shape VAE reproduces the NeuS mesh to
+   within 0.015 to 0.055 mm. Pinning the tokens the cameras saw makes the result track NeuS: at the
+   exact pose F@0.25 vis stays within 0.005 of NeuS on five real scenes, so Pixal3D's lead on mokka
+   (0.778 against 0.708) is lost, and the pins pay only on unseen surface (all-surface F@0.25 on
+   mokka 0.627 against 0.504). Pins kept only where NeuS lies within 0.25 mm of the reference, an
+   oracle, gain 0.03 to 0.05 over the better of NeuS and unpinned Pixal3D (c3po 0.834 against
+   0.786, mokka 0.810 against 0.778, typewriter 0.415 against 0.381). Visibility does not predict
+   NeuS's error; agreement with the unpinned generation does on five of six scenes (AUC 0.61 to
+   0.81). Releasing the pins late helps a little (at t = 0.9, c3po 0.789 to 0.809 and typewriter
+   0.376 to 0.392), RePaint's resampling adds nothing, and trust tiers recover 5 to 32% of the
+   oracle's gain. Fifty even sampler steps instead of the released 12 change F@0.25 vis by at most
+   0.006, within seed noise. Pinning the texture to the photos ties plain generation with a photo
+   bake on top (c3po 18.6 against 18.7 dB) and carries the photos' light into the base colour of
+   the lit scenes. Transparency survives up to the export: Pixal3D's decoded alpha reaches the
+   texture, and TRELLIS.2's export marks the material opaque. Only the binoculars have any (1.54% of
+   voxels, 79% of them on the glass), and exporting them as blended leaves geometry and PSNR as they
+   were.
 
-### Scenes
+### Beyond the plan
 
-9. Viewing limits from the capture. The viewer keeps the camera inside the region the training
-   cameras covered, taken from their poses and not from a test path. Blind comparisons of the
-   published splats along identical camera paths, at a fixed zoom and at their actual file size,
-   judge it.
-10. Cleanup as suggestions. Splats that no training camera sees (Nerfbusters' visibility test, which
-    ignores occlusion) and transients found by SpotLessSplats or WildGaussians are marked for
-    deletion in an editor, where the user confirms or undoes them. The visibility test says nothing
-    about splats that few cameras see, so those stay. The measure is the minutes of manual cleanup
-    left. Transient removal is tested only where another frame shows the background behind the
-    transient.
-11. Deblurring with Gaussian Splatting on the Move, on blurred captures only, against frame
-    selection (item 12) at the same coverage.
-
-### Both
-
-12. Frame selection: the sharpest frame within each time window, as long as angular coverage,
-    elevation and the overlap between feature tracks hold.
-13. Advice before training: name the side, the high angle or the blurred detail the capture missed,
-    and ask for one short extra pass. Every repair above has to beat that pass in minutes and
-    fidelity.
+- The mask loss. Without one, a surface as dark as the black background costs nothing to carve:
+  the lit brass goblets lost their darkest goblet, and the Bunsen burner and the binoculars trained
+  to an empty field. The fork's loss on the mask brings the goblet back (completeness 7.26 to 0.22
+  mm) and trains both empty scenes (F@0.25 vis 0.951 and 0.556). It had counted the background
+  model's opacity as the object's; with the object's alone, the seen surface stays within
+  run-to-run noise on c3po, the vase, the Bunsen burner and the steel thermos (the lighter gains
+  0.05, the binoculars lose 0.04), and base colour and relit scores move by at most 0.5 dB. We keep
+  the corrected loss.
+- A colour loss weighted towards dark pixels. It fills part of c3po's dark waist (F@0.25 vis 0.820
+  to 0.841 on the largest component) and loses seen detail on all eight other objects it ran on
+  (mokka 0.708 to 0.560, binoculars 0.528 to 0.432), growing an inner shell in some (37.6% of the
+  steel thermos's samples more than 1 mm off, against 2.8%). The waist is a poor target: no camera
+  sees 44% of that band.
+- Camera poses. A silhouette check finds mokka's COLMAP poses off from frame to frame (the pot's top
+  edge swings from -11 to +19 px between neighbouring frames) despite a reprojection error of 0.83
+  px. Learned camera refinement during training moves mokka's F@0.25 vis from 0.721 to 0.743,
+  within run-to-run noise, and worsens Chamfer from 0.568 to 0.637 mm, so it stays off. Running
+  mini-mesh's own SfM instead of the given cameras costs knight-polearm nothing (F@0.25 vis 0.988
+  and 0.990, Chamfer 0.263 and 0.273 mm), while on the glossy vase Chamfer triples (0.372 to 1.092
+  mm) and the worst tenth of the surface moves from 0.68 to 3.2 mm off.
+- One-sided captures. On the binoculars filmed along a 120° arc with 16 views, NeuS keeps the
+  better seen side (F@0.25 0.511, against 0.436 for Pixal3D and 0.421 for PBR mode) and Pixal3D the
+  better whole object (Chamfer 0.852 against 1.221 mm).
+- Mask errors. Masks 14 px too small or too large cost both methods: on the vase NeuS falls from
+  0.800 to 0.487 and 0.618 F@0.25 vis and Pixal3D from 0.998 to 0.829 and 0.762, on c3po Pixal3D
+  from 0.800 to 0.652 and 0.553. Cutting 15% off 5 of Pixal3D's 16 views costs nothing (0.990).
+  SAM 3's prompt "figurine" left the black base out on three of the five painted miniatures;
+  "figurine with base", now mini-mesh's default, keeps it in all 24 frames we checked.
 
 ### Later
 
-A benchmark for these questions would help others compare methods, but making good scans does not
-need one yet.
-
+- Pinning TRELLIS.2 with a trained adapter. GenComplete conditions TRELLIS.2 on scans through LoRA
+  layers; our training-free pins hand over NeuS's errors, and only an oracle trust map lifted them
+  (item 8). An adapter trained on reconstructions and their references could learn which tokens to
+  keep.
+- Pixal3D as mini-mesh's fast path, for glossy objects, one-sided captures and previews. It needs a
+  registration of its mesh to the SfM cameras, so that a bake lands in the capture's frame (our
+  runs used the benchmark's cameras or a registration to the reference), and the DINOv3 licence
+  gates the weights of its image encoder.
+- IDArb in Pixal3D's material stage, so that the generated colour of unseen parts is de-lit like
+  the baked colour of the seen ones.
+- A hole fill gated on occupancy: fill the hollows no camera saw only where Pixal3D says the object
+  is solid, so that the thermoses close and the vase's neck stays open (item 7).
+- Transparent captures. TRELLIS.2 keeps an opacity channel (item 8), and NeuS has none; a capture
+  with glass and a reference would show what that is worth.
 - A normal metric for the mesh as it is shown. The benchmark samples the triangles and renders the
   unlit base colour, so it sees neither the baked normal map nor its bumps. The metric would render
   world-space shading normals from the held-out cameras, with the normal map and without it, and
   report the mean angle to the ground truth, the share of pixels under 11.25 degrees and the share
   it could score, so that deleting a difficult surface cannot improve the result. Unlike `NC`, it
   keeps the sign of each normal.
-- Lit synthetic scenes. The synthetic tier renders its inputs unlit, so NeuS sees no shading from
-  which to recover fine relief, and the frames projected as they are make a perfect texture.
-  Re-rendering the ten scenes under two indoor environment maps with shadows, with view subsets at
-  all three elevations, would give albedo numbers from the intrinsic-image literature against the
-  unlit renders, which still carry the scanner's lighting:
-  - albedo PSNR and LPIPS after fitting one global scale, at native resolution on the held-out
-    views, as in Intrinsic Image Diffusion and IntrinsicAnything; a scale per colour channel would
-    hide the colour cast of indoor light;
-  - a colour error that ignores brightness (CIEDE2000 after matching intensity), following
-    [MAW](https://arxiv.org/abs/2306.15662), for that cast;
-  - the difference between the albedos recovered under the two lightings, after one global scale,
-    as in [Bi et al.](https://arxiv.org/abs/1807.11226); a constant wrong albedo passes this test,
-    so it only counts next to the first two.
+- Colour metrics the lit scenes still lack: a colour error that ignores brightness (CIEDE2000 after
+  matching intensity, following [MAW](https://arxiv.org/abs/2306.15662)) for the colour cast of
+  indoor light, and the difference between the albedos recovered under two lightings, as in
+  [Bi et al.](https://arxiv.org/abs/1807.11226).
 - A real tier with appearance ground truth: painted figures filmed twice under different room light,
   close-ups of the brushwork held out for scoring, held-out frames localised against SfM from the
   training frames alone, and scenes filmed a second time along a different path, as in Nerfbusters.
-- [PGSR](https://arxiv.org/abs/2406.06521) as a surface backend, if the items above leave the NeuS
-  surface noisy. Its licence allows only non-commercial use, so it would ship as an opt-in backend.
+- Object crops at the source resolution (item 4): the figure covers 4% of aragorn's frames, and
+  crops would give it four times as many pixels.
+- Frame selection (the sharpest frame within each time window, as long as coverage holds) and advice
+  before training that names the side or detail a capture missed; a repair has to beat one short
+  extra pass in minutes and fidelity.
+- For Gaussian-splat scenes: a viewer that stays inside the region the training cameras covered,
+  splats no camera sees and transients marked for deletion in an editor instead of deleted, and
+  deblurring with Gaussian Splatting on the Move on blurred captures against frame selection.
+- [PGSR](https://arxiv.org/abs/2406.06521) as a surface backend, if the NeuS surface stays noisy.
+  Its licence allows only non-commercial use, so it would ship as an opt-in backend.
 
 ### Not pursued
 
@@ -439,11 +540,25 @@ need one yet.
   an upper bound on what a merge can recover, raises recall at 0.25 mm by 0.033 on average (0.003
   to 0.117, the most on fizban-wizard). Adding the Pixal3D faces that no training camera could see
   past the NeuS surface lowers F@0.1 on every scene, by 0.05 to 0.17: precision falls further than
-  recall rises. Item 8 generates the missing parts in agreement with the measured ones instead.
+  recall rises.
 - VoxHammer's inversion for pinning a generator to the NeuS mesh: it needs at least 40 GB, and
-  masked sampling (item 8) aims at the same within 12 GB.
+  masked sampling (item 8) ran within 12 GB.
 - Generative repair of off-path views (Difix3D) by default, since its published scores mask out
   what it invents. It stays a labelled comparison, judged against the photos.
 - Feed-forward PBR reconstruction with [LSRM](https://arxiv.org/abs/2604.05182): its inference
   needs up to 40 GB.
 - Flash capture: casual users film under room light.
+- A monocular normal prior (item 5): it pulls the surface where Marigold is wrong, at full
+  confidence, and flattens detail on the synthetic figure.
+- A colour loss weighted towards dark pixels: it grows unseen inner surface on most objects.
+- Learned camera refinement: its gain on mokka sits within run-to-run noise, and Chamfer worsens.
+- Pinning Pixal3D's texture to the photos: the photos' lighting ends up in the base colour.
+- IDArb's estimates as priors inside NeuS training: roughness improves, but the brass loses base
+  colour (17.3 to 14.8 dB, 15.6 with the roughness prior alone), and relighting gains nothing.
+- The support surface as a light source in PBR mode: base colour and light brightness trade off
+  against each other, and the steel thermos's metallic error grows (0.23 to 0.38 at a second seed).
+- Mixing channels from NeuS and Pixal3D on one mesh: it helped once (plastic thermos relit, 0.3 to
+  0.5 dB) and otherwise tied or lost against the better method alone.
+- A fit of base colour, roughness and an estimated light in texture space on the finished NeuS mesh,
+  and TensoIR as a full inverse renderer: both lose to the IDArb bake on base colour (see
+  [brdf_and_shading_effects.md](brdf_and_shading_effects.md#6-pbr-mode-on-the-lit-scenes)).
