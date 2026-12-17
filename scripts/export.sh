@@ -416,7 +416,7 @@ export_args=("$@")
 extract_mesh_args=()
 # The analytic SDF gradient follows the hash grid's high-frequency bumps. Finite
 # differences over 0.004 of the mesh diagonal smooth them out of the baked normal
-# map: per-channel spread 8.9/8.9/7.6 against 15.0/15.0/7.7 on a benchmark thermos.
+# map: per-channel spread 8.9/8.9/7.6 against 15.0/15.0/7.7 on a benchmark knight.
 texture_mesh_args=("${EXPORT_DEFAULTS[@]}" --normal-fd-step 0.004)
 nerf_args=()
 nerf_tsdf_args=()
