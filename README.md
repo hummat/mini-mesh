@@ -206,7 +206,9 @@ to keep the requested FPS unless it would exceed that frame budget.
 The final mesh appears next to your input. Steps already completed are skipped
 (use `--overwrite` to re-run).
 
-Interrupted training can be resumed without deleting checkpoints:
+Training counts as completed once it saved the checkpoint of its last step, so a
+rerun after an interruption trains again from scratch. To resume instead, keeping
+the checkpoints:
 
 ```bash
 docker/run.sh /path/to/input train --model neus-facto --config neus-facto-short --name my-run --resume

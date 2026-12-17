@@ -11,6 +11,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 
 def _run_script(
     repo_root: Path,
@@ -2170,6 +2172,10 @@ class TestRunScript:
         (images_dir / "0001.jpg").write_text("dummy", encoding="utf-8")
         (scene_dir / "transforms.json").write_text("{}", encoding="utf-8")
         (exp_path / "config.yml").write_text("dummy: true\n", encoding="utf-8")
+        (exp_path / "sdfstudio_models").mkdir()
+        (exp_path / "sdfstudio_models" / "step-000001000.ckpt").write_text(
+            "ckpt\n", encoding="utf-8"
+        )
 
         log_path = tmp_path / "stub_run_stage_info.log"
         bin_dir = tmp_path / "bin"
@@ -2261,8 +2267,23 @@ class TestRunScript:
         assert "sdf-train neus-facto" in log
         assert (exp_path / "config.yml").is_file()
 
-    def test_run_script_skips_train_when_config_exists(self, tmp_path: Path) -> None:
-        """A completed experiment directory should not retrain unless overwritten."""
+    @pytest.mark.parametrize(
+        ("files", "trains"),
+        [
+            pytest.param(
+                ["sdfstudio_models/step-000001000.ckpt"], False, id="last-step-checkpoint"
+            ),
+            pytest.param(["mesh.glb"], False, id="exported-checkpoints-deleted"),
+            pytest.param(
+                ["sdfstudio_models/step-000000500.ckpt"], True, id="cut-off-after-checkpoint"
+            ),
+            pytest.param([], True, id="cut-off-before-checkpoint"),
+        ],
+    )
+    def test_run_script_retrains_only_cut_off_runs(
+        self, tmp_path: Path, files: list[str], trains: bool
+    ) -> None:
+        """config.yml skips train once the run reached its last step; a cut-off run trains again."""
         repo_root = Path(__file__).resolve().parents[1]
         scene_dir = tmp_path / "scene"
         images_dir = scene_dir / "images"
@@ -2270,7 +2291,12 @@ class TestRunScript:
         (images_dir / "0001.jpg").write_text("dummy", encoding="utf-8")
         exp_path = scene_dir / "train" / "be_prepared" / "neus-facto" / "run"
         exp_path.mkdir(parents=True, exist_ok=True)
-        (exp_path / "config.yml").write_text("dummy: true\n", encoding="utf-8")
+        (exp_path / "config.yml").write_text(
+            "trainer:\n  max_num_iterations: 1001\n", encoding="utf-8"
+        )
+        for name in files:
+            (exp_path / name).parent.mkdir(parents=True, exist_ok=True)
+            (exp_path / name).write_text("x\n", encoding="utf-8")
 
         log_path = tmp_path / "stub_run_skip_train.log"
         bin_dir = tmp_path / "bin"
@@ -2297,15 +2323,15 @@ class TestRunScript:
                 "--config",
                 "neus-facto-short",
                 "export",
-                "--mesh-only",
+                "--skip",
             ],
             env_overrides,
         )
         assert result.returncode == 0, result.stderr
 
-        log = log_path.read_text(encoding="utf-8")
-        assert "sdf-train neus-facto" not in log
-        assert "sdf-extract-mesh" in log
+        log = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
+        assert ("sdf-train neus-facto" in log) == trains
+        assert ("stopped before its last step" in result.stdout) == trains
 
     def test_run_script_resumes_sdf_training_from_existing_checkpoint(self, tmp_path: Path) -> None:
         """train --resume should run sdf-train without deleting the existing run dir."""
@@ -2563,8 +2589,9 @@ class TestRunScript:
         images_dir.mkdir(parents=True, exist_ok=True)
         (images_dir / "0001.jpg").write_text("dummy", encoding="utf-8")
         exp_path = scene_dir / "train" / "firebrigade" / "splatfacto" / "run"
-        exp_path.mkdir(parents=True, exist_ok=True)
+        (exp_path / "nerfstudio_models").mkdir(parents=True)
         (exp_path / "config.yml").write_text("dummy: true\n", encoding="utf-8")
+        (exp_path / "nerfstudio_models" / "step-000029999.ckpt").write_text("x\n", encoding="utf-8")
 
         log_path = tmp_path / "stub_run_splatfacto_mcmc_skip.log"
         bin_dir = tmp_path / "bin"

@@ -145,6 +145,20 @@ training_checkpoint_dir() {
   fi
 }
 
+# Training ran to its end: the trainers save the checkpoint of step max_num_iterations - 1 last.
+# Without any checkpoint (deleted after the export), an exported mesh or splat counts instead.
+# A run cut off earlier leaves config.yml and older checkpoints behind.
+train_finished() {
+  local exp="$1" checkpoint_dir="$2" steps last
+  steps=$(awk '$1 == "max_num_iterations:" {print $2; exit}' "$exp/config.yml")
+  last=$(compgen -G "$checkpoint_dir/step-*.ckpt" | sed -E 's/.*step-0*([0-9]+)\.ckpt$/\1/' | sort -n | tail -n 1)
+  if [ -n "$last" ]; then
+    [ -z "$steps" ] || [ "$last" -ge $((steps - 1)) ]
+  else
+    compgen -G "$exp/*.glb" >/dev/null || compgen -G "$exp/*.ply" >/dev/null || compgen -G "$exp/*.obj" >/dev/null
+  fi
+}
+
 require_resume_checkpoints() {
   local checkpoint_dir="$1"
   local checkpoint_step="$2"
@@ -682,8 +696,15 @@ exp_path="$input_dir/train/$name/$exp_model/run"
 if [ "$train_skip" = true ]; then
   stage_skip "Train" "by --skip"
 else
-  if ! [ -f "$exp_path/config.yml" ] || [ "$overwrite" = true ] || [ "$train_overwrite" = true ] || [ "$train_resume" = true ]; then
+  train_cut_off=false
+  if [ -f "$exp_path/config.yml" ] && ! train_finished "$exp_path" "$(training_checkpoint_dir "$model" "$exp_path")"; then
+    train_cut_off=true
+  fi
+  if ! [ -f "$exp_path/config.yml" ] || [ "$train_cut_off" = true ] || [ "$overwrite" = true ] || [ "$train_overwrite" = true ] || [ "$train_resume" = true ]; then
     stage_run "train"
+    if [ "$train_cut_off" = true ] && [ "$train_resume" != true ]; then
+      echo "[WARN]: Training in $exp_path stopped before its last step; training again (train --resume continues from its last checkpoint instead)"
+    fi
     if [ "$train_resume" = true ]; then
       resume_checkpoint_dir="$(training_checkpoint_dir "$model" "$exp_path")"
       require_resume_checkpoints "$resume_checkpoint_dir" "$train_resume_step"
