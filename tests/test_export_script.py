@@ -660,9 +660,7 @@ class TestExportScriptNerfWorkflow:
         )
         assert (frames / "00000.jpg").exists()
 
-    def test_orbit_overwrite_clears_frames_of_the_previous_format(
-        self, tmp_path: Path
-    ) -> None:
+    def test_orbit_overwrite_clears_frames_of_the_previous_format(self, tmp_path: Path) -> None:
         """--overwrite re-renders, so the old frames go rather than mixing with the new."""
         repo_root = Path(__file__).resolve().parents[1]
         exp_path = tmp_path / "train" / "scene" / "nerfacto"
@@ -1385,3 +1383,115 @@ class TestExportScriptOrbitFramesSdfWorkflow:
         assert "--output-format images" in log
         assert "sdf-extract-mesh" not in log
         assert "sdf-texture-mesh" not in log
+
+
+class TestExportScriptSdfPostprocessing:
+    """Mesh cleanup, --delight and the normal-map default after an SDF texture bake."""
+
+    @staticmethod
+    def _run(
+        tmp_path: Path, extra_args: list[str], model: str = "neus-facto", glb: bool = True
+    ) -> tuple[subprocess.CompletedProcess[str], list[str], Path]:
+        repo_root = Path(__file__).resolve().parents[1]
+        tmp_path.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "transforms.json").write_text("{}", encoding="utf-8")
+        exp_path = tmp_path / "train" / "scene" / model
+        exp_path.mkdir(parents=True, exist_ok=True)
+        (exp_path / "config.yml").write_text("dummy: true\n", encoding="utf-8")
+        (exp_path / "mesh.ply").write_text("ply\n", encoding="utf-8")
+        if glb:
+            (exp_path / "mesh.glb").write_text("glb\n", encoding="utf-8")
+        log_path = tmp_path / "stub.log"
+        bin_dir = tmp_path / "bin"
+        _make_stub_binaries(bin_dir, log_path)
+        env_overrides = {
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+            "MINI_MESH_STUB_LOG": str(log_path),
+        }
+        result = _run_export_script(repo_root, exp_path, extra_args, env_overrides)
+        lines = log_path.read_text(encoding="utf-8").splitlines() if log_path.exists() else []
+        return result, lines, exp_path
+
+    def test_sdf_export_cleans_the_mesh_by_default(self, tmp_path: Path) -> None:
+        result, lines, exp_path = self._run(tmp_path, [])
+        assert result.returncode == 0, result.stderr
+        frame = [line for line in lines if "mesh_frame.py" in line]
+        clean = [line for line in lines if "clean_mesh.py" in line]
+        assert len(frame) == 1 and f"--data {tmp_path}" in frame[0]
+        assert len(clean) == 1
+        assert f"{exp_path / 'mesh.glb'} " in clean[0]
+        assert f"--sparse {tmp_path / 'sparse'}" in clean[0]
+        assert f"--output {exp_path / 'mesh.clean.glb'}" in clean[0]
+        assert lines.index(frame[0]) < lines.index(clean[0])
+        assert not any("idarb_delight.py" in line for line in lines)
+
+    def test_no_clean_skips_the_mesh_cleanup(self, tmp_path: Path) -> None:
+        result, lines, _ = self._run(tmp_path, ["--no-clean"])
+        assert result.returncode == 0, result.stderr
+        assert any("sdf-texture-mesh" in line for line in lines)
+        assert not any("clean_mesh.py" in line or "mesh_frame.py" in line for line in lines)
+
+    def test_cleanup_is_skipped_without_a_glb(self, tmp_path: Path) -> None:
+        """Texture methods that write no GLB (legacy, open3d) leave nothing to clean."""
+        result, lines, _ = self._run(tmp_path, ["--texture-method", "legacy"], glb=False)
+        assert result.returncode == 0, result.stderr
+        assert "skipping mesh cleanup" in result.stdout
+        assert not any("clean_mesh.py" in line for line in lines)
+
+    def test_current_cleanup_is_not_rerun(self, tmp_path: Path) -> None:
+        exp_path = tmp_path / "train" / "scene" / "neus-facto"
+        exp_path.mkdir(parents=True)
+        (exp_path / "mesh.obj").write_text("obj\n", encoding="utf-8")
+        (exp_path / "mesh.glb").write_text("glb\n", encoding="utf-8")
+        clean = exp_path / "mesh.clean.glb"
+        clean.write_text("glb\n", encoding="utf-8")
+        os.utime(exp_path / "mesh.glb", (1, 1))
+        result, lines, _ = self._run(tmp_path, [], glb=False)
+        assert result.returncode == 0, result.stderr
+        assert not any("clean_mesh.py" in line for line in lines)
+
+    def test_delight_idarb_bakes_onto_the_cleaned_mesh(self, tmp_path: Path) -> None:
+        result, lines, exp_path = self._run(tmp_path, ["--delight", "idarb"])
+        assert result.returncode == 0, result.stderr
+        steps = [line for line in lines if "idarb_delight.py" in line]
+        assert len(steps) == 2
+        assert "idarb_delight.py predict" in steps[0]
+        assert f"--maps {exp_path / 'idarb'}" in steps[0]
+        assert f"idarb_delight.py bake {exp_path / 'mesh.clean.glb'}" in steps[1]
+        assert f"--output {exp_path / 'mesh.clean.idarb.glb'}" in steps[1]
+        clean = next(i for i, line in enumerate(lines) if "clean_mesh.py" in line)
+        assert clean < lines.index(steps[0])
+
+    def test_delight_without_cleanup_bakes_onto_the_raw_mesh(self, tmp_path: Path) -> None:
+        result, lines, exp_path = self._run(tmp_path, ["--delight", "idarb", "--no-clean"])
+        assert result.returncode == 0, result.stderr
+        bake = [line for line in lines if "idarb_delight.py bake" in line]
+        assert len(bake) == 1
+        assert f"bake {exp_path / 'mesh.glb'}" in bake[0]
+        assert f"--output {exp_path / 'mesh.idarb.glb'}" in bake[0]
+
+    def test_delight_rejects_unknown_method_and_non_sdf_and_mesh_only(self, tmp_path: Path) -> None:
+        cases = [
+            (["--delight", "marigold"], "neus-facto", "--delight must be one of"),
+            (["--delight", "idarb"], "nerfacto", "--delight is only supported for SDF"),
+            (["--delight", "idarb", "--mesh-only"], "neus-facto", "drop --mesh-only"),
+        ]
+        for i, (args, model, message) in enumerate(cases):
+            result, lines, _ = self._run(tmp_path / str(i), args, model=model)
+            assert result.returncode != 0
+            assert message in result.stdout + result.stderr
+            assert not any("idarb_delight.py" in line for line in lines)
+
+    def test_texture_bake_uses_finite_difference_normals_unless_overridden(
+        self, tmp_path: Path
+    ) -> None:
+        result, lines, _ = self._run(tmp_path / "default", ["--no-clean"])
+        assert result.returncode == 0, result.stderr
+        texture = [line for line in lines if "sdf-texture-mesh" in line]
+        assert len(texture) == 1 and "--normal-fd-step 0.004" in texture[0]
+
+        result, lines, _ = self._run(tmp_path / "off", ["--no-clean", "--normal-fd-step", "None"])
+        assert result.returncode == 0, result.stderr
+        texture = [line for line in lines if "sdf-texture-mesh" in line]
+        assert len(texture) == 1
+        assert texture[0].rindex("--normal-fd-step None") > texture[0].index("--normal-fd-step")

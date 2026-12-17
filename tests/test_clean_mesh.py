@@ -1,0 +1,157 @@
+"""Unit tests for the SDF export cleanup and the mesh-frame camera model."""
+
+from __future__ import annotations
+
+import importlib.util
+import struct
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import numpy as np
+import pytest
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+
+
+def _load(name: str) -> ModuleType:
+    if str(SCRIPTS) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS))
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+clean_mesh = _load("clean_mesh")
+mesh_frame = _load("mesh_frame")
+
+
+def _quad(offset: tuple[float, float, float]) -> tuple[np.ndarray, np.ndarray]:
+    """A unit square as two triangles that share no vertex indices, as a GLB split at a UV seam."""
+    corners = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float) + offset
+    return corners[[0, 1, 2, 0, 2, 3]], np.arange(6).reshape(2, 3)
+
+
+def test_components_weld_seam_split_vertices_and_separate_disjoint_parts() -> None:
+    va, fa = _quad((0, 0, 0))
+    vb, fb = _quad((5, 0, 0))
+    labels = clean_mesh.components(np.vstack([va, vb]), np.vstack([fa, fb + len(va)]))
+    assert labels[0] == labels[1]
+    assert labels[2] == labels[3]
+    assert labels[0] != labels[2]
+
+
+def test_components_join_a_chain_in_one_label() -> None:
+    """Label propagation must reach across many faces, not just neighbours."""
+    n = 50
+    v = np.array([[i, i % 2, 0] for i in range(n + 2)], float)
+    f = np.array([[i, i + 1, i + 2] for i in range(n)])
+    assert set(clean_mesh.components(v, f)) == {0}
+
+
+def test_masks_rescue_a_part_only_with_enough_consistent_support() -> None:
+    seeing = np.array([10, 10, 1, 0, 20])
+    support = np.array([10, 8, 1, 0, 18])
+    assert clean_mesh.rescued(seeing, support).tolist() == [True, False, False, False, True]
+
+
+def test_table_plane_skips_a_plane_with_the_mesh_below_it() -> None:
+    rng = np.random.default_rng(1)
+    table = np.c_[rng.uniform(-1, 1, (300, 2)), np.zeros(300)]
+    shelf = np.c_[rng.uniform(-1, 1, (600, 2)), np.full(600, 1.5)]  # larger, but above the object
+    kept = np.c_[rng.uniform(-0.3, 0.3, (200, 2)), rng.uniform(0.0, 1.0, 200)]
+    eyes = np.array([[0.0, -2.0, 3.0], [2.0, 0.0, 3.2]])
+    plane = clean_mesh.table_plane(np.vstack([shelf, table]), eyes, kept, unit=1.0)
+    assert plane is not None
+    n, d, inliers = plane
+    assert n[2] > 0.999  # toward the cameras
+    assert abs(d) < 1e-6
+    assert inliers == 300
+
+
+def test_table_plane_is_none_without_a_support() -> None:
+    rng = np.random.default_rng(2)
+    above = np.c_[rng.uniform(-1, 1, (100, 2)), np.full(100, 2.0)]
+    kept = np.c_[rng.uniform(-0.3, 0.3, (100, 2)), rng.uniform(0.0, 1.0, 100)]
+    eyes = np.array([[0.0, 0.0, 5.0]])
+    assert clean_mesh.table_plane(above, eyes, kept, unit=1.0) is None
+
+
+def test_footprint_keeps_points_near_the_object_only() -> None:
+    kept = np.array([[0, 0, 0], [1, 1, 1]], float)
+    xyz = np.array([[0.5, 0.5, -0.2], [3.0, 0.5, 0.0]])
+    assert clean_mesh.footprint(xyz, kept).tolist() == [[0.5, 0.5, -0.2]]
+
+
+def test_read_points3d_reads_binary_and_text_models(tmp_path: Path) -> None:
+    xyz = np.array([[1.0, 2.0, 3.0], [-4.0, 5.5, 6.25]])
+    binary = tmp_path / "bin"
+    binary.mkdir()
+    blob = struct.pack("<Q", len(xyz))
+    for i, (p, track) in enumerate(zip(xyz, (2, 0), strict=True)):
+        blob += struct.pack("<Q3d3Bd", i + 1, *p, 0, 0, 0, 0.5)
+        blob += struct.pack("<Q", track) + b"\0" * 8 * track
+    (binary / "points3D.bin").write_bytes(blob)
+    text = tmp_path / "txt"
+    text.mkdir()
+    (text / "points3D.txt").write_text(
+        "# header\n1 1 2 3 0 0 0 0.5 1 2\n2 -4 5.5 6.25 0 0 0 0.5\n", encoding="utf-8"
+    )
+    np.testing.assert_array_equal(clean_mesh.read_points3d(binary), xyz)
+    np.testing.assert_array_equal(clean_mesh.read_points3d(text), xyz)
+
+
+def test_cut_removes_the_part_below_the_plane_and_caps_it() -> None:
+    pytest.importorskip("open3d")
+    pytest.importorskip("scipy")
+    pytest.importorskip("skimage")
+    trimesh = pytest.importorskip("trimesh")
+    sphere = trimesh.creation.icosphere(subdivisions=4)
+    v, f = np.asarray(sphere.vertices), np.asarray(sphere.faces, np.int64)
+    n, d = np.array([0.0, 0.0, 1.0]), 0.5  # z = -0.5
+    keep, cv, cf = clean_mesh.cut(v, f, n, d, unit=1.0)
+    assert (v[f[keep]].mean(1) @ n + d >= 0).all()
+    assert len(keep) < len(f)
+    assert len(cf) > 0
+    # The cap closes the cut: it reaches the plane and spans the sphere's section there.
+    assert np.abs(cv @ n + d).min() < 0.01
+    radius = np.sqrt(1 - 0.5**2)
+    assert np.linalg.norm(cv[:, :2], axis=1).max() == pytest.approx(radius, abs=0.05)
+
+
+def _camera(**extra: object) -> dict:
+    camera = {
+        "c2w": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]],
+        "fx": 100.0,
+        "fy": 200.0,
+        "cx": 50.0,
+        "cy": 40.0,
+        "w": 100,
+        "h": 80,
+        "distortion": [0, 0, 0, 0, 0, 0],
+    }
+    camera.update(extra)
+    return camera
+
+
+def test_project_uses_opengl_camera_axes_and_corner_pixel_origin() -> None:
+    points = np.array([[0.0, 0.0, -2.0], [1.0, 0.0, -2.0], [0.0, 1.0, -2.0], [0.0, 0.0, 2.0]])
+    uv, depth = mesh_frame.project(points, _camera())
+    np.testing.assert_allclose(uv[:3], [[50, 40], [100, 40], [50, -60]])  # y up is image up
+    np.testing.assert_allclose(depth, [2, 2, 2, -2])
+
+
+def test_project_applies_opencv_distortion() -> None:
+    point = np.array([[0.2, -0.1, -1.0]])
+    uv, _ = mesh_frame.project(point, _camera(distortion=[0.1, 0, 0, 0, 0, 0]))
+    radial = 1 + 0.1 * (0.2**2 + 0.1**2)
+    np.testing.assert_allclose(uv[0], [50 + 100 * 0.2 * radial, 40 + 200 * 0.1 * radial])
+
+
+def test_sfm_points_map_into_the_mesh_frame() -> None:
+    frame = {"transform": [[0, -1, 0, 1], [1, 0, 0, 0], [0, 0, 1, -2]], "scale_factor": 0.5}
+    np.testing.assert_allclose(
+        mesh_frame.sfm_to_mesh(np.array([[1.0, 0.0, 3.0]]), frame), [[0.5, 0.5, 0.5]]
+    )

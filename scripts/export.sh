@@ -108,6 +108,75 @@ sog_output() {
   run_cmd npx -y @playcanvas/splat-transform -w "$source_path" "${ply_path%.ply}.sog"
 }
 
+# An SDF post-processing output is current when it exists and is newer than the
+# GLB it was made from, so a re-textured mesh.glb reruns what depends on it.
+sdf_output_current() {
+  local output_path="$1"
+  local source_path="$2"
+  [ -f "$output_path" ] && [ "${overwrite:-false}" != true ] && [ ! "$source_path" -nt "$output_path" ]
+}
+
+# The cleanup (on unless --no-clean) writes mesh.clean.glb next to mesh.glb, and
+# --delight idarb bakes IDArb's albedo and material onto whichever of the two is
+# the final mesh. Both need the training cameras in the mesh's frame, which only
+# the run's dataparser knows, so mesh_frame.py writes them first.
+postprocess_sdf_mesh() {
+  local exp_path="$1"
+  local glb="$exp_path/mesh.glb"
+  local frame="$exp_path/mesh_frame.json"
+  local final="$glb"
+  local clean_path="$exp_path/mesh.clean.glb"
+  local delit_path
+
+  if [ "$clean_mesh" != true ] && [ "$delight" = none ]; then
+    return 0
+  fi
+  if [ ! -f "$glb" ]; then
+    echo "[WARN]: $glb not found (this texture method writes no GLB); skipping mesh cleanup and --delight"
+    return 0
+  fi
+  if [ -z "$data_path" ] || [ ! -f "$data_path/transforms.json" ]; then
+    echo "[WARN]: no data directory with transforms.json for $exp_path; skipping mesh cleanup and --delight"
+    return 0
+  fi
+  if [ "$clean_mesh" = true ]; then
+    final="$clean_path"
+  fi
+  delit_path="${final%.glb}.idarb.glb"
+  if { [ "$clean_mesh" != true ] || sdf_output_current "$clean_path" "$glb"; } &&
+    { [ "$delight" = none ] || sdf_output_current "$delit_path" "$final"; }; then
+    echo "[INFO]: Post-processed meshes for $glb are current; skipping (use --overwrite to rerun)"
+    return 0
+  fi
+
+  run_cmd python "$script_dir/mesh_frame.py" \
+    --load-config "$exp_path/config.yml" \
+    --data "$data_path" \
+    --output "$frame"
+  if [ "$clean_mesh" = true ] && ! sdf_output_current "$clean_path" "$glb"; then
+    run_cmd python "$script_dir/clean_mesh.py" "$glb" \
+      --frame "$frame" \
+      --sparse "$data_path/sparse" \
+      --output "$clean_path"
+  fi
+  if [ "$delight" = idarb ]; then
+    local predict_args=()
+    if [ "${overwrite:-false}" = true ]; then
+      predict_args+=(--overwrite)
+    fi
+    # IDArb's diffusers needs transformers 4, which conflicts with SAM 3's;
+    # the Docker image keeps it in its own venv and points IDARB_PYTHON there.
+    run_cmd "${IDARB_PYTHON:-python}" "$script_dir/idarb_delight.py" predict \
+      --frame "$frame" \
+      --maps "$exp_path/idarb" \
+      "${predict_args[@]}"
+    run_cmd python "$script_dir/idarb_delight.py" bake "$final" \
+      --frame "$frame" \
+      --maps "$exp_path/idarb" \
+      --output "$delit_path"
+  fi
+}
+
 nerf_export_output_path() {
   local exp_path="$1"
   local model_name="$2"
@@ -305,7 +374,11 @@ function show_help {
   echo "                              --obb-scale <float float float>           Size of crop box, turns cropping on (default: 1 1 1)"
   echo "                                                                        Nothing is cropped unless one of these is given"
   echo "                              --downscale-factor <int>                  Image downscale factor for TSDF extraction (default: 2)"
-  echo "                              --no-clean                                Skip splat cleanup after export"
+  echo "                              --normal-fd-step <float|None>             SDF normal map from SDF finite differences over this share of the mesh diagonal;"
+  echo "                                                                        None bakes the analytic gradient (default: 0.004)"
+  echo "                              --delight <none|idarb>                    SDF only: bake IDArb's albedo, roughness and metallic onto the mesh"
+  echo "                                                                        (needs masked data and a GPU; writes mesh[.clean].idarb.glb; default: none)"
+  echo "                              --no-clean                                Skip splat cleanup and SDF mesh cleanup (mesh.clean.glb) after export"
   echo "                              --clean-opacity <float>                   Drop Gaussians below this opacity (default: 0.05)"
   echo "                              --clean-crop-quantile <float>             Keep Gaussians within this distance quantile of the subject (default: off)"
   echo "                              --clean-crop-radius <float>               Explicit crop radius, overrides the quantile"
@@ -341,12 +414,17 @@ exp_path="$1"
 shift
 export_args=("$@")
 extract_mesh_args=()
-texture_mesh_args=("${EXPORT_DEFAULTS[@]}")
+# The analytic SDF gradient follows the hash grid's high-frequency bumps. Finite
+# differences over 0.004 of the mesh diagonal smooth them out of the baked normal
+# map: per-channel spread 8.9/8.9/7.6 against 15.0/15.0/7.7 on a benchmark thermos.
+texture_mesh_args=("${EXPORT_DEFAULTS[@]}" --normal-fd-step 0.004)
 nerf_args=()
 nerf_tsdf_args=()
 splatfactow_args=()
 clean_splat_args=()
 clean_splat=true
+clean_mesh=true
+delight=none
 nerf_methods=()
 method_requested=false
 orbit_frames_requested=false
@@ -394,7 +472,7 @@ while [ $i -lt ${#export_args[@]} ]; do
       i=$((i+2))
       ;;
     # sdfstudio's texture bake only; ns-export rejects them.
-    --num-cameras|--pad-px)
+    --num-cameras|--pad-px|--normal-fd-step)
       require_args "${export_args[$i]}" 1 "$remaining"
       texture_mesh_args+=("${export_args[$i]}" "${export_args[$((i+1))]}")
       i=$((i+2))
@@ -488,7 +566,17 @@ while [ $i -lt ${#export_args[@]} ]; do
       ;;
     --no-clean)
       clean_splat=false
+      clean_mesh=false
       i=$((i+1))
+      ;;
+    --delight)
+      require_args "${export_args[$i]}" 1 "$remaining"
+      delight="${export_args[$((i+1))]}"
+      case "$delight" in
+        none|idarb) ;;
+        *) echo "[ERROR]: --delight must be one of: none, idarb"; exit 1 ;;
+      esac
+      i=$((i+2))
       ;;
     --clean-opacity|--clean-max-scale-quantile|--clean-max-anisotropy|--clean-crop-quantile|--clean-crop-radius|--clean-crop-centre|--clean-sor-neighbours|--clean-sor-std-ratio)
       require_args "${export_args[$i]}" 1 "$remaining"
@@ -565,6 +653,10 @@ if [ -f "$exp_path/config.yml" ]; then
       echo "[ERROR]: --mesh-only/--texture-only/--input-mesh-filename are only supported for SDF experiments."
       exit 1
     fi
+    if [ "$delight" != none ]; then
+      echo "[ERROR]: --delight is only supported for SDF experiments."
+      exit 1
+    fi
     if [ "$model_name" != splatfacto-w-light ] && [[ ${#splatfactow_args[@]} -gt 0 ]]; then
       echo "[ERROR]: --appearance-mode/--appearance-index are only supported for splatfacto-w-light exports."
       exit 1
@@ -636,6 +728,10 @@ if [ -f "$exp_path/config.yml" ]; then
       echo "[ERROR]: --input-mesh-filename requires --texture-only for SDF experiments"
       exit 1
     fi
+    if [ "$mesh_only" = true ] && [ "$delight" != none ]; then
+      echo "[ERROR]: --delight needs the textured mesh; drop --mesh-only"
+      exit 1
+    fi
 
     default_mesh_path="$exp_path/mesh.ply"
 
@@ -682,6 +778,9 @@ if [ -f "$exp_path/config.yml" ]; then
           exit 1
         fi
       fi
+    fi
+    if [ "$mesh_only" != true ]; then
+      postprocess_sdf_mesh "$exp_path"
     fi
     if [ "$orbit_frames_requested" = true ]; then
       run_sdf_orbit_frames_export "$exp_path"
