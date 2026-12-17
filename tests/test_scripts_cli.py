@@ -1982,6 +1982,53 @@ class TestRunScript:
         )
         assert "sdf-train neus " not in log
 
+    def _run_train(self, tmp_path: Path, extra: list[str]) -> tuple[int, str, str]:
+        """Run the train stage alone on a stub scene; return exit code, stderr and the stub log."""
+        repo_root = Path(__file__).resolve().parents[1]
+        images_dir = tmp_path / "scene" / "images"
+        self._make_images(images_dir, 1)
+        log_path = tmp_path / "stub.log"
+        bin_dir = tmp_path / "bin"
+        self._make_pipeline_stubs(bin_dir, log_path)
+        result = _run_script(
+            repo_root,
+            "scripts/run.sh",
+            [str(images_dir), "sfm", "--skip", *extra, "export", "--skip"],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+        log = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
+        return result.returncode, result.stderr, log
+
+    def test_run_script_masked_sdf_keeps_background_model_and_mixed_precision(
+        self, tmp_path: Path
+    ) -> None:
+        """Masked SDF runs train with the configured background model and mixed precision."""
+        code, stderr, log = self._run_train(
+            tmp_path, ["process", "--skip", "--mask", "true", "train"]
+        )
+        assert code == 0, stderr
+        train = [line for line in log.splitlines() if "sdf-train neus-facto" in line]
+        assert len(train) == 1
+        assert "--pipeline.model.background-model none" not in train[0]
+        assert "--trainer.mixed-precision False" not in train[0]
+
+    def test_run_script_pbr_selects_pbr_colour_model_with_occlusion(self, tmp_path: Path) -> None:
+        code, stderr, log = self._run_train(tmp_path, ["process", "--skip", "train", "--pbr"])
+        assert code == 0, stderr
+        train = [line for line in log.splitlines() if "sdf-train neus-facto" in line]
+        assert len(train) == 1
+        assert "--pipeline.model.sdf-field.color-model pbr" in train[0]
+        assert "--pipeline.model.pbr-occlusion True" in train[0]
+        assert "--pbr " not in train[0] + " "
+
+    def test_run_script_rejects_pbr_without_neus_facto(self, tmp_path: Path) -> None:
+        code, stderr, log = self._run_train(
+            tmp_path, ["process", "--skip", "train", "--model", "neus", "--pbr"]
+        )
+        assert code != 0
+        assert "--pbr requires a neus-facto model" in stderr
+        assert "sdf-train" not in log
+
     def test_run_script_sdf_pipeline_from_images(self, tmp_path: Path) -> None:
         """run.sh should orchestrate process/train/export for SDF models."""
         repo_root = Path(__file__).resolve().parents[1]

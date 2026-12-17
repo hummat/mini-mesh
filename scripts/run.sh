@@ -217,6 +217,9 @@ function show_help {
   echo "                       --model <str>                          Model name (default: neus-facto)"
   echo "                       --name <str>                           Experiment name (default: input directory name)"
   echo "                       --config <str>                         Configuration file or name (default: neus-facto-short)"
+  echo "                       --pbr                                  PBR colour model with ray-traced occlusion; the export"
+  echo "                                                              writes base colour plus metallic, roughness and occlusion"
+  echo "                                                              (neus-facto models only)"
   echo "                       --resume                               Resume from existing checkpoint directory"
   echo "                       --resume-step <int>                    Resume from a specific checkpoint step"
   echo "                     Data processing flags (passed to nerfstudio-data):"
@@ -245,7 +248,9 @@ function show_help {
   echo "                       --mesh-only                                Extract mesh but skip texturing (SDF only)"
   echo "                       --texture-only                             Texture existing mesh, skip extraction (SDF only)"
   echo "                       --input-mesh-filename <path>               Custom mesh file for texturing (requires --texture-only)"
-  echo "                       --no-clean                                 Skip splat cleanup after export"
+  echo "                       --normal-fd-step <float|None>              SDF normal map from finite differences (default: 0.004 of the diagonal)"
+  echo "                       --delight <none|idarb>                     SDF only: bake IDArb albedo and material (masked data, GPU)"
+  echo "                       --no-clean                                 Skip splat cleanup and SDF mesh cleanup after export"
   echo "                       --clean-opacity <float>                    Drop Gaussians below this opacity (default: 0.05)"
   echo "                       --clean-sor                                Statistical outlier removal on splat centres"
   echo "                       --data <path>                              Override data path (for Docker/local portability)"
@@ -293,6 +298,7 @@ sfm_method=""
 mask=none
 mask_prompt=""
 model=neus-facto
+pbr=false
 name=$(basename "$input_dir")
 config=neus-facto-short
 
@@ -410,6 +416,15 @@ while [ $# -gt 0 ]; do
         exit 1
       fi
       ;;
+    --pbr)
+      if [ "$current_context" = "train" ]; then
+        pbr=true
+        shift
+      else
+        echo "Error: --pbr can only be used with the train context"
+        exit 1
+      fi
+      ;;
     --resume)
       if [ "$current_context" = "train" ]; then
         train_resume=true
@@ -481,6 +496,13 @@ fi
 
 if [ -n "$mask_prompt" ] && [ "$mask" != sam3 ]; then
   echo "[ERROR]: process --mask-prompt requires --mask sam3" >&2
+  exit 1
+fi
+
+# The PBR colour model is an SDFField option and its ray-traced occlusion a
+# NeuS-facto one, so only the neus-facto family takes both.
+if [ "$pbr" = true ] && [[ "$model" != neus-facto* ]]; then
+  echo "[ERROR]: train --pbr requires a neus-facto model (neus-facto, neus-facto-angelo, neus-facto-bigmlp), not $model" >&2
   exit 1
 fi
 
@@ -675,12 +697,13 @@ else
       verbose_echo "Removing: $exp_path"
       rm -rf "$exp_path"
     fi
-    if [ "$mask" != none ]; then
-      if [[ "$model" != *nerf* && "$model" != *splat* && "$model" != *ngp* ]]; then
-        train_args+=("--pipeline.model.background-model" "none" "--trainer.mixed-precision" "False")
-      else
-        train_args+=("--pipeline.model.background-color" "random")
-      fi
+    # SDF models keep their background model and mixed precision on masked data:
+    # the mask loss acts on the object's opacity alone (sdfstudio v0.11.0).
+    if [ "$mask" != none ] && [[ "$model" == *nerf* || "$model" == *splat* || "$model" == *ngp* ]]; then
+      train_args+=("--pipeline.model.background-color" "random")
+    fi
+    if [ "$pbr" = true ]; then
+      train_args+=("--pipeline.model.sdf-field.color-model" "pbr" "--pipeline.model.pbr-occlusion" "True")
     fi
     run_cmd "$script_dir"/train.sh "$model" "$name" "$input_dir" "$config" \
       "${train_args[@]}" --timestamp run
