@@ -1045,6 +1045,27 @@ class TestRunPipelineExportContext:
             "--texture-only --input-mesh-filename /tmp/edited_mesh.ply"
         )
 
+    def test_export_delight_and_no_clean(self):
+        """The dropdown's 'none' adds nothing; idarb and the cleanup opt-out reach export."""
+        from webui import run_pipeline
+
+        cmd = run_pipeline(input_path="/data/scene", export_enable=True, export_delight="none")
+        assert cmd == "scripts/run.sh /data/scene export"
+
+        cmd = run_pipeline(
+            input_path="/data/scene",
+            export_enable=True,
+            export_no_clean=True,
+            export_delight="idarb",
+        )
+        assert cmd == "scripts/run.sh /data/scene export --no-clean --delight idarb"
+
+    def test_train_pbr(self):
+        from webui import run_pipeline
+
+        cmd = run_pipeline(input_path="/data/scene", train_enable=True, train_pbr=True)
+        assert cmd == "scripts/run.sh /data/scene train --pbr"
+
 
 class TestRunPipelineMultipleContexts:
     """Test run_pipeline() function with multiple contexts combined."""
@@ -1877,6 +1898,12 @@ class TestArtifactDiscovery:
 
         assert find_mesh_artifacts(tmp_path)[:2] == [str(textured_mesh), str(mesh)]
 
+        # An SDF export's cleaned and delit GLBs come before the raw bake.
+        names = ["mesh.glb", "mesh.clean.glb", "mesh.clean.idarb.glb"]
+        for name in names:
+            (mesh_dir / name).write_text("glb\n", encoding="utf-8")
+        assert find_mesh_artifacts(tmp_path)[:3] == [str(mesh_dir / n) for n in reversed(names)]
+
 
 class TestExportContextArgs:
     """The export allowlist has to match what scripts/export.sh parses."""
@@ -1885,7 +1912,13 @@ class TestExportContextArgs:
         """Cleanup flags are documented under export, so export must accept them."""
         from webui import test_cmd
 
-        for arg in ("--no-clean", "--clean-opacity 0.1", "--clean-sor"):
+        for arg in (
+            "--no-clean",
+            "--clean-opacity 0.1",
+            "--clean-sor",
+            "--delight idarb",
+            "--normal-fd-step None",
+        ):
             cmd = f"scripts/run.sh /path/to/video.mp4 export {arg}"
             assert test_cmd(cmd, "scripts/run.sh") is None, arg
 

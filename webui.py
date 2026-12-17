@@ -183,6 +183,7 @@ def test_cmd(cmd: str, run_cmd: str) -> Optional[str]:
         "--pipeline.model.sdf-field.use-specular-tint",
         "--pipeline.model.sdf-field.use-appearance-embedding",
         "--pipeline.model.sdf-field.enable-pred-roughness",
+        "--pbr",
         "--pipeline.model.orientation-loss-mult",
         "--pipeline.model.distortion-loss-mult",
         "--logging.local-writer.enable",
@@ -222,6 +223,8 @@ def test_cmd(cmd: str, run_cmd: str) -> Optional[str]:
         "--overwrite",
         "--no-clean",
         "--clean-",
+        "--delight",
+        "--normal-fd-step",
     ]
     export_pattern = r"export\s+(.*?)$"
     export_match = re.search(export_pattern, cmd)
@@ -294,6 +297,7 @@ def build_pipeline_argv(
     train_use_diffuse_specular: bool = False,
     train_use_specular_tint: bool = False,
     train_enable_pred_roughness: bool = False,
+    train_pbr: bool = False,
     train_orientation_loss_mult: Optional[float] = None,
     train_distortion_loss_mult: Optional[float] = None,
     train_disable_appearance_embedding: bool = False,
@@ -320,6 +324,8 @@ def build_pipeline_argv(
     export_downscale_factor: Optional[int] = None,
     export_mesh_only: bool = False,
     export_texture_only: bool = False,
+    export_no_clean: bool = False,
+    export_delight: Optional[str] = None,
     export_input_mesh_filename: Optional[str] = None,
     export_skip: bool = False,
     export_overwrite: bool = False,
@@ -387,6 +393,7 @@ def build_pipeline_argv(
         train_use_diffuse_specular: Enable diffuse/specular SDF color split
         train_use_specular_tint: Enable colored specular tint for metals
         train_enable_pred_roughness: Enable PBR roughness prediction
+        train_pbr: PBR colour model with ray-traced occlusion (neus-facto models)
         train_orientation_loss_mult: Ref-NeRF orientation loss multiplier
         train_distortion_loss_mult: Mip-NeRF 360 distortion loss multiplier
         train_disable_appearance_embedding: Disable appearance embedding
@@ -408,6 +415,8 @@ def build_pipeline_argv(
         export_downscale_factor: Downscale factor for TSDF export
         export_mesh_only: SDF only: extract mesh but skip texturing
         export_texture_only: SDF only: texture an existing mesh, skip extraction
+        export_no_clean: Keep exports uncleaned (splat filter and SDF mesh cleanup)
+        export_delight: SDF only: material source baked onto the mesh (idarb)
         export_input_mesh_filename: SDF only: custom mesh file for texturing
         export_skip: Skip export
         export_overwrite: Overwrite export outputs
@@ -585,6 +594,8 @@ def build_pipeline_argv(
                     "True",
                 ]
             )
+        if train_pbr:
+            cmd_parts.append("--pbr")
         if train_orientation_loss_mult is not None:
             cmd_parts.extend(
                 [
@@ -673,6 +684,10 @@ def build_pipeline_argv(
             cmd_parts.append("--mesh-only")
         if export_texture_only:
             cmd_parts.append("--texture-only")
+        if export_no_clean:
+            cmd_parts.append("--no-clean")
+        if export_delight and export_delight != "none":
+            cmd_parts.extend(["--delight", export_delight])
         if export_input_mesh_filename:
             cmd_parts.extend(["--input-mesh-filename", export_input_mesh_filename])
         if export_extra_args:
@@ -968,6 +983,10 @@ def find_mesh_artifacts(root: str | Path) -> list[str]:
         if path.is_file() and path.suffix.lower() in MESH_EXTENSIONS
     ]
     priority = {
+        "mesh.clean.idarb.glb": -4,
+        "mesh.idarb.glb": -3,
+        "mesh.clean.glb": -2,
+        "mesh.glb": -1,
         "mesh.obj": 0,
         "mesh.ply": 1,
         "poisson_mesh.ply": 2,
@@ -1321,6 +1340,13 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                                 "enabled."
                             ),
                         )
+                        train_pbr = gr.Checkbox(
+                            label="PBR colour model (neus-facto)",
+                            info=(
+                                "Base colour, roughness and metallic with ray-traced occlusion; "
+                                "the export writes PBR textures."
+                            ),
+                        )
                         train_orientation_loss_mult = gr.Number(
                             label="Orientation loss multiplier",
                             value=None,
@@ -1412,6 +1438,19 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                             label="Texture only (SDF)",
                             info="SDF only: texture an existing mesh, skip extraction.",
                         )
+                        export_no_clean = gr.Checkbox(
+                            label="No cleanup",
+                            info="Skip the splat filter and the SDF mesh cleanup (mesh.clean.glb).",
+                        )
+                    export_delight = gr.Dropdown(
+                        label="Delight (SDF)",
+                        choices=["none", "idarb"],
+                        value="none",
+                        info=(
+                            "idarb: bake IDArb albedo, roughness and metallic onto the mesh. "
+                            "Needs masked data and a GPU; skip it for dark metal or glossy objects."
+                        ),
+                    )
                     export_input_mesh_filename = gr.Textbox(
                         label="Input mesh filename (SDF, optional)",
                         placeholder="Defaults to mesh.ply in the experiment directory",
@@ -1566,6 +1605,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             train_use_diffuse_specular_val,
             train_use_specular_tint_val,
             train_enable_pred_roughness_val,
+            train_pbr_val,
             train_orientation_loss_mult_val,
             train_distortion_loss_mult_val,
             train_disable_appearance_embedding_val,
@@ -1584,6 +1624,8 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             export_px_per_uv_triangle_val,
             export_mesh_only_val,
             export_texture_only_val,
+            export_no_clean_val,
+            export_delight_val,
             export_input_mesh_filename_val,
             export_obb_center_x_val,
             export_obb_center_y_val,
@@ -1747,6 +1789,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                     train_use_diffuse_specular_val,
                     train_use_specular_tint_val,
                     train_enable_pred_roughness_val,
+                    train_pbr_val,
                     train_orientation_loss_mult_val,
                     train_distortion_loss_mult_val,
                     train_disable_appearance_embedding_val,
@@ -1769,6 +1812,8 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                     export_px_per_uv_triangle_val,
                     export_mesh_only_val,
                     export_texture_only_val,
+                    export_no_clean_val,
+                    export_delight_val not in (None, "", "none"),
                     export_obb_center_x_val,
                     export_obb_center_y_val,
                     export_obb_center_z_val,
@@ -1856,6 +1901,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                 train_use_diffuse_specular=bool(train_use_diffuse_specular_val),
                 train_use_specular_tint=bool(train_use_specular_tint_val),
                 train_enable_pred_roughness=bool(train_enable_pred_roughness_val),
+                train_pbr=bool(train_pbr_val),
                 train_orientation_loss_mult=float(train_orientation_loss_mult_val)
                 if train_orientation_loss_mult_val is not None
                 else None,
@@ -1889,6 +1935,8 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                 else None,
                 export_mesh_only=bool(export_mesh_only_val),
                 export_texture_only=bool(export_texture_only_val),
+                export_no_clean=bool(export_no_clean_val),
+                export_delight=export_delight_val or None,
                 export_input_mesh_filename=(
                     str(export_input_mesh_filename_val).strip()
                     if export_input_mesh_filename_val
@@ -2051,6 +2099,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             train_use_diffuse_specular,
             train_use_specular_tint,
             train_enable_pred_roughness,
+            train_pbr,
             train_orientation_loss_mult,
             train_distortion_loss_mult,
             train_disable_appearance_embedding,
@@ -2069,6 +2118,8 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             export_px_per_uv_triangle,
             export_mesh_only,
             export_texture_only,
+            export_no_clean,
+            export_delight,
             export_input_mesh_filename,
             export_obb_center_x,
             export_obb_center_y,
