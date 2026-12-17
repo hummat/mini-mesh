@@ -226,7 +226,8 @@ uv run scripts/benchmark.py report runs/*/*/score/metrics.json > report.md
 
 For mini-mesh itself, `scripts/validate.sh` copies `input/` into a run directory, runs the
 pipeline there (`docker/run.sh` by default, `--runner scripts/run.sh` for a local install),
-scores the mesh, and rewrites `report.md` over every `metrics.json` under `--runs`, so the
+scores the exported mesh (`mesh.clean.glb`, or `mesh.glb` when `-- export --no-clean` skipped the
+cleanup), and rewrites `report.md` over every `metrics.json` under `--runs`, so the
 results of other methods written to the same tree land in the same table:
 
 ```bash

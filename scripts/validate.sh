@@ -87,7 +87,11 @@ for scene in "${scenes[@]}"; do
     printf '{"name": "%s", "views": %d, "poses": "%s", "time_s": %d}\n' \
       "$name" "$views" "$poses" "$(($(date +%s) - start))" > "$run_dir/method.json"
   fi
-  mesh=$(find "$run_dir/train" -name mesh.glb -print -quit 2>/dev/null)
+  # Score what the export hands the user: the cleaned mesh unless --no-clean skipped it.
+  mesh=$(find "$run_dir/train" -name mesh.clean.glb -print -quit 2>/dev/null)
+  if [ -z "$mesh" ]; then
+    mesh=$(find "$run_dir/train" -name mesh.glb -print -quit 2>/dev/null)
+  fi
   if [ -z "$mesh" ]; then
     echo "[ERROR]: no mesh.glb under $run_dir/train" >&2
     exit 1
