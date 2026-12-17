@@ -5,6 +5,84 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0](https://github.com/hummat/mini-mesh/compare/v0.6.0..v0.7.0) - 2026-12-17
+
+### Bug Fixes
+
+- *(benchmark)* Resolve BrickLink-named parts in LDraw models
+- *(benchmark)* Survive a registration start that collapses to one point
+- *(benchmark)* Black out the background in real scenes' training cutouts
+- *(benchmark)* Keep registration from shrinking toward missing parts
+- *(docker)* Pass PYTORCH_CUDA_ALLOC_CONF into the container
+- *(export)* Name the scene behind the finite-difference normal numbers
+- *(export)* Match webui validation to export.sh and stop writing bad PLY headers
+- *(export)* Crop only when a box is asked for
+- *(lint)* Rewrite && || chain as if statement to satisfy shellcheck SC2015
+- *(masks)* Keep miniature bases and fill frames before SAM 3's first detection
+- *(validate)* Report only the scores validate.sh writes
+- *(viewer)* Show meshes without materials or normals as clay
+
+
+### Docs
+
+- Cleanup consumes uncropped/splat.ply, not the OBB-clipped export
+
+
+### Documentation
+
+- *(brdf)* Add PBR mode results and merge the reading lists
+- *(export)* State the cleanup range and the format lever
+- *(export)* Replace the cleanup size claim with measured numbers
+- *(methods)* Describe masked runs, PBR mode and export defaults
+- *(readme)* Point dark metal to PBR mode and the benchmark to its scene download
+- *(recon)* Report the December 2026 research round
+- *(release)* Document make release flow
+- *(roadmap)* Mark the shipped PBR work and list open directions
+- *(troubleshooting)* Add mask, pose and material advice from the lit scenes
+- Describe masked SDF runs and the IDArb bake as shipped
+- Describe mesh cleanup, FD normals, IDArb materials and train --pbr
+- Record the generative baselines and the next experiments
+- Correct the BRDF flag and masking guidance
+- Correct the -min config iteration counts
+- Compare generative 3D models with NeuS reconstruction
+- Point evaluation.md at the SfM evaluation plan ([#40](https://github.com/hummat/mini-mesh/issues/40))
+- Record what the splat tuning experiments measured ([#38](https://github.com/hummat/mini-mesh/issues/38))
+- Add perceptual evaluation methodology for splats ([#35](https://github.com/hummat/mini-mesh/issues/35))
+- Align Makefile command docs
+
+
+### Features
+
+- *(benchmark)* Add material, relit and pose checks and scene download
+- *(benchmark)* Ground truth from LDraw models of LEGO sets
+- *(benchmark)* Side-by-side 3D viewer of scored runs
+- *(benchmark)* Add lit scenes from Poly Haven
+- *(benchmark)* Score real captures against ground-truth meshes
+- *(benchmark)* Add F-scores over the surface the cameras see
+- *(benchmark)* Let validate.sh train on the scene's given cameras
+- *(benchmark)* Add normal consistency to the geometry metrics
+- *(benchmark)* Score reconstructions against ground truth
+- *(docker)* Mount an sdfstudio checkout over the image's copy
+- *(export)* Clean SDF meshes, bake FD normals and add --delight idarb
+- *(export)* [**breaking**] Bake texture colour from the training cameras
+- *(export)* Filter exported splats before they ship
+- *(masking)* [**breaking**] Replace SAM 2 with text-prompted SAM 3 masks
+- *(run)* Mark masked data for the foreground-mask loss
+- *(train)* Add --pbr and keep the background model for masked SDF runs
+- *(webui)* Expose --pbr, --delight and --no-clean
+
+
+### Miscellaneous
+
+- *(deps)* Normalize uv.lock markers to uv 0.12.7 format
+- *(deps)* Bump actions/checkout from 6 to 7 in the all-actions group
+- *(splat)* Wrap lines over the length limit in clean_splat.py
+
+
+### Build
+
+- *(deps)* Pin sdfstudio v0.11.0 and add IDArb to the image
+
 ## [0.6.0](https://github.com/hummat/mini-mesh/compare/v0.5.0..v0.6.0) - 2026-05-21
 
 ### Bug Fixes
