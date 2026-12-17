@@ -15,6 +15,10 @@ Most likely, your input data is not as good as it could be. Tips to improve:
 - Ensure sufficient contrast between object and background
 - Avoid overly cluttered backgrounds
 - Treat reflective and transparent surfaces if possible (see [section 6](#6-reflective-glossy-and-transparent-surfaces))
+- Check the masks on a few frames. Masks a few pixels off hurt every method: on a synthetic vase, masks 14 px too
+  small or too large dropped NeuS's F-score at 0.25 mm on the visible surface from 0.80 to 0.49 and 0.62, and an
+  image-to-3D generator's from 1.00 to 0.83 and 0.76. No training setting makes up for that, so fix the masks. For
+  miniatures, SAM 3's default prompt is "figurine with base", which keeps the base that "figurine" leaves out.
 
 ### 2. CUDA out of memory
 
@@ -70,7 +74,7 @@ Weak texture often means poor feature matches and noisy SfM poses. **Camera opti
 2. **GLOMAP** — global optimization can sometimes produce locally suboptimal poses
 3. **Sequential COLMAP matcher** — fewer matches than exhaustive can lead to drift
 
-For classical exhaustive COLMAP, camera optimization is usually unnecessary and may even destabilize training—**provided SfM successfully registered most images** (see `--min-match-ratio`). If many images failed to get poses, the surviving poses may still benefit from refinement.
+For classical exhaustive COLMAP, camera optimization is usually unnecessary and may even destabilize training, **provided SfM registered most images** (see `--min-match-ratio`). If many images failed to get poses, the surviving poses may still benefit from refinement. On the glossy mokka pot, `SO3xR3` refinement moved the visible F-score at 0.25 mm from 0.72 to 0.74, within run-to-run noise, and worsened Chamfer from 0.57 to 0.64 mm.
 
 ```bash
 --pipeline.datamanager.camera-optimizer.mode SO3xR3  # refine both rotation and position
@@ -94,6 +98,10 @@ Specular highlights move with the camera and can confuse geometry learning. The 
 - LEGO C-3PO: geometry on par (chamfer 0.22 to 0.21 mm, F-score 0.78 to 0.79), base color about 3x too dark (PSNR 17.2 to 10.0 dB). Adding `specular-exclude-geo-features` gave chamfer 0.19 mm, F-score 0.81 and PSNR 15.3 dB, still below the 17.2 dB without flags.
 
 So geometry can improve on glossy objects, while the base-color map usually gets worse; `specular-exclude-geo-features` limits that. The metal preset (`use-specular-tint`) and the full plastic preset (with `use-roughness-gated-specular`) are untested. Pick flags by material type.
+
+**Check the poses of shiny objects.** SfM matches reflections that move with the camera. On a synthetic glazed vase, mini-mesh's own SfM poses tripled the Chamfer distance against the true cameras (0.37 to 1.09 mm), while a matte figure scored the same with either. If a shiny object comes out warped, compare the mesh's silhouette with the masks on held-out frames before you tune the model.
+
+**Material maps.** `--pbr` trains a metallic-roughness colour model with occlusion and exports base colour, roughness and metallic maps; on lit synthetic objects its base colour beat the photo texture on five of seven. The optional `--delight idarb` bake gives a base colour without the capture's light, but skip it for dark or mirror-like metal, where it did worse than the photo texture or PBR mode. Metallic maps from any method need a check by eye. Details in [recon_and_generation.md](recon_and_generation.md#what-to-use-when).
 
 **When using BRDF/PBR flags**, the color MLP must learn more complex view-dependent effects. Recommended adjustments:
 
@@ -306,12 +314,12 @@ For `-facto` methods, extremely wide near/far bounds make training unstable.
 |-------------------------------------|-------------|
 | `mlp` (default) | Simple MLP background. Robust for unmasked captures but reconstructs room clutter. |
 | `grid` | Hash-grid nerfacto-style background (heavier, more expressive) |
-| `none` | No background field; rays that miss the surface render black. mini-mesh uses it with masks. Without a mask loss, a dark surface can vanish into the black background; without masks, the SDF reconstructs background as geometry. |
+| `none` | No background field; rays that miss the surface render black. Without a mask loss, a dark surface can vanish into the black background; without masks, the SDF reconstructs background as geometry. |
 
 `bakedangelo*` configs are the exception: they keep `background-model grid` and wide upstream-style scene bounds as
 large-scene/heritage presets.
 
-With masks, mini-mesh also sets `fg_mask_from_alpha` in `transforms.json`. sdfstudio fork releases that read it (planned for v0.11.0) add the foreground-mask loss on the alpha channel (`--pipeline.model.fg-mask-loss-mult`, default 0.01).
+Masked runs keep the `mlp` background and mixed precision. mini-mesh sets `fg_mask_from_alpha` in `transforms.json`, and the sdfstudio fork (v0.11.0) adds the foreground-mask loss on the alpha channel (`--pipeline.model.fg-mask-loss-mult`, default 0.01), computed on the object's opacity alone so the background field cannot fill a hole in the object.
 
 **NeRF/splat/ngp models**: No SDF/background split. With masks, mini-mesh uses `--pipeline.model.background-color random`.
 
