@@ -826,7 +826,7 @@ reasonable SfM and no ground-truth masks.
 
    - For **unmasked captures** (what this workflow assumes), keep `background-model mlp` (mini-mesh default). Turning it
      off forces the SDF to model every wall as geometry.  
-   - If you generate masks via `process --mask rembg|sam3`, let `scripts/run.sh` switch SDF models to
-     `background-model none` for you; in that regime, focus on `bias`/`beta-init`/bounds again rather than trying to
-     micro-tune the background. Dark surfaces are the exception: they need the foreground-mask loss (section 4.2) so
-     they do not vanish into the black background.
+   - Masks from `process --mask rembg|sam3` change nothing here: SDF models keep `background-model mlp` and mixed
+     precision, because the foreground-mask loss acts on the object's opacity alone and the background model cannot
+     satisfy it (sdfstudio v0.11.0). Tune `bias`/`beta-init`/bounds rather than the background. Dark surfaces need
+     the foreground-mask loss (section 4.2) so they do not vanish into the black background.

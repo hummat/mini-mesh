@@ -49,7 +49,7 @@ Together with version 0.11.0 of the sdfstudio fork:
 | Masked runs keep the background model and mixed precision; the foreground-mask loss counts the object's opacity alone | [recon_and_generation.md](recon_and_generation.md#speed), item 3 |
 | SDF exports drop small components the masks do not support and cut the mesh at the table plane, by default | [recon_and_generation.md](recon_and_generation.md#miniatures), item 7 |
 | SDF exports bake the normal map from finite differences, by default | same, item 7 |
-| `--delight idarb`: IDArb's per-view base colour baked onto the mesh (optional; skip it for dark or mirror-like metal) | [recon_and_generation.md](recon_and_generation.md#what-to-use-when) |
+| `--delight idarb`: IDArb's per-view base colour, roughness and metallic baked onto the mesh (optional; skip it for dark or mirror-like metal) | [recon_and_generation.md](recon_and_generation.md#what-to-use-when) |
 | Benchmark: base-colour, roughness and metallic scores, a relit score, a silhouette pose check, and downloadable scenes | [benchmark.md](benchmark.md) |
 
 ## Open research directions

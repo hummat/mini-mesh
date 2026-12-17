@@ -181,7 +181,7 @@ model and mixed precision (item 3 and [Beyond the plan](#beyond-the-plan)). PBR 
 trains neus-facto with a metallic-roughness colour model and occlusion and exports base colour,
 roughness and metallic (item 6). SDF exports bake the normal map from finite differences, drop
 small components the masks do not support and cut the mesh at the table plane (item 7), and
-`--delight idarb` bakes IDArb's base colour onto the mesh (item 6).
+`--delight idarb` bakes IDArb's base colour, roughness and metallic onto the mesh (item 6).
 
 ## Two probes
 
