@@ -44,8 +44,18 @@ The `<NAME>` values are exactly the model identifiers referenced below.
   MonoSDF-style variants (`monosdf`, `mono-neus`, `mono-unisurf`) are the right research family, but mini-mesh's
   default processed data path does not generate or pass those monocular priors yet.
 
+- If you need **material maps** (base colour, roughness, metallic) for a viewer or game engine:
+  Train with `--pbr` (neus-facto with a metallic-roughness colour model and occlusion, on masked data). For a base
+  colour without the room's light, add the export's `--delight idarb` bake, except on dark or mirror-like metal,
+  where it does worse. The measurements are in [`brdf_and_shading_effects.md`](brdf_and_shading_effects.md) and
+  [`recon_and_generation.md`](recon_and_generation.md#what-to-use-when).
+
 - If the scene is **dynamic** over time:  
   Only then consider `dnerf`; otherwise avoid it and stay with static-scene models.
+
+SDF exports clean the mesh by default: they drop small components the training masks do not support, cut the mesh at
+the table plane fitted to the SfM points under the object and cap the cut, and bake the normal map from finite
+differences of the SDF instead of its analytic gradient, which carries a fine ripple.
 
 The rest of the document explains **how these families build on vanilla NeRF** and why they behave differently.
 
@@ -303,26 +313,28 @@ SDFStudio surface models always learn a **foreground SDF**; optionally they can 
 radiance field** behind the unit sphere. This is controlled by `--pipeline.model.background-model`:
 
 - `none` – only the SDF field is used; colors and geometry everywhere (foreground + background) must be explained by
-  the SDF, and rays that miss the surface render black. With masks this is mini-mesh's choice (see below), but
-  without a mask loss a dark surface can vanish into the black background and leave holes; with cluttered, unmasked
-  scenes it encourages large background slabs in the SDF, which show up as colorful normals.
+  the SDF, and rays that miss the surface render black. Without a mask loss a dark surface can vanish into the black
+  background and leave holes; with cluttered, unmasked scenes it encourages large background slabs in the SDF, which
+  show up as colorful normals.
 - `mlp` – adds a small NeRF-style MLP background that is rendered behind the SDF foreground. The SDF still defines
   geometry everywhere, but the background MLP can soak up colors in empty space so the SDF is less pressured to fit
-  room clutter. This is mini-mesh’s default via `config/defaults.sh` and is generally safest for **unmasked real
-  captures**.
+  room clutter. This is mini-mesh’s default via `config/defaults.sh`, with or without masks, and is generally
+  safest for **unmasked real captures**.
 - `grid` – uses a hash-grid `nerfacto`-style background field. This is heavier but more expressive and is primarily
   used by large-scale SDFStudio configs. Mini-mesh's BakedAngelo configs explicitly keep this mode and their upstream
   wide near/far/bias defaults so they do not inherit the object-centric default SDF envelope.
 
 `scripts/run.sh` wires this up to masking:
 
-- when you run `process --mask rembg|sam3|true … train …`, SDF models are launched with
-  `--pipeline.model.background-model none` and `--trainer.mixed-precision False`, because the images have been masked
-  to foreground (background composited to black) and a background field would only reintroduce background colors;  
-- with masks, mini-mesh also sets `fg_mask_from_alpha` in `transforms.json`; sdfstudio fork releases that read it
-  (planned for v0.11.0) add the foreground-mask loss on the alpha channel (`--pipeline.model.fg-mask-loss-mult`,
-  default 0.01), which penalizes rendered opacity that disagrees with the mask, including transparent dark surfaces;  
-- without masking (`--mask none`), SDF models keep the default `background-model mlp` to avoid the SDF having to
+- when you run `process --mask rembg|sam3|true … train …`, mini-mesh sets `fg_mask_from_alpha` in
+  `transforms.json`, and the sdfstudio fork (v0.11.0) adds the foreground-mask loss on the alpha channel
+  (`--pipeline.model.fg-mask-loss-mult`, default 0.01). The loss compares the mask with the opacity of the SDF alone,
+  so the background field cannot fill a hole in the object, and it penalizes dark surfaces that would otherwise turn
+  transparent against the black background;
+- masked SDF runs keep the `mlp` background model and mixed precision. On the lit benchmark scenes, dropping the
+  background model cost about 0.08 F-score at 0.25 mm on the glazed vase and the chrome lighter and changed the other
+  five objects by at most 0.015, whichever the precision (earlier releases dropped it and trained in float32);
+- without masking (`--mask none`), SDF models keep the same `background-model mlp`, so the SDF does not have to
   reconstruct every wall and piece of clutter as geometry.
 
 NeRF / splat / ngp models do not use `background-model`; for them only `background-color` matters, which mini-mesh
