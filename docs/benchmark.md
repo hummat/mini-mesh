@@ -15,8 +15,8 @@ emits go through one loader. It renders with Cycles on the first GPU backend it 
 CUDA, HIP, oneAPI, Metal), else on the CPU; `CYCLES_DEVICE=CPU` (or `OPTIX`, `CUDA`, ...) picks
 one, for example to leave a busy GPU alone. LPIPS downloads AlexNet weights on first use.
 
-`make test` skips every test in `tests/test_benchmark.py`, because the pipeline environment lacks
-Open3D, SciPy and scikit-image. The script's environment runs them:
+`make test` skips the tests in `tests/test_benchmark.py` that need Open3D, SciPy or scikit-image,
+which the pipeline environment lacks. The script's environment runs them all:
 
 ```bash
 uv run --no-project --with pytest --python "$(uv python find --script scripts/benchmark.py)" \
@@ -43,6 +43,32 @@ A scene splits into what a method may see and what only the scorer sees:
 `input/` is laid out as a mini-mesh input with `process --mask true`. Cameras are
 `{name, w, h, fx, fy, cx, cy, c2w}` with OpenCV axes (x right, y down, z forward) and the COLMAP
 pixel convention, where pixel (i, j) covers [i, i+1) x [j, j+1).
+
+### Download
+
+```bash
+uv run scripts/benchmark.py fetch scripts/benchmark-scenes.tsv /data/benchmark
+uv run scripts/benchmark.py fetch scripts/benchmark-scenes.tsv /data/benchmark --only c3po aragorn
+```
+
+`fetch` downloads the scenes listed in `scripts/benchmark-scenes.tsv` (27 of them, 7 GB in all,
+185 to 465 MB each), checks each archive's sha256 and unpacks it to
+`/data/benchmark/scenes/<scene>`. It skips scenes that are already there. The table gives each
+scene's licence and source:
+
+- Four LEGO sets (`c3po`, `r2d2`, `typewriter`, `jazz_quartett`): our captures (CC BY 4.0) with
+  ground truth built from LDraw parts (CC BY 2.0) as in [LEGO models](#lego-models).
+- Five miniatures (`aragorn`, `boromir`, `gandalf`, `guard`, `guard_flag`): our captures
+  (CC BY 4.0), real tier without ground-truth geometry.
+- Nine Poly Haven models (CC0) as [lit scenes](#lit-scenes) under `small_empty_room_1`, each also
+  as a `-turntable` variant.
+
+The archives come from `benchmark.py pack SCENE... --out DIR`, which writes one tar per scene,
+byte for byte the same on every run, and prints the sha256 and size for the table. It cuts
+`source`, `gt_mesh` and `gt_reposed` in `scene.json` to file names, so no archive carries paths
+of the machine that built it, and it leaves out `reference/gt_backup/`. The scorer reads none of
+these fields; `ldraw_gt.py fit` and `drop` do, so run them on the scene you built, not on a
+downloaded one.
 
 ### Synthetic
 
@@ -261,6 +287,59 @@ composited on black. On real scenes the photos carry shading that an unlit rende
 texture lacks, so methods that output albedo (TRELLIS.2 and its derivatives) lose PSNR there for
 reasons unrelated to reconstruction. `metrics.json` keeps the per-frame values, so the paired
 comparisons from [evaluation.md](evaluation.md) apply.
+
+Materials, on lit scenes and `.glb` predictions: the held-out frames show the asset's base colour
+unlit, and `score` renders the roughness and metallic of the ground truth and of the prediction at
+the same cameras, each material's channels shown as colours (G roughness, B metallic, as glTF's
+metallicRoughness texture holds them, times the material's factors; a material without the
+texture shows its factors). The scores cover the ground-truth foreground that the prediction
+covers; `coverage` in `metrics.json` is that share, so check it before comparing two runs.
+`albedo_psnr` compares the base colour as rendered and `albedo_psnr_scaled` after one positive
+scale fitted in linear RGB (`albedo_scale`): light intensity and albedo trade off, so a method
+whose base colour is uniformly darker has made no decomposition error. A per-channel fit would
+also forgive a colour cast, so there is only one scale. `roughness_mae` and `metallic_mae` are mean
+absolute errors on 0 to 1, next to the prediction's means. A GLB without materials counts as
+glTF's default, roughness 1 and metallic 1. The `report` table adds these columns when any of its
+runs has them.
+
+Relit, with `score --relit` on synthetic scenes: the ground-truth GLB and the prediction are
+rendered with their own materials at the held-out cameras under environments no scene is lit by
+(`--relit-hdris`, by default Poly Haven's `kloofendal_48d_partly_cloudy_puresky` and
+`studio_small_09`; Cycles, 128 samples, denoised), and compared with IoU, PSNR, SSIM and LPIPS as
+above, as in Stanford-ORB's relighting task. The `*_scaled` values come after one scale per run,
+fitted in linear RGB over every HDRI at once (`relit.scale`): one material has to hold under each
+light, and a scale per HDRI would forgive a wrong balance between them. These renders took about
+two minutes per HDRI on an RTX 4070 for 12 held-out frames, and far longer on the CPU, hence the
+flag. `report` shows the scaled PSNR and LPIPS averaged over the HDRIs.
+
+## Checking camera poses
+
+```bash
+uv run scripts/benchmark.py poses /data/benchmark/scenes/c3po --out c3po_poses
+uv run scripts/benchmark.py poses /data/benchmark/scenes/c3po --mesh <run>/mesh.glb \
+  --placement <run>/score/metrics.json --out c3po_run_poses
+```
+
+`poses` ray casts a mesh's silhouette at a scene's cameras, 4 x 4 rays per pixel, and compares
+it with the masks. Without `--mesh` it takes the ground truth (`gt_mesh.npz`) at every camera,
+which checks the scene's cameras and its ground-truth registration; with `--mesh` it takes a
+prediction at the held-out cameras. `--placement` places the prediction in the scene, either by
+the alignment in a `score` metrics.json or by a JSON with the sdfstudio dataparser's `transform`
+and `scale_factor` for a mesh exported in its field frame; without it the mesh must already be in
+the scene frame.
+
+Per view it reports the IoU, the silhouette distance (the mean distance transform of each
+silhouette over the other's pixels, averaged both ways) and the sub-pixel image shift that best
+moves the render onto the mask (FFT search over 10 px, then Lucas-Kanade on both silhouettes
+blurred by 1 px). A misplaced mesh moves its centre, which shifts each view by the projection of
+that move. `poses` fits the move to all shifts by least squares, three more times on the inliers,
+and leaves each camera its residual. Rotation or scale errors of the mesh leave the centre in
+place and show in the IoU and distance instead. Views with a residual above
+max(1.5 px, median + 4 MAD) are flagged. `nbr_px` compares a view's residual with the median of
+its 4 nearest cameras: a bad camera departs from its neighbours, while an error in the mesh's
+shape moves neighbouring views alike. The command writes `poses.json` with every view,
+`poses.md` with the medians and 90th percentiles and the ten worst views, and `poses_worst.jpg`
+with the six worst views (red: rendered only, cyan: mask only).
 
 ## Viewing results
 

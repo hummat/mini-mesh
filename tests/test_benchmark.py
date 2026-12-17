@@ -7,8 +7,11 @@ so these check the scorer against closed-form answers.
 from __future__ import annotations
 
 import importlib.util
+import io
+import json
 import math
 import shutil
+import struct
 from pathlib import Path
 from types import ModuleType
 
@@ -264,6 +267,167 @@ def test_image_metrics_for_shifted_square() -> None:
     assert m["iou"] == pytest.approx(30 * 40 / (50 * 40))
     # A quarter of the GT mask is uncovered, where pred is black and GT is 128/255 grey.
     assert m["psnr"] == pytest.approx(-10 * math.log10(0.25 * (128 / 255) ** 2))
+
+
+def _darker(srgb: np.ndarray, gain: float) -> np.ndarray:
+    """uint8 sRGB colours with their linear values times GAIN."""
+    return (bench.linear_to_srgb(bench.srgb_to_linear(srgb / 255) * gain) * 255).round()
+
+
+def test_material_metrics_score_covered_gt_pixels_and_forgive_a_uniform_gain() -> None:
+    """Pixels the run leaves uncovered, or the GT lacks, must not count; a base colour darker by
+    one linear gain is a lighting ambiguity, which the scaled PSNR forgives."""
+    shape = (6, 8, 4)
+    gt_albedo = np.zeros(shape, np.uint8)
+    gt_albedo[...] = (200, 120, 60, 255)
+    gt_mr = np.zeros(shape, np.uint8)
+    gt_mr[...] = (0, 51, 255, 255)  # roughness 0.2, metallic 1
+    gt_mr[0, 0, 3] = 0  # outside the GT foreground
+    albedo = np.zeros(shape, np.uint8)
+    albedo[:, :4, :3] = _darker(gt_albedo[:, :4, :3], 0.5)
+    albedo[:, :4, 3] = 255
+    albedo[:, 4:] = (255, 0, 255, 0)  # uncovered, whatever colour it holds
+    mr = np.zeros(shape, np.uint8)
+    mr[...] = (0, 153, 0, 255)  # roughness 0.6, metallic 0
+    m = bench.material_metrics({"a": gt_albedo}, {"a": gt_mr}, {"a": albedo}, {"a": mr})
+    assert m["pixels"] == 6 * 4 - 1
+    assert m["coverage"] == pytest.approx((6 * 4 - 1) / (6 * 8 - 1))
+    assert m["roughness_mae"] == pytest.approx(0.4)
+    assert m["metallic_mae"] == pytest.approx(1.0)
+    assert m["albedo_scale"] == pytest.approx(2.0, rel=0.02)
+    assert m["albedo_psnr"] < 20 and m["albedo_psnr_scaled"] > 40
+    # Without materials a run predicts glTF's default roughness 1 and metallic 1.
+    bare = bench.material_metrics({"a": gt_albedo}, {"a": gt_mr}, {"a": albedo}, None)
+    assert bare["roughness_mae"] == pytest.approx(0.8) and bare["metallic_mae"] == 0
+
+
+def test_relit_metrics_fit_one_scale_over_every_hdri() -> None:
+    pytest.importorskip("skimage")
+    gt, pred = {}, {}
+    for hdri, colour in (("sun", (200, 150, 90)), ("studio", (90, 140, 210))):
+        g = np.zeros((40, 40, 4), np.uint8)
+        g[10:30, 10:30] = (*colour, 255)
+        p = g.copy()
+        p[..., :3] = _darker(g[..., :3], 0.5)
+        gt[hdri], pred[hdri] = {"v": g}, {"v": p}
+    m = bench.relit_metrics(gt, pred)
+    assert m["scale"] == pytest.approx(2.0, rel=0.02)
+    for row in m["hdris"].values():
+        assert row["iou"] == 1.0
+        assert row["psnr_scaled"] > row["psnr"] + 15
+
+
+def _glb(gltf: dict, binary: bytes) -> bytes:
+    js = json.dumps(gltf).encode()
+    js += b" " * (-len(js) % 4)
+    binary += b"\0" * (-len(binary) % 4)
+    body = struct.pack("<II", len(js), 0x4E4F534A) + js
+    body += struct.pack("<II", len(binary), 0x004E4942) + binary
+    return b"glTF" + struct.pack("<II", 2, 12 + len(body)) + body
+
+
+def test_metal_rough_as_base_colour_applies_factors(tmp_path: Path) -> None:
+    """glTF multiplies each metallicRoughness channel by its factor; a material without the
+    texture shows its factors, encoded so that the unlit sRGB render reads them back."""
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.fromarray(np.full((2, 2, 3), (0, 200, 100), np.uint8)).save(buf, "PNG")
+    png = buf.getvalue()
+    gltf = {
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": len(png)}],
+        "bufferViews": [{"buffer": 0, "byteLength": len(png)}],
+        "images": [{"bufferView": 0, "mimeType": "image/png"}],
+        "textures": [{"source": 0}],
+        "materials": [
+            {
+                "pbrMetallicRoughness": {
+                    "metallicRoughnessTexture": {"index": 0},
+                    "roughnessFactor": 0.5,
+                },
+                "occlusionTexture": {"index": 0},
+            },
+            {"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "roughnessFactor": 0.25}},
+        ],
+    }
+    src = tmp_path / "mesh.glb"
+    src.write_bytes(_glb(gltf, png))
+    out = tmp_path / "out" / "mesh_mr.glb"
+    assert bench.metal_rough_as_base_colour(src, out) == "factors+metallicRoughness"
+    mats = bench.read_glb(out)[0]["materials"]
+    baked = mats[0]["pbrMetallicRoughness"]
+    assert "metallicRoughnessTexture" not in baked and "occlusionTexture" not in mats[0]
+    image = bench.read_glb(out)[0]["images"][-1]["uri"]
+    assert baked["baseColorTexture"]["index"] == 1
+    assert np.asarray(Image.open(out.parent / image))[0, 0].tolist() == [0, 100, 100]
+    constant = mats[1]["pbrMetallicRoughness"]
+    assert "baseColorTexture" not in constant
+    shown = bench.linear_to_srgb(np.array(constant["baseColorFactor"][1:3]))
+    np.testing.assert_allclose(shown, [0.25, 1.0])
+    bare = tmp_path / "bare.glb"
+    bare.write_bytes(_glb({"asset": {"version": "2.0"}}, b""))
+    assert bench.metal_rough_as_base_colour(bare, tmp_path / "bare_mr.glb") is None
+
+
+def test_best_shift_recovers_sub_pixel_shift_of_a_silhouette() -> None:
+    pytest.importorskip("scipy")
+
+    def disc(cx: float, cy: float, r: float = 9.0, ss: int = 8) -> np.ndarray:
+        x, y = np.meshgrid((np.arange(48 * ss) + 0.5) / ss, (np.arange(40 * ss) + 0.5) / ss)
+        inside = ((x - cx) ** 2 + 0.6 * (y - cy) ** 2 < r**2).astype(float)
+        return inside.reshape(40, ss, 48, ss).mean(axis=(1, 3))
+
+    shift = np.array([2.3, -1.6])
+    found = bench.best_shift(disc(22.0, 20.0), disc(22.0 + shift[0], 20.0 + shift[1]))
+    np.testing.assert_allclose(found, shift, atol=0.05)
+
+
+def test_separate_shifts_flags_the_camera_off_the_global_move() -> None:
+    """A moved mesh shifts every view by its projection Jacobian; one camera's own error is left
+    as its residual and flagged."""
+    centre = np.zeros(3)
+    frames = []
+    for k in range(16):
+        a = 2 * math.pi * k / 16
+        eye = np.array([10 * math.cos(a), 10 * math.sin(a), 4.0])
+        c2w = bench.look_at(eye, centre, np.array([0.0, 0.0, 1.0]))
+        frames.append({"name": f"{k:02d}", "fx": 800.0, "fy": 800.0, "c2w": c2w.tolist()})
+    move = np.array([0.02, -0.01, 0.015])
+    views = [{"shift": (bench.projection_jacobian(centre, f) @ move).tolist()} for f in frames]
+    views[5]["shift"][0] += 4.0
+    fit = bench.separate_shifts(views, frames, centre)
+    np.testing.assert_allclose(fit["centre_move"], move, atol=1e-6)
+    assert [v["flagged"] for v in views] == [k == 5 for k in range(16)]
+    assert views[5]["residual_px"] == pytest.approx(4.0, abs=1e-6)
+
+
+def test_fetch_unpacks_a_packed_scene_without_host_paths(tmp_path: Path) -> None:
+    scene = tmp_path / "build" / "toy"
+    (scene / "reference" / "gt_backup" / "old").mkdir(parents=True)
+    (scene / "input" / "images").mkdir(parents=True)
+    (scene / "input" / "images" / "0001.png").write_bytes(b"png")
+    (scene / "reference" / "gt_backup" / "old" / "gt_mesh.npz").write_bytes(b"old")
+    meta = {"tier": "real", "source": "/home/someone/captures/toy", "gt_mesh": "/data/gt/toy.ply"}
+    (scene / "reference" / "scene.json").write_text(json.dumps(meta))
+    tar = tmp_path / "dist" / "toy.tar"
+    digest = bench.pack_scene(scene, tar)
+    assert bench.pack_scene(scene, tmp_path / "again" / "toy.tar") == digest
+    table = tmp_path / "scenes.tsv"
+
+    def write_table(sha: str) -> None:
+        table.write_text(f"scene\turl\tsha256\tbytes\ntoy\t{tar.as_uri()}\t{sha}\t3\n")
+
+    write_table("0" * 64)
+    with pytest.raises(SystemExit, match="sha256"):
+        bench.fetch_scenes(table, tmp_path / "root")
+    write_table(digest)
+    bench.fetch_scenes(table, tmp_path / "root")
+    got = tmp_path / "root" / "scenes" / "toy"
+    assert (got / "input" / "images" / "0001.png").read_bytes() == b"png"
+    assert not (got / "reference" / "gt_backup").exists()
+    fetched = json.loads((got / "reference" / "scene.json").read_text())
+    assert fetched == {"tier": "real", "source": "toy", "gt_mesh": "toy.ply"}
 
 
 def _coverage(poly: np.ndarray, w: int, h: int, ss: int = 8) -> np.ndarray:

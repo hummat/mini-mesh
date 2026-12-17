@@ -40,21 +40,25 @@ Cameras are {name, w, h, fx, fy, cx, cy, c2w}: c2w 4x4 with OpenCV axes, intrins
 pixel convention. Meshes are read and rendered through Blender (scripts/benchmark_blender.py), so
 every mesh format a method emits goes through one loader.
 
-Subcommands: synthetic, assets, real, colmap, score, report. `uv run scripts/benchmark.py`
-installs the dependencies above into a separate environment, so the pipeline's own environment
-stays as it is; rendering needs Blender on PATH (or $BLENDER).
+Subcommands: synthetic, assets, polyhaven, real, colmap, score, poses, report, pack, fetch.
+`uv run scripts/benchmark.py` installs the dependencies above into a separate environment, so the
+pipeline's own environment stays as it is; rendering needs Blender on PATH (or $BLENDER).
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
+import io
 import json
 import math
 import os
 import shutil
+import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.request
 from pathlib import Path
@@ -70,6 +74,19 @@ VIEW_BUDGETS = (4, 8)
 # registrations measured 0.07-0.52, the poorest correct one (ReconViaGen, 8 views) 0.65.
 MIN_ALIGNED_SILHOUETTE_IOU = 0.6
 OBJAVERSE_URL = "https://huggingface.co/datasets/allenai/objaverse/resolve/main/"
+# Poly Haven HDRIs for `score --relit`, none of which lights a benchmark scene: sun and sky, and
+# studio softboxes.
+RELIT_HDRIS = ("kloofendal_48d_partly_cloudy_puresky", "studio_small_09")
+# `poses`: rays per pixel axis, integer shift search radius and crop margin in px, Gaussian blur in
+# px before the sub-pixel fit, and the cameras a view's residual is compared with.
+POSE_SUPERSAMPLE = 4
+POSE_SEARCH_PX = 10
+POSE_PAD_PX = 24
+POSE_BLUR_PX = 1.0
+POSE_NEIGHBOURS = 4
+# scene.json fields that may hold paths on the machine that built the scene; `pack` keeps their
+# file names only.
+SCENE_PATH_FIELDS = ("source", "gt_mesh", "gt_reposed")
 
 
 # --- Blender --------------------------------------------------------------------------------------
@@ -135,8 +152,6 @@ def look_at(eye: np.ndarray, target: np.ndarray, up: np.ndarray) -> np.ndarray:
 def write_pose_model(posed: list[tuple[int, int, dict]], out: Path) -> None:
     """Binary COLMAP model in OUT with no 3D points, one PINHOLE camera per image, from
     (image_id, camera_id, frame) triples; images are named <name>.png."""
-    import struct
-
     from scipy.spatial.transform import Rotation
 
     out.mkdir(parents=True, exist_ok=True)
@@ -934,6 +949,590 @@ def image_metrics(gt: np.ndarray, pred: np.ndarray, lpips=None) -> dict:
     return out
 
 
+# --- Materials ------------------------------------------------------------------------------------
+
+
+def srgb_to_linear(c: np.ndarray) -> np.ndarray:
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def linear_to_srgb(c: np.ndarray) -> np.ndarray:
+    c = np.clip(c, 0, 1)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+
+
+def psnr(a: np.ndarray, b: np.ndarray) -> float:
+    """PSNR of values on 0-1."""
+    return float(10 * np.log10(1 / max(float(((a - b) ** 2).mean()), 1e-10)))
+
+
+def fit_scale(pred: np.ndarray, gt: np.ndarray) -> float:
+    """The scale s minimising |s PRED - GT|^2; not negative for colours."""
+    return float((pred * gt).sum() / max(float((pred * pred).sum()), 1e-12))
+
+
+def read_glb(path: Path) -> tuple[dict, bytes]:
+    """The glTF JSON of the GLB at PATH and the rest of the file (its BIN chunk), untouched."""
+    data = path.read_bytes()
+    n = struct.unpack("<I", data[12:16])[0]
+    return json.loads(data[20 : 20 + n]), data[20 + n :]
+
+
+def metal_rough_as_base_colour(src: Path, out: Path) -> str | None:
+    """Write OUT, a copy of the GLB SRC in which every material shows roughness in G and metallic
+    in B of its base colour (as glTF's metallicRoughness texture holds them), so an unlit render
+    shows them. A texture is applied with its material's factors; factors other than 1 are baked
+    into a PNG next to OUT, since a baseColorFactor would multiply in linear light while the
+    texture is read as sRGB. The map loses its metallicRoughness and occlusion references, since
+    Blender's importer would otherwise read the image as Non-Color data and the unlit render would
+    encode it to sRGB. A material without the texture shows its factors as a constant colour.
+    Returns which of the two the materials use, or None, writing nothing, for a file without
+    materials (the glTF default material: roughness 1, metallic 1)."""
+    from PIL import Image
+
+    gltf, rest = read_glb(src)
+    materials = gltf.get("materials", [])
+    if not materials:
+        return None
+    out.parent.mkdir(parents=True, exist_ok=True)
+    kinds = set()
+    for i, mat in enumerate(materials):
+        pbr = mat.setdefault("pbrMetallicRoughness", {})
+        rough, metal = pbr.get("roughnessFactor", 1.0), pbr.get("metallicFactor", 1.0)
+        mat.pop("occlusionTexture", None)
+        if "metallicRoughnessTexture" not in pbr:
+            kinds.add("factors")
+            pbr.pop("baseColorTexture", None)
+            pbr["baseColorFactor"] = [0.0, *srgb_to_linear(np.array([rough, metal])).tolist(), 1.0]
+            continue
+        kinds.add("metallicRoughness")
+        info = pbr.pop("metallicRoughnessTexture")  # keeps texCoord and transform extensions
+        if (rough, metal) != (1.0, 1.0):
+            img = gltf["images"][gltf["textures"][info["index"]]["source"]]
+            if "bufferView" in img:
+                view = gltf["bufferViews"][img["bufferView"]]
+                start = 8 + view.get("byteOffset", 0)  # past the BIN chunk header
+                encoded = rest[start : start + view["byteLength"]]
+            else:
+                encoded = (src.parent / img["uri"]).read_bytes()
+            mr = np.asarray(Image.open(io.BytesIO(encoded)).convert("RGB"), np.float64)
+            mr[..., 1] *= rough
+            mr[..., 2] *= metal
+            name = f"{out.stem}_mr{i}.png"
+            Image.fromarray(mr.round().astype(np.uint8)).save(out.parent / name)
+            gltf.setdefault("images", []).append({"uri": name})
+            gltf.setdefault("textures", []).append({"source": len(gltf["images"]) - 1})
+            info = {**info, "index": len(gltf["textures"]) - 1}
+        pbr["baseColorFactor"] = [1.0, 1.0, 1.0, 1.0]
+        pbr["baseColorTexture"] = info
+    js = json.dumps(gltf, separators=(",", ":")).encode()
+    js += b" " * (-len(js) % 4)
+    body = struct.pack("<II", len(js), 0x4E4F534A) + js + rest  # 0x4E4F534A: JSON chunk
+    out.write_bytes(b"glTF" + struct.pack("<II", 2, 12 + len(body)) + body)
+    return "+".join(sorted(kinds))
+
+
+def material_metrics(
+    gt_albedo: dict[str, np.ndarray],
+    gt_mr: dict[str, np.ndarray],
+    albedo: dict[str, np.ndarray],
+    mr: dict[str, np.ndarray] | None,
+) -> dict:
+    """Base colour, roughness and metallic of a run against the ground truth, from uint8 RGBA
+    renders by frame name: GT_ALBEDO and ALBEDO show base colour, GT_MR and MR roughness in G and
+    metallic in B. MR None stands for a run without materials, which glTF gives roughness 1 and
+    metallic 1. Scored over the GT foreground (in both GT renders) that the run covers (in both of
+    its renders); `coverage` is that share of the GT foreground. Base colour PSNR is given as
+    rendered and after one positive scale fitted in linear RGB, since albedo and light intensity
+    trade off; a per-channel fit would also forgive a colour cast."""
+    px, total = {}, 0
+    for n, g in gt_albedo.items():
+        gt_fg = (g[..., 3] > 127) & (gt_mr[n][..., 3] > 127)
+        run_fg = albedo[n][..., 3] > 127
+        if mr is not None:
+            run_fg &= mr[n][..., 3] > 127
+        px[n] = gt_fg & run_fg
+        total += int(gt_fg.sum())
+
+    def take(images: dict[str, np.ndarray], channel: int | slice) -> np.ndarray:
+        return np.concatenate([images[n][..., channel][px[n]] for n in px]) / 255
+
+    gt_a, a = take(gt_albedo, slice(0, 3)), take(albedo, slice(0, 3))
+    gt_r, gt_m = take(gt_mr, 1), take(gt_mr, 2)
+    r, m = (take(mr, 1), take(mr, 2)) if mr is not None else (np.ones(len(a)), np.ones(len(a)))
+    la = srgb_to_linear(a)
+    scale = fit_scale(la, srgb_to_linear(gt_a))
+    return {
+        "coverage": len(a) / total,
+        "pixels": len(a),
+        "albedo_psnr": psnr(a, gt_a),
+        "albedo_psnr_scaled": psnr(linear_to_srgb(la * scale), gt_a),
+        "albedo_scale": scale,
+        "roughness_mae": float(np.abs(r - gt_r).mean()),
+        "roughness_mean": float(r.mean()),
+        "metallic_mae": float(np.abs(m - gt_m).mean()),
+        "metallic_mean": float(m.mean()),
+    }
+
+
+def load_renders(out_dir: Path, frames: list[dict]) -> dict[str, np.ndarray]:
+    """uint8 RGBA renders of FRAMES in OUT_DIR, by frame name."""
+    from PIL import Image
+
+    return {
+        f["name"]: np.asarray(Image.open(out_dir / f"{f['name']}.png").convert("RGBA"))
+        for f in frames
+    }
+
+
+def score_materials(
+    ref: Path,
+    mesh: Path,
+    held: list[dict],
+    gt_albedo: dict[str, np.ndarray],
+    albedo: dict[str, np.ndarray],
+    to_ref: np.ndarray,
+    out: Path,
+) -> dict:
+    """material_metrics of the GLB MESH, placed by TO_REF, on a lit scene's held-out frames HELD,
+    whose GT_ALBEDO are the scene's held-out frames and ALBEDO the unlit renders of MESH. Renders
+    roughness and metallic of the GT and of MESH into OUT."""
+    metal_rough_as_base_colour(ref / "gt_mesh.glb", out / "gt_mr.glb")
+    render(out / "gt_mr.glb", held, out / "gt_mr")
+    mr = None
+    maps = metal_rough_as_base_colour(mesh, out / "mesh_mr.glb")
+    if maps is not None:
+        render(out / "mesh_mr.glb", held, out / "mesh_mr", matrix=to_ref)
+        mr = load_renders(out / "mesh_mr", held)
+    gt_mr = load_renders(out / "gt_mr", held)
+    return material_metrics(gt_albedo, gt_mr, albedo, mr) | {"maps": maps or "no materials"}
+
+
+def relit_metrics(
+    gt: dict[str, dict[str, np.ndarray]], pred: dict[str, dict[str, np.ndarray]], lpips=None
+) -> dict:
+    """image_metrics of PRED against GT, uint8 RGBA renders by HDRI and frame name, averaged over
+    the frames of each HDRI: as rendered, and (`*_scaled`) after one scale fitted in linear RGB over
+    the pixels inside both masks under every HDRI at once. Light intensity and albedo trade off,
+    but one material must hold under every light; a per-channel or per-HDRI fit would forgive
+    colour casts and a wrong balance between environments."""
+    lin_gt, lin_pred = [], []
+    for hdri, frames in gt.items():
+        for n, g in frames.items():
+            p = pred[hdri][n]
+            both = (g[..., 3] > 127) & (p[..., 3] > 127)
+            lin_gt.append(srgb_to_linear(g[..., :3][both] / 255))
+            lin_pred.append(srgb_to_linear(p[..., :3][both] / 255))
+    scale = fit_scale(np.concatenate(lin_pred), np.concatenate(lin_gt))
+    keys = ("iou", "psnr", "ssim", "lpips") if lpips is not None else ("iou", "psnr", "ssim")
+    out: dict = {"scale": scale, "hdris": {}}
+    for hdri, frames in gt.items():
+        raw, scaled = [], []
+        for n, g in frames.items():
+            p = pred[hdri][n]
+            raw.append(image_metrics(g, p, lpips))
+            s = p.copy()
+            lin = srgb_to_linear(p[..., :3] / 255) * scale
+            s[..., :3] = (linear_to_srgb(lin) * 255).round().astype(np.uint8)
+            scaled.append(image_metrics(g, s, lpips))
+        row = {k: float(np.mean([r[k] for r in raw])) for k in keys}
+        row |= {f"{k}_scaled": float(np.mean([r[k] for r in scaled])) for k in keys[1:]}
+        out["hdris"][hdri] = row
+    return out
+
+
+def score_relit(
+    ref: Path, mesh: Path, held: list[dict], to_ref: np.ndarray, hdris: list[str], out: Path, lpips
+) -> dict:
+    """relit_metrics of MESH, placed by TO_REF, against the scene's GT GLB, both rendered with their
+    own materials at the held-out cameras HELD under each of HDRIS (Cycles, 128 samples, denoised;
+    renders in OUT/<hdri>/{gt,mesh})."""
+    gt, pred = {}, {}
+    for name in hdris:
+        hdri = fetch_hdri(name)
+        render(ref / "gt_mesh.glb", held, out / name / "gt", hdri=hdri)
+        render(mesh, held, out / name / "mesh", matrix=to_ref, hdri=hdri)
+        gt[name] = load_renders(out / name / "gt", held)
+        pred[name] = load_renders(out / name / "mesh", held)
+    return relit_metrics(gt, pred, lpips)
+
+
+# --- Pose check -----------------------------------------------------------------------------------
+
+
+def projection_jacobian(point: np.ndarray, frame: dict) -> np.ndarray:
+    """2x3 derivative of the pixel position of the world POINT in FRAME with respect to POINT."""
+    w2c = np.linalg.inv(np.asarray(frame["c2w"]))
+    x, y, z = w2c[:3, :3] @ point + w2c[:3, 3]
+    fx, fy = frame["fx"], frame["fy"]
+    d = np.array([[fx / z, 0, -fx * x / z**2], [0, fy / z, -fy * y / z**2]])
+    return d @ w2c[:3, :3]
+
+
+class Silhouette:
+    """Ray-cast silhouette of a triangle mesh in the cameras of a scene."""
+
+    def __init__(self, vertices: np.ndarray, faces: np.ndarray):
+        import open3d as o3d
+
+        self.scene = o3d.t.geometry.RaycastingScene()
+        self.scene.add_triangles(
+            o3d.core.Tensor(vertices.astype(np.float32)), o3d.core.Tensor(faces.astype(np.uint32))
+        )
+        self.vertices = vertices
+        self.centre = np.median(vertices, 0)
+
+    def crop(self, frame: dict, mask: np.ndarray) -> tuple[int, int, int, int]:
+        """(y0, y1, x0, x1) around the projected mesh and the MASK, POSE_PAD_PX wider."""
+        uv, z = project(self.vertices, frame)
+        uv = uv[z > 0]
+        ys, xs = np.nonzero(mask >= 0.5)
+        x0 = min(uv[:, 0].min(), xs.min() if len(xs) else np.inf)
+        x1 = max(uv[:, 0].max(), xs.max() + 1 if len(xs) else -np.inf)
+        y0 = min(uv[:, 1].min(), ys.min() if len(ys) else np.inf)
+        y1 = max(uv[:, 1].max(), ys.max() + 1 if len(ys) else -np.inf)
+        return (
+            int(max(0, np.floor(y0) - POSE_PAD_PX)),
+            int(min(frame["h"], np.ceil(y1) + POSE_PAD_PX)),
+            int(max(0, np.floor(x0) - POSE_PAD_PX)),
+            int(min(frame["w"], np.ceil(x1) + POSE_PAD_PX)),
+        )
+
+    def coverage(self, frame: dict, box: tuple[int, int, int, int]) -> np.ndarray:
+        """Share of each pixel of BOX the mesh covers, POSE_SUPERSAMPLE^2 rays per pixel."""
+        import open3d as o3d
+
+        y0, y1, x0, x1 = box
+        ss = POSE_SUPERSAMPLE
+        sub = (np.arange(ss) + 0.5) / ss
+        uu, vv = np.meshgrid(
+            (np.arange(x0, x1)[:, None] + sub).ravel(), (np.arange(y0, y1)[:, None] + sub).ravel()
+        )
+        d = np.stack(
+            [(uu - frame["cx"]) / frame["fx"], (vv - frame["cy"]) / frame["fy"], np.ones_like(uu)],
+            -1,
+        )
+        c2w = np.asarray(frame["c2w"], dtype=float)
+        d = d @ c2w[:3, :3].T
+        rays = np.concatenate([np.broadcast_to(c2w[:3, 3], d.shape), d], -1).astype(np.float32)
+        hit = self.scene.test_occlusions(o3d.core.Tensor(rays)).numpy().astype(np.float32)
+        return hit.reshape(y1 - y0, ss, x1 - x0, ss).mean((1, 3))
+
+
+def best_shift(render: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """(dx, dy) with MASK(x) ~ RENDER(x - d), both coverage images: integer FFT correlation search
+    over +-POSE_SEARCH_PX, then Lucas-Kanade on the images blurred by POSE_BLUR_PX."""
+    from scipy.ndimage import gaussian_filter
+    from scipy.ndimage import shift as nd_shift
+
+    corr = np.fft.irfft2(np.fft.rfft2(mask) * np.conj(np.fft.rfft2(render)), s=mask.shape)
+    r = np.arange(-POSE_SEARCH_PX, POSE_SEARCH_PX + 1)  # corr[dy, dx] = sum mask(x) render(x - d)
+    window = corr[np.ix_(r % mask.shape[0], r % mask.shape[1])]
+    iy, ix = np.unravel_index(np.argmax(window), window.shape)
+    d = np.array([r[iy], r[ix]], dtype=float)  # (dy, dx)
+    rb, mb = gaussian_filter(render, POSE_BLUR_PX), gaussian_filter(mask, POSE_BLUR_PX)
+    for _ in range(30):
+        rs = nd_shift(rb, d, order=1, mode="constant")
+        gy, gx = np.gradient(rs)
+        g = np.stack([gy.ravel(), gx.ravel()], 1)
+        step = np.clip(-np.linalg.lstsq(g, (mb - rs).ravel(), rcond=None)[0], -2, 2)
+        d += step
+        if np.abs(step).max() < 1e-3:
+            break
+    return d[::-1]
+
+
+def silhouette_distance(a: np.ndarray, b: np.ndarray) -> float:
+    """Mean distance transform of each boolean silhouette over the other's pixels, both ways."""
+    from scipy.ndimage import distance_transform_edt
+
+    if not a.any() or not b.any():
+        return float("nan")
+    return float((distance_transform_edt(~b)[a].mean() + distance_transform_edt(~a)[b].mean()) / 2)
+
+
+def compare_silhouette(sil: Silhouette, frame: dict, mask: np.ndarray) -> dict:
+    """IoU, silhouette distance and best image shift between the mesh's silhouette in FRAME and
+    MASK (coverage on 0-1)."""
+    box = sil.crop(frame, mask)
+    y0, y1, x0, x1 = box
+    cov, m = sil.coverage(frame, box), mask[y0:y1, x0:x1]
+    a, b = cov >= 0.5, m >= 0.5
+    d = best_shift(cov, m)
+    return {
+        "name": frame["name"],
+        "iou": float((a & b).sum() / max(1, (a | b).sum())),
+        "dist_px": silhouette_distance(a, b),
+        "shift": d.tolist(),
+        "shift_px": float(np.hypot(*d)),
+        "shift_deg": float(np.degrees(np.arctan(np.hypot(*d) / frame["fx"]))),
+        "box": list(box),
+    }
+
+
+def outlier_threshold(x: np.ndarray) -> float:
+    med = np.median(x)
+    return float(max(1.5, med + 4 * np.median(np.abs(x - med))))
+
+
+def separate_shifts(views: list[dict], frames: list[dict], centre: np.ndarray) -> dict:
+    """Split each view's shift into the part a move dX of the mesh CENTRE explains (fitted by least
+    squares over all views, refitted on the inliers three times) and the camera's own residual;
+    adds residual, neighbour and global terms and the flag to VIEWS."""
+    jac = np.stack([projection_jacobian(centre, f) for f in frames])
+    d = np.array([v["shift"] for v in views])
+
+    def fit(inliers: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+        dx = np.linalg.lstsq(jac[inliers].reshape(-1, 3), d[inliers].ravel(), rcond=None)[0]
+        res = d - jac @ dx
+        size = np.hypot(*res.T)
+        return dx, res, size, outlier_threshold(size)
+
+    dx, res, size, thr = fit(np.ones(len(views), bool))
+    for _ in range(3):
+        dx, res, size, thr = fit(size <= thr)
+    pos = np.array([np.asarray(f["c2w"])[:3, 3] for f in frames])
+    dist = np.linalg.norm(pos[:, None] - pos[None], axis=-1)
+    near = np.argsort(dist, 1)[:, 1 : POSE_NEIGHBOURS + 1]
+    nbr = np.hypot(*(res - np.median(res[near], 1)).T)
+    glob = jac @ dx
+    for v, f, r, s, n, g in zip(views, frames, res, size, nbr, glob, strict=True):
+        v.update(
+            residual=r.tolist(),
+            residual_px=float(s),
+            residual_deg=float(np.degrees(np.arctan(s / f["fx"]))),
+            nbr_px=float(n),
+            global_px=float(np.hypot(*g)),
+            flagged=bool(s > thr),
+        )
+    return {"centre_move": dx.tolist(), "threshold_px": thr}
+
+
+def pose_summary(views: list[dict], fit: dict) -> dict:
+    def q(key: str) -> dict:
+        x = np.array([v[key] for v in views])
+        return {"median": float(np.nanmedian(x)), "p90": float(np.nanpercentile(x, 90))}
+
+    keys = ("iou", "dist_px", "shift_px", "global_px", "residual_px", "residual_deg", "nbr_px")
+    return {
+        "views": len(views),
+        **{k: q(k) for k in keys},
+        **fit,
+        "flagged": [v["name"] for v in views if v["flagged"]],
+    }
+
+
+def pose_report(title: str, summary: dict, views: list[dict]) -> str:
+    """Markdown summary and the ten views with the largest residuals."""
+    s = summary
+
+    def mp(key: str, spec: str) -> str:
+        return f"{s[key]['median']:{spec}} / {s[key]['p90']:{spec}}"
+
+    lines = [
+        f"# Pose check: {title}",
+        "",
+        "Median / p90 over views. shift = best image shift aligning render to mask; global = the",
+        "part a move of the mesh centre explains; residual = shift - global; nbr = residual minus",
+        f"the median residual of the {POSE_NEIGHBOURS} nearest cameras.",
+        "",
+        "| views | IoU | dist px | shift px | global px | residual px | residual deg | nbr px |",
+        "|---|---|---|---|---|---|---|---|",
+        f"| {s['views']} | {mp('iou', '.3f')} | {mp('dist_px', '.2f')} | {mp('shift_px', '.2f')} "
+        f"| {mp('global_px', '.2f')} | {mp('residual_px', '.2f')} | {mp('residual_deg', '.3f')} "
+        f"| {mp('nbr_px', '.2f')} |",
+        "",
+        f"Mesh centre move: {np.round(s['centre_move'], 3).tolist()} (scene units). "
+        f"Flag threshold {s['threshold_px']:.2f} px. "
+        f"Flagged ({len(s['flagged'])}): {', '.join(s['flagged']) or 'none'}.",
+        "",
+        "## 10 worst views by residual",
+        "",
+        "| view | IoU | dist px | shift (dx, dy) px | residual px | residual deg | nbr px "
+        "| flagged |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for v in sorted(views, key=lambda v: -v["residual_px"])[:10]:
+        dx, dy = v["shift"]
+        lines.append(
+            f"| {v['name']} | {v['iou']:.3f} | {v['dist_px']:.2f} | ({dx:+.2f}, {dy:+.2f}) "
+            f"| {v['residual_px']:.2f} | {v['residual_deg']:.3f} | {v['nbr_px']:.2f} "
+            f"| {'yes' if v['flagged'] else ''} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def worst_views_sheet(
+    path: Path,
+    sil: Silhouette,
+    worst: list[dict],
+    frames: dict[str, dict],
+    masks: dict[str, np.ndarray],
+    photos: dict[str, Path],
+) -> None:
+    """JPEG of the six views in WORST: red = rendered only, cyan = mask only."""
+    from PIL import Image, ImageDraw
+
+    tiles = []
+    for v in worst[:6]:
+        y0, y1, x0, x1 = v["box"]
+        a = sil.coverage(frames[v["name"]], tuple(v["box"])) >= 0.5
+        b = masks[v["name"]][y0:y1, x0:x1] >= 0.5
+        photo = np.asarray(Image.open(photos[v["name"]]).convert("RGB"))[y0:y1, x0:x1]
+        img = photo.astype(np.float32) * 0.55
+        img[a & ~b] = 0.25 * img[a & ~b] + 0.75 * np.array([255, 40, 40])
+        img[b & ~a] = 0.25 * img[b & ~a] + 0.75 * np.array([0, 210, 255])
+        tile = Image.fromarray(img.clip(0, 255).astype(np.uint8))
+        tile = tile.resize((round(tile.width * 520 / tile.height), 520), Image.Resampling.LANCZOS)
+        label = f"{v['name']} r={v['residual_px']:.1f}px iou={v['iou']:.2f}"
+        ImageDraw.Draw(tile).text((6, 6), label, fill=(255, 255, 0))
+        tiles.append(tile)
+    cols = min(3, len(tiles))
+    cw = max(t.width for t in tiles)
+    sheet = Image.new("RGB", (cw * cols, 520 * -(-len(tiles) // cols)))
+    for i, t in enumerate(tiles):
+        sheet.paste(t, ((i % cols) * cw, (i // cols) * 520))
+    sheet.save(path, quality=88)
+
+
+def placement(path: Path) -> np.ndarray:
+    """Matrix taking a predicted mesh, as Blender imports it, into the scene frame: the alignment
+    in a `score` metrics.json, or, from a JSON with the sdfstudio dataparser's `transform` (3x4)
+    and `scale_factor` (scene to field frame), the inverse of that map after undoing Blender's
+    glTF y-up import, for a mesh exported in the field frame."""
+    meta = json.loads(path.read_text())
+    if "alignment" in meta:
+        return np.asarray(meta["alignment"]["matrix"])
+    t, k = np.asarray(meta["transform"]), float(meta["scale_factor"])
+    m = np.eye(4)
+    m[:3, :3] = t[:, :3].T @ np.array([[1.0, 0, 0], [0, 0, 1], [0, -1, 0]]) / k
+    m[:3, 3] = -t[:, :3].T @ t[:, 3]
+    return m
+
+
+def check_poses(args: argparse.Namespace) -> dict:
+    """Per-view silhouette check of a scene's cameras against its masks; writes poses.{json,md}
+    and poses_worst.jpg into args.out."""
+    from PIL import Image
+
+    scene_dir: Path = args.scene
+    meta = json.loads((scene_dir / "reference" / "scene.json").read_text())
+    held = set(meta["heldout"])
+    if args.mesh is None:
+        gt = np.load(scene_dir / "reference" / "gt_mesh.npz")
+        verts, faces = gt["vertices"].astype(np.float64), gt["faces"]
+        frames = meta["frames"]
+        title = f"{scene_dir.name} (reference mesh, all cameras)"
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            verts, faces = load_triangles(args.mesh, Path(tmp))
+        if args.placement is not None:
+            verts = apply(placement(args.placement), verts)
+        frames = [f for f in meta["frames"] if f["name"] in held]
+        title = f"{scene_dir.name} ({args.mesh.name}, held-out cameras)"
+
+    def image(name: str, kind: str) -> Path:
+        sub = "reference/heldout" if name in held else f"input/{kind}"
+        return scene_dir / sub / f"{name}.png"
+
+    sil = Silhouette(verts, faces)
+    masks = {}
+    views = []
+    for i, f in enumerate(frames):
+        alpha = np.asarray(Image.open(image(f["name"], "masks")).convert("RGBA"))[..., 3]
+        masks[f["name"]] = alpha.astype(np.float32) / 255
+        views.append(compare_silhouette(sil, f, masks[f["name"]]))
+        if i % 20 == 0:
+            print(f"{i}/{len(frames)} {f['name']} IoU {views[-1]['iou']:.3f}", flush=True)
+    summary = pose_summary(views, separate_shifts(views, frames, sil.centre))
+    out: Path = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "poses.json").write_text(json.dumps({"summary": summary, "views": views}, indent=1))
+    (out / "poses.md").write_text(pose_report(title, summary, views))
+    worst_views_sheet(
+        out / "poses_worst.jpg",
+        sil,
+        sorted(views, key=lambda v: -v["residual_px"]),
+        {f["name"]: f for f in frames},
+        masks,
+        {f["name"]: image(f["name"], "images") for f in frames},
+    )
+    print(json.dumps({k: summary[k] for k in ("iou", "dist_px", "residual_px", "flagged")}))
+    return summary
+
+
+# --- Distribution ---------------------------------------------------------------------------------
+
+
+def public_scene_json(data: bytes) -> bytes:
+    """scene.json with each of SCENE_PATH_FIELDS cut to its file name."""
+    scene = json.loads(data)
+    for key in SCENE_PATH_FIELDS:
+        if isinstance(scene.get(key), str):
+            scene[key] = Path(scene[key]).name
+    return json.dumps(scene, indent=1).encode()
+
+
+def pack_scene(scene: Path, out: Path) -> str:
+    """Write SCENE as the uncompressed tar OUT (PNGs do not compress) holding <scene name>/...,
+    byte for byte the same on every run; return its sha256. reference/scene.json goes through
+    public_scene_json, and reference/gt_backup (meshes `ldraw_gt.py drop` replaced) stays out."""
+    files = sorted(
+        p
+        for p in scene.rglob("*")
+        if p.is_file() and not p.relative_to(scene).as_posix().startswith("reference/gt_backup/")
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(out, "w", format=tarfile.PAX_FORMAT) as tar:
+        for p in files:
+            rel = p.relative_to(scene).as_posix()
+            data = p.read_bytes()
+            if rel == "reference/scene.json":
+                data = public_scene_json(data)
+            info = tarfile.TarInfo(f"{scene.name}/{rel}")
+            info.size, info.mode, info.mtime = len(data), 0o644, 0
+            tar.addfile(info, io.BytesIO(data))
+    return sha256(out)
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while chunk := fh.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def fetch_scenes(table: Path, root: Path, only: list[str] | None = None) -> None:
+    """Download the scenes listed in TABLE (or the ONLY ones), check their sha256 and unpack them to
+    ROOT/scenes/<scene>; scenes already there are skipped."""
+    with table.open(newline="") as fh:
+        rows = [r for r in csv.DictReader(fh, delimiter="\t") if not only or r["scene"] in only]
+    if only and len(rows) < len(only):
+        missing = set(only) - {r["scene"] for r in rows}
+        raise SystemExit(f"not in {table}: {', '.join(sorted(missing))}")
+    scenes = root / "scenes"
+    scenes.mkdir(parents=True, exist_ok=True)
+    for row in rows:
+        name = row["scene"]
+        if (scenes / name / "reference" / "scene.json").exists():
+            print(f"skip {name}: already in {scenes}")
+            continue
+        print(f"fetching {name} ({int(row['bytes']) / 1e6:.0f} MB)", flush=True)
+        with tempfile.NamedTemporaryFile(dir=scenes, suffix=".tar") as tmp:
+            req = urllib.request.Request(row["url"], headers={"User-Agent": "mini-mesh-benchmark"})
+            with urllib.request.urlopen(req) as r:
+                shutil.copyfileobj(r, tmp)
+            tmp.flush()
+            digest = sha256(Path(tmp.name))
+            if digest != row["sha256"]:
+                raise SystemExit(f"{name}: sha256 {digest}, expected {row['sha256']}")
+            with tarfile.open(tmp.name) as tar:
+                if any(not m.name.startswith(f"{name}/") for m in tar.getmembers()):
+                    raise SystemExit(f"{name}: archive holds files outside {name}/")
+                tar.extractall(scenes, filter="data")
+
+
 def score(args: argparse.Namespace) -> None:
     from PIL import Image
     from torchmetrics.image.lpip import LearnedPerceptualImagePatchSimilarity
@@ -964,6 +1563,13 @@ def score(args: argparse.Namespace) -> None:
     sil_iou = check_registration(
         apply(to_ref, pred_pts), held, {n: a[..., 3] > 127 for n, a in held_rgba.items()}
     )
+    has_gt_glb = (ref / "gt_mesh.glb").exists()
+    if args.relit and not has_gt_glb:
+        raise SystemExit("--relit needs a scene with reference/gt_mesh.glb (synthetic tier)")
+    lit_by = (scene.get("lighting") or {}).get("hdri", "")
+    relit_by = {Path(h).stem.removesuffix("_2k") for h in args.relit_hdris}
+    if args.relit and Path(lit_by).stem.removesuffix("_2k") in relit_by:
+        raise SystemExit(f"--relit-hdris must not include {lit_by}, which lights the scene")
     metrics: dict = {
         "scene": args.scene.name,
         "tier": scene["tier"],
@@ -993,8 +1599,21 @@ def score(args: argparse.Namespace) -> None:
         for k in next(iter(per_frame.values()))
     }
     metrics["images_per_frame"] = per_frame
+    if scene.get("lighting") and has_gt_glb:
+        if args.mesh.suffix.lower() == ".glb":
+            albedo = load_renders(out / "renders", held)
+            metrics["materials"] = score_materials(
+                ref, args.mesh, held, held_rgba, albedo, to_ref, out / "materials"
+            )
+        else:
+            print(f"no material scores: they need a .glb, not {args.mesh.name}")
+    if args.relit:
+        metrics["relit"] = score_relit(
+            ref, args.mesh, held, to_ref, args.relit_hdris, out / "relit", lpips
+        )
     (out / "metrics.json").write_text(json.dumps(metrics, indent=1))
-    print(json.dumps({k: metrics.get(k) for k in ("scene", "geometry", "images")}, indent=1))
+    keys = ("scene", "geometry", "images", "materials", "relit")
+    print(json.dumps({k: metrics[k] for k in keys if k in metrics}, indent=1))
 
 
 # --- Report ---------------------------------------------------------------------------------------
@@ -1019,8 +1638,14 @@ def report(paths: list[Path]) -> str:
         "align res",
         "min",
     ]
-    lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
     rows = [json.loads(p.read_text()) for p in paths]
+    materials = any("materials" in m for m in rows)
+    relit = any("relit" in m for m in rows)
+    if materials:
+        cols += ["base PSNR", "base PSNR s", "rough MAE", "metal MAE"]
+    if relit:
+        cols += ["relit PSNR s", "relit LPIPS s"]
+    lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
     for m in sorted(rows, key=lambda m: (m["scene"], m["method"]["name"])):
         meth, img, geo = m["method"], m["images"], m.get("geometry") or {}
 
@@ -1044,6 +1669,18 @@ def report(paths: list[Path]) -> str:
             fmt(m["alignment"]["median_residual"], ".3g"),
             fmt(meth.get("time_s", 0) / 60 if "time_s" in meth else None, ".1f"),
         ]
+        if materials:
+            mat = m.get("materials") or {}
+            cells += [
+                fmt(mat.get("albedo_psnr"), ".2f"),
+                fmt(mat.get("albedo_psnr_scaled"), ".2f"),
+                fmt(mat.get("roughness_mae"), ".3f"),
+                fmt(mat.get("metallic_mae"), ".3f"),
+            ]
+        if relit:
+            hdris = list(m["relit"]["hdris"].values()) if "relit" in m else []
+            for key, spec in (("psnr_scaled", ".2f"), ("lpips_scaled", ".3f")):
+                cells.append(fmt(float(np.mean([h[key] for h in hdris])) if hdris else None, spec))
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
@@ -1103,8 +1740,39 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("mesh", type=Path, help=".glb, .gltf, .obj or .ply")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--meta", type=Path, help="JSON with name, views, poses, time_s")
+    p.add_argument(
+        "--relit",
+        action="store_true",
+        help="also render GT and prediction under --relit-hdris and compare (GPU advised)",
+    )
+    p.add_argument(
+        "--relit-hdris",
+        nargs="+",
+        default=list(RELIT_HDRIS),
+        metavar="HDRI",
+        help="Poly Haven HDRI slugs or .hdr/.exr files that do not light the scene",
+    )
+    p = sub.add_parser("poses", help="check a scene's cameras against its masks by silhouettes")
+    p.add_argument("scene", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument(
+        "--mesh", type=Path, help="predicted mesh, checked at the held-out cameras (default: GT)"
+    )
+    p.add_argument(
+        "--placement",
+        type=Path,
+        help="places --mesh in the scene: a score metrics.json, or a JSON with the dataparser's "
+        "transform and scale_factor (default: --mesh is in the scene frame)",
+    )
     p = sub.add_parser("report", help="Markdown table of metrics.json files")
     p.add_argument("metrics", type=Path, nargs="+")
+    p = sub.add_parser("pack", help="pack scenes into tars for download, one per scene")
+    p.add_argument("scenes", type=Path, nargs="+")
+    p.add_argument("--out", type=Path, required=True, help="writes <out>/<scene>.tar")
+    p = sub.add_parser("fetch", help="download and unpack the scenes of a TSV table")
+    p.add_argument("table", type=Path, help="e.g. scripts/benchmark-scenes.tsv")
+    p.add_argument("root", type=Path, help="writes <root>/scenes/<scene>")
+    p.add_argument("--only", nargs="+", metavar="SCENE", help="these scenes only")
     args = parser.parse_args(argv)
     if args.cmd in {"synthetic", "assets", "polyhaven"}:
         if args.turntable and not args.hdri:
@@ -1135,6 +1803,17 @@ def main(argv: list[str] | None = None) -> int:
         colmap_model(args.scene, args.out)
     elif args.cmd == "score":
         score(args)
+    elif args.cmd == "poses":
+        if args.placement and not args.mesh:
+            parser.error("--placement needs --mesh")
+        check_poses(args)
+    elif args.cmd == "pack":
+        print("scene\tsha256\tbytes")
+        for scene in args.scenes:
+            tar = args.out / f"{scene.name}.tar"
+            print(f"{scene.name}\t{pack_scene(scene, tar)}\t{tar.stat().st_size}", flush=True)
+    elif args.cmd == "fetch":
+        fetch_scenes(args.table, args.root, args.only)
     else:
         sys.stdout.write(report(args.metrics))
     return 0
