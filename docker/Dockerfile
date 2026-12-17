@@ -221,7 +221,7 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     ninja==1.13.0 \
     "numpy<2" \
     "pillow==${PILLOW_VERSION}" \
-    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@v0.10.0"
+    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@v0.11.0"
 
 # Build tools only if optional deps enabled (source installs below may compile extensions)
 ARG INSTALL_OPTIONAL_DEPS=ON
@@ -267,6 +267,28 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     if [ "$INSTALL_OPTIONAL_DEPS" = "ON" ]; then \
     pip install -c /tmp/constraints.txt "transformers==5.17.0"; \
     fi
+
+# IDArb material decomposition (export --delight idarb, scripts/idarb_delight.py). IDArb needs
+# diffusers 0.31, which imports names transformers 5 removed, and no later diffusers keeps the
+# internals IDArb imports; so it gets a venv on top of the system packages (torch, numpy, PIL)
+# with its own transformers and huggingface-hub. The code has no package metadata and is
+# imported from IDARB_ROOT; the weights (lizb6626/IDArb) come from the Hugging Face hub at run time.
+ARG IDARB_REF=df26b90e6ea47b803e1281fd9eed63cf00bb11a4
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    if [ "$INSTALL_OPTIONAL_DEPS" = "ON" ]; then \
+    python -m venv --system-site-packages /opt/idarb && \
+    /opt/idarb/bin/pip install -c /tmp/constraints.txt \
+    "transformers==4.46.3" \
+    "diffusers==0.31.0" \
+    "huggingface-hub==0.26.5" \
+    "xformers==0.0.28.post3" \
+    "einops==0.8.2" && \
+    mkdir -p /opt/git && \
+    git clone https://github.com/Lizb6626/IDArb.git /opt/git/IDArb && \
+    git -C /opt/git/IDArb checkout ${IDARB_REF}; \
+    fi
+ENV IDARB_PYTHON=/opt/idarb/bin/python \
+    IDARB_ROOT=/opt/git/IDArb
 
 # hloc for hierarchical localization (advanced SfM)
 # Note: Hierarchical-Localization requires local clone with --recursive for submodules
