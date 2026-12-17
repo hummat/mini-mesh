@@ -14,15 +14,15 @@ set -euo pipefail
 #
 # You can override these environment variables (must roughly match
 # docker/Dockerfile):
-#   CMAKE_CUDA_ARCHITECTURES (default: 75;80;86;89)
-#   TORCH_CUDA_ARCH_LIST     (default: 7.5;8.0;8.6;8.9+PTX)
+#   CMAKE_CUDA_ARCHITECTURES (default: 75;80;86;89;90)
+#   TORCH_CUDA_ARCH_LIST     (default: 7.5;8.0;8.6;8.9;9.0+PTX)
 #   MAX_JOBS             (default: 8)
 #   WORKDIR              (default: current working directory)
 #   INSTALL_OPTIONAL_DEPS (default: ON)
 #   INSTALL_SYSTEM_DEPS   (default: ON)
 
-CMAKE_CUDA_ARCHITECTURES="${CMAKE_CUDA_ARCHITECTURES:-75;80;86;89}"
-TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST:-7.5;8.0;8.6;8.9+PTX}"
+CMAKE_CUDA_ARCHITECTURES="${CMAKE_CUDA_ARCHITECTURES:-75;80;86;89;90}"
+TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST:-7.5;8.0;8.6;8.9;9.0+PTX}"
 PILLOW_VERSION="${PILLOW_VERSION:-12.1.0}"
 SPLATFACTOW_REF="${SPLATFACTOW_REF:-119a3bfb3aa03669278e174ff11c4dfdcbcf97d7}"
 CXXFLAGS="${CXXFLAGS:--O3 -DNDEBUG}"
@@ -302,7 +302,7 @@ if [ "${INSTALL_SDFSTUDIO}" = "ON" ]; then
   echo "=== Step 7: install sdfstudio (Dockerfile match, constraints approximated) ==="
   run_step 7 "pip install sdfstudio" pip install --no-cache-dir \
     "pillow==${PILLOW_VERSION}" \
-    git+https://github.com/hummat/sdfstudio.git@v0.11.0
+    git+https://github.com/hummat/sdfstudio.git@v0.11.1
 else
   echo "=== Step 7: SKIPPED (INSTALL_SDFSTUDIO=${INSTALL_SDFSTUDIO}) ==="
 fi

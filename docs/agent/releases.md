@@ -121,8 +121,8 @@ docker/build.sh local   # Single GPU, native optimizations (don't publish!)
 
 | Variant | Tag | Size | GPU Support | Optional Deps |
 |---------|-----|------|-------------|---------------|
-| `full` | `hummat/mini-mesh:latest` | ~11.6GB | GTX 16xx / RTX 20xx – RTX 40xx native, newer via PTX fallback | Yes |
-| `slim` | `hummat/mini-mesh:slim` | ~9GB | GTX 16xx / RTX 20xx – RTX 40xx native, newer via PTX fallback | No |
+| `full` | `hummat/mini-mesh:latest` | ~11.6GB | GTX 16xx / RTX 20xx – RTX 40xx, H100/H200 | Yes |
+| `slim` | `hummat/mini-mesh:slim` | ~9GB | GTX 16xx / RTX 20xx – RTX 40xx, H100/H200 | No |
 | `local` | `hummat/mini-mesh:local` | ~8GB | Your GPU only | Yes |
 
 **Options:**

@@ -217,8 +217,8 @@ class TestDockerfileCudaWheels:
         """CMake/tiny-cuda-nn and PyTorch extensions use different arch formats."""
         dockerfile = _dockerfile_text()
 
-        assert "ARG CMAKE_CUDA_ARCHITECTURES=75;80;86;89" in dockerfile
-        assert "ARG TORCH_CUDA_ARCH_LIST=7.5;8.0;8.6;8.9+PTX" in dockerfile
+        assert "ARG CMAKE_CUDA_ARCHITECTURES=75;80;86;89;90" in dockerfile
+        assert "ARG TORCH_CUDA_ARCH_LIST=7.5;8.0;8.6;8.9;9.0+PTX" in dockerfile
         assert '-DCMAKE_CUDA_ARCHITECTURES="${CMAKE_CUDA_ARCHITECTURES}"' in dockerfile
         assert 'TCNN_CUDA_ARCHITECTURES="${CMAKE_CUDA_ARCHITECTURES}"' in dockerfile
         assert (

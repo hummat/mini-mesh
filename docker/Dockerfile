@@ -15,8 +15,8 @@ LABEL org.opencontainers.image.description="COLMAP, GLOMAP, tiny-cuda-nn base im
 LABEL org.opencontainers.image.source="https://github.com/hummat/mini-mesh"
 
 ARG WORKDIR=/workspace
-ARG CMAKE_CUDA_ARCHITECTURES=75;80;86;89
-ARG TORCH_CUDA_ARCH_LIST=7.5;8.0;8.6;8.9+PTX
+ARG CMAKE_CUDA_ARCHITECTURES=75;80;86;89;90
+ARG TORCH_CUDA_ARCH_LIST=7.5;8.0;8.6;8.9;9.0+PTX
 ARG MAX_JOBS=8
 ARG CXXFLAGS="-O3 -DNDEBUG"
 ARG WITH_GUI=ON
@@ -221,7 +221,7 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     ninja==1.13.0 \
     "numpy<2" \
     "pillow==${PILLOW_VERSION}" \
-    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@v0.11.0"
+    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@v0.11.1"
 
 # Build tools only if optional deps enabled (source installs below may compile extensions)
 ARG INSTALL_OPTIONAL_DEPS=ON

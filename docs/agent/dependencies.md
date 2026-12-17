@@ -34,7 +34,7 @@ mini-mesh (scripts/*.sh, webui.py)
 | | |
 |---|---|
 | **Upstream** | [autonomousvision/sdfstudio](https://github.com/autonomousvision/sdfstudio) (last commit 2023, effectively abandoned) |
-| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@v0.11.0` |
+| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@v0.11.1` |
 | **Role** | NeuS/VolSDF/BakedSDF surface reconstruction, mesh extraction, texture baking |
 | **Divergence** | ~40 commits, 320 files changed |
 
@@ -48,6 +48,7 @@ Key fork changes:
 - v0.11.0: mask loss on the object's opacity only, bf16 NeRF background (mixed precision with or without a
   background model), PBR colour model with ray-traced occlusion (`train --pbr`), finite-difference normal bake
   (`--normal-fd-step`, mini-mesh default 0.004), alpha-channel masks (`fg_mask_from_alpha`), monocular normal priors
+- v0.11.1: BakedSDF and BakedAngelo apply the mask loss and the monocular priors
 - CPU/CUDA variant selection via pip extras
 - CI, docs, and release infrastructure
 
@@ -130,9 +131,11 @@ works in the container too.
 These are compiled in the Docker builder stage and copied to the runtime image.
 For Web UI `local` mode, `scripts/build.sh` builds the same pinned refs into
 `.local/mini-mesh` and the repo `.venv`.
-Docker release builds target CUDA architectures `75;80;86;89` for CMake
-projects and `7.5;8.0;8.6;8.9+PTX` for PyTorch extension wheels. This gives
-native cubins through Ada/RTX 40xx and a PTX JIT fallback for newer GPUs.
+Docker release builds target CUDA architectures `75;80;86;89;90` for CMake
+projects and `7.5;8.0;8.6;8.9;9.0+PTX` for PyTorch extension wheels. This gives
+native cubins through Ada/RTX 40xx and Hopper (H100, H200). tiny-cuda-nn has no
+PTX fallback, so a GPU newer than Hopper needs its architecture added and a rebuild;
+gsplat and nvdiffrast fall back to PTX JIT.
 
 | Dependency | Pinned commit | Version | Purpose |
 |---|---|---|---|
