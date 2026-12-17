@@ -12,6 +12,8 @@ CONFIG=(
 
   --pipeline.model.steps-per-level 1000
   --pipeline.model.curvature-loss-warmup-steps 1000
+  --pipeline.model.beta-anneal-max-num-iters 20000
+  --pipeline.model.anneal-end 15000
 
   --optimizers.fields.optimizer.lr 0.005
   --optimizers.fields.scheduler.warm-up-end 1000

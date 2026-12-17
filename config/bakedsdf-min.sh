@@ -10,10 +10,12 @@ CONFIG=(
   --pipeline.model.eval-num-rays-per-chunk 1024
   # BakedSDF paper/configs use no separate background model; keep that behavior here.
   --pipeline.model.background-model none
+  --pipeline.model.beta-anneal-max-num-iters 10000
 
   # Optimizers / schedulers
   --optimizers.fields.optimizer.lr 0.01
   --optimizers.fields.scheduler.max-steps 10000
   --optimizers.field-background.optimizer.lr 0.01
   --optimizers.field-background.scheduler.max-steps 10000
+  --optimizers.proposal-networks.scheduler.max-steps 10000
 )

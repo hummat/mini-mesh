@@ -9,6 +9,7 @@ CONFIG=(
   --pipeline.model.sdf-field.num-layers-color 2
   --pipeline.model.sdf-field.use-grid-feature True
   --pipeline.model.sdf-field.use-position-encoding True
+  --pipeline.model.anneal-end 15000
   # VRAM-friendly defaults for ~12 GB GPUs; higher values are possible on 24 GB+
   --pipeline.model.eval-num-rays-per-chunk 2048
   --pipeline.datamanager.train-num-rays-per-batch 2048

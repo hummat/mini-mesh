@@ -12,14 +12,15 @@ CONFIG=(
 
   --pipeline.model.steps-per-level 500
   --pipeline.model.curvature-loss-warmup-steps 500
+  --pipeline.model.anneal-end 2500
 
-  # Optimizers / schedulers
+  # Optimizers / schedulers (multi-step: milestones set the decay, max-steps is ignored)
   --optimizers.fields.optimizer.lr 0.01
-  --optimizers.fields.scheduler.max-steps 5000
   --optimizers.fields.scheduler.warm-up-end 500
+  --optimizers.fields.scheduler.milestones 3000 4000
   --optimizers.field-background.optimizer.lr 0.01
-  --optimizers.field-background.scheduler.max-steps 5000
   --optimizers.field-background.scheduler.warm-up-end 500
+  --optimizers.field-background.scheduler.milestones 3000 4000
   --pipeline.datamanager.camera-optimizer.scheduler.max-steps 3000
 
   # Downscale images for faster preview (routed to dataparser)

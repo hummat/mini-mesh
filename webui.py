@@ -1237,6 +1237,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                         label="Config",
                         choices=[
                             "neus-facto-short",
+                            "neus-facto-fast",
                             "neus-facto",
                             "neus-grid-short",
                             "nerfacto-short",

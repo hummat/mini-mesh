@@ -7,6 +7,7 @@ CONFIG=(
   --pipeline.datamanager.train-num-rays-per-batch 2048
   --pipeline.datamanager.eval-num-rays-per-batch 2048
   --pipeline.model.eval-num-rays-per-chunk 2048
+  --pipeline.model.anneal-end 15000
   --optimizers.fields.scheduler.max-steps 20000
   --optimizers.field-background.scheduler.max-steps 20000
   --pipeline.datamanager.camera-optimizer.optimizer.lr 1e-4

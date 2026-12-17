@@ -15,6 +15,7 @@ CONFIG=(
   --pipeline.model.num-samples 32
   --pipeline.model.num-samples-importance 32
   --pipeline.model.num-up-sample-steps 2
+  --pipeline.model.anneal-end 2500
 
   # Optimizers / schedulers
   --optimizers.fields.optimizer.lr 0.01

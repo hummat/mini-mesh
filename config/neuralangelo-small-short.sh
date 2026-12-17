@@ -3,6 +3,7 @@ CONFIG=(
   --pipeline.model.steps-per-level 200
   --pipeline.model.curvature-loss-multi 0  # Disable curvature loss
   --pipeline.model.curvature-loss-warmup-steps 200
+  --pipeline.model.anneal-end 15000
   --pipeline.model.sdf-field.num-layers 2
   --pipeline.model.sdf-field.num-layers-color 2
   --pipeline.model.sdf-field.log2-hashmap-size 19

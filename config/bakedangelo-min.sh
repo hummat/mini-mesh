@@ -19,9 +19,16 @@ CONFIG=(
   --pipeline.model.sdf-field.inside-outside True
   --pipeline.model.sdf-field.hash-smoothstep False
 
-  # Optimizers / schedulers
+  --pipeline.model.steps-per-level 500
+  --pipeline.model.curvature-loss-warmup-steps 500
+  --pipeline.model.beta-anneal-max-num-iters 10000
+
+  # Optimizers / schedulers (multi-step: milestones set the decay, max-steps is ignored)
   --optimizers.fields.optimizer.lr 0.01
-  --optimizers.fields.scheduler.max-steps 10000
+  --optimizers.fields.scheduler.warm-up-end 500
+  --optimizers.fields.scheduler.milestones 6000 8000
   --optimizers.field-background.optimizer.lr 0.01
-  --optimizers.field-background.scheduler.max-steps 10000
+  --optimizers.field-background.scheduler.warm-up-end 500
+  --optimizers.field-background.scheduler.milestones 6000 8000
+  --optimizers.proposal-networks.scheduler.max-steps 10000
 )

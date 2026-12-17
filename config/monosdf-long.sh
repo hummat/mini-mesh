@@ -5,7 +5,5 @@ CONFIG=(
   --pipeline.datamanager.eval-num-rays-per-batch 8192
   --pipeline.model.eval-num-rays-per-chunk 8192
   --optimizers.fields.scheduler.max-steps 200000
-  --optimizers.fields.scheduler.warm-up-end 2000
   --optimizers.field-background.scheduler.max-steps 200000
-  --optimizers.field-background.scheduler.warm-up-end 2000
 )

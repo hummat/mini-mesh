@@ -7,7 +7,7 @@ CONFIG=(
   --trainer.steps-per-eval-image 2000
   --trainer.steps-per-save 10000
 
-  # Slightly larger per-step ray budget (like neuralangelo-opt-short)
+  # Slightly larger per-step ray budget (like neuralangelo-small)
   --pipeline.datamanager.train-num-rays-per-batch 6144
   --pipeline.datamanager.eval-num-rays-per-batch 4096
   --pipeline.model.eval-num-rays-per-chunk 4096

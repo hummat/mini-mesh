@@ -9,10 +9,16 @@ CONFIG=(
   --pipeline.datamanager.eval-num-rays-per-batch 1024
   --pipeline.model.eval-num-rays-per-chunk 1024
 
-  # Optimizers / schedulers
+  # Progressive hash encoding (quick ramp-up, like neus2-short)
+  --pipeline.model.steps-per-level 200
+  --pipeline.model.anneal-end 5000
+
+  # Optimizers / schedulers (multi-step: milestones set the decay, max-steps is ignored)
   --optimizers.fields.optimizer.lr 0.01
-  --optimizers.fields.scheduler.max-steps 10000
+  --optimizers.fields.scheduler.warm-up-end 500
+  --optimizers.fields.scheduler.milestones 6000 8000
   --optimizers.field-background.optimizer.lr 0.01
-  --optimizers.field-background.scheduler.max-steps 10000
+  --optimizers.field-background.scheduler.warm-up-end 500
+  --optimizers.field-background.scheduler.milestones 6000 8000
 )
 

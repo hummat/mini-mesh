@@ -9,6 +9,7 @@ CONFIG=(
   --pipeline.datamanager.eval-num-rays-per-batch 4096
   --pipeline.model.eval-num-rays-per-chunk 4096
 
+  --pipeline.model.anneal-end 15000
   --optimizers.fields.optimizer.lr 0.01
   --optimizers.fields.scheduler.max-steps 20000
   --optimizers.field-background.optimizer.lr 0.01

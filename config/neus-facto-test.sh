@@ -10,6 +10,7 @@ CONFIG=(
   --pipeline.datamanager.eval-num-rays-per-batch 2048
   --pipeline.model.eval-num-rays-per-chunk 2048
   --pipeline.model.proposal-warmup 100
+  --pipeline.model.anneal-end 2500
 
   # Optimizers / schedulers
   --optimizers.fields.optimizer.lr 0.01

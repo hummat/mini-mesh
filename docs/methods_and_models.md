@@ -24,8 +24,8 @@ The `<NAME>` values are exactly the model identifiers referenced below.
 
 - If you want a **clean, watertight mesh** from a typical handheld capture:
   Prefer SDFStudio **NeuS-style** models. Start with `--model neus-facto` and a standard config such as
-  `neus-facto-short` (the mini-mesh default) or `neus-facto`. If you can afford more time and VRAM, step up to
-  `neus-facto-angelo` or `neus2` with their default or `-short` configs.
+  `neus-facto-short` (the mini-mesh default), `neus-facto-fast` (half the steps) or `neus-facto`. If you can afford
+  more time and VRAM, step up to `neus-facto-angelo` or `neus2` with their default or `-short` configs.
 
 - If you care more about **novel-view rendering / videos** than meshes:  
   Use Nerfstudio **Nerfacto-style** models: `--model nerfacto` with `nerfacto-short` for development, or

@@ -185,7 +185,8 @@ exhaustive matching, and video inputs with more than 500 extracted frames use
 GLOMAP sequential matching. Large image-directory inputs stay on GLOMAP
 exhaustive matching unless you pass `sfm --matcher sequential`. Training defaults
 to `neus-facto` with `neus-facto-short`, which is the default mini-mesh mesh path
-for typical handheld captures.
+for typical handheld captures. `train --config neus-facto-fast` runs the same
+setup for 10 000 instead of 20 000 steps, in roughly half the time.
 
 The Web UI is a local single-user launcher for the same pipeline contract. It
 builds the command, starts one active run, streams the combined log, supports
@@ -294,7 +295,7 @@ Full `splatfacto-w` is intentionally not exposed: it expects the plugin's
 Phototourism/Nerf-W dataparser and dataset layout, not mini-mesh's processed
 `transforms.json` data.
 
-**Config suffixes:** `-test` (3K iters), `-min` (3K for NeRF and splat models, 10K for SDF models), `-short` (10-30K), (none) (100K), `-long` (200K+)
+**Config suffixes:** `-test` (5K iters), `-min` (3K for NeRF and splat models, 10K for SDF models), `-fast` (10K), `-short` (10-30K), (none) (100K), `-long` (200K+)
 
 **PBR colour (`train --pbr`, neus-facto models):** swaps the SDF colour head for base colour, roughness and
 metallic, shaded with ray-traced occlusion against the SDF. The export then writes a base colour texture and an
@@ -302,7 +303,7 @@ ORM texture (occlusion, roughness, metallic) instead of baked radiance. Masked S
 and mixed precision; the fork applies the mask loss to the object's opacity alone, so neither has to be switched
 off.
 
-**Capacity:** `-small`, (none), `-large` — e.g. `neus-facto-small-short`
+**Capacity:** `-small`, (none), `-large` — e.g. `neuralangelo-small-short`
 
 <details markdown="1">
 <summary><strong>Export methods</strong></summary>

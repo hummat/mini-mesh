@@ -7,5 +7,4 @@ CONFIG=(
   --optimizers.fields.scheduler.max-steps 100000
   --optimizers.fields.scheduler.warm-up-end 1000
   --optimizers.field-background.scheduler.max-steps 100000
-  --optimizers.field-background.scheduler.warm-up-end 1000
 )

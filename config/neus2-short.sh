@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# NeuS2 short: short run corresponding to neus2-fast (hash SDF + analytic curvature).
+# NeuS2 short: short run corresponding to neus2 (hash SDF + analytic curvature).
 # Target: ~50–60 minute run on ~12 GB GPUs
 CONFIG=(
   --trainer.max-num-iterations 20001
@@ -12,7 +12,7 @@ CONFIG=(
   --pipeline.datamanager.eval-num-rays-per-batch 2048
   --pipeline.model.eval-num-rays-per-chunk 2048
 
-  # Match neus2-fast model shape (2/2 MLP) and hash SDF usage
+  # Match neus2 model shape (2/2 MLP) and hash SDF usage
   --pipeline.model.sdf-field.num-layers 2
   --pipeline.model.sdf-field.num-layers-color 2
   --pipeline.model.sdf-field.use-grid-feature True
@@ -25,6 +25,7 @@ CONFIG=(
   # Loss / optimization closer to neus-grid-short
   --pipeline.model.rgb-loss-type L1            # match neus-grid
   --pipeline.model.eikonal-loss-mult 0.1       # match SurfaceModel default / neus-grid
+  --pipeline.model.anneal-end 15000
 
   # Optimizers / schedulers (copy from neus-grid-short)
   --optimizers.fields.optimizer.lr 0.01
