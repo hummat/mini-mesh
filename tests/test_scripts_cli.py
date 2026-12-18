@@ -2214,6 +2214,8 @@ class TestRunScript:
                 "sam3",
                 "--mask-prompt",
                 "coffee pot",
+                "--mask-prompt",
+                "handle",
                 "train",
                 "--skip",
                 "export",
@@ -2229,6 +2231,7 @@ class TestRunScript:
             str(scene_dir / "masks"),
             "--prompt",
             "coffee pot",
+            "handle",
         ]
         assert f"sdf-process-data images --data {scene_dir}/masks" in log_path.read_text(
             encoding="utf-8"

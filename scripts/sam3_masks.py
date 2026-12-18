@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Mask the background of a capture's frames with SAM 3 and a text prompt.
+"""Mask the background of a capture's frames with SAM 3 and text prompts.
 
-SAM 3 detects every instance of the prompt in the first frames and tracks them
+The first prompt names the object, any further ones parts it holds (a
+miniature's staff or sword, which the object's own mask often leaves out).
+SAM 3 detects every instance of each prompt in the first frames and tracks them
 through the rest of the folder as a video. Each output is an RGBA PNG with the
 same stem as its frame: RGB is the full-resolution frame, alpha is the union of
-all instances the prompt found. This is the layout `rembg p` writes, so
-`sdf-process-data` reads either without changes.
+the object's instances and of the parts that touch them in that frame, so the
+same kind of thing lying elsewhere in the scene stays out. This is the layout
+`rembg p` writes, so `sdf-process-data` reads either without changes.
 
 The model runs at 1008 px, so it gets frames downscaled to at most that long
 side. Holding a long 4K capture at full resolution would cost tens of GB of host
@@ -22,12 +25,13 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import torch
+from numpy.lib.stride_tricks import sliding_window_view
 from PIL import Image
-from transformers import Sam3VideoModel, Sam3VideoProcessor
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 MODEL_SIZE = 1008
+# A held part counts if it comes within this fraction of the frame's long side of the object's mask.
+REACH = 0.01
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -36,16 +40,25 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("output", type=Path, help="Directory for RGBA cutouts")
     parser.add_argument(
         "--prompt",
-        default="figurine with base",
-        help="Text naming the object to keep (default: 'figurine with base')",
+        nargs="+",
+        default=["figurine with base", "weapon"],
+        help="The object to keep, then parts it holds (default: 'figurine with base' weapon)",
     )
     parser.add_argument("--model", default="facebook/sam3", help="Hugging Face model id")
-    parser.add_argument(
-        "--device",
-        default="cuda" if torch.cuda.is_available() else "cpu",
-        help="Inference device (default: cuda if available)",
-    )
+    parser.add_argument("--device", help="Inference device (default: cuda if available)")
     return parser.parse_args(argv)
+
+
+def with_held_parts(obj: np.ndarray, parts: list[np.ndarray]) -> tuple[np.ndarray, int]:
+    """OBJ plus each of PARTS that comes within REACH of it; returns the mask and the parts kept."""
+    reach = max(1, round(REACH * max(obj.shape)))
+    near = obj
+    for axis in (0, 1):  # square dilation by `reach` pixels, one axis at a time
+        pad = [(0, 0), (0, 0)]
+        pad[axis] = (reach, reach)
+        near = sliding_window_view(np.pad(near, pad), 2 * reach + 1, axis=axis).any(-1)
+    held = [part for part in parts if (part & near).any()]
+    return np.logical_or.reduce([obj, *held]), len(held)
 
 
 def model_frame(path: Path) -> np.ndarray:
@@ -73,7 +86,12 @@ def write_cutout(frame_path: Path, mask: np.ndarray, out_path: Path) -> float:
 
 
 def main(argv: list[str] | None = None) -> int:
+    import torch
+    from transformers import Sam3VideoModel, Sam3VideoProcessor
+
     args = parse_args(argv)
+    device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
+    obj_prompt = args.prompt[0]
     paths = sorted(p for p in args.images.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES)
     if not paths:
         print(f"[ERROR]: No images found in {args.images}", file=sys.stderr)
@@ -83,33 +101,46 @@ def main(argv: list[str] | None = None) -> int:
     height, width = frames[0].shape[:2]
     print(
         f"SAM 3 ({args.model}) masking {len(paths)} frames at {width}x{height} "
-        f"on {args.device}, prompt {args.prompt!r}",
+        f"on {device}, object {obj_prompt!r}, held parts {args.prompt[1:]}",
         flush=True,
     )
 
-    dtype = torch.bfloat16 if args.device.startswith("cuda") else torch.float32
-    model = Sam3VideoModel.from_pretrained(args.model, dtype=dtype).to(args.device).eval()
+    dtype = torch.bfloat16 if device.startswith("cuda") else torch.float32
+    model = Sam3VideoModel.from_pretrained(args.model, dtype=dtype).to(device).eval()
     processor = Sam3VideoProcessor.from_pretrained(args.model)
     session = processor.init_video_session(
         video=frames,
-        inference_device=args.device,
+        inference_device=device,
         processing_device="cpu",
         video_storage_device="cpu",
         dtype=dtype,
     )
     del frames
-    processor.add_text_prompt(inference_session=session, text=args.prompt)
+    processor.add_text_prompt(inference_session=session, text=list(args.prompt))
 
-    # Frame index -> (union mask, instance scores). A track starts only on a confident detection, so
-    # frames before the first one stay empty in the forward pass; a reverse pass from that frame
-    # tracks the object back to them.
-    found: dict[int, tuple[np.ndarray, list[float]]] = {}
+    # Frame index -> (object mask, part masks, object instance scores). A track starts only on a
+    # confident detection, so frames before the first one stay empty in the forward pass; a reverse
+    # pass from that frame tracks the object back to them.
+    found: dict[int, tuple[np.ndarray, list[np.ndarray], list[float]]] = {}
 
     def collect(output) -> None:
         result = processor.postprocess_outputs(session, output)
-        masks = result["masks"]
-        mask = masks.any(0).cpu().numpy() if len(masks) else np.zeros((height, width), dtype=bool)
-        found[output.frame_idx] = (mask, [float(score) for score in result["scores"]])
+        obj_ids = set(result["prompt_to_obj_ids"].get(obj_prompt, []))
+        obj = np.zeros((height, width), dtype=bool)
+        parts: list[np.ndarray] = []
+        scores: list[float] = []
+        for obj_id, mask, score in zip(
+            result["object_ids"].tolist(),
+            result["masks"].cpu().numpy(),
+            result["scores"].tolist(),
+            strict=True,
+        ):
+            if obj_id in obj_ids:
+                obj |= mask
+                scores.append(float(score))
+            else:
+                parts.append(mask)
+        found[output.frame_idx] = (obj, parts, scores)
 
     with torch.inference_mode():
         for output in model.propagate_in_video_iterator(inference_session=session):
@@ -126,16 +157,20 @@ def main(argv: list[str] | None = None) -> int:
     args.output.mkdir(parents=True, exist_ok=True)
     empty: list[str] = []
     for index, path in enumerate(paths):
-        mask, scores = found[index]
+        obj, parts, scores = found[index]
+        mask, held = with_held_parts(obj, parts)
         coverage = write_cutout(path, mask, args.output / f"{path.stem}.png")
         if coverage == 0:
             empty.append(path.name)
         listed = ", ".join(f"{score:.2f}" for score in scores)
-        print(f"{path.name}: {len(scores)} instance(s) [{listed}], {coverage:.1%} masked")
+        print(
+            f"{path.name}: {len(scores)} instance(s) [{listed}], {held} held part(s), "
+            f"{coverage:.1%} masked"
+        )
 
     if len(empty) == len(paths):
         print(
-            f"[ERROR]: SAM 3 found no {args.prompt!r} in any frame. "
+            f"[ERROR]: SAM 3 found no {obj_prompt!r} in any frame. "
             "Try another --mask-prompt that names the object.",
             file=sys.stderr,
         )

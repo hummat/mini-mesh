@@ -224,7 +224,7 @@ function show_help {
   echo "                                     video inputs with >500 frames use glomap sequential"
   echo "  process [...args]  Additional arguments for sdf-process-data:"
   echo "                       --mask <str>                           Mask background: rembg, sam3, true, none (default: none)"
-  echo "                       --mask-prompt <str>                    Object for --mask sam3 to keep (default: 'figurine with base')"
+  echo "                       --mask-prompt <str>                    Object for --mask sam3 to keep; repeat to add parts it holds (default: 'figurine with base', then 'weapon')"
   echo "                       --min-match-ratio <float>              Acceptable percentage of estimated camera poses"
   echo "                       --crop-factor <top bot left rgt>       Crop ratio for images"
   echo "  train [...args]    Additional arguments for train.sh:"
@@ -314,7 +314,7 @@ overwrite=false
 current_context=global
 sfm_method=""
 mask=none
-mask_prompt=""
+mask_prompts=()
 model=neus-facto
 pbr=auto
 name=$(basename "$input_dir")
@@ -400,7 +400,7 @@ while [ $# -gt 0 ]; do
       ;;
     --mask-prompt)
       if [ "$current_context" = "process" ]; then
-        mask_prompt="$2"
+        mask_prompts+=("$2")
         shift 2
       else
         echo "Error: --mask-prompt can only be used with the process context"
@@ -524,7 +524,7 @@ if [ "$train_resume" = true ]; then
   fi
 fi
 
-if [ -n "$mask_prompt" ] && [ "$mask" != sam3 ]; then
+if [ ${#mask_prompts[@]} -gt 0 ] && [ "$mask" != sam3 ]; then
   echo "[ERROR]: process --mask-prompt requires --mask sam3" >&2
   exit 1
 fi
@@ -700,8 +700,8 @@ else
         run_cmd rembg p "$input_dir/images_orig" "$input_dir/masks"
       elif [ "$mask" = sam3 ]; then
         sam3_args=()
-        if [ -n "$mask_prompt" ]; then
-          sam3_args+=(--prompt "$mask_prompt")
+        if [ ${#mask_prompts[@]} -gt 0 ]; then
+          sam3_args+=(--prompt "${mask_prompts[@]}")
         fi
         run_cmd python "$script_dir/sam3_masks.py" "$input_dir/images_orig" "$input_dir/masks" \
           "${sam3_args[@]}"

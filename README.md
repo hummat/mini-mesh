@@ -411,7 +411,10 @@ second: the compressed formats quantize what they are given, so a Gaussian remov
 - `--mask-prompt <text>` — Object `--mask sam3` keeps (default: `figurine with base`; plain
   `figurine` leaves a miniature's base out). Name the object you captured, e.g. `"coffee pot"` or
   `"lego set"`. SAM 3 finds every instance of the prompt and tracks it through the frames, back to
-  the first ones too; if no frame gets a mask, try another prompt.
+  the first ones too; if no frame gets a mask, try another prompt. Repeat the option to add parts
+  the object holds, which its own mask often leaves out; a part counts only in frames where it
+  touches the object. Without the option, masks keep `figurine with base` plus `weapon`, which
+  catches a miniature's staff or sword.
 - `--min-match-ratio <float>` — Fail if fewer than this fraction of images get poses (default: 0.5)
 - `--crop-factor <top bot left right>` — Crop images before processing
 
