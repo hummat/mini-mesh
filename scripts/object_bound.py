@@ -112,51 +112,59 @@ def has_alpha(path: Path) -> bool:
         return image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info
 
 
+def camera(meta: dict, frame: dict, width: float, height: float) -> dict:
+    """The mesh_frame.project camera of FRAME for its image at WIDTH x HEIGHT pixels."""
+
+    def get(key: str, default: float | None = None) -> float:
+        """A frame's camera parameter, else the file's."""
+        return float(frame.get(key, meta.get(key, default)))
+
+    # The intrinsics may refer to another image size than the file's.
+    sx, sy = width / get("w"), height / get("h")
+    k1, k2, k3, p1, p2 = (get(key, 0.0) for key in ("k1", "k2", "k3", "p1", "p2"))
+    return {
+        "c2w": np.asarray(frame["transform_matrix"], dtype=float)[:3],
+        "fx": get("fl_x") * sx,
+        "fy": get("fl_y") * sy,
+        "cx": get("cx") * sx,
+        "cy": get("cy") * sy,
+        "distortion": [k1, k2, k3, 0.0, p1, p2],
+    }
+
+
+def make_view(meta: dict, frame: dict, mask: np.ndarray) -> View:
+    """The view of FRAME, whose image's non-empty object MASK is given at the image's size."""
+    full = camera(meta, frame, mask.shape[1], mask.shape[0])
+    fx, fy, cx, cy = (full[key] for key in ("fx", "fy", "cx", "cy"))
+    k1, k2, k3, _, p1, p2 = full["distortion"]
+    k = max(1, round(max(mask.shape) / MAX_SIDE))
+    # Foreground pixels at the carving-mask blocks' centres, for the seed and silhouette check.
+    rows, cols = np.nonzero(mask[k // 2 :: k, k // 2 :: k])
+    x, y = undistort(
+        ((cols * k + k // 2 + 0.5) - cx) / fx,
+        ((rows * k + k // 2 + 0.5) - cy) / fy,
+        (k1, k2, k3, p1, p2),
+    )
+    return View(
+        name=frame["file_path"],
+        camera={**full, "fx": fx / k, "fy": fy / k, "cx": cx / k, "cy": cy / k},
+        rotation=full["c2w"][:, :3],
+        origin=full["c2w"][:, 3],
+        width=mask.shape[1] / k,
+        height=mask.shape[0] / k,
+        near=foreground_distance(pool(mask, k)),
+        samples=np.stack([x, y], -1),
+    )
+
+
 def load_views(meta: dict, root: Path) -> list[View]:
     """Views with a non-empty alpha mask."""
     views = []
     for frame in meta["frames"]:
-
-        def get(key: str, default: float | None = None, frame: dict = frame) -> float:
-            """A frame's camera parameter, else the file's."""
-            return float(frame.get(key, meta.get(key, default)))
-
         path = root / frame["file_path"]
         mask = read_mask(path) if has_alpha(path) else None
-        if mask is None or not mask.any():
-            continue
-        # The intrinsics may refer to another image size than the file's.
-        sx, sy = mask.shape[1] / get("w"), mask.shape[0] / get("h")
-        fx, fy, cx, cy = get("fl_x") * sx, get("fl_y") * sy, get("cx") * sx, get("cy") * sy
-        distortion = tuple(get(key, 0.0) for key in ("k1", "k2", "k3", "p1", "p2"))
-        k = max(1, round(max(mask.shape) / MAX_SIDE))
-        c2w = np.asarray(frame["transform_matrix"], dtype=float)
-        k1, k2, k3, p1, p2 = distortion
-        camera = {
-            "c2w": c2w[:3],
-            "fx": fx / k,
-            "fy": fy / k,
-            "cx": cx / k,
-            "cy": cy / k,
-            "distortion": [k1, k2, k3, 0.0, p1, p2],
-        }
-        # Foreground pixels at the carving-mask blocks' centres, for the seed and silhouette check.
-        rows, cols = np.nonzero(mask[k // 2 :: k, k // 2 :: k])
-        x, y = undistort(
-            ((cols * k + k // 2 + 0.5) - cx) / fx, ((rows * k + k // 2 + 0.5) - cy) / fy, distortion
-        )
-        views.append(
-            View(
-                name=frame["file_path"],
-                camera=camera,
-                rotation=c2w[:3, :3],
-                origin=c2w[:3, 3],
-                width=mask.shape[1] / k,
-                height=mask.shape[0] / k,
-                near=foreground_distance(pool(mask, k)),
-                samples=np.stack([x, y], -1),
-            )
-        )
+        if mask is not None and mask.any():
+            views.append(make_view(meta, frame, mask))
     return views
 
 
@@ -234,7 +242,8 @@ def carve(points: np.ndarray, step: float, views: list[View]) -> np.ndarray:
 def hull(lo: np.ndarray, hi: np.ndarray, n: int, views: list[View]) -> tuple[np.ndarray, float]:
     """Hull voxel centres in an N-voxel grid over [LO, HI], enlarged while the hull touches it."""
     limit = reach(views, (lo + hi) / 2)
-    for attempt in range(RETRIES + 1):
+    attempt = 0
+    while True:
         points, step, shape = grid(lo, hi, n)
         keep = carve(points, step, views).reshape(shape)
         touches = any(np.take(keep, i, axis=a).any() for a in range(3) for i in (0, -1))
@@ -246,11 +255,12 @@ def hull(lo: np.ndarray, hi: np.ndarray, n: int, views: list[View]) -> tuple[np.
             print(f"[WARN]: object hull touches its {n}-voxel grid; the bound may cut the object")
             break
         lo, hi = mid - grown * half, mid + grown * half
+        attempt += 1
     return points[keep.reshape(-1)], step
 
 
-def object_bound(views: list[View]) -> tuple[dict, int] | None:
-    """The bound (transforms.json's `object_bound`) and the hull's voxel count."""
+def carve_object(views: list[View]) -> tuple[np.ndarray, float] | None:
+    """The object's hull voxel centres and their spacing; None when the hull is empty."""
     centre, half = seed(views)
     half = min(half, reach(views, centre) / np.sqrt(3))
     lo, hi = centre - half, centre + half
@@ -261,14 +271,18 @@ def object_bound(views: list[View]) -> tuple[dict, int] | None:
         voxels, step = hull(lo, hi, n, views)
         if not len(voxels):
             return None
+    return voxels, step
+
+
+def object_bound(voxels: np.ndarray, step: float) -> dict:
+    """transforms.json's `object_bound` of the hull VOXELS, centres STEP apart."""
     lo, hi = voxels.min(0), voxels.max(0)
     centre = (lo + hi) / 2
-    bound = {
+    return {
         "center": centre.tolist(),
         "half_extents": ((hi - lo) / 2 + step / 2).tolist(),
         "radius": float(np.linalg.norm(voxels - centre, axis=1).max() + step * np.sqrt(3) / 2),
     }
-    return bound, len(voxels)
 
 
 def silhouette(view: View, lo: np.ndarray, hi: np.ndarray) -> float:
@@ -285,8 +299,8 @@ def main(argv: list[str] | None = None) -> None:
     path = parse_args(argv).transforms
     meta = json.loads(path.read_text(encoding="utf-8"))
     views = load_views(meta, path.parent)
-    result = object_bound(views) if len(views) >= MIN_VIEWS else None
-    if result is None:
+    carved = carve_object(views) if len(views) >= MIN_VIEWS else None
+    if carved is None:
         print(
             f"[WARN]: no object bound from {len(views)} of {len(meta['frames'])} views with a "
             "mask; training falls back to the camera-based scale"
@@ -294,7 +308,8 @@ def main(argv: list[str] | None = None) -> None:
         if meta.pop("object_bound", None) is not None:
             path.write_text(json.dumps(meta, indent=4), encoding="utf-8")
         return
-    bound, count = result
+    voxels, step = carved
+    bound, count = object_bound(voxels, step), len(voxels)
     meta["object_bound"] = bound
     path.write_text(json.dumps(meta, indent=4), encoding="utf-8")
 

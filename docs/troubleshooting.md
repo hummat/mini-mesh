@@ -15,10 +15,11 @@ Most likely, your input data is not as good as it could be. Tips to improve:
 - Ensure sufficient contrast between object and background
 - Avoid overly cluttered backgrounds
 - Treat reflective and transparent surfaces if possible (see [section 6](#6-reflective-glossy-and-transparent-surfaces))
-- Check the masks on a few frames. Masks a few pixels off hurt every method: on a synthetic vase, masks 14 px too
-  small or too large dropped NeuS's F-score at 0.25 mm on the visible surface from 0.80 to 0.49 and 0.62, and an
-  image-to-3D generator's from 1.00 to 0.83 and 0.76. No training setting makes up for that, so fix the masks. For
-  miniatures, SAM 3's default prompt is "figurine with base", which keeps the base that "figurine" leaves out.
+- Check the masks in `prep.html`, which `process` writes into the input directory. Masks a few pixels off hurt every
+  method: on a synthetic vase, masks 14 px too small or too large dropped NeuS's F-score at 0.25 mm on the visible
+  surface from 0.80 to 0.49 and 0.62, and an image-to-3D generator's from 1.00 to 0.83 and 0.76. No training setting
+  makes up for that, so fix the masks. For miniatures, SAM 3's default prompt is "figurine with base", which keeps the
+  base that "figurine" leaves out.
 
 ### 2. CUDA out of memory
 
@@ -62,7 +63,7 @@ set `MINI_MESH_FLOAT32_MATMUL_PRECISION=default`.
 
 Your object of interest should fill a bounding box of ±1. If you were too close during capture, the object is very small, or you were far away, adjust `--scale-factor` (default: 2.5) in the `train` sub-command.
 
-Masked runs (`process --mask …`) scale the object from its mask hull to radius 0.8 of the SDF sphere (`train --object-radius`); `--object-radius 0` restores the camera-based scale. Rays are sampled only inside the hull's box, so a part the masks leave out (a thin handle, antenna or staff) is not reconstructed: check the masks first.
+Masked runs (`process --mask …`) scale the object from its mask hull to radius 0.8 of the SDF sphere (`train --object-radius`); `--object-radius 0` restores the camera-based scale. Rays are sampled only inside the hull's box, so a part the masks leave out (a thin handle, antenna or staff) is not reconstructed: check the masks first. In `prep.html`, such a part shows in magenta on the frames whose masks keep it, outside the hull's yellow outline.
 
 ### 6. Reflective, glossy, and transparent surfaces
 

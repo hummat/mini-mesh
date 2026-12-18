@@ -743,6 +743,10 @@ EOF
       # The object's bound from its mask hull; the fork's dataparser centres and scales the object by it.
       run_cmd python3 "$script_dir/object_bound.py" "$input_dir/transforms.json"
     fi
+    # One HTML file with the poses, SfM points, masks and their hull, to check before training.
+    if ! run_cmd python3 "$script_dir/prep_viewer.py" "$input_dir/transforms.json"; then
+      echo "[WARN]: data preview failed; processing goes on without it"
+    fi
   else
     output_skip "Data processing" "$input_dir/transforms.json"
   fi

@@ -201,6 +201,13 @@ to keep the requested FPS unless it would exceed that frame budget.
 The final mesh appears next to your input. Steps already completed are skipped
 (use `--overwrite` to re-run).
 
+Before you train, open `prep.html` in the input directory, which `process` writes.
+It shows the camera poses and SfM points and, on masked data, the hull the masks
+carve, with every frame's mask against the hull's outline and the frames that
+disagree first. If the masks drop a thin staff in most frames, you see it there
+instead of in the finished mesh. To write it for an existing dataset, run
+`python3 scripts/prep_viewer.py DATA/transforms.json`.
+
 Training counts as completed once it saved the checkpoint of its last step, so a
 rerun after an interruption trains again from scratch. To resume instead, keeping
 the checkpoints:
