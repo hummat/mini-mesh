@@ -23,6 +23,15 @@ def _write_direct_url_dist(
     )
 
 
+def _write_fake_torch(path: Path) -> None:
+    """A torch stand-in for the CUDA package stamp, which records the torch build."""
+    path.joinpath("torch").mkdir(parents=True)
+    path.joinpath("torch", "__init__.py").write_text(
+        "__version__ = '2.5.1+cu124'\n\n\nclass version:\n    cuda = '12.4'\n",
+        encoding="utf-8",
+    )
+
+
 def _build_script_env(tmp_path: Path) -> dict[str, str]:
     """Environment that lets build.sh be sourced without touching real deps."""
     cuda_home = tmp_path / "cuda"
@@ -86,15 +95,6 @@ def test_build_script_has_no_dead_shell_function_wrapper() -> None:
 
     assert "cuda-build" not in text
     assert "declare -F" not in text
-
-
-def test_build_script_installs_pinned_splatfactow_plugin() -> None:
-    """Local optional setup should include the plugin for splatfacto-w-light."""
-    repo_root = Path(__file__).resolve().parents[1]
-    text = repo_root.joinpath("scripts", "build.sh").read_text(encoding="utf-8")
-
-    assert ': "${SPLATFACTOW_REF:=119a3bfb3aa03669278e174ff11c4dfdcbcf97d7}"' in text
-    assert "git+https://github.com/KevinXu02/splatfacto-w.git@$SPLATFACTOW_REF" in text
 
 
 def test_build_script_strips_ptx_suffix_for_cmake_arches(tmp_path: Path) -> None:
@@ -180,9 +180,9 @@ def test_install_cuda_package_stamp_skips_matching_clean_checkout(tmp_path: Path
         ["git", "rev-parse", "HEAD"], cwd=build_root / "demo", text=True
     ).strip()
     prefix.mkdir()
-    prefix.joinpath(f".stamp-python-demo-{ref}").write_text("", encoding="utf-8")
     pythonpath = tmp_path / "pythonpath"
     _write_direct_url_dist(pythonpath, "demopkg", source_path)
+    _write_fake_torch(pythonpath)
 
     result = subprocess.run(
         [
@@ -190,6 +190,7 @@ def test_install_cuda_package_stamp_skips_matching_clean_checkout(tmp_path: Path
             "-c",
             (
                 "source scripts/build.sh >/dev/null; "
+                'touch "$(cuda_package_stamp demo "$DEMO_REF")"; '
                 "checkout_repo() { echo checkout-called; return 99; }; "
                 'install_cuda_package demo demopkg unused-url demo "$DEMO_REF" bindings'
             ),
@@ -210,6 +211,70 @@ def test_install_cuda_package_stamp_skips_matching_clean_checkout(tmp_path: Path
 
     assert result.returncode == 0, result.stderr
     assert "checkout-called" not in result.stdout
+
+
+def test_install_cuda_package_rebuilds_for_other_cuda_arches(tmp_path: Path) -> None:
+    """A build for other CUDA architectures must not count as this build."""
+    repo_root = Path(__file__).resolve().parents[1]
+    build_root = tmp_path / "build"
+    prefix = tmp_path / "prefix"
+    source_path = build_root / "demo" / "bindings"
+    source_path.mkdir(parents=True)
+    source_path.joinpath("pyproject.toml").write_text(
+        "[project]\nname = 'demopkg'\nversion = '1.0'\n", encoding="utf-8"
+    )
+    subprocess.run(["git", "init"], cwd=build_root / "demo", check=True, stdout=subprocess.PIPE)
+    subprocess.run(["git", "add", "."], cwd=build_root / "demo", check=True, stdout=subprocess.PIPE)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=mini-mesh-test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-m",
+            "init",
+        ],
+        cwd=build_root / "demo",
+        check=True,
+        stdout=subprocess.PIPE,
+    )
+    ref = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=build_root / "demo", text=True
+    ).strip()
+    prefix.mkdir()
+    pythonpath = tmp_path / "pythonpath"
+    _write_direct_url_dist(pythonpath, "demopkg", source_path)
+    _write_fake_torch(pythonpath)
+
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            (
+                "source scripts/build.sh >/dev/null; "
+                '(TORCH_CUDA_ARCH_LIST=8.6; touch "$(cuda_package_stamp demo "$DEMO_REF")"); '
+                "checkout_repo() { echo checkout-called; return 99; }; "
+                'install_cuda_package demo demopkg unused-url demo "$DEMO_REF" bindings'
+            ),
+        ],
+        cwd=repo_root,
+        env={
+            **_build_script_env(tmp_path),
+            "MINI_MESH_BUILD_ROOT": str(build_root),
+            "MINI_MESH_LOCAL_PREFIX": str(prefix),
+            "PYTHONPATH": str(pythonpath),
+            "DEMO_REF": ref,
+        },
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 99
+    assert "checkout-called" in result.stdout
 
 
 def test_install_cuda_package_stamp_rebuilds_dirty_checkout(tmp_path: Path) -> None:
@@ -243,9 +308,9 @@ def test_install_cuda_package_stamp_rebuilds_dirty_checkout(tmp_path: Path) -> N
     ).strip()
     tracked_file.write_text("[project]\nname = 'changed'\nversion = '1.0'\n", encoding="utf-8")
     prefix.mkdir()
-    prefix.joinpath(f".stamp-python-demo-{ref}").write_text("", encoding="utf-8")
     pythonpath = tmp_path / "pythonpath"
     _write_direct_url_dist(pythonpath, "demopkg", source_path)
+    _write_fake_torch(pythonpath)
 
     result = subprocess.run(
         [
@@ -253,6 +318,7 @@ def test_install_cuda_package_stamp_rebuilds_dirty_checkout(tmp_path: Path) -> N
             "-c",
             (
                 "source scripts/build.sh >/dev/null; "
+                'touch "$(cuda_package_stamp demo "$DEMO_REF")"; '
                 "checkout_repo() { echo checkout-called; return 99; }; "
                 'install_cuda_package demo demopkg unused-url demo "$DEMO_REF" bindings'
             ),

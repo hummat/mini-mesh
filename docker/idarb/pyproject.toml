@@ -1,0 +1,33 @@
+# Python environment for IDArb (export --delight idarb), installed into the
+# image's /opt/idarb venv. IDArb needs diffusers 0.31, which imports names that
+# transformers 5 (SAM 3, main environment) removed, so it gets its own lock.
+# torch, torchvision, triton and the nvidia-* libraries come from the base image
+# and must match it exactly; the Dockerfile links them into the venv.
+[project]
+name = "mini-mesh-idarb"
+version = "0"
+requires-python = "==3.11.*"
+dependencies = [
+    "torch==2.5.1",
+    "torchvision==0.20.1",
+    "diffusers==0.31.0",
+    "transformers==4.46.3",
+    "huggingface-hub==0.26.5",
+    "xformers==0.0.28.post3",
+    "einops==0.8.2",
+    "numpy<2",
+    "pillow==12.1.0",
+]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu124" }
+torchvision = { index = "pytorch-cu124" }
+
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true

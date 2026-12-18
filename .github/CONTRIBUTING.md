@@ -137,11 +137,12 @@ Build takes 1-2 hours (compiles COLMAP, GLOMAP, tiny-cuda-nn with CUDA support).
 
 ```bash
 docker/build.sh local   # Recommended: auto-detects your GPU
-docker/build.sh full    # Multi-GPU support (~11.6GB)
-docker/build.sh slim    # Core only, no optional deps (~9GB)
+docker/build.sh full    # Multi-GPU support (~18GB)
+docker/build.sh slim    # Core only, no optional deps (~14.5GB)
 ```
 
-Run `docker/build.sh --help` for all options.
+Run `docker/build.sh --help` for all options. Each build ends by running `docker/test.sh`
+on the new image; a failed check fails the build.
 
 ## Questions?
 

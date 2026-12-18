@@ -17,11 +17,11 @@ mini-mesh (scripts/*.sh, webui.py)
 ├── GLOMAP ..................... global SfM mapper (alternative to COLMAP's incremental mapper)
 ├── PoseLib .................... C++ pose estimation library (used by COLMAP/GLOMAP)
 ├── hummat/hloc-cli ............ CLI for HLoc deep-learning SfM
-│   └── cvg/Hierarchical-Localization  (requires manual recursive clone)
+│   └── cvg/Hierarchical-Localization  (editable install from a recursive clone)
 ├── hummat/vggsfm .............. visual-geometry-grounded SfM
 ├── transformers (SAM 3) ....... text-prompted segmentation for background masking
 ├── Lizb6626/IDArb ............. multi-view albedo/roughness/metallic (export --delight idarb)
-│   └── own venv /opt/idarb: diffusers 0.31 + transformers 4.46 (clashes with SAM 3's 5.x)
+│   └── own venv /opt/idarb, own lock docker/idarb/uv.lock: diffusers 0.31 + transformers 4.46 (clashes with SAM 3's 5.x)
 ├── rembg ...................... automatic background removal
 ├── nvdiffrast ................. NVIDIA differentiable rasterizer (GPU texture baking)
 └── ffmpeg ..................... video frame extraction
@@ -34,7 +34,7 @@ mini-mesh (scripts/*.sh, webui.py)
 | | |
 |---|---|
 | **Upstream** | [autonomousvision/sdfstudio](https://github.com/autonomousvision/sdfstudio) (last commit 2023, effectively abandoned) |
-| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@v0.11.2` |
+| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@v0.11.3` |
 | **Role** | NeuS/VolSDF/BakedSDF surface reconstruction, mesh extraction, texture baking |
 | **Divergence** | ~40 commits, 320 files changed |
 
@@ -50,6 +50,7 @@ Key fork changes:
   (`--normal-fd-step`, mini-mesh default 0.004), alpha-channel masks (`fg_mask_from_alpha`), monocular normal priors
 - v0.11.1: BakedSDF and BakedAngelo apply the mask loss and the monocular priors
 - v0.11.2: trains with matplotlib 3.11, which removed `cm.get_cmap`
+- v0.11.3: fixes resuming a run and declares its matplotlib dependency
 - CPU/CUDA variant selection via pip extras
 - CI, docs, and release infrastructure
 
@@ -103,7 +104,7 @@ Key fork changes:
 | **Upstream** | — (original project, not a fork) |
 | **Repo** | [hummat/hloc-cli](https://github.com/hummat/hloc-cli) `@1b714e1` |
 | **Role** | CLI wrapper for HLoc deep-learning SfM (`--method hloc`) |
-| **Depends on** | [cvg/Hierarchical-Localization](https://github.com/cvg/Hierarchical-Localization) `@3bdf494` (requires manual recursive clone) |
+| **Depends on** | [cvg/Hierarchical-Localization](https://github.com/cvg/Hierarchical-Localization) `@3bdf494` (installed editable from a recursive clone) |
 
 Provides an `hloc` CLI command for running SuperGlue/SuperPoint-based feature
 extraction and matching through a COLMAP-like SfM pipeline.
@@ -118,14 +119,35 @@ extraction and matching through a COLMAP-like SfM pipeline.
 | **Model** | [`facebook/sam3`](https://huggingface.co/facebook/sam3) (gated, Meta SAM License) |
 | **Role** | Text-prompted background masking (`--mask sam3`, `scripts/sam3_masks.py`) |
 
-5.17.0 is the newest release whose requirements the Docker base image already
-meets: 5.18 raises the huggingface-hub floor to 1.31 (the image ships 1.16) and
-5.20 requires torch 2.6 (the image ships 2.5.1). `facebook/sam3.1` ships only a
-native checkpoint, so `Sam3VideoModel.from_pretrained` cannot load it.
+5.20 and later require torch 2.6; the Docker base image ships 2.5.1.
+`facebook/sam3.1` ships only a native checkpoint, so
+`Sam3VideoModel.from_pretrained` cannot load it.
 
 The weights are gated. `docker/run.sh` and `docker/start.sh` forward `HF_TOKEN`
-and set `HF_HOME` inside the mounted host `~/.cache`, so a host `hf auth login`
-works in the container too.
+`~/.cache/huggingface` as `HF_HOME`, so a host `hf auth login` works in the
+container too. Of the host cache they mount only `huggingface`, `torch` and
+`u2net` (rembg models, `U2NET_HOME`); `WANDB_API_KEY` reaches only commands that
+log to Weights & Biases.
+
+### onnxruntime-gpu (rembg)
+
+Pinned to 1.20.2 in the `rembg` extra. 1.21 and later are built with CUDA 12.8
+and need it at run time; the base image has CUDA 12.4 and cuDNN 9.1, which 1.20
+supports ([requirements](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements)).
+With a newer build rembg silently falls back to the CPU.
+
+### OpenCV
+
+Nerfstudio pins `opencv-python-headless==4.10.0.84`. HLoc, VGGSfM, LightGlue
+and viser ask for `opencv-python`, which installs the same `cv2` module and
+overwrites it. `override-dependencies` in `pyproject.toml` removes
+`opencv-python` with a never-true marker, so the headless build is the only
+`cv2`. The override changes only the resolution, not the installed packages'
+metadata, so pip check would still report `opencv-python` missing. The full
+image therefore writes a metadata-only `opencv-python` (same version, no files,
+requires `opencv-python-headless` at that version) and lists it in
+`/opt/mini-mesh/lock/local.txt`. Every later install step is `--no-deps` from
+the lock files, so nothing replaces it with the real wheel.
 
 ## C/C++ Dependencies (built from source)
 
@@ -167,16 +189,57 @@ need rebasing onto current `main` and re-evaluation of the integration approach.
 
 ## Version Pins
 
-All Python source dependencies are pinned to specific commits in
-`pyproject.toml`. C/C++ and CUDA extension dependencies are pinned in
-`docker/Dockerfile` and `scripts/build.sh`.
+Python dependencies are declared in `pyproject.toml` and resolved once, for
+CPython 3.11 and 3.12 on Linux x86_64, into `uv.lock`. The local install
+(`scripts/build.sh`) and the Docker image both install from that lock, so they
+get the same versions. IDArb has its own project and lock in `docker/idarb/`.
+C/C++ and CUDA extension sources are pinned in `docker/Dockerfile` and
+`scripts/build.sh`; gsplat's version and HLoc's commit also sit in the lock, and
+the image build checks the two agree.
 
-When updating a pin, check:
-1. The fork's commit history for breaking changes
-2. `docker/Dockerfile` build commands
-3. `scripts/build.sh` local build refs
-4. `README.md` manual install instructions
-5. `pyproject.toml` optional dependency URLs
+### How the image installs the lock
+
+`docker/requirements.sh` exports the locks into requirement files (the Docker
+build runs it in its `requirements` stage with a pinned uv image):
+
+| File | Contents | Installed with |
+|---|---|---|
+| `core.txt`, `full.txt` | registry packages with hashes (`core` extra; every image extra) | `pip install --require-hashes --no-deps` |
+| `core-vcs.txt`, `full-vcs.txt` | git packages pinned to commits (sdfstudio, Nerfstudio, LightGlue, ...) | `pip install --no-deps` |
+| `base-pins.txt` | torch, torchvision, triton, nvidia-* | not installed: the base image provides them |
+| `sources.txt` | gsplat, HLoc | built in the builder stage or from a clone |
+| `idarb.txt`, `idarb-base-pins.txt` | the same for the IDArb venv | the IDArb venv's pip |
+
+Nothing resolves during the build: every install is `--no-deps` from these
+files. The slim image installs `core.txt`, the full image `full.txt` on top, at
+the same versions. `pip install --no-index -r base-pins.txt` succeeds only while
+the installed torch stack is exactly the lock's, so the build runs it before the
+first install and after the last; if the base image and the lock disagree, the
+build stops. The IDArb venv does not see the system site-packages:
+`docker/idarb/link_base.py` links in only the base image's torch stack.
+
+The image records what it installed in `/opt/mini-mesh/lock/`: `base.txt` (the
+base image's `pip list`), `system.txt` (the requirement files installed into
+the system environment), `local.txt` (wheels built in the image and HLoc) and
+`idarb.txt`. `docker/test.sh` checks the image against them; `docker/build.sh`
+runs it after every build.
+
+### Upgrading a dependency
+
+1. Change the requirement in `pyproject.toml` (or `docker/idarb/pyproject.toml`).
+2. Relock just that package: `uv lock --upgrade-package <name>` (for IDArb add
+   `--project docker/idarb`). Review the lock diff; it shows every version that
+   moved with it.
+3. Keep torch and torchvision equal to the base image's. Moving them means a new
+   base image (`BUILDER_IMAGE`, `RUNTIME_IMAGE` in `docker/Dockerfile`) and new
+   pins in both projects at once.
+4. CI fails while `uv.lock` is stale (`uv lock --check`).
+5. Rebuild with `docker/build.sh full` and `docker/build.sh slim`; the build
+   tests the image.
+
+For a fork or a source build also check the fork's history for breaking
+changes, the refs in `docker/Dockerfile` and `scripts/build.sh`, and
+`README.md`'s manual install instructions.
 
 ## Docker Wrapper Contract
 

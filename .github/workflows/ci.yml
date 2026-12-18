@@ -65,6 +65,11 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v7
 
+      - name: Check that the locks match pyproject.toml
+        run: |
+          uv lock --check
+          uv lock --check --project docker/idarb
+
       - name: Sync dependencies
         # Use --frozen to skip lockfile updates (avoids fetching CUDA git deps)
         run: uv sync --frozen

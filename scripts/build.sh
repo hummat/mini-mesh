@@ -13,7 +13,6 @@ cd "$repo_root"
 : "${TCNN_REF:=32507f059d7abc8c13f5df81ea9597b70923ee44}"
 : "${NVDIFFRAST_REF:=253ac4fcea7de5f396371124af597e6cc957bfae}"
 : "${GSPLAT_VERSION:=1.4.0}"
-: "${SPLATFACTOW_REF:=119a3bfb3aa03669278e174ff11c4dfdcbcf97d7}"
 : "${BUILD_SFM:=ON}"
 : "${INSTALL_PYTHON_DEPS:=ON}"
 : "${INSTALL_HLOC:=ON}"
@@ -70,6 +69,31 @@ export CCACHE_DIR="${CCACHE_DIR:-$repo_root/.local/ccache}"
 export CCACHE_TEMPDIR="${CCACHE_TEMPDIR:-$repo_root/.local/ccache-tmp}"
 
 mkdir -p "$MINI_MESH_LOCAL_PREFIX" "$MINI_MESH_BUILD_ROOT" "$CCACHE_DIR" "$CCACHE_TEMPDIR"
+
+# Compilers and flags every native build depends on; part of each build stamp.
+toolchain="$(printf '%s\n' \
+  "CC=$CC" "$("$CC" --version)" \
+  "CXX=$CXX" "$("$CXX" --version)" \
+  "CUDAHOSTCXX=$CUDAHOSTCXX" "$(nvcc --version)" \
+  "CXXFLAGS=${CXXFLAGS:-}")"
+
+# stamp_path <name> <input>...: the stamp marking <name> as built from exactly
+# these inputs (revisions, CUDA architectures, options, toolchain). A change to
+# any input names a different stamp, so the component rebuilds.
+stamp_path() {
+  local name="$1"
+  shift
+  local digest
+  digest="$(printf '%s\n' "$@" "$toolchain" | sha256sum)"
+  printf '%s/.stamp-%s-%s\n' "$MINI_MESH_LOCAL_PREFIX" "$name" "${digest:0:16}"
+}
+
+# mark_built <stamp>: record a finished build, dropping stamps of older inputs.
+mark_built() {
+  local stamp="$1"
+  rm -f "${stamp%-*}"-*
+  touch "$stamp"
+}
 
 run_step() {
   local label="$1"
@@ -162,7 +186,8 @@ checkout_repo() {
 }
 
 build_poselib() {
-  local stamp="$MINI_MESH_LOCAL_PREFIX/.stamp-poselib-$POSELIB_REF"
+  local stamp
+  stamp="$(stamp_path poselib "$POSELIB_REF")"
   [[ -f "$stamp" ]] && return
 
   checkout_repo https://github.com/PoseLib/PoseLib.git PoseLib "$POSELIB_REF" ON
@@ -179,11 +204,13 @@ build_poselib() {
     -DCMAKE_CXX_FLAGS="${CXXFLAGS:-}" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="$MINI_MESH_LOCAL_PREFIX"
-  touch "$stamp"
+  mark_built "$stamp"
 }
 
 build_colmap() {
-  local stamp="$MINI_MESH_LOCAL_PREFIX/.stamp-colmap-$COLMAP_REF"
+  local stamp
+  stamp="$(stamp_path colmap "$COLMAP_REF" "poselib=$POSELIB_REF" \
+    "cuda=$CMAKE_CUDA_ARCHITECTURES" "gui=$WITH_GUI")"
   [[ -f "$stamp" ]] && return
 
   checkout_repo https://github.com/colmap/colmap.git colmap "$COLMAP_REF"
@@ -206,11 +233,13 @@ build_colmap() {
     -DCMAKE_CUDA_ARCHITECTURES="$CMAKE_CUDA_ARCHITECTURES" \
     -DGUI_ENABLED="$WITH_GUI" \
     -DCMAKE_INSTALL_PREFIX="$MINI_MESH_LOCAL_PREFIX"
-  touch "$stamp"
+  mark_built "$stamp"
 }
 
 build_glomap() {
-  local stamp="$MINI_MESH_LOCAL_PREFIX/.stamp-glomap-$GLOMAP_REF"
+  local stamp
+  stamp="$(stamp_path glomap "$GLOMAP_REF" "colmap=$COLMAP_REF" "poselib=$POSELIB_REF" \
+    "cuda=$CMAKE_CUDA_ARCHITECTURES" "gui=$WITH_GUI")"
   [[ -f "$stamp" ]] && return
 
   checkout_repo https://github.com/colmap/glomap.git glomap "$GLOMAP_REF"
@@ -232,7 +261,17 @@ build_glomap() {
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_CUDA_ARCHITECTURES="$CMAKE_CUDA_ARCHITECTURES" \
     -DCMAKE_INSTALL_PREFIX="$MINI_MESH_LOCAL_PREFIX"
-  touch "$stamp"
+  mark_built "$stamp"
+}
+
+# cuda_package_stamp <name> <ref>: the build stamp of a CUDA extension, which also
+# depends on the torch build it compiles against (synced before this runs).
+cuda_package_stamp() {
+  local torch_build
+  torch_build="$("$repo_root/.venv/bin/python" -c 'import torch; print(torch.__version__, torch.version.cuda)')" ||
+    return
+  stamp_path "python-$1" "$2" "torch=$torch_build" \
+    "torch_arch=$TORCH_CUDA_ARCH_LIST" "cuda=$CMAKE_CUDA_ARCHITECTURES"
 }
 
 install_cuda_package() {
@@ -242,9 +281,11 @@ install_cuda_package() {
   local dir="$4"
   local ref="$5"
   local subdir="${6:-.}"
-  local stamp="$MINI_MESH_LOCAL_PREFIX/.stamp-python-$name-$ref"
+  local stamp
   local source_path="$MINI_MESH_BUILD_ROOT/$dir/$subdir"
   local package_status=0
+
+  stamp="$(cuda_package_stamp "$name" "$ref")"
 
   if [[ -f "$stamp" ]] && source_checkout_matches "$dir" "$ref"; then
     python_package_matches_source "$dist_name" "$source_path" || package_status=$?
@@ -260,13 +301,12 @@ install_cuda_package() {
   checkout_repo "$url" "$dir" "$ref" ON
   cd "$source_path"
   run_step "install $name" uv pip install --reinstall --no-build-isolation --no-deps .
-  touch "$stamp"
+  mark_built "$stamp"
 }
 
 install_python_deps() {
-  # uv sync can restore the locked LightGlue package; install HLoc afterwards
-  # so its recursive submodule copy wins for local hloc runs.
-  run_step "sync Python local extras" uv sync --extra local --frozen --inexact
+  # sdfstudio, Nerfstudio, Splatfacto-W and the rest install at the locked versions.
+  run_step "sync Python local extras" uv sync --project "$repo_root" --extra local --frozen --inexact
 
   install_cuda_package tiny-cuda-nn tinycudann \
     https://github.com/nvlabs/tiny-cuda-nn.git \
@@ -283,21 +323,23 @@ install_python_deps() {
     gsplat \
     "v$GSPLAT_VERSION" \
     .
-
-  uv pip install --no-build-isolation --no-deps \
-    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@v0.11.2" \
-    "nerfstudio @ git+https://github.com/hummat/nerfstudio.git@55a1f83025bb28cbf792760c9b79f9eb22c3a2e4" \
-    "splatfacto-w @ git+https://github.com/KevinXu02/splatfacto-w.git@$SPLATFACTOW_REF"
 }
 
 install_hloc() {
-  local hloc_ref="3bdf494c852f157db57a1cf2039a6c826d52e702"
-  local hloc_cli_ref="1b714e1183bbc3cb6f4031ddedcc4bd5190ece29"
+  # The hloc extra brings hloc-cli and HLoc's dependencies at the locked versions.
+  # HLoc itself then installs editable from a recursive clone at the locked commit,
+  # because it imports its third_party submodules from the source tree.
+  local hloc_ref
 
+  run_step "sync Python hloc extra" uv sync --project "$repo_root" --extra hloc --frozen --inexact
+  hloc_ref="$(uv export --project "$repo_root" --frozen --no-hashes --no-emit-project --extra hloc |
+    sed -n 's/^hloc @ git+.*@\([0-9a-f]\{40\}\) .*/\1/p')"
+  if [[ -z "$hloc_ref" ]]; then
+    echo "ERROR: no hloc commit in uv.lock" >&2
+    exit 1
+  fi
   checkout_repo https://github.com/cvg/Hierarchical-Localization.git Hierarchical-Localization "$hloc_ref" ON
-  run_step "install Hierarchical-Localization" uv pip install --no-build-isolation -e "$MINI_MESH_BUILD_ROOT/Hierarchical-Localization"
-  run_step "install hloc-cli" uv pip install --no-build-isolation --no-deps \
-    "git+https://github.com/hummat/hloc-cli.git@$hloc_cli_ref"
+  run_step "install Hierarchical-Localization" uv pip install --no-build-isolation --no-deps -e "$MINI_MESH_BUILD_ROOT/Hierarchical-Localization"
 }
 
 if [[ "$BUILD_SFM" = ON ]]; then

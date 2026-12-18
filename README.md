@@ -53,8 +53,8 @@ repository wrapper. Add `--help` for options.
 
 | Image | Size | Use when |
 |-------|------|----------|
-| `hummat/mini-mesh:latest` | ~11.6GB | Default — includes all features |
-| `hummat/mini-mesh:slim` | ~9GB | Limited VRAM or disk space (no rembg, nerfstudio, SAM 3, hloc, vggsfm) |
+| `hummat/mini-mesh:latest` | ~18GB | Default — includes all features |
+| `hummat/mini-mesh:slim` | ~14.5GB | Limited VRAM or disk space (no rembg, nerfstudio, SAM 3, hloc, vggsfm) |
 
 The full image prebuilds CUDA wheels for `nvdiffrast` and `gsplat`, so texture baking and
 nerfstudio Gaussian splatting methods do not compile CUDA extensions at runtime.
@@ -129,37 +129,28 @@ nerfstudio, Splatfacto-W, rembg, SAM 3 (via transformers), VGGSfM, HLoc, tiny-cu
 nvdiffrast, and gsplat.
 The CUDA extension sources are pinned to the same refs as the Docker image.
 
-For custom environments, install from the pinned refs used by `scripts/build.sh`
-and `pyproject.toml` instead of upstream HEAD. For example:
+For custom environments, install the extras you need from `uv.lock` so every package
+gets the version the Docker image and `make build` use. The extras are `core`, `nerf`
+(nerfstudio), `splat` (Splatfacto-W), `rembg`, `sam3`, `vggsfm` and `hloc`:
 
 ```bash
-# NeRF/splat models
-uv pip install git+https://github.com/hummat/nerfstudio.git@55a1f83025bb28cbf792760c9b79f9eb22c3a2e4
-uv pip install git+https://github.com/KevinXu02/splatfacto-w.git@119a3bfb3aa03669278e174ff11c4dfdcbcf97d7
+uv sync --frozen --extra core --extra splat --extra rembg --extra sam3 --extra vggsfm --extra hloc
 
-# Background masking
-uv pip install "rembg[gpu,cli]==2.0.69"
-uv pip install "transformers==5.17.0"  # SAM 3 (--mask sam3)
+# HLoc reads its third_party sources at run time, so replace the locked package with an
+# editable recursive clone at the same commit
+git clone --recursive https://github.com/cvg/Hierarchical-Localization.git
+git -C Hierarchical-Localization checkout 3bdf494c852f157db57a1cf2039a6c826d52e702
+git -C Hierarchical-Localization submodule update --init --recursive
+uv pip install --no-deps --no-build-isolation -e Hierarchical-Localization
 
 # IDArb materials (export --delight idarb). Its diffusers needs transformers 4, which clashes
-# with SAM 3's, so give it its own environment and point IDARB_PYTHON at that interpreter.
+# with SAM 3's, so it has its own project and lock in docker/idarb.
 git clone https://github.com/Lizb6626/IDArb.git && git -C IDArb checkout df26b90e6ea47b803e1281fd9eed63cf00bb11a4
-uv venv --system-site-packages .venv-idarb
-uv pip install --python .venv-idarb "transformers==4.46.3" "diffusers==0.31.0" \
-  "huggingface-hub==0.26.5" "xformers==0.0.28.post3" "einops==0.8.2"
-export IDARB_PYTHON=$PWD/.venv-idarb/bin/python IDARB_ROOT=$PWD/IDArb
-
-# Advanced SfM (HLoc) - requires manual clone
-git clone --recursive https://github.com/cvg/Hierarchical-Localization.git
-cd Hierarchical-Localization && git checkout 3bdf494c852f157db57a1cf2039a6c826d52e702
-git submodule update --init --recursive && uv pip install -e . && cd ..
-uv pip install git+https://github.com/hummat/hloc-cli.git@1b714e1183bbc3cb6f4031ddedcc4bd5190ece29
-
-# Advanced SfM (VGGSfM)
-uv pip install git+https://github.com/hummat/vggsfm.git@d597df629a312a662544006ac3bdbc2782b82834
+uv sync --frozen --project docker/idarb
+export IDARB_PYTHON=$PWD/docker/idarb/.venv/bin/python IDARB_ROOT=$PWD/IDArb
 
 # GPU texture baking (nvdiffrast) - requires CUDA toolkit
-uv pip install --no-build-isolation git+https://github.com/NVlabs/nvdiffrast.git@253ac4fcea7de5f396371124af597e6cc957bfae
+uv pip install --no-deps --no-build-isolation git+https://github.com/NVlabs/nvdiffrast.git@253ac4fcea7de5f396371124af597e6cc957bfae
 ```
 
 </details>

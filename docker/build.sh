@@ -8,9 +8,12 @@ usage() {
   cat <<EOF
 Usage: docker/build.sh [variant] [options]
 
+Builds the image, tags it, and runs the CPU stage of docker/test.sh on it;
+a failed test fails the build. The image ID goes to .docker-build/<variant>.iid.
+
 Variants:
-  full    Multi-GPU support, all optional deps (~11.6GB) [default]
-  slim    Multi-GPU support, core only (~9GB)
+  full    Multi-GPU support, all optional deps [default]
+  slim    Multi-GPU support, core only
   local   Single GPU, native CPU optimizations (don't publish)
 
 Options:
@@ -28,7 +31,6 @@ Examples:
   docker/build.sh local              # Build local with auto-detected GPU
   docker/build.sh local --cuda-arch 89   # Build local for RTX 40xx
 EOF
-  exit 0
 }
 
 # Defaults
@@ -100,10 +102,12 @@ while [[ $# -gt 0 ]]; do
       ;;
     --help|-h)
       usage
+      exit 0
       ;;
     *)
-      echo "Unknown option: $1"
-      usage
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 2
       ;;
   esac
 done
@@ -163,10 +167,23 @@ case "$VARIANT" in
     ;;
 esac
 
-echo "Building $TAG..."
-DOCKER_ARGS=(build -t "$TAG" -f "$SCRIPT_DIR/Dockerfile")
+REVISION="$(git -C "$REPO_ROOT" rev-parse HEAD)"
+BUILD_ARGS+=(
+  --build-arg "VARIANT=$VARIANT"
+  --build-arg "REVISION=$REVISION"
+)
+IIDFILE="$REPO_ROOT/.docker-build/$VARIANT.iid"
+mkdir -p "$(dirname "$IIDFILE")"
+rm -f "$IIDFILE"
+
+echo "Building $TAG at $REVISION..."
+DOCKER_ARGS=(build -t "$TAG" -f "$SCRIPT_DIR/Dockerfile" --iidfile "$IIDFILE")
 if [[ -n "${MINI_MESH_DOCKER_BUILD_NETWORK:-}" ]]; then
   DOCKER_ARGS+=(--network "$MINI_MESH_DOCKER_BUILD_NETWORK")
 fi
 
 DOCKER_BUILDKIT="${DOCKER_BUILDKIT:-1}" docker "${DOCKER_ARGS[@]}" "${BUILD_ARGS[@]}" "$REPO_ROOT"
+
+IMAGE_ID="$(<"$IIDFILE")"
+echo "Built $TAG ($IMAGE_ID); testing..."
+"$SCRIPT_DIR/test.sh" "$IMAGE_ID"

@@ -12,32 +12,38 @@ set -euo pipefail
 # or, if the repo is mounted at /app:
 #   cd /app && bash docker/debug.sh
 #
+# Python packages come from the same requirement files as the image, exported
+# from the locks by docker/requirements.sh (needs uv on PATH). To run without uv
+# in the container, export them on the host and point REQUIREMENTS_DIR there.
+#
 # You can override these environment variables (must roughly match
 # docker/Dockerfile):
 #   CMAKE_CUDA_ARCHITECTURES (default: 75;80;86;89;90)
 #   TORCH_CUDA_ARCH_LIST     (default: 7.5;8.0;8.6;8.9;9.0+PTX)
 #   MAX_JOBS             (default: 8)
 #   WORKDIR              (default: current working directory)
+#   REQUIREMENTS_DIR     (default: ${WORKDIR}/requirements, exported if missing)
 #   INSTALL_OPTIONAL_DEPS (default: ON)
 #   INSTALL_SYSTEM_DEPS   (default: ON)
+#   INSTALL_PYTHON_DEPS   (default: ON)
 
+DOCKER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CMAKE_CUDA_ARCHITECTURES="${CMAKE_CUDA_ARCHITECTURES:-75;80;86;89;90}"
 TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST:-7.5;8.0;8.6;8.9;9.0+PTX}"
-PILLOW_VERSION="${PILLOW_VERSION:-12.1.0}"
-SPLATFACTOW_REF="${SPLATFACTOW_REF:-119a3bfb3aa03669278e174ff11c4dfdcbcf97d7}"
 CXXFLAGS="${CXXFLAGS:--O3 -DNDEBUG}"
 MAX_JOBS="${MAX_JOBS:-8}"
 WORKDIR="${WORKDIR:-$PWD}"
 INSTALL_OPTIONAL_DEPS="${INSTALL_OPTIONAL_DEPS:-ON}"
 INSTALL_SYSTEM_DEPS="${INSTALL_SYSTEM_DEPS:-ON}"
+INSTALL_PYTHON_DEPS="${INSTALL_PYTHON_DEPS:-ON}"
+REQUIREMENTS_DIR="${REQUIREMENTS_DIR:-${WORKDIR}/requirements}"
 WITH_GUI="${WITH_GUI:-ON}"
 COMPILE_POSELIB="${COMPILE_POSELIB:-ON}"
 COMPILE_COLMAP="${COMPILE_COLMAP:-ON}"
 COMPILE_GLOMAP="${COMPILE_GLOMAP:-ON}"
 COMPILE_TCNN="${COMPILE_TCNN:-ON}"
 COMPILE_NVDIFFRAST="${COMPILE_NVDIFFRAST:-ON}"
-COMPILE_GSPLAT="${COMPILE_GSPLAT:-ON}"
-INSTALL_SDFSTUDIO="${INSTALL_SDFSTUDIO:-ON}"
+COMPILE_GSPLAT="${COMPILE_GSPLAT:-${INSTALL_OPTIONAL_DEPS}}"
 
 run_step() {
   local step_id="$1"; shift
@@ -56,19 +62,18 @@ echo "=== debug.sh: settings ==="
 echo "WORKDIR               = ${WORKDIR}"
 echo "CMAKE_CUDA_ARCHITECTURES = ${CMAKE_CUDA_ARCHITECTURES}"
 echo "TORCH_CUDA_ARCH_LIST  = ${TORCH_CUDA_ARCH_LIST}"
-echo "PILLOW_VERSION        = ${PILLOW_VERSION}"
-echo "SPLATFACTOW_REF       = ${SPLATFACTOW_REF}"
+echo "REQUIREMENTS_DIR      = ${REQUIREMENTS_DIR}"
 echo "CXXFLAGS              = ${CXXFLAGS}"
 echo "MAX_JOBS              = ${MAX_JOBS}"
 echo "INSTALL_OPTIONAL_DEPS = ${INSTALL_OPTIONAL_DEPS}"
 echo "INSTALL_SYSTEM_DEPS   = ${INSTALL_SYSTEM_DEPS}"
+echo "INSTALL_PYTHON_DEPS   = ${INSTALL_PYTHON_DEPS}"
 echo "COMPILE_POSELIB       = ${COMPILE_POSELIB}"
 echo "COMPILE_COLMAP        = ${COMPILE_COLMAP}"
 echo "COMPILE_GLOMAP        = ${COMPILE_GLOMAP}"
 echo "COMPILE_TCNN          = ${COMPILE_TCNN}"
 echo "COMPILE_NVDIFFRAST    = ${COMPILE_NVDIFFRAST}"
 echo "COMPILE_GSPLAT        = ${COMPILE_GSPLAT}"
-echo "INSTALL_SDFSTUDIO     = ${INSTALL_SDFSTUDIO}"
 echo
 
 # Library refs (tags or commits). Can be overridden via env vars.
@@ -78,6 +83,7 @@ echo
 : "${TCNN_REF:=32507f059d7abc8c13f5df81ea9597b70923ee44}"     # ~= tiny-cuda-nn 1.7
 : "${NVDIFFRAST_REF:=253ac4fcea7de5f396371124af597e6cc957bfae}"
 : "${GSPLAT_VERSION:=1.4.0}"
+: "${IDARB_REF:=df26b90e6ea47b803e1281fd9eed63cf00bb11a4}"
 
 if [ "${INSTALL_SYSTEM_DEPS}" = "ON" ]; then
   echo "=== Step 0: install build dependencies (Dockerfile builder stage) ==="
@@ -205,10 +211,7 @@ if [ "${COMPILE_TCNN}" = "ON" ]; then
   git submodule update --init --recursive
   echo "tiny-cuda-nn HEAD: $(git rev-parse HEAD)" || true
   cd bindings/torch
-  echo "Running tiny-cuda-nn setup.py with TCNN_CUDA_ARCHITECTURES=${CMAKE_CUDA_ARCHITECTURES}, MAX_JOBS=${MAX_JOBS}"
-  run_step 4c "build tiny-cuda-nn wheel" bash -c 'TCNN_CUDA_ARCHITECTURES="'"${CMAKE_CUDA_ARCHITECTURES}"'" MAX_JOBS="'"${MAX_JOBS}"'" python setup.py bdist_wheel'
-  echo "Built wheel(s):"
-  ls dist
+  run_step 4c "build tiny-cuda-nn wheel" bash -c 'TCNN_CUDA_ARCHITECTURES="'"${CMAKE_CUDA_ARCHITECTURES}"'" MAX_JOBS="'"${MAX_JOBS}"'" pip wheel . --no-build-isolation --no-deps -w "'"${WORKDIR}/wheels"'"'
   cd "${WORKDIR}/git"
   echo
 else
@@ -253,7 +256,7 @@ if [ "${INSTALL_SYSTEM_DEPS}" = "ON" ]; then
       git libboost-program-options1.74.0 \
       libboost-filesystem1.74.0 libboost-system1.74.0 \
       libceres2 libfreeimage3 libglew2.2 libgoogle-glog0v5 \
-      libcurl4 ffmpeg libopengl0 build-essential cmake
+      libcurl4 ffmpeg libopengl0 libsqlite3-0 build-essential cmake
   '
   if [ "${WITH_GUI:-ON}" = "ON" ]; then
     run_step 5a "apt-get runtime libs (qt)" bash -c '
@@ -270,90 +273,73 @@ else
 fi
 
 echo
-if [ "${COMPILE_TCNN}" = "ON" ]; then
-  echo "=== Step 6: install tiny-cuda-nn wheel into Python env ==="
-  cd "${WORKDIR}/tiny-cuda-nn/bindings/torch"
-  TCNN_WHL="$(find dist -maxdepth 1 -type f -name 'tinycudann*.whl' | head -n 1 || true)"
-  if [ -z "${TCNN_WHL}" ]; then
-    echo "ERROR: tiny-cuda-nn wheel not found under dist/" >&2
-    exit 1
+if [ "${INSTALL_PYTHON_DEPS}" = "ON" ]; then
+  REQ="${REQUIREMENTS_DIR}"
+  if [ ! -f "${REQ}/core.txt" ]; then
+    run_step 6 "export requirements from the locks" "${DOCKER_DIR}/requirements.sh" "${REQ}"
   fi
-  echo "Installing wheel: ${TCNN_WHL}"
-  run_step 6 "pip install tiny-cuda-nn wheel" pip install --no-cache-dir "${TCNN_WHL}"
-else
-  echo "=== Step 6: SKIPPED (COMPILE_TCNN=${COMPILE_TCNN}) ==="
-fi
 
-if [ "${COMPILE_NVDIFFRAST}" = "ON" ]; then
-  echo "=== Step 6a: install nvdiffrast wheel into Python env ==="
-  NVDIFFRAST_WHL="$(find "${WORKDIR}/wheels" -maxdepth 1 -type f -name 'nvdiffrast*.whl' | head -n 1 || true)"
-  if [ -z "${NVDIFFRAST_WHL}" ]; then
-    echo "ERROR: nvdiffrast wheel not found under ${WORKDIR}/wheels" >&2
-    exit 1
+  echo "=== Step 7: core Python deps (Dockerfile core layer) ==="
+  run_step 7a "base image provides the locked torch stack" \
+    pip install --no-deps --no-index -r "${REQ}/base-pins.txt"
+  run_step 7b "pip install core (hashed)" pip install --require-hashes --no-deps -r "${REQ}/core.txt"
+  run_step 7c "pip install core VCS packages" pip install --no-deps -r "${REQ}/core-vcs.txt"
+
+  echo "=== Step 8: CUDA extension wheels from ${WORKDIR}/wheels ==="
+  shopt -s nullglob
+  core_wheels=("${WORKDIR}"/wheels/tinycudann-*.whl "${WORKDIR}"/wheels/nvdiffrast-*.whl)
+  if [ "${#core_wheels[@]}" -gt 0 ]; then
+    run_step 8 "pip install tiny-cuda-nn and nvdiffrast wheels" pip install --no-deps "${core_wheels[@]}"
+  else
+    echo "WARNING: no tiny-cuda-nn or nvdiffrast wheel under ${WORKDIR}/wheels" >&2
   fi
-  echo "Installing wheel: ${NVDIFFRAST_WHL}"
-  run_step 6a "pip install nvdiffrast wheel" pip install --no-cache-dir "${NVDIFFRAST_WHL}"
-else
-  echo "=== Step 6a: SKIPPED (COMPILE_NVDIFFRAST=${COMPILE_NVDIFFRAST}) ==="
-fi
 
-echo
-if [ "${INSTALL_SDFSTUDIO}" = "ON" ]; then
-  echo "=== Step 7: install sdfstudio (Dockerfile match, constraints approximated) ==="
-  run_step 7 "pip install sdfstudio" pip install --no-cache-dir \
-    "pillow==${PILLOW_VERSION}" \
-    git+https://github.com/hummat/sdfstudio.git@v0.11.2
-else
-  echo "=== Step 7: SKIPPED (INSTALL_SDFSTUDIO=${INSTALL_SDFSTUDIO}) ==="
-fi
+  if [ "${INSTALL_OPTIONAL_DEPS}" = "ON" ]; then
+    echo "=== Step 9: optional Python deps (Dockerfile optional layers) ==="
+    run_step 9a "pip install full (hashed)" pip install --require-hashes --no-deps -r "${REQ}/full.txt"
+    run_step 9b "pip install full VCS packages" pip install --no-deps -r "${REQ}/full-vcs.txt"
 
-if [ "$INSTALL_OPTIONAL_DEPS" = "ON" ]; then
-  echo
-  echo "=== Step 8: install optional dependencies (nerfstudio, masking, advanced SfM) ==="
-
-  echo "=== Step 8a: rembg ==="
-  run_step 8a "pip install rembg" pip install --no-cache-dir --no-build-isolation \
-    "rembg[gpu,cli]==2.0.69"
-
-  if [ "${COMPILE_GSPLAT}" = "ON" ]; then
-    echo "=== Step 8b0: gsplat ==="
-    GSPLAT_WHL="$(find "${WORKDIR}/wheels" -maxdepth 1 -type f -name 'gsplat*.whl' | head -n 1 || true)"
-    if [ -z "${GSPLAT_WHL}" ]; then
-      echo "ERROR: gsplat wheel not found under ${WORKDIR}/wheels" >&2
-      exit 1
+    gsplat_wheels=("${WORKDIR}"/wheels/gsplat-*.whl)
+    if [ "${#gsplat_wheels[@]}" -gt 0 ]; then
+      run_step 9c "pip install gsplat wheel" pip install --no-deps "${gsplat_wheels[@]}"
+      run_step 9d "gsplat matches the lock" \
+        pip install --no-deps --no-index "$(awk '/^gsplat==/' "${REQ}/sources.txt")"
+    else
+      echo "WARNING: no gsplat wheel under ${WORKDIR}/wheels" >&2
     fi
-    run_step 8b0 "pip install gsplat wheel" pip install --no-cache-dir "${GSPLAT_WHL}"
+
+    hloc_ref="$(sed -n 's/^hloc @ git+.*@\([0-9a-f]\{40\}\) .*/\1/p' "${REQ}/sources.txt")"
+    rm -rf Hierarchical-Localization
+    run_step 9e "clone hloc" git clone --recursive https://github.com/cvg/Hierarchical-Localization.git
+    cd Hierarchical-Localization
+    run_step 9f "checkout hloc ${hloc_ref}" git checkout "${hloc_ref}"
+    git submodule update --init --recursive
+    run_step 9g "pip install hloc (editable)" pip install --no-deps --no-build-isolation -e .
+    cd "${WORKDIR}/git"
+
+    echo "=== Step 10: IDArb venv ==="
+    rm -rf "${WORKDIR}/idarb" IDArb
+    run_step 10a "create IDArb venv" python -m venv "${WORKDIR}/idarb"
+    run_step 10b "link base torch stack" python "${DOCKER_DIR}/idarb/link_base.py" \
+      "${REQ}/idarb-base-pins.txt" "${WORKDIR}/idarb/lib/python3.11/site-packages"
+    run_step 10c "IDArb venv sees the locked torch stack" \
+      "${WORKDIR}/idarb/bin/pip" install --no-deps --no-index -r "${REQ}/idarb-base-pins.txt"
+    run_step 10d "pip install IDArb deps (hashed)" \
+      "${WORKDIR}/idarb/bin/pip" install --require-hashes --no-deps -r "${REQ}/idarb.txt"
+    run_step 10e "pip check (IDArb venv)" "${WORKDIR}/idarb/bin/pip" check
+    git init -q IDArb
+    run_step 10f "fetch IDArb ${IDARB_REF}" git -C IDArb fetch -q --depth 1 https://github.com/Lizb6626/IDArb.git "${IDARB_REF}"
+    git -C IDArb checkout -q FETCH_HEAD
+    echo "IDArb: IDARB_PYTHON=${WORKDIR}/idarb/bin/python IDARB_ROOT=${WORKDIR}/git/IDArb"
+  else
+    echo "=== Step 9-10: SKIPPED (INSTALL_OPTIONAL_DEPS=${INSTALL_OPTIONAL_DEPS}) ==="
   fi
 
-  echo "=== Step 8b: nerfstudio ==="
-  run_step 8b "pip install nerfstudio" pip install --no-cache-dir --no-build-isolation \
-    git+https://github.com/hummat/nerfstudio.git@55a1f83025bb28cbf792760c9b79f9eb22c3a2e4
-
-  echo "=== Step 8b1: splatfacto-w ==="
-  run_step 8b1 "pip install splatfacto-w" pip install --no-cache-dir --no-build-isolation --no-deps \
-    "git+https://github.com/KevinXu02/splatfacto-w.git@${SPLATFACTOW_REF}"
-
-  echo "=== Step 8c: transformers (SAM 3) ==="
-  run_step 8c "pip install transformers" pip install --no-cache-dir "transformers==5.17.0"
-
-  echo "=== Step 8d: hloc (requires local clone with --recursive for submodules) ==="
-  rm -rf Hierarchical-Localization
-  run_step 8d1 "clone hloc" git clone --recursive https://github.com/cvg/Hierarchical-Localization.git
-  cd Hierarchical-Localization
-  run_step 8d2 "checkout hloc ref" git checkout 3bdf494c852f157db57a1cf2039a6c826d52e702
-  git submodule update --init --recursive
-  echo "HLoc HEAD: $(git rev-parse HEAD)" || true
-  run_step 8d3 "pip install hloc" pip install --no-cache-dir --no-build-isolation -e .
-  run_step 8d4 "pip install hloc-cli" pip install --no-cache-dir --no-build-isolation \
-    git+https://github.com/hummat/hloc-cli.git@1b714e1183bbc3cb6f4031ddedcc4bd5190ece29
-  cd "${WORKDIR}/git"
-
-  echo "=== Step 8e: vggsfm ==="
-  run_step 8e "pip install vggsfm" pip install --no-cache-dir --no-build-isolation \
-    git+https://github.com/hummat/vggsfm.git@d597df629a312a662544006ac3bdbc2782b82834
+  echo "=== Step 11: final checks (Dockerfile last Python layer) ==="
+  run_step 11a "torch stack unchanged" pip install --no-deps --no-index -r "${REQ}/base-pins.txt"
+  run_step 11b "pip check" pip check
 else
-  echo
-  echo "=== Step 8: SKIPPED (INSTALL_OPTIONAL_DEPS=${INSTALL_OPTIONAL_DEPS}) ==="
+  echo "=== Step 6-11: SKIPPED (INSTALL_PYTHON_DEPS=${INSTALL_PYTHON_DEPS}) ==="
 fi
 
 echo
@@ -362,5 +348,5 @@ echo "Artifacts:"
 echo "  PoseLib  : ${WORKDIR}/poselib"
 echo "  COLMAP   : ${WORKDIR}/colmap"
 echo "  GLOMAP   : ${WORKDIR}/glomap"
-echo "  tcnn whl : ${WORKDIR}/tiny-cuda-nn/bindings/torch/dist"
 echo "  wheels   : ${WORKDIR}/wheels"
+echo "  requirements: ${REQUIREMENTS_DIR}"

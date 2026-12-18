@@ -9,6 +9,12 @@ supported-markers = [
     "platform_machine == 'x86_64' and sys_platform == 'linux'",
 ]
 
+[manifest]
+overrides = [
+    { name = "lightglue", git = "https://github.com/cvg/LightGlue.git?rev=746fac2c042e05d1865315b1413419f1c1e7ba55" },
+    { name = "opencv-python", marker = "sys_platform == 'never'" },
+]
+
 [[package]]
 name = "absl-py"
 version = "2.3.1"
@@ -925,6 +931,35 @@ wheels = [
 ]
 
 [[package]]
+name = "hloc"
+version = "1.5"
+source = { git = "https://github.com/cvg/Hierarchical-Localization.git?rev=3bdf494c852f157db57a1cf2039a6c826d52e702#3bdf494c852f157db57a1cf2039a6c826d52e702" }
+dependencies = [
+    { name = "gdown" },
+    { name = "h5py" },
+    { name = "kornia" },
+    { name = "lightglue" },
+    { name = "matplotlib" },
+    { name = "numpy" },
+    { name = "plotly" },
+    { name = "pycolmap" },
+    { name = "scipy" },
+    { name = "torch" },
+    { name = "torchvision" },
+    { name = "tqdm" },
+]
+
+[[package]]
+name = "hloc-cli"
+version = "0.2.0"
+source = { git = "https://github.com/hummat/hloc-cli.git?rev=1b714e1183bbc3cb6f4031ddedcc4bd5190ece29#1b714e1183bbc3cb6f4031ddedcc4bd5190ece29" }
+dependencies = [
+    { name = "hloc" },
+    { name = "loguru" },
+    { name = "tyro" },
+]
+
+[[package]]
 name = "httpcore"
 version = "1.0.9"
 source = { registry = "https://pypi.org/simple" }
@@ -1471,12 +1506,11 @@ wheels = [
 [[package]]
 name = "lightglue"
 version = "0.0"
-source = { git = "https://github.com/cvg/LightGlue#746fac2c042e05d1865315b1413419f1c1e7ba55" }
+source = { git = "https://github.com/cvg/LightGlue.git?rev=746fac2c042e05d1865315b1413419f1c1e7ba55#746fac2c042e05d1865315b1413419f1c1e7ba55" }
 dependencies = [
     { name = "kornia" },
     { name = "matplotlib" },
     { name = "numpy" },
-    { name = "opencv-python" },
     { name = "torch" },
     { name = "torchvision" },
 ]
@@ -1503,6 +1537,15 @@ sdist = { url = "https://files.pythonhosted.org/packages/74/cd/08ae687ba099c7e3d
 wheels = [
     { url = "https://files.pythonhosted.org/packages/12/b5/99cf8772fdd846c07da4fd70f07812a3c8fd17ea2409522c946bb0f2b277/llvmlite-0.46.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:a3df43900119803bbc52720e758c76f316a9a0f34612a886862dfe0a5591a17e", size = 56275175, upload-time = "2025-12-08T18:14:51.604Z" },
     { url = "https://files.pythonhosted.org/packages/aa/85/4890a7c14b4fa54400945cb52ac3cd88545bbdb973c440f98ca41591cdc5/llvmlite-0.46.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:3535bd2bb6a2d7ae4012681ac228e5132cdb75fefb1bcb24e33f2f3e0c865ed4", size = 56275176, upload-time = "2025-12-08T18:15:03.936Z" },
+]
+
+[[package]]
+name = "loguru"
+version = "0.8.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/61/ce/b5bb93d4d9fc7a067f69140b3bb3782f6ad6360bc76e99b6e3d386cb1320/loguru-0.8.0.tar.gz", hash = "sha256:fb3e4623288e37700a0577f6e0ce776cc1860b5d95c657d67f07a2476b304867", size = 71232, upload-time = "2026-11-11T18:50:26.248Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c8/00/9ee7c8da7342b1a5524bca9d036f89e7d1d1e5a6345c9623763eeeac941f/loguru-0.8.0-py3-none-any.whl", hash = "sha256:e0fba09d6f76ba2d2f4bd1757122942f5a670c702e988b5efaeab99dacba0069", size = 69409, upload-time = "2026-11-11T18:50:24.148Z" },
 ]
 
 [[package]]
@@ -1652,21 +1695,32 @@ dependencies = [
 
 [package.optional-dependencies]
 core = [
+    { name = "ninja" },
     { name = "numpy" },
     { name = "pillow" },
     { name = "pybind11" },
     { name = "scikit-build-core" },
     { name = "sdfstudio", extra = ["cuda", "export"] },
+    { name = "torch" },
+    { name = "torchvision" },
+]
+hloc = [
+    { name = "hloc" },
+    { name = "hloc-cli" },
 ]
 local = [
     { name = "nerfstudio" },
+    { name = "ninja" },
     { name = "numpy" },
+    { name = "onnxruntime-gpu" },
     { name = "pillow" },
     { name = "pybind11" },
     { name = "rembg", extra = ["cli", "gpu"] },
     { name = "scikit-build-core" },
     { name = "sdfstudio", extra = ["cuda", "export"] },
     { name = "splatfacto-w" },
+    { name = "torch" },
+    { name = "torchvision" },
     { name = "transformers" },
     { name = "vggsfm" },
 ]
@@ -1674,6 +1728,7 @@ nerf = [
     { name = "nerfstudio" },
 ]
 rembg = [
+    { name = "onnxruntime-gpu" },
     { name = "rembg", extra = ["cli", "gpu"] },
 ]
 sam3 = [
@@ -1699,20 +1754,26 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "gradio", specifier = ">=4.0.0" },
+    { name = "hloc", marker = "extra == 'hloc'", git = "https://github.com/cvg/Hierarchical-Localization.git?rev=3bdf494c852f157db57a1cf2039a6c826d52e702" },
+    { name = "hloc-cli", marker = "extra == 'hloc'", git = "https://github.com/hummat/hloc-cli.git?rev=1b714e1183bbc3cb6f4031ddedcc4bd5190ece29" },
     { name = "mini-mesh", extras = ["core", "rembg", "splat", "sam3", "vggsfm"], marker = "extra == 'local'" },
     { name = "mini-mesh", extras = ["nerf"], marker = "extra == 'splat'" },
     { name = "nerfstudio", marker = "extra == 'nerf'", git = "https://github.com/hummat/nerfstudio.git?rev=55a1f83025bb28cbf792760c9b79f9eb22c3a2e4" },
+    { name = "ninja", marker = "extra == 'core'", specifier = "==1.13.0" },
     { name = "numpy", marker = "extra == 'core'", specifier = "<2" },
+    { name = "onnxruntime-gpu", marker = "extra == 'rembg'", specifier = "==1.20.2" },
     { name = "pillow", marker = "extra == 'core'", specifier = "==12.1.0" },
     { name = "pybind11", marker = "extra == 'core'", specifier = ">=2.6" },
     { name = "rembg", extras = ["gpu", "cli"], marker = "extra == 'rembg'", specifier = "==2.0.69" },
     { name = "scikit-build-core", marker = "extra == 'core'", specifier = ">=0.11" },
-    { name = "sdfstudio", extras = ["cuda", "export"], marker = "extra == 'core'", git = "https://github.com/hummat/sdfstudio.git?rev=v0.11.2" },
+    { name = "sdfstudio", extras = ["cuda", "export"], marker = "extra == 'core'", git = "https://github.com/hummat/sdfstudio.git?rev=v0.11.3" },
     { name = "splatfacto-w", marker = "extra == 'splat'", git = "https://github.com/KevinXu02/splatfacto-w.git?rev=119a3bfb3aa03669278e174ff11c4dfdcbcf97d7" },
+    { name = "torch", marker = "extra == 'core'", specifier = "==2.5.1", index = "https://download.pytorch.org/whl/cu124" },
+    { name = "torchvision", marker = "extra == 'core'", specifier = "==0.20.1", index = "https://download.pytorch.org/whl/cu124" },
     { name = "transformers", marker = "extra == 'sam3'", specifier = "==5.17.0" },
     { name = "vggsfm", marker = "extra == 'vggsfm'", git = "https://github.com/hummat/vggsfm.git?rev=d597df629a312a662544006ac3bdbc2782b82834" },
 ]
-provides-extras = ["core", "rembg", "nerf", "splat", "sam3", "vggsfm", "local"]
+provides-extras = ["core", "rembg", "nerf", "splat", "sam3", "vggsfm", "hloc", "local"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -2160,7 +2221,7 @@ wheels = [
 
 [[package]]
 name = "onnxruntime-gpu"
-version = "1.23.2"
+version = "1.20.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "coloredlogs" },
@@ -2171,8 +2232,8 @@ dependencies = [
     { name = "sympy" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/43/a4/e3d7fbe32b44e814ae24ed642f05fac5d96d120efd82db7a7cac936e85a9/onnxruntime_gpu-1.23.2-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:d76d1ac7a479ecc3ac54482eea4ba3b10d68e888a0f8b5f420f0bdf82c5eec59", size = 300525715, upload-time = "2025-10-22T16:56:19.928Z" },
-    { url = "https://files.pythonhosted.org/packages/6c/d9/b7140a4f1615195938c7e358c0804bb84271f0d6886b5cbf105c6cb58aae/onnxruntime_gpu-1.23.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:4f2d1f720685d729b5258ec1b36dee1de381b8898189908c98cbeecdb2f2b5c2", size = 300509596, upload-time = "2025-10-22T16:56:31.728Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/53/9341b875b0ed29953485b43713e94b335a449c3770fed67dddb3c9b84af0/onnxruntime_gpu-1.20.2-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:85057c7006457bee14fc2a57417b7e4f396f10d9c1b08b11aae08ac2b825eeda", size = 291518407, upload-time = "2025-03-07T05:46:22.943Z" },
+    { url = "https://files.pythonhosted.org/packages/5b/db/c1fcdf45cad147d3b3609cf66a1c6083b54382f58a41d7fc526cd5909090/onnxruntime_gpu-1.20.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:aa66d2e6de13fe6f4d1554b1c219bd2e4778b540ed9d3dc62957c95a8af43d66", size = 291510804, upload-time = "2025-03-07T05:46:36.178Z" },
 ]
 
 [[package]]
@@ -2199,18 +2260,6 @@ dependencies = [
 wheels = [
     { url = "https://files.pythonhosted.org/packages/bc/50/339bae21d0078cc3d3735e8eaf493a353a17dcc95d76bcefaa8edcf723d3/open3d-0.19.0-cp311-cp311-manylinux_2_31_x86_64.whl", hash = "sha256:678017392f6cc64a19d83afeb5329ffe8196893de2432f4c258eaaa819421bb5", size = 447683616, upload-time = "2025-01-08T07:22:48.098Z" },
     { url = "https://files.pythonhosted.org/packages/2b/95/3723e5ade77c234a1650db11cbe59fe25c4f5af6c224f8ea22ff088bb36a/open3d-0.19.0-cp312-cp312-manylinux_2_31_x86_64.whl", hash = "sha256:01e4590dc2209040292ebe509542fbf2bf869ea60bcd9be7a3fe77b65bad3192", size = 447665185, upload-time = "2025-01-08T07:23:39.769Z" },
-]
-
-[[package]]
-name = "opencv-python"
-version = "4.11.0.86"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "numpy" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/17/06/68c27a523103dad5837dc5b87e71285280c4f098c60e4fe8a8db6486ab09/opencv-python-4.11.0.86.tar.gz", hash = "sha256:03d60ccae62304860d232272e4a4fda93c39d595780cb40b161b310244b736a4", size = 95171956, upload-time = "2025-01-16T13:52:24.737Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/2c/8b/90eb44a40476fa0e71e05a0283947cfd74a5d36121a11d926ad6f3193cc4/opencv_python-4.11.0.86-cp37-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:6b02611523803495003bd87362db3e1d2a0454a6a63025dc6658a9830570aa0d", size = 62986597, upload-time = "2025-01-16T13:52:08.836Z" },
 ]
 
 [[package]]
@@ -3144,11 +3193,12 @@ wheels = [
 
 [[package]]
 name = "sdfstudio"
-version = "0.11.2"
-source = { git = "https://github.com/hummat/sdfstudio.git?rev=v0.11.2#780d2d7821c58ced789a0520edd8835f640ca4bc" }
+version = "0.11.3"
+source = { git = "https://github.com/hummat/sdfstudio.git?rev=v0.11.3#d6dddd755d753c3addf1132517b5b5d963682400" }
 dependencies = [
     { name = "appdirs" },
     { name = "imageio" },
+    { name = "matplotlib" },
     { name = "mediapy" },
     { name = "opencv-python-headless" },
     { name = "pyngrok" },
@@ -3814,7 +3864,6 @@ dependencies = [
     { name = "matplotlib" },
     { name = "numpy" },
     { name = "omegaconf" },
-    { name = "opencv-python" },
     { name = "pillow" },
     { name = "poselib" },
     { name = "pyceres" },
@@ -3847,7 +3896,6 @@ dependencies = [
     { name = "msgspec" },
     { name = "nodeenv" },
     { name = "numpy" },
-    { name = "opencv-python" },
     { name = "psutil" },
     { name = "requests" },
     { name = "rich" },
@@ -3875,7 +3923,7 @@ wheels = [
 
 [[package]]
 name = "wandb"
-version = "0.24.0"
+version = "0.28.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
@@ -3889,10 +3937,10 @@ dependencies = [
     { name = "sentry-sdk" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/27/7e/aad6e943012ea4d88f3a037f1a5a7c6898263c60fbef8c9cdb95a8ff9fd9/wandb-0.24.0.tar.gz", hash = "sha256:4715a243b3d460b6434b9562e935dfd9dfdf5d6e428cfb4c3e7ce4fd44460ab3", size = 44197947, upload-time = "2026-01-13T22:59:59.767Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5f/a7/683bfbd6cbade3012bc90d3e9c4cfc72dd62566195bf4c30321946d64b77/wandb-0.28.0.tar.gz", hash = "sha256:b20e5af0fe80e2e2a466b0466a1d60cedcc578dce0f036eca04f4a0adcad95b6", size = 40558332, upload-time = "2026-06-23T00:38:50.115Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/22/a1/8d68a914c030e897c306c876d47c73aa5d9ca72be608971290d3a5749570/wandb-0.24.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:9485344b4667944b5b77294185bae8469cfa4074869bec0e74f54f8492234cc2", size = 22849954, upload-time = "2026-01-13T22:59:41.265Z" },
-    { url = "https://files.pythonhosted.org/packages/16/e5/d851868ce5b4b437a7cc90405979cd83809790e4e2a2f1e454f63f116e52/wandb-0.24.0-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:11f7e7841f31eff82c82a677988889ad3aa684c6de61ff82145333b5214ec860", size = 22936978, upload-time = "2026-01-13T22:59:46.911Z" },
+    { url = "https://files.pythonhosted.org/packages/d8/5d/1385ce3c219cb5bd30d4027687e3f8d25969c7dfd09adad1cbd5080e1a72/wandb-0.28.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:325b2d0bd88be6eda5db10542499bad3710927f2569c81a84dc5eeaffc76825c", size = 26764727, upload-time = "2026-06-23T00:38:33.775Z" },
+    { url = "https://files.pythonhosted.org/packages/89/67/9be00fb2db2281063af24a148636d2dd363d337317642ab5d8e93572c794/wandb-0.28.0-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:9fec6c908554c2dad33110c1312bc3028cc2e430f0679f16b84f82c8ea801e3b", size = 27074113, upload-time = "2026-06-23T00:38:38.737Z" },
 ]
 
 [[package]]

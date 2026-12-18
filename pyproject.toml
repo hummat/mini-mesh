@@ -42,15 +42,22 @@ dependencies = ["gradio>=4.0.0"]
 [project.optional-dependencies]
 # Core pipeline deps. scripts/build.sh and docker/Dockerfile prebuild the CUDA
 # wheels that sdfstudio expects but cannot resolve correctly from PyPI.
+# torch and torchvision match the Docker base image exactly (pytorch/pytorch
+# 2.5.1-cuda12.4); the image keeps the base's copies and checks they agree.
+# ninja replaces the base image's ninja, whose metadata fails pip check.
 core = [
     "numpy<2",
     "pillow==12.1.0",
+    "torch==2.5.1",
+    "torchvision==0.20.1",
+    "ninja==1.13.0",
     "scikit-build-core>=0.11",
     "pybind11>=2.6",
-    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@v0.11.2",
+    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@v0.11.3",
 ]
-# Background removal
-rembg = ["rembg[gpu,cli]==2.0.69"]
+# Background removal. onnxruntime-gpu 1.20 is the last release built against
+# CUDA 12.x in general; 1.21 and later need CUDA 12.8, the base image has 12.4.
+rembg = ["rembg[gpu,cli]==2.0.69", "onnxruntime-gpu==1.20.2"]
 # NeRF/Gaussian splatting methods
 nerf = [
     "nerfstudio @ git+https://github.com/hummat/nerfstudio.git@55a1f83025bb28cbf792760c9b79f9eb22c3a2e4",
@@ -67,10 +74,13 @@ sam3 = ["transformers==5.17.0"]
 vggsfm = [
     "vggsfm @ git+https://github.com/hummat/vggsfm.git@d597df629a312a662544006ac3bdbc2782b82834",
 ]
-# hloc-cli requires manual hloc install first:
-#   git clone --recursive https://github.com/cvg/Hierarchical-Localization.git
-#   pip install -e Hierarchical-Localization
-#   pip install git+https://github.com/hummat/hloc-cli.git@1b714e1183bbc3cb6f4031ddedcc4bd5190ece29
+# HLoc for hierarchical localization. HLoc imports its third_party submodules from
+# the source tree, so scripts/build.sh and docker/Dockerfile install it editable
+# from a recursive clone at this commit; the lock only supplies its dependencies.
+hloc = [
+    "hloc @ git+https://github.com/cvg/Hierarchical-Localization.git@3bdf494c852f157db57a1cf2039a6c826d52e702",
+    "hloc-cli @ git+https://github.com/hummat/hloc-cli.git@1b714e1183bbc3cb6f4031ddedcc4bd5190ece29",
+]
 # All optional deps for local install (excludes hloc; CUDA extensions are built by scripts/build.sh)
 local = [
     "mini-mesh[core,rembg,splat,sam3,vggsfm]",
@@ -94,6 +104,23 @@ dev = [
 [tool.uv]
 # Limit resolution to x86_64 Linux (CUDA-only project)
 environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+# opencv-python and opencv-python-headless both install cv2 and overwrite each
+# other; Nerfstudio pins the headless one, so the never-true marker drops the
+# other wherever a dependency asks for it. LightGlue comes in unpinned through
+# HLoc and VGGSfM; the override pins its commit.
+override-dependencies = [
+    "opencv-python; sys_platform == 'never'",
+    "lightglue @ git+https://github.com/cvg/LightGlue.git@746fac2c042e05d1865315b1413419f1c1e7ba55",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu124" }
+torchvision = { index = "pytorch-cu124" }
+
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

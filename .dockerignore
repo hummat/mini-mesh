@@ -1,0 +1,12 @@
+# The image build reads only these paths (docker/Dockerfile); everything else stays out of the context.
+*
+!pyproject.toml
+!uv.lock
+!docker/requirements.sh
+!docker/idarb/
+!scripts/
+!config/
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.ruff_cache
