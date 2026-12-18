@@ -51,8 +51,8 @@ uv run scripts/benchmark.py fetch scripts/benchmark-scenes.tsv /data/benchmark
 uv run scripts/benchmark.py fetch scripts/benchmark-scenes.tsv /data/benchmark --only c3po aragorn
 ```
 
-`fetch` downloads the scenes listed in `scripts/benchmark-scenes.tsv` (27 of them, 7 GB in all,
-185 to 465 MB each), checks each archive's sha256 and unpacks it to
+`fetch` downloads the scenes listed in `scripts/benchmark-scenes.tsv` (33 of them, 8 GB in all,
+184 to 463 MB each), checks each archive's sha256 and unpacks it to
 `/data/benchmark/scenes/<scene>`. It skips scenes that are already there. The table gives each
 scene's licence and source:
 
@@ -60,8 +60,13 @@ scene's licence and source:
   ground truth built from LDraw parts (CC BY 2.0) as in [LEGO models](#lego-models).
 - Five miniatures (`aragorn`, `boromir`, `gandalf`, `guard`, `guard_flag`): our captures
   (CC BY 4.0), real tier without ground-truth geometry.
-- Nine Poly Haven models (CC0) as [lit scenes](#lit-scenes) under `small_empty_room_1`, each also
-  as a `-turntable` variant.
+- Thirteen Poly Haven models (CC0) as [lit scenes](#lit-scenes) under `small_empty_room_1`, nine of
+  them also as a `-turntable` variant. The four without one (concrete cat, garden gnome, gothic
+  statue, horse statue) are 40 mm tall; the cat and the statue are matte (mean roughness 0.97 and
+  0.91), which none of the other nine is.
+- Two Khronos glTF sample models (CC0) under the same light, 40 mm tall: FlightHelmet without its
+  glass lenses, and SciFiHelmet. Their ground truth includes the helmets' interior surfaces, so
+  read the visible-surface F-scores for them.
 
 The archives come from `benchmark.py pack SCENE... --out DIR`, which writes one tar per scene,
 byte for byte the same on every run, and prints the sha256 and size for the table. It cuts
