@@ -61,6 +61,7 @@ import sys
 import tarfile
 import tempfile
 import urllib.request
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
@@ -920,8 +921,52 @@ def geometry_metrics(
     return out
 
 
+LUMA = np.array([0.2126, 0.7152, 0.0722])  # Rec. 709, applied to sRGB-encoded values
+DETAIL_SIGMAS = (2.0, 8.0)  # px, the detail band; the low band is coarser than its upper end
+FLAT_RMS = 1e-4  # a GT detail band this flat gets no detail scores, which would score noise
+
+
+def correlation(a: np.ndarray, b: np.ndarray) -> float:
+    """Pearson correlation of two arrays, NaN if either is constant."""
+    a, b = a - a.mean(), b - b.mean()
+    den = math.sqrt(float((a * a).sum() * (b * b).sum()))
+    return float((a * b).sum() / den) if den > 0 else math.nan
+
+
+def band_metrics(gt: np.ndarray, pred: np.ndarray, mask: np.ndarray) -> dict:
+    """Luminance bands of PRED against GT, RGB on 0-1, over the pixels in MASK; blurs are divided
+    by the blurred mask, so the silhouette adds no edge. `detail_corr` correlates the detail band
+    (difference of Gaussians, DETAIL_SIGMAS) and `detail_amp` is its standard deviation over the
+    GT's. Correlation ignores gain, so the two are read together: a blurred texture keeps its
+    correlation and loses amplitude. `low_corr` correlates the band coarser than the detail band,
+    where shading and broad highlights baked into a texture show."""
+    from scipy.ndimage import gaussian_filter
+
+    if mask.sum() < 2:
+        return {"low_corr": math.nan, "detail_corr": math.nan, "detail_amp": math.nan}
+    w = mask.astype(np.float64)
+    fine, coarse = DETAIL_SIGMAS
+
+    def blur(lum: np.ndarray, sigma: float) -> np.ndarray:
+        return gaussian_filter(lum * w, sigma) / np.maximum(gaussian_filter(w, sigma), 1e-6)
+
+    def bands(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        lum = rgb @ LUMA
+        low = blur(lum, coarse)
+        return low[mask], (blur(lum, fine) - low)[mask]
+
+    (g_low, g_detail), (p_low, p_detail) = bands(gt), bands(pred)
+    flat = g_detail.std() <= FLAT_RMS
+    return {
+        "low_corr": correlation(g_low, p_low),
+        "detail_corr": math.nan if flat else correlation(g_detail, p_detail),
+        "detail_amp": math.nan if flat else float(p_detail.std() / g_detail.std()),
+    }
+
+
 def image_metrics(gt: np.ndarray, pred: np.ndarray, lpips=None) -> dict:
-    """Silhouette IoU, PSNR inside the GT mask, and SSIM/LPIPS on the crop around both masks.
+    """Silhouette IoU, PSNR inside the GT mask, SSIM/LPIPS on the crop around both masks, and
+    band_metrics inside both masks.
 
     GT and PRED are uint8 RGBA of the same size; colours are composited on black first.
     """
@@ -933,6 +978,7 @@ def image_metrics(gt: np.ndarray, pred: np.ndarray, lpips=None) -> dict:
     g_rgb, p_rgb = g[..., :3] * g[..., 3:], p[..., :3] * p[..., 3:]
     mse = max(float(((g_rgb - p_rgb)[gm] ** 2).mean()), 1e-10)
     out = {"iou": float((gm & pm).sum() / union.sum()), "psnr": 10 * math.log10(1 / mse)}
+    out |= band_metrics(g_rgb, p_rgb, gm & pm)
     ys, xs = np.nonzero(union)
     y0, y1 = max(ys.min() - 8, 0), min(ys.max() + 9, g.shape[0])
     x0, x1 = max(xs.min() - 8, 0), min(xs.max() + 9, g.shape[1])
@@ -969,6 +1015,41 @@ def psnr(a: np.ndarray, b: np.ndarray) -> float:
 def fit_scale(pred: np.ndarray, gt: np.ndarray) -> float:
     """The scale s minimising |s PRED - GT|^2; not negative for colours."""
     return float((pred * gt).sum() / max(float((pred * pred).sum()), 1e-12))
+
+
+def light_scale(pairs: Iterable[tuple[np.ndarray, np.ndarray]]) -> float:
+    """fit_scale of the PRED to the GT colours, in linear RGB, over the pixels inside both masks of
+    every (GT, PRED) pair of uint8 RGBA images."""
+    lin_gt, lin_pred = [], []
+    for g, p in pairs:
+        both = (g[..., 3] > 127) & (p[..., 3] > 127)
+        lin_gt.append(srgb_to_linear(g[..., :3][both] / 255))
+        lin_pred.append(srgb_to_linear(p[..., :3][both] / 255))
+    return fit_scale(np.concatenate(lin_pred), np.concatenate(lin_gt))
+
+
+def frame_metrics(
+    gt: dict[str, np.ndarray], pred: dict[str, np.ndarray], scale: float, lpips=None
+) -> dict[str, dict]:
+    """image_metrics of each frame of PRED against GT, uint8 RGBA by frame name: as rendered, and
+    (`*_scaled`) with PRED's colours multiplied by SCALE in linear RGB."""
+    out = {}
+    for n, g in gt.items():
+        p = pred[n]
+        s = p.copy()
+        lin = srgb_to_linear(p[..., :3] / 255) * scale
+        s[..., :3] = (linear_to_srgb(lin) * 255).round().astype(np.uint8)
+        scaled = image_metrics(g, s, lpips)
+        out[n] = image_metrics(g, p, lpips) | {
+            f"{k}_scaled": v for k, v in scaled.items() if k != "iou"
+        }
+    return out
+
+
+def mean_metrics(rows: Iterable[dict]) -> dict:
+    """Each key's mean over ROWS, skipping NaN (frames without a score)."""
+    rows = list(rows)
+    return {k: float(np.nanmean([r[k] for r in rows])) for k in rows[0]}
 
 
 def read_glb(path: Path) -> tuple[dict, bytes]:
@@ -1111,34 +1192,16 @@ def score_materials(
 def relit_metrics(
     gt: dict[str, dict[str, np.ndarray]], pred: dict[str, dict[str, np.ndarray]], lpips=None
 ) -> dict:
-    """image_metrics of PRED against GT, uint8 RGBA renders by HDRI and frame name, averaged over
-    the frames of each HDRI: as rendered, and (`*_scaled`) after one scale fitted in linear RGB over
-    the pixels inside both masks under every HDRI at once. Light intensity and albedo trade off,
-    but one material must hold under every light; a per-channel or per-HDRI fit would forgive
-    colour casts and a wrong balance between environments."""
-    lin_gt, lin_pred = [], []
-    for hdri, frames in gt.items():
-        for n, g in frames.items():
-            p = pred[hdri][n]
-            both = (g[..., 3] > 127) & (p[..., 3] > 127)
-            lin_gt.append(srgb_to_linear(g[..., :3][both] / 255))
-            lin_pred.append(srgb_to_linear(p[..., :3][both] / 255))
-    scale = fit_scale(np.concatenate(lin_pred), np.concatenate(lin_gt))
-    keys = ("iou", "psnr", "ssim", "lpips") if lpips is not None else ("iou", "psnr", "ssim")
-    out: dict = {"scale": scale, "hdris": {}}
-    for hdri, frames in gt.items():
-        raw, scaled = [], []
-        for n, g in frames.items():
-            p = pred[hdri][n]
-            raw.append(image_metrics(g, p, lpips))
-            s = p.copy()
-            lin = srgb_to_linear(p[..., :3] / 255) * scale
-            s[..., :3] = (linear_to_srgb(lin) * 255).round().astype(np.uint8)
-            scaled.append(image_metrics(g, s, lpips))
-        row = {k: float(np.mean([r[k] for r in raw])) for k in keys}
-        row |= {f"{k}_scaled": float(np.mean([r[k] for r in scaled])) for k in keys[1:]}
-        out["hdris"][hdri] = row
-    return out
+    """frame_metrics of PRED against GT, uint8 RGBA renders by HDRI and frame name, averaged over
+    the frames of each HDRI, with one light_scale over every HDRI at once. Light intensity and
+    albedo trade off, but one material must hold under every light; a per-channel or per-HDRI fit
+    would forgive colour casts and a wrong balance between environments."""
+    scale = light_scale((g, pred[h][n]) for h, frames in gt.items() for n, g in frames.items())
+    hdris = {
+        h: mean_metrics(frame_metrics(frames, pred[h], scale, lpips).values())
+        for h, frames in gt.items()
+    }
+    return {"scale": scale, "hdris": hdris}
 
 
 def score_relit(
@@ -1588,22 +1651,17 @@ def score(args: argparse.Namespace) -> None:
         train = [f for f in scene["frames"] if f["name"] not in scene["heldout"]]
         metrics["geometry"] = geometry_metrics(gt, (apply(to_ref, pred[0]), pred[1]), train)
     render(args.mesh, held, out / "renders", matrix=to_ref)
+    renders = load_renders(out / "renders", held)
     lpips = LearnedPerceptualImagePatchSimilarity(net_type="alex", normalize=True)
-    per_frame = {}
-    for f in held:
-        g = held_rgba[f["name"]]
-        p = np.array(Image.open(out / "renders" / f"{f['name']}.png").convert("RGBA"))
-        per_frame[f["name"]] = image_metrics(g, p, lpips)
-    metrics["images"] = {
-        k: float(np.mean([m[k] for m in per_frame.values()]))
-        for k in next(iter(per_frame.values()))
-    }
+    # Light intensity and base colour trade off: one scale for all channels, so a cast still counts.
+    scale = light_scale((g, renders[n]) for n, g in held_rgba.items())
+    per_frame = frame_metrics(held_rgba, renders, scale, lpips)
+    metrics["images"] = mean_metrics(per_frame.values()) | {"scale": scale}
     metrics["images_per_frame"] = per_frame
     if scene.get("lighting") and has_gt_glb:
         if args.mesh.suffix.lower() == ".glb":
-            albedo = load_renders(out / "renders", held)
             metrics["materials"] = score_materials(
-                ref, args.mesh, held, held_rgba, albedo, to_ref, out / "materials"
+                ref, args.mesh, held, held_rgba, renders, to_ref, out / "materials"
             )
         else:
             print(f"no material scores: they need a .glb, not {args.mesh.name}")
@@ -1630,6 +1688,10 @@ def report(paths: list[Path]) -> str:
         "PSNR",
         "SSIM",
         "LPIPS",
+        "PSNR s",
+        "detail ρ",
+        "amp s",
+        "low ρ",
         *(f"F@{t}" for t in FSCORE_MM),
         *(f"F@{t} vis" for t in FSCORE_MM),
         "NC",
@@ -1661,6 +1723,10 @@ def report(paths: list[Path]) -> str:
             fmt(img["psnr"], ".2f"),
             fmt(img["ssim"], ".3f"),
             fmt(img.get("lpips"), ".3f"),
+            fmt(img.get("psnr_scaled"), ".2f"),
+            fmt(img.get("detail_corr"), ".3f"),
+            fmt(img.get("detail_amp_scaled"), ".2f"),
+            fmt(img.get("low_corr"), ".3f"),
             *(fmt(geo.get(f"fscore_{t}mm"), ".3f") for t in FSCORE_MM),
             *(fmt(geo.get(f"fscore_{t}mm_visible"), ".3f") for t in FSCORE_MM),
             fmt(geo.get("normal_consistency"), ".3f"),

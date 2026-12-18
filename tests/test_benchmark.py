@@ -317,6 +317,36 @@ def test_relit_metrics_fit_one_scale_over_every_hdri() -> None:
         assert row["psnr_scaled"] > row["psnr"] + 15
 
 
+def test_image_scores_separate_a_gain_a_blur_and_baked_shading() -> None:
+    """A uniform gain is the light-albedo ambiguity, which the scaled scores forgive; a blur keeps
+    the detail where the GT has it but loses its amplitude; shading baked into the colour leaves
+    the detail band alone and breaks the low band."""
+    pytest.importorskip("skimage")
+    ndimage = pytest.importorskip("scipy.ndimage")
+    yy, xx = np.mgrid[:120, :120].astype(np.float64)
+    albedo = 0.45 + 0.15 * np.sin(xx / 2.5) * np.sin(yy / 3.0) + 0.15 * np.sin(yy / 25.0)
+    gt = np.zeros((120, 120, 4), np.uint8)
+    gt[..., :3] = (albedo[..., None] * (255, 200, 150)).round()
+    gt[..., 3] = 255 * ((xx - 60) ** 2 + (yy - 60) ** 2 < 50**2)
+    shading = 0.3 + 0.7 * (xx / 119)  # a light from the right, in linear RGB
+    preds = {"gain": _darker(gt[..., :3], 0.5)}
+    preds["blur"] = ndimage.gaussian_filter(gt[..., :3].astype(np.float64), (3, 3, 0)).round()
+    preds["shaded"] = _darker(gt[..., :3], shading[..., None])
+    m = {}
+    for name, rgb in preds.items():
+        p = gt.copy()
+        p[..., :3] = rgb
+        m[name] = bench.frame_metrics({"v": gt}, {"v": p}, bench.light_scale([(gt, p)]))["v"]
+    gain, blur, shaded = m["gain"], m["blur"], m["shaded"]
+    assert gain["psnr_scaled"] > gain["psnr"] + 15
+    assert gain["detail_corr"] > 0.99 and gain["detail_amp_scaled"] == pytest.approx(1, abs=0.02)
+    assert blur["detail_corr"] > 0.8 and blur["detail_amp_scaled"] < 0.5, "a blur loses amplitude"
+    assert blur["low_corr"] > 0.95, "a blur keeps the low band"
+    # The blur and the shading cost about the same scaled PSNR here, which cannot tell them apart.
+    assert shaded["detail_corr"] > 0.95 and shaded["detail_amp_scaled"] > 0.9
+    assert shaded["low_corr"] < 0.9, "baked shading breaks the low band"
+
+
 def _glb(gltf: dict, binary: bytes) -> bytes:
     js = json.dumps(gltf).encode()
     js += b" " * (-len(js) % 4)

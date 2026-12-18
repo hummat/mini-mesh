@@ -120,9 +120,10 @@ fixed lamps. Both options also work with `synthetic` and `assets`, and they add 
 `-turntable` to the scene name.
 
 The held-out frames stay unlit, so the image metrics still compare a method's base colour with the
-asset's, and lighting baked into a method's texture costs it PSNR. The masks are cut from the lit
-frames and carry no base colour either. `reference/heldout_lit/` holds the lit renders of the
-held-out cameras for viewing, and `scene.json` records the lighting.
+asset's, and lighting baked into a method's texture costs it scaled PSNR and low-band correlation
+([Metrics](#metrics)). The masks are cut from the lit frames and carry no base colour either.
+`reference/heldout_lit/` holds the lit renders of the held-out cameras for viewing, and
+`scene.json` records the lighting.
 
 ### Real
 
@@ -289,10 +290,31 @@ drop such caps; dents and filled concavities in view still count against them.
 Images, both tiers, on the held-out frames: the aligned prediction is rendered unlit from each
 held-out camera. IoU compares the silhouettes, PSNR covers the pixels inside the ground-truth mask,
 and SSIM and LPIPS (AlexNet, as in `ns-eval`) compare the crop around both masks, with colours
-composited on black. On real scenes the photos carry shading that an unlit render of a de-lit
-texture lacks, so methods that output albedo (TRELLIS.2 and its derivatives) lose PSNR there for
-reasons unrelated to reconstruction. `metrics.json` keeps the per-frame values, so the paired
-comparisons from [evaluation.md](evaluation.md) apply.
+composited on black. The `*_scaled` values repeat each score after one positive scale fitted in
+linear RGB over the pixels inside both masks of every held-out frame (`images.scale`). Light
+intensity and base colour trade off, so a base colour that is uniformly darker is no error; one
+scale for all channels still counts a colour cast.
+
+PSNR, even scaled, is dominated by the coarse structure of the image, and a blurred texture and
+one with shading baked in can score the same. Two band scores separate them, both on the
+luminance inside both masks, with every blur divided by the blurred mask so that the silhouette
+adds no edge. `detail_corr` correlates the detail band, a difference of Gaussians from σ 2 to
+8 px, with the ground truth's, and `detail_amp` is the ratio of their standard deviations, 1 for
+as much detail as the ground truth. Correlation ignores gain, so read the two together: a blurred
+texture keeps its correlation and loses amplitude, and a gain error changes the amplitude too,
+which `detail_amp_scaled` removes. `low_corr` correlates the band coarser than 8 px, where shading
+and broad highlights baked into a texture show, along with ordinary colour errors; read a drop
+as baked lighting only beside a run that has the same colours without it. A ground truth with a
+flat detail band in a frame gets no detail scores there. The band widths are in pixels, so compare
+them between runs on one scene, not between scenes with objects of different size.
+
+On real scenes the held-out frames are photos, which carry shading that an unlit render of a
+de-lit texture lacks. Methods that output albedo (TRELLIS.2 and its derivatives) lose PSNR and
+low-band correlation there for reasons unrelated to reconstruction, and a texture with the photos'
+lighting baked in gains both; the detail pair is affected least. `metrics.json` keeps the
+per-frame values, so the paired comparisons from [evaluation.md](evaluation.md) apply. `report`
+shows the scaled PSNR, the detail correlation, the scaled detail amplitude and the low-band
+correlation beside the raw scores.
 
 Materials, on lit scenes and `.glb` predictions: the held-out frames show the asset's base colour
 unlit, and `score` renders the roughness and metallic of the ground truth and of the prediction at
@@ -311,8 +333,8 @@ runs has them.
 Relit, with `score --relit` on synthetic scenes: the ground-truth GLB and the prediction are
 rendered with their own materials at the held-out cameras under environments no scene is lit by
 (`--relit-hdris`, by default Poly Haven's `kloofendal_48d_partly_cloudy_puresky` and
-`studio_small_09`; Cycles, 128 samples, denoised), and compared with IoU, PSNR, SSIM and LPIPS as
-above, as in Stanford-ORB's relighting task. The `*_scaled` values come after one scale per run,
+`studio_small_09`; Cycles, 128 samples, denoised), and compared with the image scores above, as in
+Stanford-ORB's relighting task. The `*_scaled` values come after one scale per run,
 fitted in linear RGB over every HDRI at once (`relit.scale`): one material has to hold under each
 light, and a scale per HDRI would forgive a wrong balance between them. These renders took about
 two minutes per HDRI on an RTX 4070 for 12 held-out frames, and far longer on the CPU, hence the
