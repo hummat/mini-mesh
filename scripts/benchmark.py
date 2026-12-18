@@ -9,7 +9,7 @@
 #     "pycolmap>=3.10",
 #     "scikit-image>=0.22",
 #     "scipy>=1.11",
-#     "torch>=2.4",
+#     "torch>=2.4,<2.16",  # 2.16 cannot load the legacy-format LPIPS weights torchmetrics ships
 #     "torchmetrics[image]>=1.4",
 #     "torchvision>=0.19",
 # ]
