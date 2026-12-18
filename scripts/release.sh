@@ -11,7 +11,8 @@ Usage:
 Notes:
   - VERSION is optional; if provided, it must match pyproject.toml.
   - Requires: git, uv.
-  - Runs: make check, creates/pushes tag. CI handles GitHub release with git-cliff.
+  - Runs: make check (which modifies no sources), creates/pushes tag. An existing tag
+    must point at HEAD. CI handles GitHub release with git-cliff.
 EOF
   exit 0
 fi
@@ -59,13 +60,25 @@ if [[ -n "$VERSION_ARG" && "$VERSION_ARG" != "$VERSION" ]]; then
 fi
 
 TAG="v$VERSION"
+HEAD_COMMIT="$(git rev-parse HEAD)"
+tag_exists=false
+if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+  tag_commit="$(git rev-parse "$TAG^{commit}")"
+  if [[ "$tag_commit" != "$HEAD_COMMIT" ]]; then
+    echo "Tag $TAG points at $tag_commit, not HEAD ($HEAD_COMMIT)" >&2
+    exit 2
+  fi
+  tag_exists=true
+fi
 
 echo "Release: $TAG"
 echo "Running checks..."
 make check
+# The checks must not have changed anything the tag would then miss.
+require_clean_git
 
-if git rev-parse "$TAG" >/dev/null 2>&1; then
-  echo "Tag already exists locally: $TAG"
+if [[ "$tag_exists" == true ]]; then
+  echo "Tag already exists locally at HEAD: $TAG"
 else
   git tag -a "$TAG" -m "$TAG"
 fi

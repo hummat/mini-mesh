@@ -55,7 +55,7 @@ scripts/run.sh /path/to/input [video|sfm|process|train|export ...]
 docker/run.sh /path/to/input [same options]
 
 # Dev (use Makefile or directly)
-make check                    # fmt + lint + type + test
+make check                    # fmt-check + lint + type + test (rewrites nothing)
 scripts/lint.sh               # shellcheck + ruff + pyright + pytest
 
 # Tests

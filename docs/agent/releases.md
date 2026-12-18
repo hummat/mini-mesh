@@ -23,10 +23,11 @@ make release VERSION=0.X.Y
 ```
 
 The `make release` target runs `scripts/release.sh`, which verifies a clean tree,
-checks that `VERSION` matches `pyproject.toml`, runs `make check`, creates the
-`v0.X.Y` tag if needed, and pushes the commit and tag. The tag push triggers
-`.github/workflows/release.yml`, which creates the GitHub release from
-`git-cliff`.
+checks that `VERSION` matches `pyproject.toml` and that an existing `v0.X.Y` tag
+points at HEAD, runs `make check` (which checks formatting without rewriting
+files), verifies the tree is still clean, creates the tag if needed, and pushes
+the commit and tag. The tag push triggers `.github/workflows/release.yml`, which
+creates the GitHub release from `git-cliff`.
 
 ## Changelog Generation
 
@@ -104,8 +105,8 @@ Docker images are built and pushed locally (CUDA compilation is slow and require
 
 **Not every code release needs a new image.** The image provides the environment
 (CUDA, COLMAP, sdfstudio). The wrappers mount the checkout by default, while the
-image also carries a baked copy of `scripts/` and `config/` for release smoke
-tests.
+image also carries a baked copy of `scripts/` and `config/`, which the GPU test
+stage runs.
 
 Rebuild when:
 - Dockerfile changes
@@ -114,15 +115,15 @@ Rebuild when:
 ### Build Variants
 
 ```bash
-docker/build.sh full    # Multi-GPU, all deps (~11.6GB)
-docker/build.sh slim    # Multi-GPU, core only (~9GB)
+docker/build.sh full    # Multi-GPU, all deps (~18GB)
+docker/build.sh slim    # Multi-GPU, core only (~14.5GB)
 docker/build.sh local   # Single GPU, native optimizations (don't publish!)
 ```
 
 | Variant | Tag | Size | GPU Support | Optional Deps |
 |---------|-----|------|-------------|---------------|
-| `full` | `hummat/mini-mesh:latest` | ~11.6GB | GTX 16xx / RTX 20xx – RTX 40xx, H100/H200 | Yes |
-| `slim` | `hummat/mini-mesh:slim` | ~9GB | GTX 16xx / RTX 20xx – RTX 40xx, H100/H200 | No |
+| `full` | `hummat/mini-mesh:latest` | ~18GB | GTX 16xx / RTX 20xx – RTX 40xx, H100/H200 | Yes |
+| `slim` | `hummat/mini-mesh:slim` | ~14.5GB | GTX 16xx / RTX 20xx – RTX 40xx, H100/H200 | No |
 | `local` | `hummat/mini-mesh:local` | ~8GB | Your GPU only | Yes |
 
 **Options:**
@@ -135,36 +136,17 @@ docker/build.sh slim --no-gui          # Headless COLMAP
 
 ### Publish Workflow
 
+Only images that passed both test stages are published, and they are published by
+image ID, so a tag cannot point at something other than what was tested.
+
 ```bash
-# 1. Build
+# 1. Build; each build runs the CPU test stage on the new image and fails with it
 docker/build.sh full
 docker/build.sh slim
 
-# 2. Test baked-image wrapper mode
-mkdir -p /tmp/mini-mesh-docker-smoke
-ffmpeg -y -f lavfi -i testsrc=size=160x120:rate=2:duration=2 \
-  -pix_fmt yuv420p /tmp/mini-mesh-docker-smoke/input.mp4
-
-MINI_MESH_IMAGE=hummat/mini-mesh:latest \
-MINI_MESH_DOCKER_APP=image \
-MINI_MESH_DOCKER_X11=off \
-MINI_MESH_DOCKER_TTY=off \
-  docker/run.sh /tmp/mini-mesh-docker-smoke/input.mp4 \
-  video --fps 1 --overwrite sfm --skip process --skip train --skip export --skip
-
-MINI_MESH_IMAGE=hummat/mini-mesh:latest \
-MINI_MESH_DOCKER_APP=image \
-MINI_MESH_DOCKER_X11=off \
-MINI_MESH_DOCKER_TTY=off \
-  docker/start.sh /tmp/mini-mesh-docker-smoke/input.mp4 \
-  python -c 'import torch, tinycudann, nvdiffrast, gsplat; print(torch.cuda.is_available())'
-
-MINI_MESH_IMAGE=hummat/mini-mesh:slim \
-MINI_MESH_DOCKER_APP=image \
-MINI_MESH_DOCKER_X11=off \
-MINI_MESH_DOCKER_TTY=off \
-  docker/start.sh /tmp/mini-mesh-docker-smoke/input.mp4 \
-  bash -lc 'colmap -h >/dev/null && glomap -h >/dev/null'
+# 2. Qualify both images on a GPU
+docker/test.sh --gpu "$(cat .docker-build/full.iid)"
+docker/test.sh --gpu "$(cat .docker-build/slim.iid)"
 
 # 3. Login to registries (one-time setup)
 docker login                      # Docker Hub
@@ -174,7 +156,25 @@ docker login ghcr.io -u USERNAME  # GHCR (use GitHub PAT with packages:write)
 docker/publish.sh <version>
 ```
 
-The script tags and pushes `latest`, `VERSION`, `slim`, and `VERSION-slim` to both Docker Hub and GHCR.
+`docker/build.sh` writes the ID of the image it built to `.docker-build/<variant>.iid`.
+`docker/test.sh [--gpu] <image>` runs:
+
+- **CPU stage** (every image, no GPU): `pip check` in the system environment and the
+  IDArb venv; the lock files in `/opt/mini-mesh/lock` installed exactly, with nothing
+  installed that no lock file lists; the torch and CUDA versions; the sdfstudio fork's
+  fast tests at the installed commit against the installed package; on the full image,
+  the imports of SAM 3, the Nerfstudio methods, hloc, VGGSfM, rembg and IDArb; and no
+  unresolved shared libraries in the native extensions.
+- **GPU stage** (`--gpu`): tiny-cuda-nn, nvdiffrast and (full) gsplat and rembg on CUDA,
+  then a 200-step `train --pbr --config neus-facto-fast` and export through
+  `docker/run.sh` on a synthetic scene, checking the logged metrics, the eval images, the
+  final checkpoint and the textured GLB.
+
+Each passing stage writes `.docker-build/qualified/<image id>.cpu` or `.gpu`.
+`docker/publish.sh VERSION` requires a clean worktree, `VERSION` equal to
+`pyproject.toml`, both records for both built images and their revision label equal to
+HEAD. It pushes `VERSION` and `VERSION-slim` to Docker Hub and GHCR, checks the registries
+serve those images, and then moves `latest` and `slim`.
 
 ## Troubleshooting
 
@@ -182,3 +182,4 @@ The script tags and pushes `latest`, `VERSION`, `slim`, and `VERSION-slim` to bo
 - "Tag exists" → `git tag -d vX.Y.Z` then `git push --delete origin vX.Y.Z`
 - "Tag signing hangs" → fix local GPG/pinentry, or create the tag with `git -c tag.gpgSign=false tag vX.Y.Z`
 - Docker push fails → run `docker login` first
+- publish.sh reports a missing qualification record → run `docker/test.sh --gpu <id>` on that image
