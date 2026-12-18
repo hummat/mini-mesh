@@ -2036,8 +2036,10 @@ class TestRunScript:
         )
         assert "sdf-train neus " not in log
 
-    def _run_train(self, tmp_path: Path, extra: list[str]) -> tuple[int, str, str]:
-        """Run the train stage alone on a stub scene; return exit code, stderr and the stub log."""
+    def _run_train(
+        self, tmp_path: Path, extra: list[str]
+    ) -> tuple[subprocess.CompletedProcess[str], str]:
+        """Run the train stage alone on a stub scene; return the run.sh result and the stub log."""
         repo_root = Path(__file__).resolve().parents[1]
         images_dir = tmp_path / "scene" / "images"
         self._make_images(images_dir, 1)
@@ -2051,24 +2053,22 @@ class TestRunScript:
             {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
         )
         log = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
-        return result.returncode, result.stderr, log
+        return result, log
 
     def test_run_script_masked_sdf_keeps_background_model_and_mixed_precision(
         self, tmp_path: Path
     ) -> None:
         """Masked SDF runs train with the configured background model and mixed precision."""
-        code, stderr, log = self._run_train(
-            tmp_path, ["process", "--skip", "--mask", "true", "train"]
-        )
-        assert code == 0, stderr
+        result, log = self._run_train(tmp_path, ["process", "--skip", "--mask", "true", "train"])
+        assert result.returncode == 0, result.stderr
         train = [line for line in log.splitlines() if "sdf-train neus-facto" in line]
         assert len(train) == 1
         assert "--pipeline.model.background-model none" not in train[0]
         assert "--trainer.mixed-precision False" not in train[0]
 
     def test_run_script_pbr_selects_pbr_colour_model_with_occlusion(self, tmp_path: Path) -> None:
-        code, stderr, log = self._run_train(tmp_path, ["process", "--skip", "train", "--pbr"])
-        assert code == 0, stderr
+        result, log = self._run_train(tmp_path, ["process", "--skip", "train", "--pbr"])
+        assert result.returncode == 0, result.stderr
         train = [line for line in log.splitlines() if "sdf-train neus-facto" in line]
         assert len(train) == 1
         assert "--pipeline.model.sdf-field.color-model pbr" in train[0]
@@ -2076,12 +2076,53 @@ class TestRunScript:
         assert "--pbr " not in train[0] + " "
 
     def test_run_script_rejects_pbr_without_neus_facto(self, tmp_path: Path) -> None:
-        code, stderr, log = self._run_train(
+        result, log = self._run_train(
             tmp_path, ["process", "--skip", "train", "--model", "neus", "--pbr"]
         )
-        assert code != 0
-        assert "--pbr requires a neus-facto model" in stderr
+        assert result.returncode != 0
+        assert "--pbr requires a neus-facto model" in result.stderr
         assert "sdf-train" not in log
+
+    @pytest.mark.parametrize(
+        ("masked", "train_flags", "expect_pbr", "expect_config"),
+        [
+            (True, [], True, "neus-facto-fast"),
+            (True, ["--no-pbr"], False, "neus-facto-short"),
+            (True, ["--pbr"], True, "neus-facto-fast"),
+            (False, [], False, "neus-facto-short"),
+            (False, ["--pbr"], True, "neus-facto-fast"),
+            (False, ["--no-pbr"], False, "neus-facto-short"),
+            (True, ["--model", "neus"], False, "neus"),
+            (False, ["--model", "neus"], False, "neus"),
+            (True, ["--model", "neus", "--no-pbr"], False, "neus"),
+            (True, ["--config", "neus-facto-short"], True, "neus-facto-short"),
+            (True, ["--no-pbr", "--config", "neus-facto-fast"], False, "neus-facto-fast"),
+            (False, ["--config", "neus-facto-fast"], False, "neus-facto-fast"),
+            (False, ["--pbr", "--config", "neus-facto-short"], True, "neus-facto-short"),
+            (True, ["--model", "neus", "--config", "neus-short"], False, "neus-short"),
+        ],
+    )
+    def test_run_script_resolves_pbr_and_config_defaults(
+        self,
+        tmp_path: Path,
+        masked: bool,
+        train_flags: list[str],
+        expect_pbr: bool,
+        expect_config: str,
+    ) -> None:
+        """PBR defaults on for neus-facto on masked data, and the default config follows it."""
+        mask = ["--mask", "true"] if masked else []
+        result, log = self._run_train(tmp_path, ["process", "--skip", *mask, "train", *train_flags])
+        assert result.returncode == 0, result.stderr
+        train = [line for line in log.splitlines() if "sdf-train " in line]
+        assert len(train) == 1
+        assert ("--pipeline.model.sdf-field.color-model pbr" in train[0]) == expect_pbr
+        assert ("--pipeline.model.pbr-occlusion True" in train[0]) == expect_pbr
+        assert f"Using config file {expect_config}.sh from" in result.stdout
+        colour = "PBR" if expect_pbr else "radiance"
+        assert f"[INFO]: Colour model {colour} (" in result.stdout
+        assert f", config {expect_config} (" in result.stdout
+        assert "[WARN" not in result.stdout + result.stderr
 
     def test_run_script_sdf_pipeline_from_images(self, tmp_path: Path) -> None:
         """run.sh should orchestrate process/train/export for SDF models."""

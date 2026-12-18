@@ -230,10 +230,14 @@ function show_help {
   echo "  train [...args]    Additional arguments for train.sh:"
   echo "                       --model <str>                          Model name (default: neus-facto)"
   echo "                       --name <str>                           Experiment name (default: input directory name)"
-  echo "                       --config <str>                         Configuration file or name (default: neus-facto-short)"
+  echo "                       --config <str>                         Bundled config name, or a file path containing '/'"
+  echo "                                                              (default: the --model name if given, else neus-facto-fast"
+  echo "                                                              with PBR and neus-facto-short without)"
   echo "                       --pbr                                  PBR colour model with ray-traced occlusion; the export"
   echo "                                                              writes base colour plus metallic, roughness and occlusion"
-  echo "                                                              (neus-facto models only)"
+  echo "                                                              (neus-facto models only; default on for neus-facto models"
+  echo "                                                              on masked data, i.e. process --mask other than none)"
+  echo "                       --no-pbr                               Radiance colour model even where PBR is the default"
   echo "                       --resume                               Resume from existing checkpoint directory"
   echo "                       --resume-step <int>                    Resume from a specific checkpoint step"
   echo "                     Data processing flags (passed to nerfstudio-data):"
@@ -312,9 +316,10 @@ sfm_method=""
 mask=none
 mask_prompt=""
 model=neus-facto
-pbr=false
+pbr=auto
 name=$(basename "$input_dir")
-config=neus-facto-short
+config=""
+config_source=""
 
 video_skip=false
 sfm_skip=false
@@ -406,6 +411,7 @@ while [ $# -gt 0 ]; do
       if [ "$current_context" = "train" ]; then
         model="$2"
         config="$2"
+        config_source="train --model"
         shift 2
       else
         echo "Error: --model can only be used with the train context"
@@ -424,6 +430,7 @@ while [ $# -gt 0 ]; do
     --config)
       if [ "$current_context" = "train" ]; then
         config="$2"
+        config_source="train --config"
         shift 2
       else
         echo "Error: --config can only be used with the train context"
@@ -436,6 +443,15 @@ while [ $# -gt 0 ]; do
         shift
       else
         echo "Error: --pbr can only be used with the train context"
+        exit 1
+      fi
+      ;;
+    --no-pbr)
+      if [ "$current_context" = "train" ]; then
+        pbr=false
+        shift
+      else
+        echo "Error: --no-pbr can only be used with the train context"
         exit 1
       fi
       ;;
@@ -527,6 +543,32 @@ fi
 if [ "$pbr" = true ] && [[ "$model" != neus-facto* ]]; then
   echo "[ERROR]: train --pbr requires a neus-facto model (neus-facto, neus-facto-angelo, neus-facto-bigmlp), not $model" >&2
   exit 1
+fi
+
+# PBR is the default where it was tested: neus-facto models on masked data. There the 10k-step
+# neus-facto-fast matched the 20k-step neus-facto-short in mesh accuracy at half the training
+# time, so PBR runs default to neus-facto-fast.
+case "$pbr" in
+  true) pbr_source="train --pbr" ;;
+  false) pbr_source="train --no-pbr" ;;
+  auto)
+    if [[ "$model" == neus-facto* ]] && [ "$mask" != none ]; then
+      pbr=true
+      pbr_source="default for neus-facto on masked data"
+    else
+      pbr=false
+      pbr_source="default without a neus-facto model on masked data"
+    fi
+    ;;
+esac
+if [ -z "$config" ]; then
+  if [ "$pbr" = true ]; then
+    config=neus-facto-fast
+    config_source="default with PBR"
+  else
+    config=neus-facto-short
+    config_source="default without PBR"
+  fi
 fi
 
 # Set up logging if --mail is specified
@@ -738,8 +780,12 @@ else
       train_args+=("--pipeline.model.background-color" "random")
     fi
     if [ "$pbr" = true ]; then
+      colour_model=PBR
       train_args+=("--pipeline.model.sdf-field.color-model" "pbr" "--pipeline.model.pbr-occlusion" "True")
+    else
+      colour_model=radiance
     fi
+    echo "[INFO]: Colour model $colour_model ($pbr_source), config $config ($config_source); train --pbr/--no-pbr and --config override these"
     run_cmd "$script_dir"/train.sh "$model" "$name" "$input_dir" "$config" \
       "${train_args[@]}" --timestamp run
   else

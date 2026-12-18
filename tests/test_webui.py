@@ -1063,8 +1063,10 @@ class TestRunPipelineExportContext:
     def test_train_pbr(self):
         from webui import run_pipeline
 
-        cmd = run_pipeline(input_path="/data/scene", train_enable=True, train_pbr=True)
+        cmd = run_pipeline(input_path="/data/scene", train_enable=True, train_pbr="on")
         assert cmd == "scripts/run.sh /data/scene train --pbr"
+        cmd = run_pipeline(input_path="/data/scene", train_enable=True, train_pbr="off")
+        assert cmd == "scripts/run.sh /data/scene train --no-pbr"
 
 
 class TestRunPipelineMultipleContexts:
@@ -1683,12 +1685,12 @@ class TestStructuredCommandBuilder:
         assert 'label="Model",' in text
         assert 'value="neus-facto",' in text
         assert 'label="Config",' in text
-        assert 'value="neus-facto-short",' in text
 
         assert 'if sfm_method_val == "auto":' in text
         assert 'if sfm_matcher_val == "auto":' in text
         assert 'if train_model_val == "neus-facto":' in text
-        assert 'if train_config_val == "neus-facto-short":' in text
+        assert 'if train_config_val == "auto":' in text
+        assert 'if train_pbr_val == "auto":' in text
 
 
 class TestStageTracker:

@@ -24,7 +24,8 @@ The `<NAME>` values are exactly the model identifiers referenced below.
 
 - If you want a **clean, watertight mesh** from a typical handheld capture:
   Prefer SDFStudio **NeuS-style** models. Start with `--model neus-facto` and a standard config such as
-  `neus-facto-short` (the mini-mesh default), `neus-facto-fast` (half the steps) or `neus-facto`. If you can afford
+  `neus-facto-short` (the mini-mesh default without masks), `neus-facto-fast` (half the steps; the default with
+  masks, where mini-mesh also turns on `--pbr`) or `neus-facto`. If you can afford
   more time and VRAM, step up to `neus-facto-angelo` or `neus2` with their default or `-short` configs.
 
 - If you care more about **novel-view rendering / videos** than meshes:  
@@ -659,7 +660,9 @@ Pruning 38% of the Gaussians is a factor of 1.6 on whichever container you chose
 ## 7. Practical mini-mesh guidance
 
 - For **default "good mesh" from a real capture (static object / room)**:
-  Use the bare runner defaults, or spell them out as `--model neus-facto --config neus-facto-short`. If you need more
+  Use the bare runner defaults. Without masks they amount to `--model neus-facto --config neus-facto-short`; with
+  masks they add `--pbr` and switch to `neus-facto-fast`, which matched the 20 000-step PBR runs in F-score
+  (within 0.03 at 0.25 mm on four masked scenes) at half the training time. If you need more
   detail and can spend more time, move to `neus-facto`, `neus2` with its default config, or `neus-facto-bigmlp`.
 
 - For **large outdoor scenes / facades / cultural heritage**:

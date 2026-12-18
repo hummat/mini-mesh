@@ -175,9 +175,13 @@ up to 150 images use COLMAP exhaustive matching, 151-500 images use GLOMAP
 exhaustive matching, and video inputs with more than 500 extracted frames use
 GLOMAP sequential matching. Large image-directory inputs stay on GLOMAP
 exhaustive matching unless you pass `sfm --matcher sequential`. Training defaults
-to `neus-facto` with `neus-facto-short`, which is the default mini-mesh mesh path
-for typical handheld captures. `train --config neus-facto-fast` runs the same
-setup for 10 000 instead of 20 000 steps, in roughly half the time.
+to `neus-facto`. On masked data (`process --mask` other than `none`) it uses the
+PBR colour model with `neus-facto-fast` (10 000 steps); without masks it keeps
+the radiance colour model with `neus-facto-short` (20 000 steps). On five masked
+scenes, the 10 000-step PBR runs matched the 20 000-step ones (F-score at 0.25 mm
+within 0.03 on the four scenes with reference geometry, higher held-out PSNR on
+all five) in about half the training time, 33 instead of 63 minutes on an
+RTX 4070. `train --no-pbr` and `train --config` override either choice.
 
 The Web UI is a local single-user launcher for the same pipeline contract. It
 builds the command, starts one active run, streams the combined log, supports
@@ -304,7 +308,8 @@ loads a file from the working directory.
 metallic, shaded with ray-traced occlusion against the SDF. The export then writes a base colour texture and an
 ORM texture (occlusion, roughness, metallic) instead of baked radiance. Masked SDF runs keep the background model
 and mixed precision; the fork applies the mask loss to the object's opacity alone, so neither has to be switched
-off.
+off. PBR is on by default for neus-facto models on masked data, the setting all PBR measurements used;
+`train --pbr` also turns it on for unmasked data (untested), and `train --no-pbr` turns it off.
 
 **Capacity:** `-small`, (none), `-large` — e.g. `neuralangelo-small-short`
 

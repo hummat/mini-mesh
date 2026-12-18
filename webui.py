@@ -184,6 +184,7 @@ def test_cmd(cmd: str, run_cmd: str) -> Optional[str]:
         "--pipeline.model.sdf-field.use-appearance-embedding",
         "--pipeline.model.sdf-field.enable-pred-roughness",
         "--pbr",
+        "--no-pbr",
         "--pipeline.model.orientation-loss-mult",
         "--pipeline.model.distortion-loss-mult",
         "--logging.local-writer.enable",
@@ -297,7 +298,7 @@ def build_pipeline_argv(
     train_use_diffuse_specular: bool = False,
     train_use_specular_tint: bool = False,
     train_enable_pred_roughness: bool = False,
-    train_pbr: bool = False,
+    train_pbr: Optional[str] = None,
     train_orientation_loss_mult: Optional[float] = None,
     train_distortion_loss_mult: Optional[float] = None,
     train_disable_appearance_embedding: bool = False,
@@ -393,7 +394,8 @@ def build_pipeline_argv(
         train_use_diffuse_specular: Enable diffuse/specular SDF color split
         train_use_specular_tint: Enable colored specular tint for metals
         train_enable_pred_roughness: Enable PBR roughness prediction
-        train_pbr: PBR colour model with ray-traced occlusion (neus-facto models)
+        train_pbr: PBR colour model with ray-traced occlusion (neus-facto models): "on" adds
+            --pbr, "off" adds --no-pbr, anything else leaves run.sh's default
         train_orientation_loss_mult: Ref-NeRF orientation loss multiplier
         train_distortion_loss_mult: Mip-NeRF 360 distortion loss multiplier
         train_disable_appearance_embedding: Disable appearance embedding
@@ -521,7 +523,7 @@ def build_pipeline_argv(
         cmd_parts.append("train")
         if train_model:
             cmd_parts.extend(["--model", train_model])
-        if train_config:
+        if train_config and train_config != "auto":
             cmd_parts.extend(["--config", train_config])
         if train_name:
             cmd_parts.extend(["--name", train_name])
@@ -594,8 +596,10 @@ def build_pipeline_argv(
                     "True",
                 ]
             )
-        if train_pbr:
+        if train_pbr == "on":
             cmd_parts.append("--pbr")
+        elif train_pbr == "off":
+            cmd_parts.append("--no-pbr")
         if train_orientation_loss_mult is not None:
             cmd_parts.extend(
                 [
@@ -1236,6 +1240,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                     train_config = gr.Dropdown(
                         label="Config",
                         choices=[
+                            ("auto (neus-facto-fast with PBR, else neus-facto-short)", "auto"),
                             "neus-facto-short",
                             "neus-facto-fast",
                             "neus-facto",
@@ -1246,7 +1251,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                             "nerfacto-huge",
                             "splatfacto-w-light",
                         ],
-                        value="neus-facto-short",
+                        value="auto",
                         info="Training configuration",
                     )
                     train_name = gr.Textbox(
@@ -1341,8 +1346,14 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                                 "enabled."
                             ),
                         )
-                        train_pbr = gr.Checkbox(
+                        train_pbr = gr.Dropdown(
                             label="PBR colour model (neus-facto)",
+                            choices=[
+                                ("auto (on for neus-facto with a background mask)", "auto"),
+                                ("on (--pbr)", "on"),
+                                ("off (--no-pbr)", "off"),
+                            ],
+                            value="auto",
                             info=(
                                 "Base colour, roughness and metallic with ray-traced occlusion; "
                                 "the export writes PBR textures."
@@ -1712,8 +1723,10 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                 sfm_camera_model_val = None
             if train_model_val == "neus-facto":
                 train_model_val = None
-            if train_config_val == "neus-facto-short":
+            if train_config_val == "auto":
                 train_config_val = None
+            if train_pbr_val == "auto":
+                train_pbr_val = None
             if train_vis_val == "tensorboard":
                 train_vis_val = None
             if export_method_val == "poisson":
@@ -1902,7 +1915,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                 train_use_diffuse_specular=bool(train_use_diffuse_specular_val),
                 train_use_specular_tint=bool(train_use_specular_tint_val),
                 train_enable_pred_roughness=bool(train_enable_pred_roughness_val),
-                train_pbr=bool(train_pbr_val),
+                train_pbr=train_pbr_val,
                 train_orientation_loss_mult=float(train_orientation_loss_mult_val)
                 if train_orientation_loss_mult_val is not None
                 else None,
