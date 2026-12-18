@@ -503,7 +503,7 @@ Common issues and solutions:
 | CUDA OOM | Reduce ray batch sizes; for full-image or 4K training, use `--downscale-factor 2` or higher |
 | Few SfM poses | Try `--matcher exhaustive`, `--method glomap`, or `--method hloc` |
 | Training diverges | Check dataparser near/far logs; SDF defaults auto-derive bounds, but explicit `near-plane`/`far-plane` still override |
-| Wrong mesh scale | Adjust `--scale-factor` (default 2.5) |
+| Wrong mesh scale | Adjust `--scale-factor` (default 2.5); masked runs scale the object from its mask hull to radius 0.8 of the SDF sphere, `--object-radius 0` restores the camera-based scale |
 
 For advanced tuning (BRDF flags, regularizers, NeuS parameters), see **[docs/troubleshooting.md](docs/troubleshooting.md)**.
 

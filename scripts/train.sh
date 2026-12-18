@@ -91,7 +91,7 @@ route_args() {
   shift 2
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --downscale-factor|--scale-factor|--center-method|--auto-scale-poses|--orientation-method|--train-split-fraction)
+      --downscale-factor|--scale-factor|--object-radius|--center-method|--auto-scale-poses|--orientation-method|--train-split-fraction)
         _data_out+=("$1")
         shift
         if [[ $# -gt 0 && ! "$1" =~ ^-- ]]; then

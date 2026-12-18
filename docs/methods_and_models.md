@@ -332,6 +332,9 @@ radiance field** behind the unit sphere. This is controlled by `--pipeline.model
   (`--pipeline.model.fg-mask-loss-mult`, default 0.01). The loss compares the mask with the opacity of the SDF alone,
   so the background field cannot fill a hole in the object, and it penalizes dark surfaces that would otherwise turn
   transparent against the black background;
+- `scripts/object_bound.py` carves the object's visual hull from the masks and writes its bound into
+  `transforms.json` (`object_bound`); the fork's dataparser centres the object and scales it to radius 0.8 of the
+  SDF's unit sphere (`train --object-radius`, 0 restores the camera-based `--scale-factor`);
 - masked SDF runs keep the `mlp` background model and mixed precision. On the lit benchmark scenes, dropping the
   background model cost about 0.08 F-score at 0.25 mm on the glazed vase and the chrome lighter and changed the other
   five objects by at most 0.015, whichever the precision (earlier releases dropped it and trained in float32);

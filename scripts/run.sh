@@ -243,6 +243,9 @@ function show_help {
   echo "                     Data processing flags (passed to nerfstudio-data):"
   echo "                       --downscale-factor <int>               Downscale factor for images"
   echo "                       --scale-factor <float>                 Scale factor for scene"
+  echo "                       --object-radius <float>                Masked data: object radius in the SDF's unit"
+  echo "                                                              sphere (sdfstudio default 0.8; 0 restores the"
+  echo "                                                              camera-based --scale-factor)"
   echo "                       --center-method <str>                  Method to center poses"
   echo "                       --orientation-method <str>             Method to orient poses"
   echo "                       --auto-scale-poses <bool>              Auto-scale poses"
@@ -737,6 +740,8 @@ meta["fg_mask_from_alpha"] = True
 with open(path, "w", encoding="utf-8") as f:
     json.dump(meta, f, indent=4)
 EOF
+      # The object's bound from its mask hull; the fork's dataparser centres and scales the object by it.
+      run_cmd python3 "$script_dir/object_bound.py" "$input_dir/transforms.json"
     fi
   else
     output_skip "Data processing" "$input_dir/transforms.json"

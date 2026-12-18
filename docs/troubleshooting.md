@@ -62,6 +62,8 @@ set `MINI_MESH_FLOAT32_MATMUL_PRECISION=default`.
 
 Your object of interest should fill a bounding box of ±1. If you were too close during capture, the object is very small, or you were far away, adjust `--scale-factor` (default: 2.5) in the `train` sub-command.
 
+Masked runs (`process --mask …`) scale the object from its mask hull to radius 0.8 of the SDF sphere (`train --object-radius`); `--object-radius 0` restores the camera-based scale. Rays are sampled only inside the hull's box, so a part the masks leave out (a thin handle, antenna or staff) is not reconstructed: check the masks first.
+
 ### 6. Reflective, glossy, and transparent surfaces
 
 These are challenging cases for any reconstruction pipeline.
