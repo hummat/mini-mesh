@@ -1712,6 +1712,7 @@ class TestStageTracker:
             "[INFO]: SfM output /tmp/sparse already exists; skipping (use --overwrite to rerun)",
             "=============================",
             "          FINISHED           ",
+            "          SUCCESS (exit 0)",
             "=============================",
             "Job 'demo': SUCCESS",
         ]:

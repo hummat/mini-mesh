@@ -16,10 +16,12 @@ original_command=("$0" "$@")
 
 finish_script() {
   local exit_code=$?
+  local status; status=$([ "$exit_code" -eq 0 ] && echo "SUCCESS" || echo "FAILED")
+  # webui.py's StageTracker keys on the FINISHED line and on "Job '<name>': <status>"
   echo "============================="
   echo "          FINISHED           "
+  echo "          $status (exit $exit_code)"
   echo "============================="
-  local status; status=$([ "$exit_code" -eq 0 ] && echo "SUCCESS" || echo "FAILED")
   echo "Job '$name': $status"
   if [ -n "$mail_addr" ] && [ -n "$logfile" ]; then
     if command -v mail >/dev/null; then
@@ -226,7 +228,8 @@ function show_help {
   echo "                       --mask <str>                           Mask background: rembg, sam3, true, none (default: none)"
   echo "                       --mask-prompt <str>                    Object for --mask sam3 to keep; repeat to add parts it holds (default: 'figurine with base', then 'weapon')"
   echo "                       --min-match-ratio <float>              Acceptable percentage of estimated camera poses"
-  echo "                       --crop-factor <top bot left rgt>       Crop ratio for images"
+  echo "                       --crop-factor <top bot left rgt>       Crop ratio for images, or auto: crop to the box that"
+  echo "                                                              holds every frame's mask (RGBA images)"
   echo "  train [...args]    Additional arguments for train.sh:"
   echo "                       --model <str>                          Model name (default: neus-facto)"
   echo "                       --name <str>                           Experiment name (default: input directory name)"
