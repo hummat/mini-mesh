@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Bug Fixes
 
+- *(benchmark)* Keep torch below 2.16 for the LPIPS weights
 - *(benchmark)* Resolve BrickLink-named parts in LDraw models
 - *(benchmark)* Survive a registration start that collapses to one point
 - *(benchmark)* Black out the background in real scenes' training cutouts
