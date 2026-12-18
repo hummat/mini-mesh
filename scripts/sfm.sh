@@ -20,10 +20,6 @@ OVERWRITE=false
 USE_GLOMAP=false
 
 NUM_THREADS=$(nproc --all)
-OPENBLAS_NUM_THREADS="$NUM_THREADS"
-MKL_NUM_THREADS="$NUM_THREADS"
-OMP_NUM_THREADS="$NUM_THREADS"
-TBB_NUM_THREADS="$NUM_THREADS"
 
 valid_colmap_model() {
   local model_path="$1"
