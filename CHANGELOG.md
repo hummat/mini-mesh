@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.7.0](https://github.com/hummat/mini-mesh/compare/v0.6.0..v0.7.0) - 2026-12-17
+## [0.7.0](https://github.com/hummat/mini-mesh/compare/v0.6.0..v0.7.0) - 2026-12-18
 
 ### Bug Fixes
 
@@ -13,12 +13,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - *(benchmark)* Survive a registration start that collapses to one point
 - *(benchmark)* Black out the background in real scenes' training cutouts
 - *(benchmark)* Keep registration from shrinking toward missing parts
+- *(config)* End each schedule with its run
+- *(docker)* Narrow what the wrappers expose to containers
 - *(docker)* Pass PYTORCH_CUDA_ALLOC_CONF into the container
 - *(export)* Name the scene behind the finite-difference normal numbers
 - *(export)* Match webui validation to export.sh and stop writing bad PLY headers
 - *(export)* Crop only when a box is asked for
 - *(lint)* Rewrite && || chain as if statement to satisfy shellcheck SC2015
 - *(masks)* Keep miniature bases and fill frames before SAM 3's first detection
+- *(run)* Keep user masks on overwrite and resolve configs by name
+- *(run)* Train again when the last run was cut off
+- *(validate)* Score the cleaned mesh the export hands the user
 - *(validate)* Report only the scores validate.sh writes
 - *(viewer)* Show meshes without materials or normals as clay
 
@@ -62,12 +67,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - *(benchmark)* Let validate.sh train on the scene's given cameras
 - *(benchmark)* Add normal consistency to the geometry metrics
 - *(benchmark)* Score reconstructions against ground truth
+- *(docker)* Test images and publish only qualified ones
 - *(docker)* Mount an sdfstudio checkout over the image's copy
 - *(export)* Clean SDF meshes, bake FD normals and add --delight idarb
 - *(export)* [**breaking**] Bake texture colour from the training cameras
 - *(export)* Filter exported splats before they ship
 - *(masking)* [**breaking**] Replace SAM 2 with text-prompted SAM 3 masks
 - *(run)* Mark masked data for the foreground-mask loss
+- *(train)* Default to PBR on 10k steps for masked neus-facto runs
 - *(train)* Add --pbr and keep the background model for masked SDF runs
 - *(webui)* Expose --pbr, --delight and --no-clean
 
@@ -82,6 +89,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Build
 
 - *(deps)* Pin sdfstudio v0.11.0 and add IDArb to the image
+- *(docker)* Install the image from the uv locks
+- *(docker)* Pin sdfstudio v0.11.2
+- *(docker)* Pin sdfstudio v0.11.1 and build for sm_90
 
 ## [0.6.0](https://github.com/hummat/mini-mesh/compare/v0.5.0..v0.6.0) - 2026-05-21
 
