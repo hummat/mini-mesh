@@ -275,6 +275,8 @@ def cut(
     lo = np.maximum(box.min(0) - 2, 0)
     hi = np.minimum(box.max(0) + 3, shape)
     window = tuple(slice(a, b) for a, b in zip(lo, hi, strict=True))
+    if field[window].min() >= 0:  # only parts wholly below the table: no hole to cap
+        return keep, np.zeros((0, 3)), np.zeros((0, 3), np.int64)
     mv, mf, _, _ = marching_cubes(field[window], 0.0, spacing=(h, h, h))
     mv += origin + lo * h
     mf = mf[in_region(mv[mf].mean(1))]

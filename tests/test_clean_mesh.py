@@ -121,6 +121,21 @@ def test_cut_removes_the_part_below_the_plane_and_caps_it() -> None:
     assert np.linalg.norm(cv[:, :2], axis=1).max() == pytest.approx(radius, abs=0.05)
 
 
+def test_cut_drops_a_part_wholly_below_the_plane_without_a_cap() -> None:
+    pytest.importorskip("open3d")
+    pytest.importorskip("scipy")
+    pytest.importorskip("skimage")
+    trimesh = pytest.importorskip("trimesh")
+    body = trimesh.creation.icosphere(subdivisions=3)
+    speck = trimesh.creation.icosphere(subdivisions=2, radius=0.1)
+    speck.apply_translation([0.0, 0.0, -1.2])
+    v = np.vstack([body.vertices, speck.vertices])
+    f = np.vstack([body.faces, speck.faces + len(body.vertices)]).astype(np.int64)
+    keep, cv, cf = clean_mesh.cut(v, f, np.array([0.0, 0.0, 1.0]), 1.05, unit=1.0)  # z = -1.05
+    assert set(keep.tolist()) == set(range(len(body.faces))), "only the part below the table goes"
+    assert len(cv) == 0 and len(cf) == 0, "nothing crosses the table, so there is no hole to cap"
+
+
 def _camera(**extra: object) -> dict:
     camera = {
         "c2w": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]],
