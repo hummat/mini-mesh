@@ -26,7 +26,7 @@ Read relevant `docs/agent/` files before proceeding:
 Pipeline orchestrated by Bash scripts (`scripts/`). Configuration in `config/*.sh`.
 
 - `scripts/run.sh` — canonical pipeline entry point
-- `config/defaults.sh` — base defaults for all model types
+- `config/defaults.sh` — base defaults for all model types; `train --config` resolves bare names in `config/` only, a custom file needs a path with `/`
 - `webui.py` — Gradio UI wrapping run.sh
 - `docker/run.sh` — Docker wrapper for run.sh; `docker/common.sh` holds the shared defaults (X11 off unless `--show`, viewer port on 127.0.0.1, only the model caches mounted, tokens forwarded per feature). Keep them least-privilege
 - `scripts/clean_splat.py` — post-export splat filter (opacity, size, anisotropy, outliers)

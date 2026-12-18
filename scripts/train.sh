@@ -48,20 +48,22 @@ if [ "$MODEL_NAME" = splatfacto-w ]; then
   exit 1
 fi
 
-# CONFIG may refer to a file path or a named config in CONFIG_DIR.
+# CONFIG is a path to a custom config file when it contains a `/`, else the name of a bundled
+# config in CONFIG_DIR. Config files are sourced as shell, so a bare name never resolves against
+# the working directory (the user's data mount in Docker).
 CONFIG=()
 CONFIG_NAME="${4:-}"
-if [ -n "$CONFIG_NAME" ] && [ -f "$CONFIG_NAME" ]; then
+if [[ "$CONFIG_NAME" == */* ]] && [ -f "$CONFIG_NAME" ]; then
   echo "[INFO] Using config file: $CONFIG_NAME"
   source_required_config "$CONFIG_NAME"
   shift 4
-elif [ -n "$CONFIG_NAME" ] && [ -f "$CONFIG_DIR/$CONFIG_NAME.sh" ]; then
+elif [ -n "$CONFIG_NAME" ] && [[ "$CONFIG_NAME" != */* ]] && [ -f "$CONFIG_DIR/$CONFIG_NAME.sh" ]; then
   echo "[INFO] Using config file $CONFIG_NAME.sh from $CONFIG_DIR"
   source_required_config "$CONFIG_DIR/$CONFIG_NAME.sh"
   shift 4
 else
   if [ -n "$CONFIG_NAME" ] && [ "$CONFIG_NAME" != "$MODEL_NAME" ]; then
-      echo "[ERROR] Config '$CONFIG_NAME' not found. Expected file path or $CONFIG_DIR/$CONFIG_NAME.sh" >&2
+      echo "[ERROR] Config '$CONFIG_NAME' not found. Expected $CONFIG_DIR/$CONFIG_NAME.sh, or a file path containing '/'" >&2
       exit 1
   elif [ -f "$CONFIG_DIR/$MODEL_NAME.sh" ]; then
       echo "[INFO] Using config file $MODEL_NAME.sh"

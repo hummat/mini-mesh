@@ -296,6 +296,10 @@ Phototourism/Nerf-W dataparser and dataset layout, not mini-mesh's processed
 
 **Config suffixes:** `-test` (5K iters), `-min` (3K for NeRF and splat models, 10K for SDF models), `-fast` (10K), `-short` (10-30K), (none) (100K), `-long` (200K+)
 
+`train --config` takes the name of a bundled config in `config/` (without `.sh`). A config is a shell file the
+trainer sources, so a custom one needs an explicit path with a `/`, such as `./my-config.sh`; a bare name never
+loads a file from the working directory.
+
 **PBR colour (`train --pbr`, neus-facto models):** swaps the SDF colour head for base colour, roughness and
 metallic, shaded with ray-traced occlusion against the SDF. The export then writes a base colour texture and an
 ORM texture (occlusion, roughness, metallic) instead of baked radiance. Masked SDF runs keep the background model
@@ -397,7 +401,8 @@ second: the compressed formats quantize what they are given, so a Gaussian remov
 <details markdown="1">
 <summary><strong>Process options</strong></summary>
 
-- `--mask <method>` — Background masking: `rembg`, `sam3`, `true` (use existing `masks/`), `none`
+- `--mask <method>` — Background masking: `rembg`, `sam3`, `true` (use your own masked images in
+  `masks/`, which `--overwrite` keeps), `none`
 - `--mask-prompt <text>` — Object `--mask sam3` keeps (default: `figurine with base`; plain
   `figurine` leaves a miniature's base out). Name the object you captured, e.g. `"coffee pot"` or
   `"lego set"`. SAM 3 finds every instance of the prompt and tracks it through the frames, back to

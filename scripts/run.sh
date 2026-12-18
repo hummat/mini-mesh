@@ -513,6 +513,15 @@ if [ -n "$mask_prompt" ] && [ "$mask" != sam3 ]; then
   exit 1
 fi
 
+# --mask true feeds the user's own masked images in masks/ to data processing. Check for them
+# before any stage deletes outputs, so a missing masks/ fails without side effects.
+if [ "$mask" = true ] && [ "$process_skip" != true ] \
+  && { ! [ -f "$input_dir/transforms.json" ] || [ "$overwrite" = true ] || [ "$process_overwrite" = true ]; } \
+  && ! compgen -G "$input_dir/masks/*" >/dev/null; then
+  echo "[ERROR]: process --mask true needs your masked images in $input_dir/masks" >&2
+  exit 1
+fi
+
 # The PBR colour model is an SDFField option and its ray-traced occlusion a
 # NeuS-facto one, so only the neus-facto family takes both.
 if [ "$pbr" = true ] && [[ "$model" != neus-facto* ]]; then
@@ -624,8 +633,13 @@ else
       echo "Process args: ${process_args[*]}"
     fi
     if [ "$process_overwrite" = true ]; then
-      verbose_echo "Removing: $input_dir/images_2 $input_dir/images_4 $input_dir/images_8 $input_dir/masks"
-      rm -rf "$input_dir/images_2" "$input_dir/images_4" "$input_dir/images_8" "$input_dir/masks"
+      stale_dirs=("$input_dir/images_2" "$input_dir/images_4" "$input_dir/images_8")
+      # Only masks the pipeline regenerates are stale; masks/ may hold the user's own masks.
+      if [ "$mask" = rembg ] || [ "$mask" = sam3 ]; then
+        stale_dirs+=("$input_dir/masks")
+      fi
+      verbose_echo "Removing: ${stale_dirs[*]}"
+      rm -rf "${stale_dirs[@]}"
       verbose_echo "Removing: $input_dir/transforms.json $input_dir/sparse_pc.ply"
       rm -f "$input_dir/transforms.json" "$input_dir/sparse_pc.ply"
       if [ -d "$input_dir/images_orig" ]; then

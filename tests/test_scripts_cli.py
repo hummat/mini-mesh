@@ -19,6 +19,7 @@ def _run_script(
     script_rel_path: str,
     args: list[str],
     env_overrides: dict[str, str] | None = None,
+    cwd: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run a Bash script from the repository with a minimal environment."""
     cmd = ["bash", str(repo_root / script_rel_path), *args]
@@ -30,6 +31,7 @@ def _run_script(
     return subprocess.run(
         cmd,
         env=env,
+        cwd=cwd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -1532,6 +1534,55 @@ class TestTrainScript:
         log = log_path.read_text(encoding="utf-8")
         assert "ns-train" not in log
 
+    def test_train_bare_config_name_never_sources_working_dir_file(self, tmp_path: Path) -> None:
+        """A bare name must load the bundled config, not a same-named file in the working dir.
+
+        In Docker the working dir is the user's data mount, and configs are sourced as shell.
+        """
+        repo_root = Path(__file__).resolve().parents[1]
+        data_dir = tmp_path / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        marker = tmp_path / "sourced"
+        (data_dir / "neus-facto-short").write_text(f'touch "{marker}"\n', encoding="utf-8")
+
+        log_path = tmp_path / "stub_train_cwd_config.log"
+        bin_dir = tmp_path / "bin"
+        self._make_train_stubs(bin_dir, log_path)
+
+        result = _run_script(
+            repo_root,
+            "scripts/train.sh",
+            ["neus-facto", "my_exp", str(data_dir), "neus-facto-short"],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+            cwd=data_dir,
+        )
+        assert result.returncode == 0, result.stderr
+        assert not marker.exists()
+        assert f"neus-facto-short.sh from {repo_root / 'config'}" in result.stdout
+        assert "sdf-train neus-facto" in log_path.read_text(encoding="utf-8")
+
+    def test_train_config_path_with_slash_loads_custom_file(self, tmp_path: Path) -> None:
+        repo_root = Path(__file__).resolve().parents[1]
+        data_dir = tmp_path / "data"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        (data_dir / "custom.sh").write_text(
+            "CONFIG=(--pipeline.model.near-plane 0.3)\n", encoding="utf-8"
+        )
+
+        log_path = tmp_path / "stub_train_custom_config.log"
+        bin_dir = tmp_path / "bin"
+        self._make_train_stubs(bin_dir, log_path)
+
+        result = _run_script(
+            repo_root,
+            "scripts/train.sh",
+            ["neus-facto", "my_exp", str(data_dir), "./custom.sh"],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+            cwd=data_dir,
+        )
+        assert result.returncode == 0, result.stderr
+        assert "--pipeline.model.near-plane 0.3" in log_path.read_text(encoding="utf-8")
+
     def test_train_rejects_full_splatfacto_w(self, tmp_path: Path) -> None:
         """Full splatfacto-w needs a data layout mini-mesh does not produce."""
         repo_root = Path(__file__).resolve().parents[1]
@@ -2143,6 +2194,59 @@ class TestRunScript:
         )
         transforms = json.loads((scene_dir / "transforms.json").read_text(encoding="utf-8"))
         assert transforms["fg_mask_from_alpha"] is True
+
+    def test_run_script_process_overwrite_keeps_user_masks(self, tmp_path: Path) -> None:
+        """--mask true reads the user's masks/, so a process --overwrite must not delete them."""
+        repo_root = Path(__file__).resolve().parents[1]
+        scene_dir = tmp_path / "scene"
+        images_dir = scene_dir / "images"
+        self._make_images(images_dir, 1)
+        self._make_images(scene_dir / "masks", 1)
+        (scene_dir / "transforms.json").write_text("{}", encoding="utf-8")
+
+        log_path = tmp_path / "stub_run_user_masks.log"
+        bin_dir = tmp_path / "bin"
+        self._make_pipeline_stubs(bin_dir, log_path)
+
+        result = _run_script(
+            repo_root,
+            "scripts/run.sh",
+            [
+                str(images_dir),
+                "sfm",
+                "--skip",
+                "process",
+                "--mask",
+                "true",
+                "--overwrite",
+                "train",
+                "--skip",
+                "export",
+                "--skip",
+            ],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+        assert result.returncode == 0, result.stderr
+        assert (scene_dir / "masks" / "0001.jpg").is_file()
+        assert f"sdf-process-data images --data {scene_dir}/masks" in log_path.read_text(
+            encoding="utf-8"
+        )
+
+    def test_run_script_mask_true_without_masks_fails_before_cleanup(self, tmp_path: Path) -> None:
+        repo_root = Path(__file__).resolve().parents[1]
+        scene_dir = tmp_path / "scene"
+        images_dir = scene_dir / "images"
+        self._make_images(images_dir, 1)
+        (scene_dir / "transforms.json").write_text("{}", encoding="utf-8")
+
+        result = _run_script(
+            repo_root,
+            "scripts/run.sh",
+            [str(images_dir), "sfm", "--skip", "process", "--mask", "true", "--overwrite"],
+        )
+        assert result.returncode != 0
+        assert "--mask true needs your masked images" in result.stderr
+        assert (scene_dir / "transforms.json").is_file()
 
     def test_run_script_rejects_mask_prompt_without_sam3(self, tmp_path: Path) -> None:
         """A prompt has no effect on other mask methods, so run.sh refuses it."""
