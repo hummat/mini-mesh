@@ -69,7 +69,7 @@ splat = [
 ]
 # SAM 3 text-prompted masking (scripts/sam3_masks.py). 5.17 is the newest release that
 # installs on the Docker base image's torch 2.5 and huggingface-hub 1.16 unchanged.
-sam3 = ["transformers==5.17.0"]
+sam3 = ["transformers==5.17.0", "scipy>=1.11"]
 # VGGSfM for visual-geometry-grounded SfM
 vggsfm = [
     "vggsfm @ git+https://github.com/hummat/vggsfm.git@d597df629a312a662544006ac3bdbc2782b82834",
@@ -99,6 +99,7 @@ dev = [
     "pytest-mock>=3.14.0",
     "ruff>=0.14.0",
     "pyright>=1.1.0",
+    "scipy>=1.11",  # scripts/sam3_masks.py, whose tests run without the sam3 extra
 ]
 
 [tool.uv]

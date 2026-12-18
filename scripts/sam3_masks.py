@@ -6,8 +6,9 @@ miniature's staff or sword, which the object's own mask often leaves out).
 SAM 3 detects every instance of each prompt in the first frames and tracks them
 through the rest of the folder as a video. Each output is an RGBA PNG with the
 same stem as its frame: RGB is the full-resolution frame, alpha is the union of
-the object's instances and of the parts that touch them in that frame, so the
-same kind of thing lying elsewhere in the scene stays out. This is the layout
+the object's instances and of the pieces of parts that touch them in that frame,
+so the same kind of thing lying elsewhere in the scene stays out, and so does
+whatever a part's track spreads onto away from the object. This is the layout
 `rembg p` writes, so `sdf-process-data` reads either without changes.
 
 The model runs at 1008 px, so it gets frames downscaled to at most that long
@@ -25,12 +26,13 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from numpy.lib.stride_tricks import sliding_window_view
 from PIL import Image
+from scipy import ndimage
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 MODEL_SIZE = 1008
-# A held part counts if it comes within this fraction of the frame's long side of the object's mask.
+# A piece of a held part counts if it comes within this fraction of the frame's long side of the
+# object's mask.
 REACH = 0.01
 
 
@@ -50,15 +52,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def with_held_parts(obj: np.ndarray, parts: list[np.ndarray]) -> tuple[np.ndarray, int]:
-    """OBJ plus each of PARTS that comes within REACH of it; returns the mask and the parts kept."""
+    """OBJ plus the connected pieces of PARTS that come within REACH of it; returns the mask and
+    how many parts gave a piece. Only pieces count, because a part's track can spread onto
+    unrelated things: a staff tracked as 'weapon' took in a window blind across the room."""
     reach = max(1, round(REACH * max(obj.shape)))
-    near = obj
-    for axis in (0, 1):  # square dilation by `reach` pixels, one axis at a time
-        pad = [(0, 0), (0, 0)]
-        pad[axis] = (reach, reach)
-        near = sliding_window_view(np.pad(near, pad), 2 * reach + 1, axis=axis).any(-1)
-    held = [part for part in parts if (part & near).any()]
-    return np.logical_or.reduce([obj, *held]), len(held)
+    square = np.ones((3, 3), bool)
+    near = ndimage.binary_dilation(obj, square, iterations=reach)  # square of side 2 * reach + 1
+    mask, held = obj.copy(), 0
+    for part in parts:
+        pieces, _ = ndimage.label(part, square)
+        touching = np.unique(pieces[part & near])
+        if touching.size:
+            mask |= np.isin(pieces, touching)
+            held += 1
+    return mask, held
 
 
 def model_frame(path: Path) -> np.ndarray:

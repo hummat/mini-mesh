@@ -1717,6 +1717,7 @@ local = [
     { name = "pybind11" },
     { name = "rembg", extra = ["cli", "gpu"] },
     { name = "scikit-build-core" },
+    { name = "scipy" },
     { name = "sdfstudio", extra = ["cuda", "export"] },
     { name = "splatfacto-w" },
     { name = "torch" },
@@ -1732,6 +1733,7 @@ rembg = [
     { name = "rembg", extra = ["cli", "gpu"] },
 ]
 sam3 = [
+    { name = "scipy" },
     { name = "transformers" },
 ]
 splat = [
@@ -1749,6 +1751,7 @@ dev = [
     { name = "pytest-cov" },
     { name = "pytest-mock" },
     { name = "ruff" },
+    { name = "scipy" },
 ]
 
 [package.metadata]
@@ -1766,6 +1769,7 @@ requires-dist = [
     { name = "pybind11", marker = "extra == 'core'", specifier = ">=2.6" },
     { name = "rembg", extras = ["gpu", "cli"], marker = "extra == 'rembg'", specifier = "==2.0.69" },
     { name = "scikit-build-core", marker = "extra == 'core'", specifier = ">=0.11" },
+    { name = "scipy", marker = "extra == 'sam3'", specifier = ">=1.11" },
     { name = "sdfstudio", extras = ["cuda", "export"], marker = "extra == 'core'", git = "https://github.com/hummat/sdfstudio.git?rev=v0.11.3" },
     { name = "splatfacto-w", marker = "extra == 'splat'", git = "https://github.com/KevinXu02/splatfacto-w.git?rev=119a3bfb3aa03669278e174ff11c4dfdcbcf97d7" },
     { name = "torch", marker = "extra == 'core'", specifier = "==2.5.1", index = "https://download.pytorch.org/whl/cu124" },
@@ -1782,6 +1786,7 @@ dev = [
     { name = "pytest-cov", specifier = ">=7.0.0" },
     { name = "pytest-mock", specifier = ">=3.14.0" },
     { name = "ruff", specifier = ">=0.14.0" },
+    { name = "scipy", specifier = ">=1.11" },
 ]
 
 [[package]]
