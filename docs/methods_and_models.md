@@ -274,19 +274,27 @@ hyperparameters that control **where the surface lives and how sharp it is**. Th
 value ranges are listed in the NeuS section of the `README.md`; this subsection is about **what they mean and how
 they differ across methods**.
 
-- `bias` (SDF sphere radius at init)  
-  With geometric initialization enabled, NeuS-style fields start as a sphere of radius `bias`. Too small → a tiny shell
-  deep inside the scene bounds, so gradients are weak and proposal networks rarely see the surface. Too large → the
-  initial sphere fills most of the near/far interval, and methods with proposal nets can latch onto **background slabs**
-  instead of the object. For object-centric captures after dataparser auto-scaling, you generally want a sphere that
-  roughly matches the object scale, not the full camera shell.
+- `bias` (offset of the geometric initialization)  
+  With geometric initialization enabled, the SDF MLP starts near `|x| - bias`, the distance to a sphere of radius
+  `bias`, plus a positive offset: its Softplus(β=100) hidden activations are positive at zero. With the two 256-wide
+  layers of the `neus-facto` configs the offset is about 0.22 at the centre. mini-mesh's default `bias` 0.1 therefore
+  starts with no surface at all, only a soft opacity around the scene centre, and the masks and images grow the first
+  surface where the object is. Larger values start from an opaque sphere (radius about 0.2 at `bias` 0.3, 0.45 at 0.5)
+  that training has to carve back to the object. Without a mask loss that can go wrong: on two of three dark objects
+  against black backgrounds, `neus-facto` with `bias` 0.5 erased the sphere within 20 steps and kept the empty field,
+  because an all-black render already matched most pixels. A sphere that fills most of the near/far interval also gives
+  proposal nets **background slabs** to latch onto.
 
-- `beta_init` (transition-band thickness)  
-  This seeds both the VolSDF Laplace density and the NeuS variance network. Small `beta_init` → a very sharp,
-  thin transition band; large `beta_init` → a softer, thicker band. Plain NeuS / `neus-grid` are fairly tolerant:
-  a slightly too-soft band will usually shrink as training progresses. Proposal-based models (`neus-facto`,
-  BakedSDF/Neuralangelo variants) are more brittle: an extremely sharp initial band can be hard for the proposal nets
-  to discover, while an extremely soft one encourages them to spray samples everywhere.
+- `beta_init` (initial transition sharpness)  
+  One value seeds two different quantities. The VolSDF Laplace density (`volsdf`, `monosdf`, BakedSDF) takes it as
+  `beta`, a width, so smaller values start sharper. The NeuS variance network (`neus`, `neus-facto`, Neuralangelo) takes
+  it as a log sharpness, `s_val = exp(10 · beta_init)`, so larger values start sharper: 0.1 gives `s_val` 2.7, a band
+  about 0.37 units wide and wider than most objects; mini-mesh's 0.3 gives 20 (0.05 units); 0.4 gives 55 (0.018 units).
+  Training learns `s_val`, so `beta_init` shapes the early steps more than the final surface. Both settings are in scene
+  units, so the same value is relatively sharper on an object scaled up to fill the bounding sphere. Proposal-based
+  models (`neus-facto`, BakedSDF/Neuralangelo variants) are the brittle ones: with the default `bias`, an extremely
+  sharp start leaves almost no opacity for the masks and proposal nets to find, while an extremely soft one spreads
+  opacity and samples through empty space.
 
 - `near-plane` / `far-plane` (ray segment where the SDF is expected to live)  
   After SDFStudio’s dataparser rescales poses, it logs an **estimated object scale** and suggested **Near/Far plane**
@@ -304,7 +312,7 @@ In practice:
 - treat `neus-grid` / `neus2` as **robust baselines**: they work reasonably even with sloppy bounds and slightly off
   sharpness settings;  
 - when moving to `neus-facto`, Neuralangelo, or BakedSDF-style models, tighten near/far around the dataparser logs and
-  keep `bias` / `beta_init` in sane ranges (see `README.md`) before touching more exotic losses or schedules;
+  keep `bias` / `beta_init` in sane ranges (see `troubleshooting.md`) before touching more exotic losses or schedules;
 - for full mathematical definitions, metrics such as `s_val`, and detailed schedules, refer to
   `sdfstudio/docs/sdfstudio-methods.md`.
 
@@ -731,12 +739,15 @@ reasonable SfM and no ground-truth masks.
        override automatically.
      - If you see background slabs in normals, shrink `far-plane` before touching anything else.
    - `--pipeline.model.sdf-field.bias`  
-     - Start around `0.3–0.5` for object-centric scenes.  
-     - If training stalls with almost no geometry, increase `bias` a bit; if everything collapses to a large shell that
-       clearly includes the background, consider reducing `bias` or tightening `far-plane`.
+     - Keep mini-mesh's `0.1`, which starts without a surface and lets the masks place the first one (section 4.1).  
+     - Larger values start from an opaque sphere. Without a mask loss, dark objects on black backgrounds can erase it
+       and end with an empty field; if everything collapses to a large shell that clearly includes the background,
+       reduce `bias` or tighten `far-plane`.
    - `--pipeline.model.sdf-field.beta-init`  
-     - Keep it in `0.1–0.3`. Smaller makes surfaces razor-thin and brittle; larger makes them mushy.  
-     - For plain `neus` / `neus-grid` you very rarely need to leave this range.
+     - For NeuS-style models higher starts sharper (`s_val = exp(10 · beta-init)`, 20 at mini-mesh's `0.3`); for
+       VolSDF-style models lower starts sharper.  
+     - A very sharp start leaves the field almost no opacity to learn from; a very soft one spreads opacity through
+       empty space.
 
    Once `neus-facto-short` looks good under these knobs, you have a solid reference: method switches should *improve* on it,
    not rescue bad data.

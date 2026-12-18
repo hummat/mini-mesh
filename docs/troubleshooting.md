@@ -299,8 +299,8 @@ These control how "sharp" the surface boundary is during training. They interact
 
 | Parameter | Description | Typical values |
 |-----------|-------------|----------------|
-| `bias` | Initial sphere size the model starts from | 0.3–0.5 |
-| `beta-init` | Initial surface "fuzziness" (lower = sharper start) | 0.1–0.3 |
+| `bias` | Offset of the initial SDF; 0.1 starts without a surface (`methods_and_models.md` section 4.1) | 0.1 (default) |
+| `beta-init` | Initial transition sharpness: NeuS models start sharper when it is higher (`s_val` = exp(10 · beta-init)), VolSDF models when it is lower | 0.3 (default, NeuS) |
 | `s_val` | Learned sharpness (diagnostic—watch it rise then plateau) | — |
 | `near-plane`/`far-plane` | How close/far the model looks for surfaces | Tightly bracket your object |
 
