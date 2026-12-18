@@ -263,9 +263,15 @@ Environment variables:
 | `MINI_MESH_USE_LOCAL_IMAGE` | `off` | Use `hummat/mini-mesh:local`; fails if the image is missing |
 | `MINI_MESH_DOCKER_APP` | `repo` | `repo` runs `/app/scripts/run.sh`; `image` runs the baked `/opt/mini-mesh/scripts/run.sh` |
 | `MINI_MESH_DOCKER_TTY` | `auto` for `run.sh`; `on` for `start.sh` without a command; otherwise `auto` | `auto`, `on`, or `off` |
-| `MINI_MESH_DOCKER_X11` | `auto` | `auto`, `on`, or `off` for COLMAP GUI/X11 forwarding |
-| `MINI_MESH_DOCKER_PORT` | `7007` | Host port mapped to container port `7007`; use `none` to disable |
+| `MINI_MESH_DOCKER_X11` | `off`; `on` with `--show` | `auto`, `on`, or `off` for COLMAP GUI/X11 forwarding; when on, `xhost` authorizes only your user, and the wrapper revokes it on exit |
+| `MINI_MESH_DOCKER_PORT` | `7007` | Viewer port: a host port bound on `127.0.0.1`, `ADDRESS:PORT` to bind another interface (`0.0.0.0:7007` for all), or `none` |
 | `MINI_MESH_SDFSTUDIO_SRC` | unset | An sdfstudio checkout whose `sdfstudio/` and `scripts/` replace the image's installed copies (read-only), to try fork changes without rebuilding the image |
+
+The wrappers mount only the model caches the pipeline uses from the host's `~/.cache`: `huggingface`
+(SAM 3, IDArb, a stored `hf auth login`), `torch` (torch.hub weights) and `u2net` (rembg models).
+The wrappers forward a token only to a command that needs it: `HF_TOKEN` with `--mask sam3` or `scripts/sam3_masks.py`,
+`WANDB_API_KEY` with `--vis wandb` or `--vis viewer+wandb`. The interactive shell of
+`docker/start.sh` gets neither.
 
 Use the baked scripts in the image for release smoke tests:
 
@@ -401,8 +407,8 @@ second: the compressed formats quantize what they are given, so a Gaussian remov
 
 `--mask sam3` uses the [`facebook/sam3`](https://huggingface.co/facebook/sam3) weights, which are
 gated: accept the license on the model page, then run `hf auth login` or export `HF_TOKEN`.
-`docker/run.sh` forwards `HF_TOKEN` and keeps the Hugging Face cache (including a stored login)
-in the host's `~/.cache/huggingface`.
+With `--mask sam3`, `docker/run.sh` forwards `HF_TOKEN`; it always mounts the Hugging Face cache
+(including a stored login) from the host's `~/.cache/huggingface`.
 
 </details>
 

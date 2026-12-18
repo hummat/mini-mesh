@@ -51,6 +51,8 @@ def _run_wrapper(
     env = {
         **os.environ,
         "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+        # The wrapper creates the mounted cache dirs under HOME.
+        "HOME": str(tmp_path / "home"),
         "DISPLAY": ":99",
         "MINI_MESH_DOCKER_X11": "off",
         "MINI_MESH_DOCKER_TTY": "off",
@@ -138,22 +140,128 @@ def test_run_wrapper_forwards_hugging_face_credentials(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parents[1]
     input_path = tmp_path / "input.mp4"
     input_path.write_bytes(b"")
+    home = tmp_path / "home"
 
     result, docker_args, _ = _run_wrapper(
         repo_root,
         "run.sh",
-        [str(input_path), "--help"],
+        [str(input_path), "process", "--mask", "sam3"],
         tmp_path,
         env_overrides={"MINI_MESH_IMAGE": "hummat/mini-mesh:test", "HF_TOKEN": "hf_secret"},
     )
 
     assert result.returncode == 0, result.stderr
     assert "HF_TOKEN" in docker_args
+    assert "WANDB_API_KEY" not in docker_args
     assert not any("hf_secret" in arg for arg in docker_args)
     # HF_HOME inside the mounted host cache picks up the token from `hf auth login`
     # and keeps downloaded weights across runs.
     assert "HF_HOME=/.cache/huggingface" in docker_args
-    assert f"{Path.home()}/.cache:/.cache" in docker_args
+    assert f"{home}/.cache/huggingface:/.cache/huggingface" in docker_args
+
+
+def test_run_wrapper_keeps_tokens_and_unused_host_dirs_out(tmp_path: Path) -> None:
+    """Commands without a token-gated feature get no tokens, and only model caches are mounted."""
+    repo_root = Path(__file__).resolve().parents[1]
+    input_path = tmp_path / "input.mp4"
+    input_path.write_bytes(b"")
+    home = tmp_path / "home"
+
+    result, docker_args, _ = _run_wrapper(
+        repo_root,
+        "run.sh",
+        [str(input_path), "process", "--mask", "rembg", "train"],
+        tmp_path,
+        env_overrides={
+            "MINI_MESH_IMAGE": "hummat/mini-mesh:test",
+            "HF_TOKEN": "hf_secret",
+            "WANDB_API_KEY": "wandb_secret",
+        },
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "HF_TOKEN" not in docker_args
+    assert "WANDB_API_KEY" not in docker_args
+    mounts = [docker_args[i + 1] for i, arg in enumerate(docker_args) if arg == "-v"]
+    host_dirs = {mount.split(":")[0] for mount in mounts}
+    assert host_dirs >= {f"{home}/.cache/{name}" for name in ("huggingface", "torch", "u2net")}
+    assert f"{home}/.cache" not in host_dirs
+    assert f"{home}/.config" not in host_dirs
+    # rembg weights land in the mounted cache, not in the container's throwaway HOME.
+    assert "U2NET_HOME=/.cache/u2net" in docker_args
+    assert (home / ".cache" / "u2net").is_dir()
+
+
+def test_run_wrapper_forwards_wandb_key_for_wandb_logging(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    input_path = tmp_path / "input.mp4"
+    input_path.write_bytes(b"")
+
+    result, docker_args, _ = _run_wrapper(
+        repo_root,
+        "run.sh",
+        [str(input_path), "train", "--vis", "viewer+wandb"],
+        tmp_path,
+        env_overrides={"MINI_MESH_IMAGE": "hummat/mini-mesh:test", "WANDB_API_KEY": "secret"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "WANDB_API_KEY" in docker_args
+    assert "HF_TOKEN" not in docker_args
+
+
+def test_run_wrapper_publishes_viewer_port_on_localhost_by_default(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    input_path = tmp_path / "input.mp4"
+    input_path.write_bytes(b"")
+
+    result, docker_args, _ = _run_wrapper(
+        repo_root,
+        "run.sh",
+        [str(input_path), "--help"],
+        tmp_path,
+        env_overrides={"MINI_MESH_IMAGE": "hummat/mini-mesh:test"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert docker_args[docker_args.index("-p") + 1] == "127.0.0.1:7007:7007"
+
+
+def test_run_wrapper_binds_viewer_port_to_requested_address(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    input_path = tmp_path / "input.mp4"
+    input_path.write_bytes(b"")
+
+    result, docker_args, _ = _run_wrapper(
+        repo_root,
+        "run.sh",
+        [str(input_path), "--help"],
+        tmp_path,
+        env_overrides={
+            "MINI_MESH_IMAGE": "hummat/mini-mesh:test",
+            "MINI_MESH_DOCKER_PORT": "0.0.0.0:7008",
+        },
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert docker_args[docker_args.index("-p") + 1] == "0.0.0.0:7008:7007"
+
+
+def test_run_wrapper_port_none_publishes_nothing(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    input_path = tmp_path / "input.mp4"
+    input_path.write_bytes(b"")
+
+    result, docker_args, _ = _run_wrapper(
+        repo_root,
+        "run.sh",
+        [str(input_path), "--help"],
+        tmp_path,
+        env_overrides={"MINI_MESH_IMAGE": "hummat/mini-mesh:test", "MINI_MESH_DOCKER_PORT": "none"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "-p" not in docker_args
 
 
 def test_run_wrapper_can_use_baked_image_scripts(tmp_path: Path) -> None:
@@ -307,8 +415,28 @@ def test_x11_auto_mode_allows_and_revokes_access(tmp_path: Path) -> None:
     assert "-e" in docker_args
     assert "DISPLAY=:99" in docker_args
     assert "/tmp/.X11-unix:/tmp/.X11-unix" in docker_args
-    assert "+local:" in xhost_calls
-    assert "-local:" in xhost_calls
+    # Only the current user, not every local process, gets the display.
+    user = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
+    assert xhost_calls.splitlines() == [f"+SI:localuser:{user}", f"-SI:localuser:{user}"]
+
+
+def test_x11_is_off_by_default(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    input_path = tmp_path / "input.mp4"
+    input_path.write_bytes(b"")
+
+    result, docker_args, xhost_calls = _run_wrapper(
+        repo_root,
+        "run.sh",
+        [str(input_path), "--help"],
+        tmp_path,
+        # Empty selects the wrapper's default.
+        env_overrides={"MINI_MESH_IMAGE": "hummat/mini-mesh:test", "MINI_MESH_DOCKER_X11": ""},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "DISPLAY=:99" not in docker_args
+    assert xhost_calls == ""
 
 
 def test_start_wrapper_passes_optional_command(tmp_path: Path) -> None:
@@ -329,3 +457,28 @@ def test_start_wrapper_passes_optional_command(tmp_path: Path) -> None:
     assert "python" in docker_args
     assert "-c" in docker_args
     assert "print('ok')" in docker_args
+
+
+def test_start_wrapper_forwards_tokens_for_its_command(tmp_path: Path) -> None:
+    """docker/start.sh applies run.sh's per-feature token rules to the command it starts."""
+    repo_root = Path(__file__).resolve().parents[1]
+    input_path = tmp_path / "input.mp4"
+    input_path.write_bytes(b"")
+
+    result, docker_args, _ = _run_wrapper(
+        repo_root,
+        "start.sh",
+        [
+            str(input_path),
+            "python",
+            "/opt/mini-mesh/scripts/sam3_masks.py",
+            "/data/images",
+            "/data/masks",
+        ],
+        tmp_path,
+        env_overrides={"MINI_MESH_IMAGE": "hummat/mini-mesh:test", "HF_TOKEN": "hf_secret"},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "HF_TOKEN" in docker_args
+    assert docker_args.index("HF_TOKEN") < docker_args.index("hummat/mini-mesh:test")

@@ -124,6 +124,8 @@ extraction and matching through a COLMAP-like SfM pipeline.
 `Sam3VideoModel.from_pretrained` cannot load it.
 
 The weights are gated. `docker/run.sh` and `docker/start.sh` forward `HF_TOKEN`
+only to commands that use SAM 3 (an argument containing `sam3`, such as
+`--mask sam3` or `scripts/sam3_masks.py`), and mount the host's
 `~/.cache/huggingface` as `HF_HOME`, so a host `hf auth login` works in the
 container too. Of the host cache they mount only `huggingface`, `torch` and
 `u2net` (rembg models, `U2NET_HOME`); `WANDB_API_KEY` reaches only commands that

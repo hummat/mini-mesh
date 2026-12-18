@@ -31,12 +31,15 @@ You can expect:
 The Docker image runs with:
 - User-level permissions (not root)
 - GPU access via nvidia-container-toolkit
-- Mounted volumes for input/output data
+- Mounted volumes for input/output data, plus only the model caches the pipeline uses from the host's `~/.cache` (`huggingface`, `torch`, `u2net`)
+- The viewer port published on `127.0.0.1` unless `MINI_MESH_DOCKER_PORT` names another address
+- X11 forwarding off unless requested (`MINI_MESH_DOCKER_X11` or `--show`); when on, `xhost` authorizes only the current user
 
 ### Environment Variables
 
-- `WANDB_API_KEY`: If using Weights & Biases logging, this is forwarded into containers. Keep your API key secure.
-- `HF_TOKEN`: Forwarded into containers so `--mask sam3` can download the gated SAM 3 weights. The containers also mount the host's `~/.cache`, which holds a token stored by `hf auth login`.
+- `WANDB_API_KEY`: Forwarded into a container only when its command logs to Weights & Biases (`--vis wandb` or `--vis viewer+wandb`). Keep your API key secure.
+- `HF_TOKEN`: Forwarded into a container only when its command uses SAM 3 (`--mask sam3` or `scripts/sam3_masks.py`), which downloads the gated weights. The containers always mount the host's `~/.cache/huggingface`, which holds a token stored by `hf auth login`.
+- The interactive shell of `docker/start.sh` (no command) gets neither token.
 
 ### External Dependencies
 

@@ -27,8 +27,8 @@ if [[ $# -eq 0 ]]; then
   mini_mesh_build_docker_args on
   command_args=(bash)
 else
-  mini_mesh_build_docker_args auto
   command_args=("$@")
+  mini_mesh_build_docker_args auto "${command_args[@]}"
 fi
 
 if [[ "${MINI_MESH_DOCKER_APP:-repo}" = repo ]]; then

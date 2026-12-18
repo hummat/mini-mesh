@@ -28,7 +28,7 @@ mini_mesh_shell_join() {
 
 mini_mesh_cleanup_xhost() {
   if [[ -n "$mini_mesh_xhost_user" ]] && command -v xhost >/dev/null 2>&1; then
-    xhost -local:"$mini_mesh_xhost_user" >/dev/null 2>&1 || true
+    xhost -SI:localuser:"$mini_mesh_xhost_user" >/dev/null 2>&1 || true
   fi
 }
 
@@ -86,8 +86,16 @@ mini_mesh_add_tty_args() {
   esac
 }
 
+# X11 is off unless MINI_MESH_DOCKER_X11 enables it or the command asks for the COLMAP GUI (--show).
 mini_mesh_add_x11_args() {
-  local mode="${MINI_MESH_DOCKER_X11:-auto}"
+  local default_mode=off
+  local arg
+  for arg in "$@"; do
+    if [[ "$arg" = --show ]]; then
+      default_mode=on
+    fi
+  done
+  local mode="${MINI_MESH_DOCKER_X11:-$default_mode}"
   case "$mode" in
     off|false|0|none)
       return
@@ -106,8 +114,9 @@ mini_mesh_add_x11_args() {
     return
   fi
 
+  # Authorize only this user's processes; the container runs with the same uid (-u).
   mini_mesh_xhost_user="$(id -un)"
-  xhost +local:"$mini_mesh_xhost_user" >/dev/null
+  xhost +SI:localuser:"$mini_mesh_xhost_user" >/dev/null
   trap mini_mesh_cleanup_xhost EXIT
 
   docker_args+=(
@@ -118,15 +127,57 @@ mini_mesh_add_x11_args() {
   )
 }
 
+# MINI_MESH_DOCKER_PORT: a host port bound on 127.0.0.1, ADDRESS:PORT to bind another interface
+# (0.0.0.0:7007 for all), or none.
 mini_mesh_add_port_args() {
   local port="${MINI_MESH_DOCKER_PORT:-7007}"
   case "$port" in
     ""|none|off|0)
       ;;
-    *)
+    *:*)
       docker_args+=(-p "$port:7007")
       ;;
+    *[!0-9]*)
+      mini_mesh_die "MINI_MESH_DOCKER_PORT must be a port, ADDRESS:PORT, or none"
+      ;;
+    *)
+      docker_args+=(-p "127.0.0.1:$port:7007")
+      ;;
   esac
+}
+
+# Persistent model caches under the host's ~/.cache, mounted one by one so the container sees no
+# other cached files or credentials. Hugging Face holds SAM 3, IDArb and a stored `hf auth login`;
+# torch holds torch.hub weights (hloc, LightGlue); u2net holds the rembg models.
+mini_mesh_add_cache_args() {
+  local cache
+  for cache in huggingface torch u2net; do
+    # Docker would create a missing mount source owned by root.
+    mkdir -p "$HOME/.cache/$cache"
+    docker_args+=(-v "$HOME/.cache/$cache:/.cache/$cache")
+  done
+}
+
+# Tokens reach the container only when the command uses the feature that needs them:
+# HF_TOKEN for the gated SAM 3 weights (--mask sam3, scripts/sam3_masks.py), WANDB_API_KEY for Weights & Biases
+# logging (--vis wandb or viewer+wandb). `-e NAME` passes the host value without putting it on
+# the command line.
+mini_mesh_add_secret_args() {
+  local hf_token=false
+  local wandb_key=false
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      *sam3*) hf_token=true ;;
+      *wandb*) wandb_key=true ;;
+    esac
+  done
+  if [[ "$hf_token" = true ]]; then
+    docker_args+=(-e HF_TOKEN)
+  fi
+  if [[ "$wandb_key" = true ]]; then
+    docker_args+=(-e WANDB_API_KEY)
+  fi
 }
 
 mini_mesh_set_app_entrypoint() {
@@ -159,8 +210,11 @@ mini_mesh_add_sdfstudio_src_args() {
   docker_args+=(-v "$src/sdfstudio:$site/sdfstudio:ro" -v "$src/scripts:$site/scripts:ro")
 }
 
+# Usage: mini_mesh_build_docker_args <tty default> [container command args...]
+# The command args decide X11 (--show) and which tokens to forward.
 mini_mesh_build_docker_args() {
   local default_tty="$1"
+  shift
   docker_args=(run --rm)
   mini_mesh_add_tty_args "$default_tty"
   docker_args+=(
@@ -174,23 +228,20 @@ mini_mesh_build_docker_args() {
   docker_args+=(
     -e HOME=/tmp
     -e HF_HOME=/.cache/huggingface
-    -e HF_TOKEN
     -e LOGNAME=mini-mesh
     -e MINI_MESH_VENV_BIN=/opt/conda/bin
     -e MINI_MESH_LOCAL_PREFIX=/usr/local
     -e PYTORCH_CUDA_ALLOC_CONF
     -e TORCH_HOME=/.cache/torch
     -e TORCHINDUCTOR_CACHE_DIR=/tmp/torchinductor
+    -e U2NET_HOME=/.cache/u2net
     -e USER=mini-mesh
-    -e WANDB_API_KEY
     -e WANDB_MODE
     -e WANDB_PROJECT
   )
-  mini_mesh_add_x11_args
-  docker_args+=(
-    -v "$HOME/.cache:/.cache"
-    -v "$HOME/.config:/.config"
-    -v "$mini_mesh_input_mount:/data"
-  )
+  mini_mesh_add_secret_args "$@"
+  mini_mesh_add_x11_args "$@"
+  mini_mesh_add_cache_args
+  docker_args+=(-v "$mini_mesh_input_mount:/data")
   mini_mesh_add_sdfstudio_src_args
 }
