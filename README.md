@@ -423,7 +423,9 @@ second: the compressed formats quantize what they are given, so a Gaussian remov
   touches the object. Without the option, masks keep `figurine with base` plus `weapon`, which
   catches a miniature's staff or sword.
 - `--min-match-ratio <float>` — Fail if fewer than this fraction of images get poses (default: 0.5)
-- `--crop-factor <top bot left right>` — Crop images before processing
+- `--crop-factor <top bot left right>` — Crop images before processing, or `auto` with masks: cut each
+  frame to a window around its mask, all the size of the largest mask box plus 10% a side. Every frame
+  keeps its own principal point, and SfM still runs on the full frames.
 
 `--mask sam3` uses the [`facebook/sam3`](https://huggingface.co/facebook/sam3) weights, which are
 gated: accept the license on the model page, then run `hf auth login` or export `HF_TOKEN`.
