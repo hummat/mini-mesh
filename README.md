@@ -387,10 +387,10 @@ scripts/clean_splat.py splat.ply -o splat_clean.ply --opacity 0.1
 
 **SDF mesh cleanup:** after the texture bake, `scripts/clean_mesh.py` writes `mesh.clean.glb` next to the untouched
 `mesh.glb`. It keeps the largest part of the mesh plus any small part the training masks cover in enough views, then
-fits the table plane to the SfM points under the object, cuts the mesh there, and closes the opening with a cap
+fits the table plane to the SfM points around the object, cuts the mesh there, and closes the opening with a cap
 textured from the nearest surface. On a thermos scan the cut takes the chamfer distance to the ground truth from
 0.096 to 0.054 mm (F-score at 0.25 mm from 0.917 to 0.952). Without masks only the size rule runs (parts above 5% of
-the area), and without SfM points or a plane under the object the cut is skipped; the log says which. The script
+the area), and without SfM points or a plane around the object the cut is skipped; the log says which. The script
 needs `mesh_frame.json`, which `scripts/mesh_frame.py` writes from the run's config: the training cameras, masks
 and SfM transform in the mesh's frame. `export --no-clean` skips both cleanups.
 

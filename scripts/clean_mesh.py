@@ -14,11 +14,14 @@ Works on the textured `mesh.glb` that `sdf-texture-mesh` writes and the run's
    the object. Runs without masks keep only the large parts.
 2. Cut. NeuS closes the object's open bottom with a surface that sags below
    the table. The table is the largest RANSAC plane among the SfM points around
-   the mesh (and off it) that has most of the mesh above it. Everything below
-   it goes, and marching cubes over the cut signed-distance field closes the
-   hole with a cap. Faces stay as trained except within GROW_VOXELS voxels of
-   where the cut changed the field, so the result is the trained mesh plus a
-   cap, not a re-extraction.
+   the mesh (and off it) that has most of the mesh above it and most of its
+   points outside the object's footprint: a table shows around the object,
+   while stray points near the surface can line up in a plane through it (26
+   of them cut a strip off the base plate of a NeRF lego, which has no table).
+   Everything below the plane goes, and marching cubes over the cut
+   signed-distance field closes the hole with a cap. Faces stay as trained
+   except within GROW_VOXELS voxels of where the cut changed the field, so the
+   result is the trained mesh plus a cap, not a re-extraction.
 
 The kept faces keep their UVs, normals and material. The cap gets its own UV
 chart whose texels copy the textures at the closest point of the kept mesh.
@@ -48,6 +51,7 @@ OCCLUDE_TOL = 4e-4
 H_MIN, PAD, MAX_VOXELS = 0.002, 0.02, 30e6
 TABLE_TOL, FOOTPRINT_MARGIN, OBJECT_GAP = 0.005, 0.25, 0.02
 BELOW, BELOW_SHARE = 0.02, 0.25  # a table has under 25% of the mesh more than this below it
+AROUND_SHARE = 0.5  # and at least half its points outside the object's footprint on it
 PLANE_TRIES, RANSAC_ITERATIONS, RANSAC_BATCH = 5, 2000, 250
 GROW_VOXELS = 2
 CAP_TEXTURE = 1024
@@ -135,7 +139,8 @@ def table_plane(
 ) -> tuple[np.ndarray, float, int] | None:
     """Unit normal N (toward the cameras at EYES), offset D and inlier count of the plane under the
     mesh vertices KEPT: of the SfM points XYZ (already off the mesh), the largest RANSAC plane with
-    most of the mesh above it. None when there is no such plane."""
+    most of the mesh above it and most of its points around the mesh rather than within its
+    footprint. None when there is no such plane."""
     rng = np.random.default_rng(seed)
     for _ in range(PLANE_TRIES):
         if len(xyz) < 3:
@@ -143,10 +148,24 @@ def table_plane(
         n, d, inliers = fit_plane(xyz, TABLE_TOL * unit, rng)
         if np.median(eyes @ n + d) < 0:
             n, d = -n, -d
-        if np.mean(kept @ n + d < -BELOW * unit) < BELOW_SHARE:
+        if (
+            np.mean(kept @ n + d < -BELOW * unit) < BELOW_SHARE
+            and np.mean(outside_footprint(xyz[inliers], kept, n)) >= AROUND_SHARE
+        ):
             return n, d, len(inliers)
         xyz = np.delete(xyz, inliers, 0)
     return None
+
+
+def outside_footprint(points: np.ndarray, kept: np.ndarray, n: np.ndarray) -> np.ndarray:
+    """Which POINTS lie outside the convex hull of KEPT, both projected along the unit normal N."""
+    from scipy.spatial import ConvexHull, Delaunay
+
+    a = np.cross(n, [1.0, 0.0, 0.0] if abs(n[0]) < 0.9 else [0.0, 1.0, 0.0])
+    a /= np.linalg.norm(a)
+    basis = np.stack([a, np.cross(n, a)], 1)
+    flat = kept @ basis
+    return Delaunay(flat[ConvexHull(flat).vertices]).find_simplex(points @ basis) < 0
 
 
 def footprint(xyz: np.ndarray, kept: np.ndarray) -> np.ndarray:
@@ -415,7 +434,7 @@ def clean(mesh_path: Path, frame_path: Path, sparse: Path | None, output: Path) 
         eyes = np.array([mesh_frame.camera_centre(c) for c in frames])
         plane = table_plane(xyz, eyes, kept, kunit)
         if plane is None:
-            print("[WARN]: no table plane under the mesh in the SfM points; skipping the cut")
+            print("[WARN]: no table plane around the mesh in the SfM points; skipping the cut")
     parts = {}
     if plane is None:
         keep, cv, cf = np.arange(len(fk)), np.zeros((0, 3)), np.zeros((0, 3), np.int64)
