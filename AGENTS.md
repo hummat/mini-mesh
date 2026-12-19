@@ -95,3 +95,7 @@ See `docs/agent/releases.md` for full details.
 2. **After code changes**: `make check` (or `scripts/lint.sh`)
 3. **Doc check**: explicitly verify if docs need updating
 4. **Pipeline changes**: update `README.md`, `webui.py`, Docker wrappers
+5. **Reconstruction changes** (defaults, configs, sampling, losses, masks): tests show that the code
+   runs, not that it reconstructs better. Benchmark the change on the scenes `docs/benchmark.md`
+   ("Choosing scenes") picks for it, fixed before the runs, and on every scene before it becomes a
+   default

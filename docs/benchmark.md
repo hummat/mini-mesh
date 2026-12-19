@@ -254,6 +254,32 @@ prints each photo's IoU. With `--diff` it colours the disagreement instead: red 
 has no GT, blue where the GT leaves the mask. A part that `fit` left out of place shows up there
 as a red and a blue patch side by side.
 
+## Choosing scenes
+
+Training a method on every scene costs one run per scene, and most questions about a change need
+only a few. Screen a change on two or three scenes that have the property it targets, plus one
+control scene where it should change nothing. Pick the scenes and the metric that decides before
+the runs, since scenes picked after the results drift toward those where the effect shows. The
+control catches a change that helps one kind of scene and hurts another: a finer grid can roughen a
+smooth surface, and a delighting method can invent highlights on a matte object. A change that is to
+become a default runs on every scene first.
+
+| Change aimed at | Scenes that show it | Control |
+|---|---|---|
+| Fine geometric detail (grid size and resolution, regularisation) | `tarian`, `celtic-warrior`: sculpts with exact geometry | `modified_thermos`: smooth |
+| Thin parts (ray sampling, masks, the object bound) | `warrior-horseback` (reins, legs), `elven-centaur` (spear, antlers), `gandalf` (staff; real) | `modified_thermos` |
+| Materials, delighting, intrinsic decomposition | under `small_empty_room_1`: `antique_ceramic_vase_01` (glazed), `brass_goblets` (metal), `modified_thermos` (steel, enamel) | `concrete_cat_statue` under the same light: matte |
+| Texture detail | `warrior-horseback` (hand-painted), `flight_helmet`, the real miniatures | `c3po`: mostly one colour |
+| Capture problems (masks, poses, exposure) | `gandalf`, `guard`, `aragorn` | `c3po`: real, with ground-truth geometry |
+
+Check the baseline on each candidate first. A scene where it already scores near the ceiling (an
+`F@0.1 vis` above 0.99, say) cannot show a gain.
+
+Each run trains from one random seed. A difference between two arms smaller than the spread between
+two seeds of one arm is noise, so run a second seed before reading it. Geometry varies less between
+seeds than appearance: on one synthetic figure, two seeds of the same run differed by 0.001 in
+`F@0.1 vis` and by 3.5 dB in scaled PSNR.
+
 ## Scoring a method
 
 A method reads `input/` and writes one textured mesh (`.glb`, `.gltf`, `.obj` or `.ply` with
