@@ -357,7 +357,7 @@ function show_help {
   echo "                              --bounding-box-min <float float float>    Minimum bounding box (default: -1 -1 -1)"
   echo "                              --bounding-box-max <float float float>    Maximum bounding box (default: 1 1 1)"
   echo "                              --marching-cube-threshold <float>         Isosurface threshold (default: 0.0)"
-  echo "                              --px-per-uv-triangle <int>                Pixels per UV triangle (default: 4)"
+  echo "                              --px-per-uv-triangle <int>                Pixels per UV triangle, NeRF exports only (default: 4)"
   echo "                              --num-pixels-per-side <int>               Pixels per side (default: 2048)"
   echo "                              --target-num-faces <int>                  Target number of faces (default: 50000)"
   echo "                              --use-average-appearance-embedding <bool> Use average appearance embedding (default: True)"
@@ -465,9 +465,15 @@ while [ $i -lt ${#export_args[@]} ]; do
       nerf_tsdf_args+=("${export_args[$i]}" "${export_args[$((i+1))]}" "${export_args[$((i+2))]}" "${export_args[$((i+3))]}")
       i=$((i+4))
       ;;
-    --px-per-uv-triangle|--num-pixels-per-side|--target-num-faces)
+    --num-pixels-per-side|--target-num-faces)
       require_args "${export_args[$i]}" 1 "$remaining"
       texture_mesh_args+=("${export_args[$i]}" "${export_args[$((i+1))]}")
+      nerf_args+=("${export_args[$i]}" "${export_args[$((i+1))]}")
+      i=$((i+2))
+      ;;
+    # ns-export's UV layout only; sdfstudio's texture bake has no such option.
+    --px-per-uv-triangle)
+      require_args "${export_args[$i]}" 1 "$remaining"
       nerf_args+=("${export_args[$i]}" "${export_args[$((i+1))]}")
       i=$((i+2))
       ;;

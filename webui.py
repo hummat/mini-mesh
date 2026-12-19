@@ -1440,7 +1440,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                         label="Pixels per UV Triangle",
                         value=None,
                         precision=0,
-                        info="Pixels per UV triangle for UV baking.",
+                        info="Pixels per UV triangle for UV baking (NeRF exports only).",
                     )
                     with gr.Row():
                         export_mesh_only = gr.Checkbox(

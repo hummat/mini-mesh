@@ -258,7 +258,7 @@ function show_help {
   echo "                       --bounding-box-min <float float float>     Minimum bounding box (default: -1 -1 -1)"
   echo "                       --bounding-box-max <float float float>     Maximum bounding box (default: 1 1 1)"
   echo "                       --marching-cube-threshold <float>          Isosurface threshold (default: 0.0)"
-  echo "                       --px-per-uv-triangle <int>                 Pixels per UV triangle (default: 4)"
+  echo "                       --px-per-uv-triangle <int>                 Pixels per UV triangle, NeRF exports only (default: 4)"
   echo "                       --num-pixels-per-side <int>                Pixels per side (default: 2048)"
   echo "                       --target-num-faces <int>                   Target number of faces (default: 50000)"
   echo "                       --use-average-appearance-embedding <bool>  Use average appearance embedding (default: True)"

@@ -167,7 +167,8 @@ class TestExportScriptSdfWorkflow:
         assert "sdf-texture-mesh" not in log
 
     def test_texture_only_uses_existing_mesh_default_path(self, tmp_path: Path) -> None:
-        """`--texture-only` should texture the default mesh.ply if present."""
+        """`--texture-only` should texture the default mesh.ply if present, passing the texture
+        flags sdf-texture-mesh takes and not ns-export's --px-per-uv-triangle, which it rejects."""
         repo_root = Path(__file__).resolve().parents[1]
         exp_path = tmp_path / "train" / "scene" / "neus-facto"
         exp_path.mkdir(parents=True, exist_ok=True)
@@ -184,11 +185,18 @@ class TestExportScriptSdfWorkflow:
             "MINI_MESH_STUB_LOG": str(log_path),
         }
 
-        result = _run_export_script(repo_root, exp_path, ["--texture-only"], env_overrides)
+        result = _run_export_script(
+            repo_root,
+            exp_path,
+            ["--texture-only", "--num-pixels-per-side", "4096", "--px-per-uv-triangle", "8"],
+            env_overrides,
+        )
         assert result.returncode == 0, result.stderr
 
         log = log_path.read_text(encoding="utf-8")
-        assert "sdf-texture-mesh" in log
+        texture_call = next(line for line in log.splitlines() if "sdf-texture-mesh" in line)
+        assert "--num-pixels-per-side 4096" in texture_call
+        assert "--px-per-uv-triangle" not in texture_call
         assert "sdf-extract-mesh" not in log
 
     def test_texture_only_with_custom_input_mesh(self, tmp_path: Path) -> None:
