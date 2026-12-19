@@ -76,14 +76,16 @@ for scene in "${scenes[@]}"; do
   run_dir="$(cd "$run_dir" && pwd)"
   if [ "$score_only" != true ]; then
     if ! [ -d "$run_dir/images" ] && ! [ -d "$run_dir/images_orig" ]; then
-      cp -R "$scene/input/images" "$scene/input/masks" "$run_dir/"
+      # -L: a scene that links its inputs to another scene's still gets its own copy. A copied
+      # link sends processing and training into the other scene's directory, on its inputs.
+      cp -RL "$scene/input/images" "$scene/input/masks" "$run_dir/"
     fi
     if [ "$poses" = given ] && ! [ -d "$run_dir/sparse" ]; then
       bench colmap "$scene" "$run_dir/sparse"
     fi
     start=$(date +%s)
     "$runner" "$run_dir/images" process --mask true "${pipeline_args[@]}"
-    views=$(find "$scene/input/images" -name '*.png' | wc -l)
+    views=$(find -L "$scene/input/images" -name '*.png' | wc -l)
     printf '{"name": "%s", "views": %d, "poses": "%s", "time_s": %d}\n' \
       "$name" "$views" "$poses" "$(($(date +%s) - start))" > "$run_dir/method.json"
   fi
