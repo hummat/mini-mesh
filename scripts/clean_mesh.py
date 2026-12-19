@@ -130,7 +130,7 @@ def fit_plane(
             i = count.argmax()
             best = np.flatnonzero(np.abs(xyz @ normal[i] + offset[i]) < tol)
     centre = xyz[best].mean(0)
-    n = np.linalg.svd(xyz[best] - centre)[2][2]
+    n = np.linalg.svd(xyz[best] - centre, full_matrices=False)[2][2]
     return n, float(-n @ centre), best
 
 

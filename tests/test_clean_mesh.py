@@ -77,6 +77,22 @@ def test_table_plane_skips_a_larger_plane_that_is_not_the_table(distractor: str)
     assert inliers == 300
 
 
+def test_fit_plane_refit_stays_linear_in_the_inliers() -> None:
+    """A full SVD over the inliers built an inliers-squared matrix: over 20 GB on a scene whose SfM
+    points include the room behind the object."""
+    import tracemalloc
+
+    rng = np.random.default_rng(0)
+    xyz = np.column_stack([rng.random((5000, 2)), np.zeros(5000)])
+    tracemalloc.start()
+    n, d, inliers = clean_mesh.fit_plane(xyz, 1e-3, rng)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert len(inliers) == 5000
+    assert abs(n[2]) == pytest.approx(1.0) and d == pytest.approx(0.0, abs=1e-9)
+    assert peak < 100e6, f"{peak / 1e6:.0f} MB: the refit built a 5000 x 5000 matrix"
+
+
 def test_table_plane_is_none_without_a_support() -> None:
     rng = np.random.default_rng(2)
     above = np.c_[rng.uniform(-1, 1, (100, 2)), np.full(100, 2.0)]
