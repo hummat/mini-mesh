@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>mini-mesh data preview</title>
+<style>
+  :root { color-scheme: dark; --bg: #16181b; --fg: #e6e6e6; --muted: #9aa0a6; --line: #2c3035; --panel: #1c1f23; --accent: #7cb7ff;
+    --empty: #ff5c5c; --hull: #ff8a3d; --border: #c792ea; --unposed: #9aa0a6; --ok: #5fbf77; --hullline: #ffd600; --extra: #ff28c8; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, sans-serif; overflow: hidden; }
+  body { display: grid; grid-template-rows: auto 1fr; }
+  #bar { padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); display: grid; gap: 4px; }
+  #bar h1 { font-size: 14px; margin: 0; display: inline; }
+  #summary { color: var(--muted); margin-left: 12px; }
+  #summary b { color: var(--fg); font-weight: 600; }
+  #warnings { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+  #warnings li { color: #ffcf7a; }
+  #warnings li::before { content: "▲ "; font-size: 10px; }
+  #warnings li.none { color: var(--ok); }
+  #warnings li.none::before { content: ""; }
+  #main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 44%); min-height: 0; }
+  #view { position: relative; min-width: 0; min-height: 0; }
+  #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #layers { position: absolute; top: 8px; left: 8px; display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); background: #1c1f23cc; padding: 4px 8px; border-radius: 4px; }
+  #legend { position: absolute; top: 8px; right: 8px; display: grid; gap: 2px; font-size: 12px; color: var(--muted); background: #1c1f23cc; padding: 6px 8px; border-radius: 4px; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  #preview { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 10px; align-items: flex-end; background: #1c1f23e6; border: 1px solid var(--line); border-radius: 6px; padding: 8px; max-width: calc(100% - 16px); }
+  #preview img { display: block; height: min(40vh, 340px); max-width: 300px; object-fit: contain; border-radius: 3px; }
+  #preview .info { display: grid; gap: 4px; min-width: 170px; }
+  #preview .name { font-weight: 600; }
+  #preview table { border-collapse: collapse; font: 12px/1.45 ui-monospace, monospace; color: var(--muted); }
+  #preview td:last-child { text-align: right; color: var(--fg); padding-left: 12px; }
+  #preview button { justify-self: start; background: #262a2f; color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
+  #preview button:disabled { color: var(--muted); cursor: default; }
+  #side { display: grid; grid-template-rows: auto 1fr; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
+  #filters { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  #filters button { background: #262a2f; color: var(--fg); border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
+  #filters button.on { border-color: var(--accent); color: var(--accent); }
+  #filters .hint { margin-left: auto; color: var(--muted); font-size: 12px; }
+  #strip { overflow-y: auto; padding: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; align-content: start; }
+  .card { all: unset; box-sizing: border-box; display: grid; gap: 3px; padding: 4px; border: 1px solid var(--line); border-left: 3px solid var(--c, var(--ok)); border-radius: 4px; background: #202328; cursor: pointer; font-size: 11px; }
+  .card:hover { background: #262a30; }
+  .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .card.sel { border-color: var(--accent); border-left-color: var(--c, var(--ok)); background: #23303f; }
+  .card img, .card .noimg { width: 100%; border-radius: 2px; display: block; }
+  .card .noimg { aspect-ratio: 9 / 16; display: grid; place-items: center; color: var(--muted); background: #15171a; }
+  .card .name { font-weight: 600; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .nums { color: var(--muted); font: 11px/1.35 ui-monospace, monospace; }
+  .flags { display: flex; gap: 3px; flex-wrap: wrap; }
+  .flag { padding: 0 5px; border-radius: 8px; font-size: 10.5px; color: #111; background: var(--c); font-weight: 600; }
+  @media (max-width: 900px) {
+    #main { grid-template-columns: 1fr; grid-template-rows: 50vh minmax(0, 1fr); }
+    #side { border-left: 0; border-top: 1px solid var(--line); }
+    #legend { display: none; }
+    #preview img { height: 24vh; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header id="bar">
+  <div><h1>mini-mesh data preview</h1><span id="summary"></span></div>
+  <ul id="warnings"></ul>
+</header>
+<div id="main">
+  <div id="view">
+    <canvas id="gl"></canvas>
+    <div id="layers"></div>
+    <div id="legend"></div>
+    <div id="preview"></div>
+  </div>
+  <aside id="side">
+    <div id="filters"></div>
+    <div id="strip"></div>
+  </aside>
+</div>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const DATA = /*DATA*/null;
+const FLAGS = {
+  empty: ["empty mask", "--empty"],
+  hull: ["disagrees with hull", "--hull"],
+  border: ["touches border", "--border"],
+  unposed: ["no pose", "--unposed"],
+};
+const $ = (id) => document.getElementById(id);
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const pct = (v) => (v == null ? "–" : `${(100 * v).toFixed(v < 0.1 ? 2 : 1)}%`);
+const num = (v, d = 3) => (v == null ? "–" : v.toFixed(d));
+const worst = (f) => (f.flags.length ? FLAGS[f.flags[0]][1] : "--ok");
+const frames = DATA.frames;
+
+// Header: summary and warnings
+{
+  const s = DATA.summary;
+  const parts = [`<b>${s.inputs}</b> input images`, `<b>${s.posed}</b> posed`];
+  if (s.masked != null) parts.push(`<b>${s.masked}</b> posed with a mask`);
+  if (s.voxels != null) parts.push(`<b>${s.voxels.toLocaleString("en")}</b> hull voxels`, `bound radius <b>${num(s.radius, 4)}</b>`);
+  $("summary").innerHTML = parts.join(" · ");
+  const warn = DATA.warnings.length ? DATA.warnings : ["no warnings"];
+  $("warnings").replaceChildren(...warn.map((w) => Object.assign(document.createElement("li"), { textContent: w, className: DATA.warnings.length ? "" : "none" })));
+}
+
+// 3D view
+const canvas = $("gl");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x202326);
+const centre = new THREE.Vector3(...DATA.centre);
+const up = new THREE.Vector3(...DATA.up);
+const D = DATA.distance;
+const camera = new THREE.PerspectiveCamera(40, 1, D / 1000, D * 100);
+camera.up.copy(up);  // before the controls, which orbit about camera.up
+{
+  // Beside the worst frame's camera, so its frustum shows from the side
+  const first = DATA.cameras.find((c) => c.frame === 0) ?? DATA.cameras[0];
+  const toward = first ? new THREE.Vector3(...first.points.slice(0, 3)).sub(centre) : new THREE.Vector3(1, 0, 0);
+  const side = toward.addScaledVector(up, -toward.dot(up)).cross(up);
+  if (side.lengthSq() < 1e-12) side.set(...(Math.abs(up.x) < 0.9 ? [1, 0, 0] : [0, 1, 0])).cross(up);
+  camera.position.copy(centre).addScaledVector(side.normalize().addScaledVector(up, 0.7).normalize(), 3.2 * D);
+}
+const controls = new OrbitControls(camera, canvas);
+controls.target.copy(centre);
+controls.enableDamping = true;
+controls.update();
+
+const layers = {};
+function layer(key, label, object, on = true) {
+  scene.add(object);
+  object.visible = on;
+  layers[key] = object;
+  const l = document.createElement("label");
+  const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: on });
+  box.onchange = () => { object.visible = box.checked; };
+  l.append(box, ` ${label}`);
+  $("layers").append(l);
+}
+
+if (DATA.points) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(DATA.points, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(DATA.colours.map((c) => c / 255), 3));
+  const size = DATA.bound ? DATA.bound.radius * 0.012 : D * 0.004;
+  layer("points", "SfM points", new THREE.Points(g, new THREE.PointsMaterial({ size, vertexColors: true })));
+}
+if (DATA.voxels) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(DATA.voxels, 3));
+  const m = new THREE.PointsMaterial({ size: DATA.step * 1.6, color: css("--hullline"), transparent: true, opacity: 0.55, depthWrite: false });
+  layer("hull", "hull", new THREE.Points(g, m));
+}
+if (DATA.bound) {
+  const b = DATA.bound;
+  const c = new THREE.Vector3(...b.center), h = new THREE.Vector3(...b.half_extents);
+  const box = new THREE.Box3(c.clone().sub(h), c.clone().add(h));
+  layer("box", "object box", new THREE.Box3Helper(box, new THREE.Color(css("--hullline"))));
+  const sphere = new THREE.LineSegments(
+    new THREE.WireframeGeometry(new THREE.SphereGeometry(DATA.sphere, 24, 12)),
+    new THREE.LineBasicMaterial({ color: css("--accent"), transparent: true, opacity: 0.35 }),
+  );
+  sphere.position.copy(c);
+  sphere.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+  layer("sphere", "training sphere", sphere);
+}
+
+// Frustums: apex and four image corners per camera, one line set for all
+const cams = DATA.cameras.map((c) => {
+  const p = [];
+  for (let i = 0; i < 5; i++) p.push(new THREE.Vector3(c.points[3 * i], c.points[3 * i + 1], c.points[3 * i + 2]));
+  return { frame: c.frame, apex: p[0], corners: p.slice(1), mid: p.slice(1).reduce((a, v) => a.add(v), new THREE.Vector3()).multiplyScalar(0.25) };
+});
+const camOf = new Map(cams.map((c, i) => [c.frame, i]));
+const frustumGeo = new THREE.BufferGeometry();
+{
+  const pos = [];
+  for (const c of cams) {
+    for (let i = 0; i < 4; i++) pos.push(...c.apex.toArray(), ...c.corners[i].toArray());
+    for (let i = 0; i < 4; i++) pos.push(...c.corners[i].toArray(), ...c.corners[(i + 1) % 4].toArray());
+  }
+  frustumGeo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  frustumGeo.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(pos.length), 3));
+}
+const cameraGroup = new THREE.Group();
+cameraGroup.add(new THREE.LineSegments(frustumGeo, new THREE.LineBasicMaterial({ vertexColors: true })));
+const plane = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false, transparent: true, opacity: 0.9 }));
+plane.visible = false;
+cameraGroup.add(plane);
+layer("cameras", "cameras", cameraGroup);
+
+function colourFrustums() {
+  const col = frustumGeo.attributes.color;
+  cams.forEach((c, i) => {
+    const sel = c.frame === selected;
+    const colour = new THREE.Color(sel ? "#ffffff" : css(worst(frames[c.frame])));
+    if (!sel && !frames[c.frame].flags.length) colour.multiplyScalar(0.6);
+    for (let k = 0; k < 16; k++) col.setXYZ(16 * i + k, colour.r, colour.g, colour.b);
+  });
+  col.needsUpdate = true;
+}
+
+// The selected frame's thumbnail on its image plane, over the part of the image it shows
+const loader = new THREE.TextureLoader();
+function showPlane(f) {
+  const i = camOf.get(f);
+  if (i === undefined || !frames[f].thumb) { plane.visible = false; return; }
+  const [a, b, c, d] = cams[i].corners;  // top-left, top-right, bottom-right, bottom-left
+  const [u0, v0, u1, v1] = frames[f].crop;
+  const at = (u, v) => a.clone().lerp(b, u).lerp(d.clone().lerp(c, u), v);
+  const q = [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(q.flatMap((p) => p.toArray()), 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 0], 2));
+  g.setIndex([0, 3, 1, 1, 3, 2]);
+  plane.geometry.dispose();
+  plane.geometry = g;
+  plane.material.map?.dispose();
+  plane.material.map = loader.load(frames[f].thumb);
+  plane.material.map.colorSpace = THREE.SRGBColorSpace;
+  plane.material.needsUpdate = true;
+  plane.visible = true;
+}
+
+// Legend
+$("legend").innerHTML = [
+  ...Object.entries(FLAGS)
+    .filter(([key]) => DATA.summary.masked != null || key === "unposed")  // unmasked data has no mask flags
+    .map(([, [label, v]]) => `<div><span class="sw" style="background:var(${v})"></span>${label}</div>`),
+  `<div><span class="sw" style="background:var(--ok)"></span>no flag</div>`,
+  DATA.voxels ? `<div><span class="sw" style="background:var(--hullline)"></span>hull, its outline in thumbnails</div>` : "",
+  DATA.voxels ? `<div><span class="sw" style="background:var(--extra)"></span>mask outside the hull</div>` : "",
+  DATA.sphere ? `<div><span class="sw" style="background:var(--accent)"></span>sphere the object is scaled into</div>` : "",
+].join("");
+
+// Frame strip
+let selected = null, flaggedOnly = false;
+const cards = frames.map((f, i) => {
+  const b = document.createElement("button");
+  b.className = "card";
+  b.style.setProperty("--c", `var(${worst(f)})`);
+  const img = f.thumb ? `<img src="${f.thumb}" alt="" loading="lazy">` : `<div class="noimg">no image</div>`;
+  const flags = f.flags.map((k) => `<span class="flag" style="--c:var(${FLAGS[k][1]})">${FLAGS[k][0]}</span>`).join("");
+  const nums = f.iou != null ? `IoU ${num(f.iou, 2)} · out ${pct(f.extra)}` : f.mask != null ? `mask ${pct(f.mask)}` : "";
+  b.innerHTML = `${img}<div class="name" title="${f.name}${f.source ? ` (${f.source})` : ""}">${f.name.replace("frame_", "#")}${f.source ? ` · ${f.source}` : ""}</div><div class="flags">${flags}</div><div class="nums">${nums}</div>`;
+  b.onclick = () => select(i, false);
+  return b;
+});
+$("strip").replaceChildren(...cards);
+const flagged = frames.filter((f) => f.flags.length).length;
+{
+  const all = Object.assign(document.createElement("button"), { textContent: `all ${frames.length}`, className: "on" });
+  const only = Object.assign(document.createElement("button"), { textContent: `flagged ${flagged}` });
+  const set = (v) => {
+    flaggedOnly = v;
+    all.classList.toggle("on", !v); only.classList.toggle("on", v);
+    cards.forEach((c, i) => { c.style.display = v && !frames[i].flags.length ? "none" : ""; });
+  };
+  all.onclick = () => set(false);
+  only.onclick = () => set(true);
+  const hint = Object.assign(document.createElement("span"), { className: "hint", textContent: "worst first · ←/→ step · click a camera" });
+  $("filters").append(all, only, hint);
+}
+
+function select(i, scroll = true) {
+  if (i == null || i < 0 || i >= frames.length) return;
+  cards[selected]?.classList.remove("sel");
+  selected = i;
+  cards[i].classList.add("sel");
+  if (scroll) cards[i].scrollIntoView({ block: "nearest" });
+  const f = frames[i];
+  const rows = [["IoU with hull", num(f.iou, 3)], ["mask outside hull", pct(f.extra)], ["hull outside mask", pct(f.lost)],
+    ["mask of image", pct(f.mask)], ["mask on border", pct(f.border)]].filter(([, v]) => v !== "–");
+  const flags = f.flags.map((k) => `<span class="flag" style="--c:var(${FLAGS[k][1]})">${FLAGS[k][0]}</span>`).join("") || `<span class="flag" style="--c:var(--ok)">no flag</span>`;
+  $("preview").innerHTML = `${f.thumb ? `<img src="${f.thumb}" alt="${f.name}">` : ""}<div class="info">
+    <div class="name">${f.name}${f.source ? ` · ${f.source}` : ""}</div><div class="flags">${flags}</div>
+    <table>${rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}</table>
+    <button id="look" ${camOf.has(i) ? "" : "disabled"}>view from this camera</button></div>`;
+  $("look").onclick = () => lookThrough(i);
+  colourFrustums();
+  showPlane(i);
+}
+
+function lookThrough(i) {
+  const c = cams[camOf.get(i)];
+  const forward = c.mid.clone().sub(c.apex).normalize();
+  // just behind the camera, so its frustum and image stay in view
+  camera.position.copy(c.apex).addScaledVector(forward, -0.3 * c.apex.distanceTo(c.mid));
+  controls.target.copy(c.apex).addScaledVector(forward, c.apex.distanceTo(centre));
+  controls.update();
+}
+
+// Picking: the camera whose axis (apex to image centre) passes nearest the click on screen
+let down = null;
+canvas.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
+canvas.addEventListener("pointerup", (e) => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4 || !layers.cameras.visible) return;
+  const r = canvas.getBoundingClientRect();
+  const px = (v) => { const p = v.clone().project(camera); return p.z < 1 ? [(p.x + 1) / 2 * r.width, (1 - p.y) / 2 * r.height] : null; };
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  let best = null, bestD = 12;
+  cams.forEach((c) => {
+    const a = px(c.apex), b = px(c.mid);
+    if (!a || !b) return;
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    const d = Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
+    if (d < bestD) { bestD = d; best = c.frame; }
+  });
+  if (best != null) {
+    if (flaggedOnly && !frames[best].flags.length) $("filters").firstChild.click();
+    select(best);
+  }
+});
+addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+  const step = e.key === "ArrowRight" ? 1 : -1;
+  let i = selected ?? -step;
+  do { i += step; } while (i >= 0 && i < frames.length && cards[i].style.display === "none");
+  select(i);
+  e.preventDefault();
+});
+
+function resize() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / Math.max(h, 1);
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(canvas);
+resize();
+select(0);
+renderer.setAnimationLoop(() => {
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

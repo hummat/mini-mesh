@@ -169,6 +169,7 @@ def test_cmd(cmd: str, run_cmd: str) -> Optional[str]:
         "--vis",
         "--downscale-factor",
         "--scale-factor",
+        "--object-radius",
         "--center-method",
         "--orientation-method",
         "--auto-scale-poses",

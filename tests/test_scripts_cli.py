@@ -1859,7 +1859,7 @@ class TestRunScript:
                         "done",
                         'if [ -n "$out_dir" ]; then',
                         '  mkdir -p "$out_dir"',
-                        '  echo "{}" > "$out_dir/transforms.json"',
+                        '  echo \'{"frames": []}\' > "$out_dir/transforms.json"',
                         "fi",
                     ]
                 )

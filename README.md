@@ -201,6 +201,13 @@ to keep the requested FPS unless it would exceed that frame budget.
 The final mesh appears next to your input. Steps already completed are skipped
 (use `--overwrite` to re-run).
 
+Before you train, open `prep.html` in the input directory, which `process` writes.
+It shows the camera poses and SfM points and, on masked data, the hull the masks
+carve, with every frame's mask against the hull's outline and the frames that
+disagree first. If the masks drop a thin staff in most frames, you see it there
+instead of in the finished mesh. To write it for an existing dataset, run
+`python3 scripts/prep_viewer.py DATA/transforms.json`.
+
 Training counts as completed once it saved the checkpoint of its last step, so a
 rerun after an interruption trains again from scratch. To resume instead, keeping
 the checkpoints:
@@ -506,7 +513,7 @@ Common issues and solutions:
 | CUDA OOM | Reduce ray batch sizes; for full-image or 4K training, use `--downscale-factor 2` or higher |
 | Few SfM poses | Try `--matcher exhaustive`, `--method glomap`, or `--method hloc` |
 | Training diverges | Check dataparser near/far logs; SDF defaults auto-derive bounds, but explicit `near-plane`/`far-plane` still override |
-| Wrong mesh scale | Adjust `--scale-factor` (default 2.5) |
+| Wrong mesh scale | Adjust `--scale-factor` (default 2.5); masked runs scale the object from its mask hull to radius 0.8 of the SDF sphere, `--object-radius 0` restores the camera-based scale |
 
 For advanced tuning (BRDF flags, regularizers, NeuS parameters), see **[docs/troubleshooting.md](docs/troubleshooting.md)**.
 
