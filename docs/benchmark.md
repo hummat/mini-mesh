@@ -88,18 +88,25 @@ figure to `--height-mm` (base included), puts the base on z = 0, and renders thr
 frames at 15, 35 and 55 degrees elevation, 1080 x 1440 px with a 30 degree horizontal field of
 view. Every eighth frame (12 of 96) is held out.
 
-The ten assets are CC-BY 4.0 scans of painted miniatures: infantry, robed casters, cavalry,
-monsters with thin wings, and metallic paint. The licence covers the scan; most of the sculpts are
-commercial designs. The files carry no real-world scale, so the heights in the table are estimates
-from the figure type, and each comes with a single 1024 x 1024 texture, which is coarser than a
-close-up photo.
+Ten of the thirteen assets are CC-BY 4.0 scans of painted miniatures: infantry, robed casters,
+cavalry, monsters with thin wings, and metallic paint. The licence covers the scan; most of the
+sculpts are commercial designs. The files carry no real-world scale, so the heights in the table
+are estimates from the figure type, and each comes with a single 1024 x 1024 texture, which is
+coarser than a close-up photo. The scans' ground truth is the scan, holes under the base and
+smoothed detail included, and its mesh is often coarser than the 0.1 mm F-score threshold.
+
+The other three are CC-BY 4.0 sculpts made for printing, so their geometry is exact: mean edges
+of 0.05 mm (`tarian`), 0.06 mm (`celtic-warrior`) and 0.12 mm (`warrior-horseback`, which is
+55 mm tall). The horseman carries hand-painted textures. The other two have none, and the renderer
+paints any asset without an image texture or varying vertex colour, since a uniform colour leaves
+multi-view matching nothing but the silhouette: cells of about 3 mm, each in one of six paint
+colours, shaded by noise down to about 0.1 mm.
 
 Training frames show the figure on a procedurally textured ground plane, which gives SfM the
 background features a table would; the masks come from a second render without the plane.
 Renders are unlit: each material's base colour goes straight to the image, so the scan's baked
 lighting is the appearance ground truth. There is no blur, noise, or exposure change, so this tier
-measures reconstruction under ideal capture. The ground truth is the scan, holes under the base
-and smoothed detail included.
+measures reconstruction under ideal capture.
 
 ### Lit scenes
 
@@ -124,6 +131,34 @@ asset's, and lighting baked into a method's texture costs it scaled PSNR and low
 ([Metrics](#metrics)). The masks are cut from the lit frames and carry no base colour either.
 `reference/heldout_lit/` holds the lit renders of the held-out cameras for viewing, and
 `scene.json` records the lighting.
+
+### NeRF-synthetic scenes
+
+```bash
+uv run scripts/benchmark.py nerf nerf_synthetic/lego blend_files/lego.blend /data/benchmark/scenes/nerf-lego
+```
+
+`nerf` builds a scene from one scene of the NeRF synthetic dataset and the `.blend` file it was
+rendered from. The frames come from the NeRF release (`nerf_synthetic.zip`, mirrored on Hugging
+Face in `nerfbaselines/nerfbaselines-data`). The blend files were released next to it as
+`blend_files.zip`; that Google Drive link no longer downloads, and
+[bmild/nerf#198](https://github.com/bmild/nerf/issues/198) links a repacked copy with the
+textures included. Each scene has its own licence (lego is CC BY-NC, ship CC BY-SA), so these
+scenes are not in the download table.
+
+The 100 frames of the train split, composited over white, are the training frames, and every
+eighth test frame (25 of 200) is held out. The held-out frames are lit as rendered, since the
+procedural materials have no base colour to render unlit, so here the image metrics compare a
+method's texture with the lit appearance. The ground truth is what the blend's camera renders:
+objects and collections excluded from rendering are dropped, modifiers are evaluated at their
+render settings, subdivision levels included, and faces that no training camera has in view are
+cut, which removes two light panels above the lego. All displacement in the two scenes is bump
+mapping, so the mesh is the rendered surface. The lego keeps its sand base plate, and the ship
+its tub and the glass surface of the water.
+
+`--mm-per-unit` (default 10) sets the scale. At 10 a pixel covers about as much of the object as in
+the miniature scenes, the lego is 23 mm long and the ship's tub 26 mm across. Divide millimetres by
+10 to compare with papers that report distances in Blender units.
 
 ### Real
 

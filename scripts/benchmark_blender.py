@@ -8,12 +8,13 @@ Modes:
       upright asset to millimetres, base on z=0, centred in x/y
   geometry MESH OUT_NPZ
       world-space triangles of MESH as loaded here
-  render MESH CAMERAS OUT_DIR [--matrix 16 floats] [--plane] [--hdri HDR] [--samples N]
+  render MESH CAMERAS OUT_DIR [--matrix 16 floats] [--plane] [--hdri HDR] [--samples N] [--paint]
       Cycles device from $CYCLES_DEVICE: AUTO (default; first GPU backend with a device, else
       CPU), CPU, OPTIX, CUDA, HIP, ONEAPI or METAL
 
 All coordinates are Blender world coordinates after import. `geometry` and `render` load meshes
 the same way, so a transform estimated on `geometry` output applies unchanged to `render` input.
+A .blend opens as itself, reduced to what its camera renders (`rendered_objects`).
 
 CAMERAS is JSON {"frames": [{name, w, h, fx, fy, cx, cy, c2w}]}: c2w is 4x4 with OpenCV axes
 (x right, y down, z forward), intrinsics in the COLMAP pixel convention (pixel (i, j) covers
@@ -21,7 +22,8 @@ CAMERAS is JSON {"frames": [{name, w, h, fx, fy, cx, cy, c2w}]}: c2w is 4x4 with
 replaced by an emission of its base colour, so a render shows the texture as stored. With --hdri
 they keep their authored PBR under that equirectangular environment, scaled to HDRI_MEAN mean
 radiance, with shadows and interreflections; a frame's optional light_z_deg turns the light by
-that angle about z.
+that angle about z. With --paint, an asset that has no image texture and no varying vertex colour
+gets a procedural paint (see `paint_untextured`); textured assets render unchanged.
 """
 
 import argparse
@@ -37,12 +39,23 @@ from mathutils import Matrix
 
 CV_TO_BLENDER_CAMERA = np.diag([1.0, -1.0, -1.0, 1.0])
 HDRI_MEAN = 0.5  # mean radiance over the sphere; a uniform sky of 0.5 lights white paper to 0.5
+PAINTS = (  # linear RGB
+    (0.25, 0.03, 0.02),  # red
+    (0.55, 0.45, 0.30),  # bone
+    (0.08, 0.12, 0.22),  # blue
+    (0.15, 0.07, 0.03),  # leather
+    (0.05, 0.12, 0.04),  # green
+    (0.35, 0.35, 0.37),  # steel
+)
 
 
 def load(path: Path) -> list:
     """Empty the scene, import PATH, return its mesh objects."""
-    bpy.ops.wm.read_factory_settings(use_empty=True)
     ext = path.suffix.lower()
+    if ext == ".blend":
+        bpy.ops.wm.open_mainfile(filepath=str(path))
+        return rendered_objects()
+    bpy.ops.wm.read_factory_settings(use_empty=True)
     if ext in {".glb", ".gltf"}:
         bpy.ops.import_scene.gltf(filepath=str(path))
     elif ext == ".obj":
@@ -55,6 +68,43 @@ def load(path: Path) -> list:
     if not meshes:
         raise SystemExit(f"no mesh in {path}")
     return meshes
+
+
+def rendered_objects() -> list:
+    """Objects of the open .blend that its camera sees, with the render state of collections,
+    objects and modifiers (subdivision levels included) made the viewport state, so `triangles`
+    returns the rendered geometry."""
+    hidden: set[str] = set()
+
+    def walk(layer, off: bool) -> None:
+        off = off or layer.exclude or layer.collection.hide_render
+        if off:
+            hidden.add(layer.collection.name)
+        else:
+            layer.hide_viewport = False
+        for child in layer.children:
+            walk(child, off)
+
+    walk(bpy.context.view_layer.layer_collection, False)
+    objs = [
+        o
+        for o in bpy.context.scene.objects
+        if o.type in {"MESH", "CURVE", "SURFACE", "FONT", "META"}
+        and not o.hide_render
+        and o.visible_camera
+        and any(c.name not in hidden for c in o.users_collection)
+    ]
+    for c in bpy.data.collections:
+        c.hide_viewport = c.name in hidden
+    for o in objs:
+        o.hide_viewport = False
+        o.hide_set(False)
+        for m in o.modifiers:
+            m.show_viewport = m.show_render
+            if m.type in {"SUBSURF", "MULTIRES"}:
+                m.levels = m.render_levels
+    bpy.context.view_layer.update()
+    return objs
 
 
 def triangles(meshes: list) -> tuple[np.ndarray, np.ndarray]:
@@ -104,6 +154,62 @@ def normalize(args: argparse.Namespace) -> None:
     bpy.ops.export_scene.gltf(filepath=str(args.out_glb), export_format="GLB")
     # Re-import so the saved triangles are exactly what `geometry` and `render` will see.
     save_npz(args.out_npz, load(args.out_glb))
+
+
+def paint_untextured(meshes: list) -> None:
+    """Paint MESHES if no material has an image texture and no colour attribute varies, since a
+    uniform colour leaves multi-view matching nothing but the silhouette. Voronoi cells of about
+    3 mm, each in one of PAINTS, scaled by noise down to about 0.1 mm, in world millimetres, so the
+    paint stays on the surface from every camera."""
+    for mat in bpy.data.materials:
+        if mat.node_tree and any(n.type == "TEX_IMAGE" and n.image for n in mat.node_tree.nodes):
+            return
+    for obj in meshes:
+        for attr in obj.data.color_attributes:
+            rgba = np.empty(len(attr.data) * 4, np.float32)
+            attr.data.foreach_get("color", rgba)
+            if np.ptp(rgba.reshape(-1, 4)[:, :3], axis=0).max() > 1e-3:
+                return
+    mat = bpy.data.materials.new("benchmark_paint")
+    nt = mat.node_tree
+    for node in list(nt.nodes):
+        if node.type != "OUTPUT_MATERIAL":
+            nt.nodes.remove(node)
+    out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    pos = nt.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
+    cells = nt.nodes.new("ShaderNodeTexVoronoi")
+    cells.inputs["Scale"].default_value = 0.3
+    pick = nt.nodes.new("ShaderNodeSeparateColor")  # one uniform random value per cell
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.interpolation = "CONSTANT"
+    elements = ramp.color_ramp.elements
+    while len(elements) < len(PAINTS):
+        elements.new(1.0)
+    for i, (element, rgb) in enumerate(zip(elements, PAINTS, strict=True)):
+        element.position, element.color = i / len(PAINTS), (*rgb, 1.0)
+    fine = nt.nodes.new("ShaderNodeTexNoise")
+    fine.inputs["Scale"].default_value = 3.0
+    fine.inputs["Detail"].default_value = 6.0
+    shade = nt.nodes.new("ShaderNodeMapRange")  # noise 0.3-0.7 to brightness 0.7-1.3
+    shade.inputs["From Min"].default_value, shade.inputs["From Max"].default_value = 0.3, 0.7
+    shade.inputs["To Min"].default_value, shade.inputs["To Max"].default_value = 0.7, 1.3
+    scaled = nt.nodes.new("ShaderNodeVectorMath")
+    scaled.operation = "SCALE"
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Metallic"].default_value = 0.0
+    bsdf.inputs["Roughness"].default_value = 0.6
+    nt.links.new(pos, cells.inputs["Vector"])
+    nt.links.new(pos, fine.inputs["Vector"])
+    nt.links.new(cells.outputs["Color"], pick.inputs["Color"])
+    nt.links.new(pick.outputs["Red"], ramp.inputs["Fac"])
+    nt.links.new(fine.outputs["Fac"], shade.inputs["Value"])
+    nt.links.new(ramp.outputs["Color"], scaled.inputs["Vector"])
+    nt.links.new(shade.outputs["Result"], scaled.inputs["Scale"])
+    nt.links.new(scaled.outputs["Vector"], bsdf.inputs["Base Color"])
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    for obj in meshes:
+        obj.data.materials.clear()
+        obj.data.materials.append(mat)
 
 
 def emissive(meshes: list) -> None:
@@ -256,6 +362,8 @@ def render(args: argparse.Namespace) -> None:
         transform_scene(np.array(args.matrix, dtype=np.float64).reshape(4, 4))
     verts, _ = triangles(meshes)
     target = (verts.min(0) + verts.max(0)) / 2
+    if args.paint:
+        paint_untextured(meshes)
     light = hdri_world(args.hdri) if args.hdri else None
     if light is None:
         emissive(meshes)
@@ -309,6 +417,7 @@ def main(argv: list[str]) -> None:
     p.add_argument("--plane", action="store_true")
     p.add_argument("--hdri", type=Path, help="light with this HDRI and keep the PBR materials")
     p.add_argument("--samples", type=int, help="default 16 unlit, 128 (denoised) with --hdri")
+    p.add_argument("--paint", action="store_true", help="paint an untextured asset procedurally")
     args = parser.parse_args(argv)
     if args.mode == "normalize":
         normalize(args)

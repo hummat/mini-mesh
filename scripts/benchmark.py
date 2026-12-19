@@ -40,7 +40,7 @@ Cameras are {name, w, h, fx, fy, cx, cy, c2w}: c2w 4x4 with OpenCV axes, intrins
 pixel convention. Meshes are read and rendered through Blender (scripts/benchmark_blender.py), so
 every mesh format a method emits goes through one loader.
 
-Subcommands: synthetic, assets, polyhaven, real, colmap, score, poses, report, pack, fetch.
+Subcommands: synthetic, assets, polyhaven, nerf, real, colmap, score, poses, report, pack, fetch.
 `uv run scripts/benchmark.py` installs the dependencies above into a separate environment, so the
 pipeline's own environment stays as it is; rendering needs Blender on PATH (or $BLENDER).
 """
@@ -118,9 +118,11 @@ def render(
     matrix: np.ndarray | None = None,
     plane: bool = False,
     hdri: Path | None = None,
+    paint: bool = False,
 ) -> None:
     """Render MESH, moved by the 4x4 MATRIX, from FRAMES into OUT_DIR/<name>.png; unlit, or
-    under the environment map HDRI with the mesh's own materials."""
+    under the environment map HDRI with the mesh's own materials. PAINT gives a ground-truth
+    asset without texture a procedural paint."""
     out_dir.mkdir(parents=True, exist_ok=True)
     cams = out_dir / "cameras.json"
     cams.write_text(json.dumps({"frames": frames}))
@@ -131,6 +133,8 @@ def render(
         args.append("--plane")
     if hdri is not None:
         args += ["--hdri", hdri]
+    if paint:
+        args.append("--paint")
     run_blender(*args)
     cams.unlink()
 
@@ -289,6 +293,7 @@ def prepare_synthetic(
     materials lit by it, with shadows on the ground, and TURNTABLE turns the light with the camera
     as if the object spun under fixed lamps. Held-out frames stay unlit either way, so the image
     metrics score base colour; the lit held-out frames go to reference/heldout_lit for viewing.
+    An asset without texture, such as a sculpt made for printing, is painted procedurally.
     """
     from PIL import Image
 
@@ -318,8 +323,8 @@ def prepare_synthetic(
         (ref / "heldout_lit").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         objects, scenes = Path(tmp) / "objects", Path(tmp) / "scenes"
-        render(gt, frames, objects)
-        render(gt, train if hdri is None else frames, scenes, plane=True, hdri=hdri)
+        render(gt, frames, objects, paint=True)
+        render(gt, train if hdri is None else frames, scenes, plane=True, hdri=hdri, paint=True)
         for f in frames:
             name = f["name"] + ".png"
             if f["name"] in held:
@@ -348,6 +353,76 @@ def prepare_synthetic(
     if hdri is not None:
         scene["lighting"] = {"hdri": hdri.name, "turntable": turntable}
     write_scene(out, scene, train, center)
+
+
+def nerf_frames(dataset: Path, split: str) -> list[tuple[dict, Path]]:
+    """Cameras of a NeRF-synthetic split in scene units, each with its RGBA frame."""
+    from PIL import Image
+
+    meta = json.loads((dataset / f"transforms_{split}.json").read_text())
+    frames = []
+    for i, f in enumerate(meta["frames"]):
+        png = dataset / (f["file_path"] + ".png")
+        w, h = Image.open(png).size
+        fx = w / 2 / math.tan(meta["camera_angle_x"] / 2)
+        # Blender camera axes (y up, looking down -z) to OpenCV.
+        c2w = np.array(f["transform_matrix"]) @ np.diag([1.0, -1.0, -1.0, 1.0])
+        cam = {"name": f"{split}_{i:03d}", "w": w, "h": h, "fx": fx, "fy": fx}
+        frames.append(({**cam, "cx": w / 2, "cy": h / 2, "c2w": c2w.tolist()}, png))
+    return frames
+
+
+def prepare_nerf(
+    dataset: Path, blend: Path, out: Path, mm_per_unit: float, holdout_every: int
+) -> None:
+    """Build a scene from a NeRF-synthetic DATASET (transforms_train.json, transforms_test.json
+    and their RGBA frames) and the BLEND they were rendered from.
+
+    Training frames are the train split over white, held-out frames every HOLDOUT_EVERY-th test
+    frame, both lit as rendered. The ground truth is what the blend's camera renders, less the
+    faces no training camera has in view (light panels), scaled by MM_PER_UNIT and placed like a
+    synthetic scene's: base on z = 0, centred in x and y.
+    """
+    from PIL import Image
+
+    ref, inp = out / "reference", out / "input"
+    for d in (ref / "heldout", inp / "images", inp / "masks"):
+        d.mkdir(parents=True, exist_ok=True)
+    train = nerf_frames(dataset, "train")
+    held = nerf_frames(dataset, "test")[holdout_every // 2 :: holdout_every]
+    with tempfile.TemporaryDirectory() as tmp:
+        verts, faces = load_triangles(blend, Path(tmp))
+    seen = np.zeros(len(verts), bool)
+    for f, _ in train:
+        uv, depth = project(verts, f)
+        seen |= (depth > 0) & (uv >= 0).all(1) & (uv < [f["w"], f["h"]]).all(1)
+    used, faces = np.unique(faces[seen[faces].any(1)], return_inverse=True)
+    verts, faces = verts[used], faces.reshape(-1, 3)
+    lo, hi = verts.min(0), verts.max(0)
+    m = similarity(mm_per_unit, np.eye(3), -mm_per_unit * np.append((lo + hi)[:2] / 2, lo[2]))
+    verts = apply(m, verts)
+    np.savez(ref / "gt_mesh.npz", vertices=verts, faces=faces)
+    for f, png in train:
+        rgba = np.array(Image.open(png).convert("RGBA"))
+        alpha = rgba[..., 3:] / 255.0
+        white = rgba[..., :3] * alpha + 255.0 * (1 - alpha)
+        Image.fromarray(white.round().astype(np.uint8)).save(inp / "images" / f"{f['name']}.png")
+        rgba[..., :3] *= rgba[..., 3:] > 0
+        Image.fromarray(rgba).save(inp / "masks" / f"{f['name']}.png")
+    for f, png in held:
+        shutil.copy(png, ref / "heldout" / f"{f['name']}.png")
+    if (dataset / "README.txt").exists():  # the dataset's licences
+        shutil.copy(dataset / "README.txt", out / "LICENSE.txt")
+    train_frames = [move_camera(f, m) for f, _ in train]
+    scene = {
+        "tier": "synthetic",
+        "units": "mm",
+        "source": str(dataset),
+        "mm_per_unit": mm_per_unit,
+        "heldout": [f["name"] for f, _ in held],
+        "frames": train_frames + [move_camera(f, m) for f, _ in held],
+    }
+    write_scene(out, scene, train_frames, (verts.min(0) + verts.max(0)) / 2)
 
 
 def scene_name(slug: str, hdri: Path | None, turntable: bool) -> str:
@@ -1789,6 +1864,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("slugs", nargs="+", help="model slugs, e.g. brass_goblets")
     p.add_argument("root", type=Path, help="writes <root>/assets/<slug>, <root>/scenes/<slug>")
     p.add_argument("--height-mm", type=float, default=32.0, help="object height")
+    p = sub.add_parser("nerf", help="build a scene from a NeRF-synthetic scene and its .blend")
+    p.add_argument("dataset", type=Path, help="dir with transforms_{train,test}.json and frames")
+    p.add_argument("blend", type=Path, help="the .blend the frames were rendered from")
+    p.add_argument("out", type=Path)
+    p.add_argument(
+        "--mm-per-unit",
+        type=float,
+        default=10.0,
+        help="scene scale; at 10 a pixel covers about as much of the object as in the mini scenes",
+    )
+    p.add_argument("--holdout-every", type=int, default=8, help="hold out every N-th test frame")
     p = sub.add_parser("real", help="build a scene from a mini-mesh capture with masks")
     p.add_argument("capture", type=Path, help="dir with sparse/, images_orig/ or images/, masks/")
     p.add_argument("out", type=Path)
@@ -1863,6 +1949,8 @@ def main(argv: list[str] | None = None) -> int:
                 if not (scene / "reference" / "scene.json").exists():
                     print(f"rendering {scene.name}")
                     prepare_synthetic(gltf, scene, args.height_mm, **opts)
+    elif args.cmd == "nerf":
+        prepare_nerf(args.dataset, args.blend, args.out, args.mm_per_unit, args.holdout_every)
     elif args.cmd == "real":
         prepare_real(args)
     elif args.cmd == "colmap":
