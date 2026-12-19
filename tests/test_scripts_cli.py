@@ -2066,13 +2066,26 @@ class TestRunScript:
         assert "--pipeline.model.background-model none" not in train[0]
         assert "--trainer.mixed-precision False" not in train[0]
 
-    def test_run_script_pbr_selects_pbr_colour_model_with_occlusion(self, tmp_path: Path) -> None:
-        result, log = self._run_train(tmp_path, ["process", "--skip", "train", "--pbr"])
+    @pytest.mark.parametrize(
+        ("occlusion_flags", "occlusion"),
+        [([], "True"), (["--pipeline.model.pbr-occlusion", "False"], "False")],
+    )
+    def test_run_script_pbr_selects_pbr_colour_model_with_occlusion(
+        self, tmp_path: Path, occlusion_flags: list[str], occlusion: str
+    ) -> None:
+        """--pbr turns occlusion on unless the train args set it themselves."""
+        result, log = self._run_train(
+            tmp_path, ["process", "--skip", "train", "--pbr", *occlusion_flags]
+        )
         assert result.returncode == 0, result.stderr
         train = [line for line in log.splitlines() if "sdf-train neus-facto" in line]
         assert len(train) == 1
         assert "--pipeline.model.sdf-field.color-model pbr" in train[0]
-        assert "--pipeline.model.pbr-occlusion True" in train[0]
+        flags = train[0].split()
+        values = [
+            flags[i + 1] for i, f in enumerate(flags) if f == "--pipeline.model.pbr-occlusion"
+        ]
+        assert values == [occlusion], "one occlusion flag, the requested value"
         assert "--pbr " not in train[0] + " "
 
     def test_run_script_rejects_pbr_without_neus_facto(self, tmp_path: Path) -> None:

@@ -794,7 +794,10 @@ else
     fi
     if [ "$pbr" = true ]; then
       colour_model=PBR
-      train_args+=("--pipeline.model.sdf-field.color-model" "pbr" "--pipeline.model.pbr-occlusion" "True")
+      train_args+=("--pipeline.model.sdf-field.color-model" "pbr")
+      # Occlusion comes with PBR unless the train args set it: a flag appended here would override theirs.
+      [[ " ${train_args[*]}" == *" --pipeline.model.pbr-occlusion"[\ =]* ]] ||
+        train_args+=("--pipeline.model.pbr-occlusion" "True")
     else
       colour_model=radiance
     fi
