@@ -12,7 +12,6 @@ CONFIG=(
   # BakedSDF paper/configs use no separate background model; keep that behavior here.
   --pipeline.model.background-model none
   --pipeline.model.beta-anneal-max-num-iters 5000
-  --pipeline.model.proposal-warmup 100
 
   # Optimizers / schedulers
   --optimizers.fields.optimizer.lr 0.01

@@ -13,7 +13,6 @@ CONFIG=(
   --optimizers.field-background.optimizer.lr 0.01
   --optimizers.field-background.scheduler.max-steps 20000
   --optimizers.field-background.scheduler.warm-up-end 500
-  --pipeline.model.proposal-warmup 200
   # VRAM-friendly defaults for ~12 GB GPUs; higher values are possible on 24 GB+
   --pipeline.model.eval-num-rays-per-chunk 4096
   --pipeline.datamanager.train-num-rays-per-batch 4096

@@ -2028,7 +2028,6 @@ class TestRunScript:
         assert "sdf-train neus-facto" in log
         assert "--trainer.max-num-iterations 20001" in log
         assert "--pipeline.model.anneal-end 15000" in log
-        assert "--pipeline.model.proposal-warmup 200" in log
         assert "--pipeline.model.auto-near-far-plane True" in log
         assert "--pipeline.model.overwrite-near-far-plane False" in log
         assert log.rfind("--pipeline.model.overwrite-near-far-plane False") > log.rfind(

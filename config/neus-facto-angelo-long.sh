@@ -6,7 +6,6 @@ CONFIG=(
   --pipeline.model.eikonal-loss-mult 0.1
   --pipeline.model.beta-anneal-init 0.1
   --pipeline.model.beta-anneal-max-num-iters 500000
-  --pipeline.model.proposal-warmup 5000
   --pipeline.model.curvature-loss-warmup-steps 5000
   --pipeline.model.eval-num-rays-per-chunk 2048
   --pipeline.datamanager.eval-num-rays-per-batch 2048

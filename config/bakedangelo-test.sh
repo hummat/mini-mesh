@@ -23,7 +23,6 @@ CONFIG=(
   --pipeline.model.steps-per-level 500
   --pipeline.model.curvature-loss-warmup-steps 500
   --pipeline.model.beta-anneal-max-num-iters 5000
-  --pipeline.model.proposal-warmup 100
 
   # Optimizers / schedulers (multi-step: milestones set the decay, max-steps is ignored)
   --optimizers.fields.optimizer.lr 0.01

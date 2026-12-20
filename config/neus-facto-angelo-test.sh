@@ -9,7 +9,6 @@ CONFIG=(
   --pipeline.datamanager.train-num-rays-per-batch 2048
   --pipeline.datamanager.eval-num-rays-per-batch 2048
   --pipeline.model.eval-num-rays-per-chunk 2048
-  --pipeline.model.proposal-warmup 100
 
   --pipeline.model.steps-per-level 500
   --pipeline.model.curvature-loss-warmup-steps 500

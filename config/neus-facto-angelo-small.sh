@@ -6,7 +6,6 @@ CONFIG=(
   --pipeline.model.eikonal-loss-mult 0.1
   --pipeline.model.beta-anneal-init 0.1
   --pipeline.model.beta-anneal-max-num-iters 100000
-  --pipeline.model.proposal-warmup 1000
   --pipeline.model.curvature-loss-multi 0  # Disable curvature loss
   --pipeline.model.curvature-loss-warmup-steps 1000
   --pipeline.model.sdf-field.num-layers-color 2
