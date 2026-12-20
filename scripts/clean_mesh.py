@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Clean an SDF export: drop floating parts and cut the mesh at the table it stood on.
+"""Clean an SDF export: drop floating parts, cut the mesh at the table it stood on and carve off
+what is left of the table.
 
 Works on the textured `mesh.glb` that `sdf-texture-mesh` writes and the run's
 `mesh_frame.json` (scripts/mesh_frame.py), and writes `mesh.clean.glb` next to it:
@@ -22,6 +23,16 @@ Works on the textured `mesh.glb` that `sdf-texture-mesh` writes and the run's
    signed-distance field closes the hole with a cap. Faces stay as trained
    except within GROW_VOXELS voxels of where the cut changed the field, so the
    result is the trained mesh plus a cap, not a re-extraction.
+3. Carve. Without a mask loss (a run on the photos instead of cut-out frames)
+   the field also forms the table around the object. Its uneven surface sits
+   partly above the fitted plane, so the cut leaves pieces of it, and the cap
+   joins some of them to the base. With masks, a face (kept or cap) within
+   CARVE_BAND of the plane goes when at least MIN_SUPPORT views see it and it
+   lies outside the grown mask in CARVE_SHARE of them. A piece hidden behind
+   other table pieces gets its views once those go, so the vote repeats on
+   what is left, up to CARVE_PASSES times. The vote stays inside the band
+   because above the base a part the masks miss, such as a sword hilt, would
+   go with it.
 
 The kept faces keep their UVs, normals and material. The cap gets its own UV
 chart whose texels copy the textures at the closest point of the kept mesh.
@@ -52,6 +63,7 @@ H_MIN, PAD, MAX_VOXELS = 0.002, 0.02, 30e6
 TABLE_TOL, FOOTPRINT_MARGIN, OBJECT_GAP = 0.005, 0.25, 0.02
 BELOW, BELOW_SHARE = 0.02, 0.25  # a table has under 25% of the mesh more than this below it
 AROUND_SHARE = 0.5  # and at least half its points outside the object's footprint on it
+CARVE_BAND, CARVE_SHARE, CARVE_PASSES = 0.03, 0.5, 4
 PLANE_TRIES, RANSAC_ITERATIONS, RANSAC_BATCH = 5, 2000, 250
 GROW_VOXELS = 2
 CAP_TEXTURE = 1024
@@ -217,9 +229,6 @@ def mask_support(
     unit: float,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Seeing and supporting view counts of the components SMALL."""
-    import cv2
-    import open3d as o3d
-
     order = np.argsort(label, kind="stable")
     lo = np.searchsorted(label[order], small)
     hi = np.searchsorted(label[order], small, "right")
@@ -228,27 +237,37 @@ def mask_support(
     )
     owner = np.repeat(np.arange(len(small)), SAMPLES)
     scene = raycaster(v, f)
-    kernel = np.ones((2 * MASK_GROW_PX + 1,) * 2, np.uint8)
     seeing, support = np.zeros(len(small), int), np.zeros(len(small), int)
     for camera in frames:
-        uv, depth = mesh_frame.project(pts, camera)
-        ok = np.flatnonzero(
-            (depth > 0) & (uv >= 0).all(1) & (uv < [camera["w"], camera["h"]]).all(1)
-        )
-        eye = mesh_frame.camera_centre(camera)
-        ray = pts[ok] - eye
-        dist = np.linalg.norm(ray, axis=1)
-        rays = np.hstack([np.broadcast_to(eye, ray.shape), ray / dist[:, None]]).astype(np.float32)
-        hit = scene.cast_rays(o3d.core.Tensor(rays))["t_hit"].numpy()
-        ok = ok[hit >= dist - OCCLUDE_TOL * unit]
-        mask = cv2.dilate(mesh_frame.read_mask(camera["mask"]).astype(np.uint8), kernel) > 0
-        u, w = np.floor(uv[ok]).astype(int).T
+        ok, inside = seen_in_mask(scene, pts, camera, unit)
         n_seen = np.bincount(owner[ok], minlength=len(small))
-        n_in = np.bincount(owner[ok], weights=mask[w, u], minlength=len(small))
+        n_in = np.bincount(owner[ok], weights=inside, minlength=len(small))
         sees = n_seen >= SEEN_SHARE * SAMPLES
         seeing += sees
         support += sees & (n_in >= INSIDE_SHARE * n_seen)
     return seeing, support
+
+
+def seen_in_mask(
+    scene, pts: np.ndarray, camera: dict, unit: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Indices of the PTS that CAMERA sees (in its image and not hidden behind the mesh in SCENE),
+    and whether each lies in its object mask grown by MASK_GROW_PX."""
+    import cv2
+    import open3d as o3d
+
+    uv, depth = mesh_frame.project(pts, camera)
+    ok = np.flatnonzero((depth > 0) & (uv >= 0).all(1) & (uv < [camera["w"], camera["h"]]).all(1))
+    eye = mesh_frame.camera_centre(camera)
+    ray = pts[ok] - eye
+    dist = np.linalg.norm(ray, axis=1)
+    rays = np.hstack([np.broadcast_to(eye, ray.shape), ray / dist[:, None]]).astype(np.float32)
+    hit = scene.cast_rays(o3d.core.Tensor(rays))["t_hit"].numpy()
+    ok = ok[hit >= dist - OCCLUDE_TOL * unit]
+    kernel = np.ones((2 * MASK_GROW_PX + 1,) * 2, np.uint8)
+    mask = cv2.dilate(mesh_frame.read_mask(camera["mask"]).astype(np.uint8), kernel) > 0
+    u, w = np.floor(uv[ok]).astype(int).T
+    return ok, mask[w, u]
 
 
 def cut(
@@ -301,6 +320,32 @@ def cut(
     mf = mf[in_region(mv[mf].mean(1))]
     kept, mf = np.unique(mf, return_inverse=True)
     return keep, mv[kept], mf.reshape(-1, 3).astype(np.int64)
+
+
+def table_carve(
+    v: np.ndarray, f: np.ndarray, n: np.ndarray, d: float, frames: list[dict], unit: float
+) -> np.ndarray:
+    """Which faces of (V, F) are table the cut left: centre within CARVE_BAND of the plane
+    n.x + d = 0, seen by at least MIN_SUPPORT views and outside the object mask in CARVE_SHARE of
+    them, with the faces an earlier pass took no longer hiding anything."""
+    centre = v[f].mean(1)
+    near = np.flatnonzero(centre @ n + d < CARVE_BAND * unit)
+    out = np.zeros(len(f), bool)
+    for _ in range(CARVE_PASSES):
+        left = near[~out[near]]
+        if not len(left):
+            break
+        scene = raycaster(v, f[~out])
+        seen, outside = np.zeros(len(left), int), np.zeros(len(left), int)
+        for camera in frames:
+            ok, inside = seen_in_mask(scene, centre[left], camera, unit)
+            seen[ok] += 1
+            outside[ok] += ~inside
+        taken = left[(seen >= MIN_SUPPORT) & (outside >= CARVE_SHARE * seen)]
+        if not len(taken):
+            break
+        out[taken] = True
+    return out
 
 
 def texels(
@@ -445,6 +490,14 @@ def clean(mesh_path: Path, frame_path: Path, sparse: Path | None, output: Path) 
             f"[INFO]: table plane from {inliers} SfM points; cut {len(fk) - len(keep)} faces, "
             f"cap {len(cf)} faces"
         )
+        if frame["masked"]:
+            out = table_carve(
+                np.vstack([v, cv]), np.vstack([fk[keep], cf + len(v)]), n, d, frames, kunit
+            )
+            keep, cf = keep[~out[: len(keep)]], cf[~out[len(keep) :]]
+            used, cf = np.unique(cf, return_inverse=True)
+            cv, cf = cv[used], cf.reshape(-1, 3)
+            print(f"[INFO]: carved {int(out.sum())} faces of table outside the masks")
     parts["mesh"] = trimesh.Trimesh(
         src.vertices,
         fk[keep],

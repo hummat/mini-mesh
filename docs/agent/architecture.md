@@ -10,7 +10,7 @@
 │   ├── train.sh              # config resolution and training dispatch
 │   ├── export.sh             # mesh extraction and texturing
 │   ├── mesh_frame.py         # SDF run's cameras, masks and SfM transform in the mesh frame (needs sdfstudio)
-│   ├── clean_mesh.py         # SDF mesh cleanup: small parts, table cut + cap -> mesh.clean.glb
+│   ├── clean_mesh.py         # SDF mesh cleanup: small parts, table cut + cap, table carve -> mesh.clean.glb
 │   ├── idarb_delight.py      # export --delight idarb: IDArb maps per frame, bake to *.idarb.glb
 │   ├── ffmpeg.sh             # video frame extraction
 │   ├── sfm.sh                # structure-from-motion (COLMAP/GLOMAP)

@@ -158,6 +158,39 @@ def test_cut_drops_a_part_wholly_below_the_plane_without_a_cap() -> None:
     assert len(cv) == 0 and len(cf) == 0, "nothing crosses the table, so there is no hole to cap"
 
 
+def test_table_carve_takes_table_outside_the_masks_and_spares_the_object(tmp_path: Path) -> None:
+    """A run without a mask loss leaves pieces of the table above the fitted plane. The vote takes
+    a piece the masks put outside the object, and keeps the box (its bottom is in the band) and a
+    part above the band that sticks out of every mask, as a sword hilt the masks miss would."""
+    pytest.importorskip("open3d")
+    cv2 = pytest.importorskip("cv2")
+    trimesh = pytest.importorskip("trimesh")
+    box = trimesh.creation.box(extents=[1.0, 1.0, 1.0])
+    box.apply_translation([0.0, 0.0, 0.5])  # standing on the table z = 0
+    table, quad = _quad((1.5, -0.5, 0.005))
+    hilt = _quad((0, 0, 0))[0] * [0.2, 0.2, 0] + [1.2, -0.1, 0.9]  # beside the box, high up
+    nb = len(box.faces)
+    v = np.vstack([box.vertices, table, hilt])
+    f = np.vstack([box.faces, quad + len(box.vertices), quad + len(box.vertices) + 6])
+    frames = []
+    for i, eye in enumerate([[3, 3, 4], [-3, 3, 4], [-3, -3, 4], [3, -3, 4], [0, 0, 5]]):
+        z = np.asarray(eye, float) / np.linalg.norm(eye)  # OpenGL: the camera looks down -z
+        x = np.cross([0.0, 1.0, 0.0] if i == 4 else [0.0, 0.0, 1.0], z)
+        x /= np.linalg.norm(x)
+        c2w = np.column_stack([x, np.cross(z, x), z, eye]).tolist()
+        camera = _camera(c2w=c2w, fx=200.0, fy=200.0, cx=100.0, cy=100.0, w=200, h=200)
+        uv, _ = mesh_frame.project(box.vertices, camera)
+        mask = np.zeros((200, 200), np.uint8)
+        cv2.fillConvexPoly(mask, cv2.convexHull(uv.round().astype(np.int32)), 255)
+        camera["mask"] = str(tmp_path / f"{i}.png")
+        cv2.imwrite(camera["mask"], mask)
+        frames.append(camera)
+    out = clean_mesh.table_carve(v, f, np.array([0.0, 0.0, 1.0]), 0.0, frames, unit=np.sqrt(3))
+    assert out[nb : nb + 2].all(), "the table piece is outside every mask"
+    assert not out[:nb].any(), "the box's bottom is in the band, but inside every mask"
+    assert not out[nb + 2 :].any(), "the part outside the masks is above the band"
+
+
 def _camera(**extra: object) -> dict:
     camera = {
         "c2w": [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]],

@@ -389,8 +389,12 @@ scripts/clean_splat.py splat.ply -o splat_clean.ply --opacity 0.1
 `mesh.glb`. It keeps the largest part of the mesh plus any small part the training masks cover in enough views, then
 fits the table plane to the SfM points around the object, cuts the mesh there, and closes the opening with a cap
 textured from the nearest surface. On a thermos scan the cut takes the chamfer distance to the ground truth from
-0.096 to 0.054 mm (F-score at 0.25 mm from 0.917 to 0.952). Without masks only the size rule runs (parts above 5% of
-the area), and without SfM points or a plane around the object the cut is skipped; the log says which. The script
+0.096 to 0.054 mm (F-score at 0.25 mm from 0.917 to 0.952). With masks it then carves off what the cut left of the
+table: faces within 3% of the object's bounding-box diagonal above the plane that lie outside the mask in at least
+half the views seeing them. A run without a mask loss also forms the table around the object; on a Gandalf capture
+trained that way the carve takes the held-out silhouette IoU from 0.84 to 0.93, and on the same capture trained on
+cut-outs it removes 4 faces. Without masks only the size rule runs (parts above 5% of the area) and nothing is
+carved, and without SfM points or a plane around the object the cut is skipped; the log says which. The script
 needs `mesh_frame.json`, which `scripts/mesh_frame.py` writes from the run's config: the training cameras, masks
 and SfM transform in the mesh's frame. `export --no-clean` skips both cleanups.
 
