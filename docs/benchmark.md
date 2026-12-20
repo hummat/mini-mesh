@@ -305,7 +305,8 @@ Its `time_s` is the wall time of the last pipeline call, so a run that resumed a
 interruption reports only the resumed part. By default the pipeline estimates its own poses with
 SfM. With `--poses given`, `validate.sh` first turns `input/cameras.json` into the run's COLMAP
 model (`benchmark.py colmap`: SIFT points triangulated at the fixed poses, about 30 s on the CPU),
-so the pipeline skips SfM and trains on the same cameras that methods taking poses get.
+so the pipeline skips SfM and trains on the same cameras that methods taking poses get, and the
+mesh is scored in the frame those cameras fix (`score --frame`, below).
 
 Methods that take few images use `input/views.json`, which lists 4 and 8 training frames at equal
 azimuth steps from the first frame, at the median elevation; with 4 views the order is front,
@@ -315,20 +316,33 @@ best.
 
 ## Metrics
 
-Every prediction is aligned the same way, whether it came back in the reference frame or in a
-frame of its own: ICP fits a similarity transform (scale, rotation, translation) from the
-reference points (ground-truth surface samples, or the object SfM points) onto the predicted
-surface. It starts from 72 rotations and the identity, runs rigid ICP at each start's scale, and
-fits the scale only at tight distances, where parts the prediction lacks find no partners to pull
-it smaller. Each step keeps the pose with the lowest symmetric truncated Chamfer distance. Because
-the scale is fitted, a method loses nothing for a global scale error. The `align res` column is
-the median distance from the reference points to the aligned prediction, in scene units. It can
+Every prediction without a known frame (below) is aligned the same way, whether it came back in
+the reference frame or in a frame of its own: ICP fits a similarity transform (scale, rotation,
+translation) from the reference points (ground-truth surface samples, or the object SfM points)
+onto the predicted surface. It starts from 72 rotations and the identity, runs rigid ICP at each
+start's scale, and fits the scale only at tight distances, where parts the prediction lacks find
+no partners to pull it smaller. Each step keeps the pose with the lowest symmetric truncated
+Chamfer distance. Because the scale is fitted, a method loses nothing for a global scale error.
+The `align res` column is the median distance from the reference points to the aligned
+prediction, in scene units. It can
 stay small when alignment failed, because scaled ICP can lock the reference onto one patch of a
 prediction that carries extra geometry. So `score` also projects the aligned prediction into the
 held-out frames and stops without writing metrics when its silhouettes match the masks at a mean
 IoU below 0.6 (`alignment.silhouette_iou` in `metrics.json`). Failed alignments have measured
 0.07 to 0.52, the poorest correct one 0.65, so a poor but correctly aligned reconstruction can
 still trip it.
+
+ICP adds its own error: on one figure it shrank every mesh of a run by 0.5 to 0.7 % and moved
+`F@0.1 vis` by up to 0.06. A mini-mesh SDF run trained on the scene's cameras needs no fit, since
+its mesh is in a known frame. `score --frame <run>/mesh_frame.json` places the `.glb` by that file
+(the dataparser's transform and scale, plus the glTF y-up import) for every score: geometry,
+held-out images and materials. Before scoring it takes the run's training cameras back to the
+scene and stops when any lands more than 0.001 mm from the scene's camera for that image, which
+means the run did not train on these cameras. `metrics.json` records `alignment.placement`
+(`known` or `icp`) and, for `known`, `alignment.camera_err_max`; `align res` is then the median
+distance from the reference points to the placed prediction, and the 0.6 IoU stop does not apply.
+`validate.sh --poses given` passes `--frame` itself. Every other prediction, from other methods
+or with estimated poses, goes through ICP.
 
 Geometry, for scenes with a ground-truth mesh, in millimetres, from 200,000 area-weighted samples
 on each surface:

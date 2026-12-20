@@ -129,6 +129,40 @@ def test_check_registration_stops_a_pose_that_misses_the_silhouettes() -> None:
         bench.check_registration(bench.apply(too_large, figure), frames, masks)
 
 
+def test_known_frame_places_an_sdf_mesh_and_rejects_another_runs_frame(tmp_path: Path) -> None:
+    """`score --frame`: a mesh in the field frame s (A p + t), imported by Blender's glTF reader
+    (y up turned z up), lands exactly on the scene; a frame whose cameras are not the scene's stops
+    scoring instead of placing the mesh wrongly."""
+    a, t, s = _rotation(5), np.array([0.3, -0.2, -15.6]), 0.042
+    frame = {"transform": np.column_stack([a, t]).tolist(), "scale_factor": s, "frames": []}
+    scene_pts = _figure(4000, seed=0)
+    glb = (s * (scene_pts @ a.T + t)) @ bench.GLTF_TO_BLENDER.T
+    np.testing.assert_allclose(bench.apply(bench.frame_to_scene(frame), glb), scene_pts, atol=1e-9)
+
+    (tmp_path / "input/images").mkdir(parents=True)
+    rng = np.random.default_rng(0)
+    cams = []
+    for k in range(4):
+        (tmp_path / "input/images" / f"{k + 1:04d}.png").touch()
+        c2w = np.eye(4)
+        c2w[:3, 3] = rng.normal(scale=80, size=3)
+        cams.append({"name": f"{k + 1:04d}", "c2w": c2w.tolist()})
+    (tmp_path / "input/cameras.json").write_text(json.dumps({"frames": cams}))
+    for k in (2, 0, 3):  # the training split, in any order; masks on a pod that is gone
+        c2w = np.eye(4)[:3]
+        c2w[:, 3] = s * (a @ np.asarray(cams[k]["c2w"])[:3, 3] + t)
+        frame["frames"].append(
+            {
+                "image": f"/pod/images/frame_{k + 1:05d}.png",
+                "mask": "/pod/gone.png",
+                "c2w": c2w.tolist(),
+            }
+        )
+    assert bench.check_frame(tmp_path, frame) < 1e-9
+    with pytest.raises(SystemExit, match="does not match the scene"):
+        bench.check_frame(tmp_path, frame | {"scale_factor": 1.01 * s})
+
+
 @pytest.mark.parametrize("offset, chamfer, f01, f025", [(0.0, 0.0, 1.0, 1.0), (0.2, 0.2, 0.0, 1.0)])
 def test_geometry_metrics_match_sphere_offset(
     offset: float, chamfer: float, f01: float, f025: float

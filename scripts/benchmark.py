@@ -71,6 +71,11 @@ FSCORE_MM = (0.1, 0.25)
 NORMAL_RADIUS_MM = 0.25
 VISIBLE_TOL_MM = 0.01
 VIEW_BUDGETS = (4, 8)
+# Blender's glTF import turns glTF's y up into z up: x, y, z -> x, -z, y.
+GLTF_TO_BLENDER = np.array([[1.0, 0, 0], [0, 0, -1], [0, 1, 0]])
+# `score --frame`: largest distance, in scene units, between a training camera of mesh_frame.json
+# taken back to the scene and the scene's own camera; a correct frame lands within 3e-5 mm.
+FRAME_CAMERA_TOL = 1e-3
 # Held-out silhouette IoU of a registered prediction below which `score` stops: failed
 # registrations measured 0.07-0.52, the poorest correct one (ReconViaGen, 8 views) 0.65.
 MIN_ALIGNED_SILHOUETTE_IOU = 0.6
@@ -1541,11 +1546,45 @@ def placement(path: Path) -> np.ndarray:
     meta = json.loads(path.read_text())
     if "alignment" in meta:
         return np.asarray(meta["alignment"]["matrix"])
-    t, k = np.asarray(meta["transform"]), float(meta["scale_factor"])
+    return frame_to_scene(meta)
+
+
+def frame_to_scene(frame: dict) -> np.ndarray:
+    """4x4 taking a mesh exported in an SDF run's field frame, as Blender's glTF import places it,
+    into the scene frame. FRAME (a mesh_frame.json) holds the dataparser's `transform` [A|t] (3x4)
+    and `scale_factor` s, which take a point p of the run's `sparse/` world, the scene's with given
+    poses, to the field frame at s (A p + t)."""
+    t = np.asarray(frame["transform"], dtype=float)
+    a_inv = np.linalg.inv(t[:, :3])
     m = np.eye(4)
-    m[:3, :3] = t[:, :3].T @ np.array([[1.0, 0, 0], [0, 0, 1], [0, -1, 0]]) / k
-    m[:3, 3] = -t[:, :3].T @ t[:, 3]
+    m[:3, :3] = a_inv @ GLTF_TO_BLENDER.T / float(frame["scale_factor"])
+    m[:3, 3] = -a_inv @ t[:, 3]
     return m
+
+
+def check_frame(scene: Path, frame: dict) -> float:
+    """Largest distance, in scene units, between a training camera centre of FRAME (a
+    mesh_frame.json) taken back to the scene frame and the SCENE's camera for that image. The run's
+    images are the scene's input images renumbered in name order (frame_00001 the first). Exits
+    above FRAME_CAMERA_TOL: the run did not train on the scene's cameras, so its frame is not known.
+    """
+    cams = {c["name"]: c for c in json.loads((scene / "input/cameras.json").read_text())["frames"]}
+    names = sorted(p.stem for p in (scene / "input/images").glob("*.png"))
+    t = np.asarray(frame["transform"], dtype=float)
+    a_inv = np.linalg.inv(t[:, :3])
+    err = 0.0
+    for f in frame["frames"]:
+        name = names[int(Path(f["image"]).stem.removeprefix("frame_")) - 1]
+        centre = a_inv @ (
+            np.asarray(f["c2w"], dtype=float)[:3, 3] / frame["scale_factor"] - t[:, 3]
+        )
+        err = max(err, float(np.linalg.norm(centre - np.asarray(cams[name]["c2w"])[:3, 3])))
+    if err > FRAME_CAMERA_TOL:
+        raise SystemExit(
+            f"mesh frame does not match the scene: training cameras off by up to {err:.3g} "
+            f"(> {FRAME_CAMERA_TOL}); no metrics written"
+        )
+    return err
 
 
 def check_poses(args: argparse.Namespace) -> dict:
@@ -1677,6 +1716,17 @@ def score(args: argparse.Namespace) -> None:
 
     ref = args.scene / "reference"
     scene = json.loads((ref / "scene.json").read_text())
+    frame = None
+    placed_by: dict = {"placement": "icp"}
+    if args.frame is not None:
+        if args.mesh.suffix.lower() not in {".glb", ".gltf"}:
+            raise SystemExit(f"--frame places a glTF mesh (its y-up import), not {args.mesh.name}")
+        frame = json.loads(args.frame.read_text())
+        placed_by = {
+            "placement": "known",
+            "frame": str(args.frame),
+            "camera_err_max": check_frame(args.scene, frame),
+        }
     out: Path = args.out
     out.mkdir(parents=True, exist_ok=True)
     pred = load_triangles(args.mesh, out)
@@ -1692,15 +1742,23 @@ def score(args: argparse.Namespace) -> None:
         import open3d as o3d
 
         ref_pts = np.asarray(o3d.io.read_point_cloud(str(ref / "points.ply")).points)
-    to_ref, residual = register(ref_pts, pred_pts)
     held = [f for f in scene["frames"] if f["name"] in scene["heldout"]]
     held_rgba = {
         f["name"]: np.array(Image.open(ref / "heldout" / f"{f['name']}.png").convert("RGBA"))
         for f in held
     }
-    sil_iou = check_registration(
-        apply(to_ref, pred_pts), held, {n: a[..., 3] > 127 for n, a in held_rgba.items()}
-    )
+    held_masks = {n: a[..., 3] > 127 for n, a in held_rgba.items()}
+    if frame is None:
+        to_ref, residual = register(ref_pts, pred_pts)
+        sil_iou = check_registration(apply(to_ref, pred_pts), held, held_masks)
+    else:
+        # The frame is known and checked, so a low IoU is the reconstruction's, not a misplacement.
+        from scipy.spatial import cKDTree
+
+        to_ref = frame_to_scene(frame)
+        placed = apply(to_ref, pred_pts)
+        residual = float(np.median(cKDTree(placed).query(ref_pts)[0]))
+        sil_iou = silhouette_iou(placed, held, held_masks)
     has_gt_glb = (ref / "gt_mesh.glb").exists()
     if args.relit and not has_gt_glb:
         raise SystemExit("--relit needs a scene with reference/gt_mesh.glb (synthetic tier)")
@@ -1719,6 +1777,7 @@ def score(args: argparse.Namespace) -> None:
             "median_residual": residual,
             "silhouette_iou": sil_iou,
             "units": scene["units"],
+            **placed_by,
         },
     }
     metrics["method"].setdefault("name", args.mesh.parent.name)
@@ -1891,6 +1950,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("scene", type=Path)
     p.add_argument("mesh", type=Path, help=".glb, .gltf, .obj or .ply")
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument(
+        "--frame",
+        type=Path,
+        help="mesh_frame.json of an SDF run trained on the scene's cameras (--poses given): place "
+        "the .glb/.gltf mesh by it instead of by ICP",
+    )
     p.add_argument("--meta", type=Path, help="JSON with name, views, poses, time_s")
     p.add_argument(
         "--relit",

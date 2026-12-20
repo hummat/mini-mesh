@@ -20,7 +20,9 @@ Options:
   --runner <path>   Pipeline entry point (default: docker/run.sh; scripts/run.sh when
                     the pipeline is installed locally)
   --poses <mode>    estimated (default): the pipeline runs SfM; given: points are
-                    triangulated at the scene's input/cameras.json and SfM is skipped
+                    triangulated at the scene's input/cameras.json, SfM is skipped,
+                    and the mesh is scored in the frame those cameras fix (no ICP;
+                    also when method.json of a --score-only run says given)
   --score-only      Skip the pipeline and rescore existing meshes
   --help            Show this help and exit
 
@@ -102,7 +104,17 @@ for scene in "${scenes[@]}"; do
   if [ -f "$run_dir/method.json" ]; then
     meta=(--meta "$run_dir/method.json")
   fi
-  bench score "$scene" "$mesh" --out "$run_dir/score" "${meta[@]}"
+  # Trained on the scene's cameras, the mesh sits in a known frame: score it there, not by ICP.
+  frame_args=()
+  if [ "$poses" = given ] || grep -qs '"poses": "given"' "$run_dir/method.json"; then
+    frame="$(dirname "$mesh")/mesh_frame.json"
+    if [ -f "$frame" ]; then
+      frame_args=(--frame "$frame")
+    else
+      echo "[WARN]: no $frame (export --no-clean without --delight writes none); aligning by ICP"
+    fi
+  fi
+  bench score "$scene" "$mesh" --out "$run_dir/score" "${meta[@]}" "${frame_args[@]}"
 done
 
 # Only the scores this script writes: other tools may keep their own metrics.json in a run.
