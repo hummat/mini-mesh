@@ -238,8 +238,9 @@ for mask_path in sorted(masks.glob("*.png")):
 EOF
 }
 
-# train --normal-prior: each model's weight, measured with the decay to 0 halfway through a 10k-step
-# run (docs/recon_and_generation.md, item 5). MoGe-3 and Metric3D confidences average 0.78 of Marigold's.
+# train --normal-prior: each model's weight, measured with the decay to 0 by step 5000 of 10k- and
+# 20k-step runs (docs/recon_and_generation.md, item 5). MoGe-3 and Metric3D confidences average
+# 0.78 of Marigold's.
 normal_prior_weight() {
   case "$1" in
     marigold) echo 0.05 ;;
@@ -328,7 +329,7 @@ function show_help {
   echo "                       --normal-prior <str>                   Monocular normal prior: moge3, metric3d, marigold"
   echo "                                                              (SDF models on masked data; computes the priors for"
   echo "                                                              the processed frames and trains with the measured"
-  echo "                                                              weight, decayed to 0 halfway through the run)"
+  echo "                                                              weight, decayed to 0 by step 5000 or halfway)"
   echo "                       --resume                               Resume from existing checkpoint directory"
   echo "                       --resume-step <int>                    Resume from a specific checkpoint step"
   echo "                     Data processing flags (passed to nerfstudio-data):"
@@ -925,11 +926,11 @@ else
     if [ -n "$normal_prior" ]; then
       compute_normal_priors "$input_dir" "$normal_prior"
       # Flags appended here would override the train args' own, so theirs stay. The decay ends
-      # halfway through the run, as measured on 10k steps; without a preset at step 5000.
+      # halfway through the run but by step 5000 at the latest, as measured at 10k and 20k steps.
       [[ " ${train_args[*]}" == *" --pipeline.model.mono-normal-loss-mult"[\ =]* ]] ||
         train_args+=("--pipeline.model.mono-normal-loss-mult" "$(normal_prior_weight "$normal_prior")")
       [[ " ${train_args[*]}" == *" --pipeline.model.mono-normal-decay-end"[\ =]* ]] ||
-        train_args+=("--pipeline.model.mono-normal-decay-end" "$(( ${run_steps:-10000} / 2 ))")
+        train_args+=("--pipeline.model.mono-normal-decay-end" "$(prior_decay_end "${run_steps:-10000}")")
       echo "[INFO]: Normal prior $normal_prior; train args set its weight and decay with --pipeline.model.mono-normal-loss-mult and --pipeline.model.mono-normal-decay-end"
     fi
     preset_args=()

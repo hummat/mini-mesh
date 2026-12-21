@@ -109,7 +109,7 @@ OVERRIDES: list[dict[str, Any]] = [
         "trainers": ["sdf"],
         "masked": True,
         "choices": ["moge3", "metric3d", "marigold"],
-        "help": "Monocular normal prior, decayed over the first half of training (masked data)",
+        "help": "Monocular normal prior, decayed to 0 by step 5000 (masked data)",
     },
     {
         "context": "export",

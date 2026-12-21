@@ -48,16 +48,29 @@ load_preset() {
   fi
 }
 
-# scaled_schedule STEPS OPTION FRACTION...: each OPTION with FRACTION (a decimal or a/b) of STEPS,
-# rounded to a whole step, one word per line.
+# scaled_schedule STEPS OPTION FRACTION[:CAP]...: each OPTION with FRACTION (a decimal or a/b) of
+# STEPS, rounded to a whole step and at most CAP, one word per line.
 scaled_schedule() {
   local steps="$1"
   shift
   while [ $# -ge 2 ]; do
     printf '%s\n' "$1"
-    awk -v f="$2" -v n="$steps" 'BEGIN { if (split(f, p, "/") < 2) p[2] = 1; printf "%d\n", p[1] * n / p[2] + 0.5 }'
+    awk -v f="$2" -v n="$steps" 'BEGIN {
+      has_cap = split(f, c, ":") > 1
+      if (split(c[1], p, "/") < 2) p[2] = 1
+      v = int(p[1] * n / p[2] + 0.5)
+      if (has_cap && v > c[2] + 0) v = c[2] + 0
+      printf "%d\n", v
+    }'
     shift 2
   done
+}
+
+# The normal prior's decay end: halfway through the run, at most 5000 steps, as in every
+# measured run (10k and 20k steps both decayed by step 5000).
+prior_decay_end() {
+  local half=$(($1 / 2))
+  echo $((half < 5000 ? half : 5000))
 }
 
 # Nerfstudio trains NeRF and splat methods (ns-train); everything else is an sdfstudio SDF model.

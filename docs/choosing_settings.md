@@ -57,7 +57,8 @@ against 0.38 mm).
 **Steps.** `preview` (5k steps) reached F@0.1 0.874 against 0.894 for `object` (10k) on tarian. `object-best`
 (20k) gained +0.017 / +0.031 over 10k on average and won in 4 of 4 runs (two figures, two seeds). Spending the
 time on more rays per step instead (4,096 at 10k) gained less, +0.011 / +0.020. `train --steps N` sets any
-other length and moves the annealing and learning-rate schedules with it.
+other length and ends the learning-rate schedule with it. The annealing ends halfway, but never later than
+step 5000: the 10k and 20k runs above all ended it there.
 
 **Colour.** The object presets keep the fork's PBR colour head: base colour, roughness and metallic under a
 learned light. Against it, the plain radiance head tied on tarian and gained +0.007 / +0.012 on
@@ -79,12 +80,13 @@ one capture with blown highlights, it tied (-0.001 / +0.001), so it is a choice 
 you can see burn out, not a measured improvement.
 
 **Normal prior.** `train --normal-prior moge3` predicts a normal map per frame and pulls the surface towards it
-over the first half of training. It gained +0.011 / +0.014 on tarian, +0.015 / +0.026 on warrior-horseback and
-+0.003 on c3po. `metric3d` and `marigold` gained on warrior-horseback only. The gain is small, each model
-downloads about 5 GB of weights, and the weights carry their own licences: MoGe-3's are CC BY-NC-SA 4.0 (non-
-commercial use only), Metric3D's code is BSD 2-Clause and its weights state no licence, and Marigold's are
-CreativeML Open RAIL++-M. So the prior stays opt-in. A prior at constant weight lost badly (-0.024 / -0.060 and
--0.088 / -0.180 for Marigold), since every estimator is off by 36 to 44° inside deep recesses.
+until step 5000 (halfway through shorter runs). It gained +0.011 / +0.014 on tarian, +0.015 / +0.026 on
+warrior-horseback and +0.003 on c3po. `metric3d` and `marigold` gained on warrior-horseback only. The gain is
+small, each model downloads about 5 GB of weights, and the weights carry their own licences: MoGe-3's are
+CC BY-NC-SA 4.0 (non-commercial use only), Metric3D's code is BSD 2-Clause and its weights state no licence,
+and Marigold's are CreativeML Open RAIL++-M. So the prior stays opt-in. A prior at constant weight lost badly
+(-0.024 / -0.060 and -0.088 / -0.180 for Marigold), since every estimator is off by 36 to 44° inside deep
+recesses.
 
 **What is fixed.** Some settings have no option because the alternatives lost: a learning rate of 0.01, an
 eikonal weight of 0.1, no camera optimisation (refining SfM poses with SO3xR3 cost -0.18 to -0.25 at 0.1 mm

@@ -326,8 +326,9 @@ MINI_MESH_DOCKER_APP=image docker/run.sh /path/to/input video --fps 1
 ### Presets
 
 A preset picks the model and its settings for one use case. `train --preset NAME` selects one; without it the
-run trains `object` on masked data and `unmasked` otherwise. `train --steps N` changes the length and scales
-every schedule end with it (half the steps, half the annealing). `scripts/run.sh --list-presets` prints each
+run trains `object` on masked data and `unmasked` otherwise. `train --steps N` changes the length, and the
+learning-rate schedule ends with it; the object presets' annealing ends halfway, but never later than step
+5000, where every measured run ended it. `scripts/run.sh --list-presets` prints each
 preset with the measurement behind it, and `--list-presets --json` adds the options each preset takes.
 
 | Preset | Model, steps | Use it for |
@@ -356,8 +357,8 @@ and dataset layout, not mini-mesh's processed `transforms.json` data.
 **Normal prior (`train --normal-prior moge3|metric3d|marigold`, SDF models on masked data):** before training,
 predicts a normal map and a confidence for every processed frame with the sdfstudio fork's
 `scripts/datasets/mono_priors.py`, then trains with the normal loss at the weight measured for that model (0.064
-for `moge3` and `metric3d`, 0.05 for `marigold`), lowered linearly to 0 halfway through the run. Frames that have a prior
-keep it, and `process --overwrite` deletes them. `--pipeline.model.mono-normal-loss-mult` and
+for `moge3` and `metric3d`, 0.05 for `marigold`), lowered linearly to 0 by step 5000 (halfway through shorter
+runs). Frames that have a prior keep it, and `process --overwrite` deletes them. `--pipeline.model.mono-normal-loss-mult` and
 `--pipeline.model.mono-normal-decay-end` in the train args override the weight and the decay. `moge3` takes
 MoGe-3's normals and Metric3D v2's confidence; we recommend it. On two sculpts with reference geometry it raised
 F@0.1 mm by 0.011 and 0.015 and F@0.05 mm by 0.014 and 0.026 (10 000 steps), and on a glossy real capture by

@@ -1493,6 +1493,16 @@ class TestTrainScript:
         ("model", "preset", "steps", "expected"),
         [
             ("neus-grid", "object", "3000", ["--pipeline.model.anneal-end 1500"]),
+            # The measured 20k runs annealed by step 5000, so longer runs keep that end.
+            (
+                "neus-grid",
+                "object",
+                "20000",
+                [
+                    "--pipeline.model.anneal-end 5000",
+                    "--optimizers.fields.scheduler.max-steps 20000",
+                ],
+            ),
             ("neus-facto", "unmasked", "4000", ["--pipeline.model.anneal-end 3000"]),
             (
                 "splatfacto-mcmc",
@@ -2038,6 +2048,8 @@ class TestRunScript:
                 "0.05",
                 "8000",
             ),
+            (["--preset", "object-best", "--normal-prior", "moge3"], "0.064", "5000"),
+            (["--preset", "preview", "--normal-prior", "moge3"], "0.064", "2500"),
         ],
     )
     def test_run_script_normal_prior_computes_priors_then_trains_with_its_weight(
