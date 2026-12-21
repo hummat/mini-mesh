@@ -16,7 +16,7 @@ dependencies = [
     "xformers==0.0.28.post3",
     "einops==0.8.2",
     "numpy<2",
-    "pillow==12.1.0",
+    "pillow==13.0.0",
 ]
 
 [tool.uv]
