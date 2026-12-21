@@ -1,0 +1,35 @@
+{
+  "name": "mini-mesh-viewer-web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && vite build --mode static",
+    "check": "biome check . && tsc --noEmit && vitest run",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@sparkjsdev/spark": "2.4.0",
+    "three": "0.188.0",
+    "uplot": "1.6.32"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@gltf-transform/cli": "4.5.1",
+    "@playcanvas/splat-transform": "3.13.1",
+    "@playwright/test": "1.66.1",
+    "@types/three": "0.188.0",
+    "json-schema-to-typescript": "16.0.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vite-plugin-singlefile": "2.3.4",
+    "vitest": "5.1.2"
+  }
+}

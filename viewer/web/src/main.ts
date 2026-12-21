@@ -1,0 +1,379 @@
+import "uplot/dist/uPlot.min.css";
+import "./style.css";
+import { Api, Refused } from "./net/api";
+import { ServedFiles } from "./net/files";
+import type { DatasetDetail, RunDetail } from "./protocol.gen";
+import { Gpu } from "./render/gpu";
+import { Work } from "./state/work";
+import { dialog } from "./ui/dialog";
+import { fill, h } from "./ui/dom";
+import { bytes } from "./ui/format";
+import { initTheme, toggleTheme } from "./ui/theme";
+import { HomeView } from "./views/home";
+import { LauncherView } from "./views/launcher";
+import { notice, type ViewName } from "./views/view";
+import { Workspace } from "./workspace";
+
+const POLL_MS = 2000;
+const app = document.getElementById("app")!;
+const api = new Api();
+const files = new ServedFiles();
+const gpu = new Gpu(new URLSearchParams(location.search).has("webgl"));
+
+/** What the address asks for: #/, #/new, #/run/<id>/<view> or #/dataset/<id>/<view>. */
+interface Route {
+  kind: "home" | "new" | "run" | "dataset";
+  id: string;
+  view: ViewName | null;
+}
+
+function route(): Route {
+  const [kind = "", id = "", view] = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+  if (kind === "new") return { kind, id: "", view: null };
+  if ((kind === "run" || kind === "dataset") && id)
+    return { kind, id, view: (view as ViewName | undefined) ?? null };
+  return { kind: "home", id: "", view: null };
+}
+
+let close: () => void = () => {};
+let current = "";
+let workspace: Workspace | null = null;
+
+async function navigate(force = false): Promise<void> {
+  const { kind, id, view } = route();
+  const key = `${kind}/${id}`;
+  if (key === current && !force) return; // only the view changed, and the workspace knows
+  close();
+  close = () => {};
+  workspace = null;
+  current = key;
+  document.title = "mini-mesh viewer";
+  if (kind === "run" || kind === "dataset") return openWork(kind, id, view, key);
+  const page =
+    kind === "new"
+      ? new LauncherView(api, (run) => {
+          location.hash = `#/run/${run}`;
+        })
+      : home();
+  fill(
+    app,
+    h(
+      "div",
+      { class: "plain-page" },
+      h(
+        "header",
+        { class: "top" },
+        h("strong", null, "mini-mesh"),
+        h("div", { class: "actions" }, h("button", { type: "button", onclick: toggleTheme }, "Theme")),
+      ),
+      h("main", null, page.el),
+    ),
+  );
+}
+
+function home(): HomeView {
+  const page = new HomeView(api.session.launcher);
+  api.index().then(
+    (index) => page.show(index),
+    (error: Error) => page.fail(error.message),
+  );
+  return page;
+}
+
+async function openWork(
+  kind: "run" | "dataset",
+  id: string,
+  view: ViewName | null,
+  key: string,
+  attempt?: number,
+) {
+  fill(app, notice("busy", "Opening"));
+  let detail: RunDetail | DatasetDetail;
+  try {
+    detail = kind === "run" ? await api.run(id, attempt) : await api.dataset(id);
+  } catch (error) {
+    if (current === key)
+      fill(
+        app,
+        notice(
+          "failed",
+          "This did not open",
+          h("p", null, (error as Error).message),
+          h("a", { href: "#/" }, "All runs"),
+        ),
+      );
+    return;
+  }
+  if (current !== key) return;
+  const work = Work.of(detail);
+  let stopEvents = () => {};
+  let poll = 0;
+  let closed = false;
+
+  const fetchDataset = async () => {
+    const dataset = await api.dataset(work.run?.summary.dataset_id ?? id);
+    if (closed) return;
+    work.setDataset(dataset);
+    if (dataset.prep === "building") poll = window.setTimeout(refreshDataset, POLL_MS);
+    workspace?.update();
+  };
+  const refreshDataset = () => fetchDataset().catch((error: Error) => tell(error));
+  const skips = () => work.run?.state.stages.filter((s) => s.state === "skipped").length ?? 0;
+  let seenSkips = 0;
+  const inherit = () => {
+    if (skips() === seenSkips) return;
+    seenSkips = skips();
+    void refreshDataset();
+  };
+
+  const follow = () => {
+    stopEvents();
+    if (!work.live || !work.run) return;
+    const { state } = work.run;
+    stopEvents = api.events(id, state.attempt, state.seq, {
+      connected: (on) => workspace?.setConnected(on),
+      message: (event) => {
+        const outcome = work.apply(event);
+        if (outcome === "gap" || (outcome === "applied" && event.type === "attempt")) void refreshRun();
+        if (outcome === "applied") {
+          inherit();
+          workspace?.update();
+        }
+      },
+    });
+  };
+  const refreshRun = async () => {
+    try {
+      const fresh = await api.run(id, work.run?.state.attempt);
+      if (closed) return;
+      work.setRun(fresh);
+      follow();
+      inherit();
+      workspace?.update();
+    } catch (error) {
+      tell(error as Error);
+    }
+  };
+
+  const reopen = (next?: number) => {
+    close();
+    void openWork(kind, id, null, key, next);
+  };
+  if (kind === "run" && skips()) {
+    seenSkips = skips();
+    await fetchDataset().catch(() => {}); // the run's own artifacts still show
+    if (current !== key) return;
+  }
+  const shown = new Workspace({
+    work,
+    files,
+    gpu,
+    api,
+    view,
+    pickAttempt: reopen,
+    opened: (name) => history.replaceState(null, "", `#/${kind}/${encodeURIComponent(id)}/${name}`),
+    buildPrep: () => {
+      if (work.prep?.state !== "missing") return;
+      work.prep.state = "building";
+      api.buildPrep(work.prep.id).then(refreshDataset, (error: Error) => {
+        work.prep = { id: work.prep!.id, state: "failed", problem: error.message };
+        shown.update();
+      });
+    },
+    actions: (w) => actions(w, reopen),
+  });
+  workspace = shown;
+  document.title = `${work.title} · mini-mesh`;
+  fill(app, shown.el);
+  close = () => {
+    closed = true;
+    clearTimeout(poll);
+    stopEvents();
+    shown.dispose();
+  };
+  if (work.dataset?.prep === "building") poll = window.setTimeout(refreshDataset, POLL_MS);
+  follow();
+}
+
+// ---- actions on a run ----
+
+let stopping = "";
+
+function actions(work: Work, reopen: (attempt?: number) => void): (HTMLElement | false)[] {
+  const { run } = work;
+  const may = api.session.launcher;
+  return [
+    may &&
+      work.live &&
+      h(
+        "button",
+        {
+          type: "button",
+          "data-action": "stop",
+          disabled: stopping === work.id,
+          onclick: () => confirmStop(work),
+        },
+        stopping === work.id ? "Stopping…" : "Stop",
+      ),
+    may &&
+      !work.live &&
+      Boolean(run?.summary.resumable) &&
+      h(
+        "button",
+        { type: "button", "data-action": "resume", onclick: () => askResume(work, reopen) },
+        "Resume",
+      ),
+    h("button", { type: "button", "data-action": "export", onclick: () => askExport(work) }, "Export page"),
+  ];
+}
+
+function confirmStop(work: Work): void {
+  const stop = async () => {
+    box.close();
+    stopping = work.id;
+    workspace?.update();
+    try {
+      await api.stop(work.id);
+    } catch (error) {
+      tell(error as Error);
+    }
+    stopping = "";
+    workspace?.update();
+  };
+  const box = dialog(
+    "Stop this run?",
+    h(
+      "p",
+      null,
+      "Finished stages keep their results. Training can go on later from its last checkpoint, if it saved one.",
+    ),
+    h(
+      "div",
+      { class: "buttons" },
+      h("button", { type: "button", class: "danger", onclick: stop }, "Stop the run"),
+      h("button", { type: "button", onclick: () => box.close() }, "Keep it running"),
+    ),
+  );
+}
+
+function askResume(work: Work, reopen: (attempt?: number) => void): void {
+  const step = h("input", {
+    type: "number",
+    id: "resume-step",
+    min: "0",
+    step: "1",
+    placeholder: "last checkpoint",
+  });
+  const problem = h("p", { class: "problem", role: "alert" });
+  const go = async (e: Event) => {
+    e.preventDefault();
+    try {
+      const { attempt } = await api.resume(work.id, { step: step.value ? Number(step.value) : null });
+      box.close();
+      reopen(attempt);
+    } catch (error) {
+      problem.textContent = (error as Error).message;
+    }
+  };
+  const box = dialog(
+    "Resume training",
+    h(
+      "form",
+      { onsubmit: go },
+      h("p", null, "Training goes on from a saved checkpoint as a new attempt of this run."),
+      h("label", { class: "field" }, h("span", null, "Checkpoint step"), step),
+      problem,
+      h("div", { class: "buttons" }, h("button", { type: "submit", class: "primary" }, "Resume")),
+    ),
+  );
+}
+
+function askExport(work: Work): void {
+  const scored = work.newest("scores").length > 0;
+  const truth = h("input", { type: "checkbox" });
+  const preview = h("input", { type: "checkbox" });
+  const out = h("div", { role: "status" });
+  const go = h("button", { type: "submit", class: "primary" }, "Make the file");
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    go.disabled = true;
+    fill(out, h("p", { class: "hint" }, "Collecting the files…"));
+    try {
+      const done = await api.exportPage({
+        source: work.id,
+        attempt: work.run?.state.attempt ?? null,
+        mode: preview.checked ? "preview" : "fidelity",
+        with_gt: truth.checked,
+        max_mb: null,
+      });
+      const name = done.artifact.resources[0].name;
+      fill(
+        out,
+        h(
+          "a",
+          { class: "button primary", href: files.url(done.artifact, name), download: name },
+          `Download ${name} (${bytes(done.bytes)})`,
+        ),
+        h(
+          "table",
+          { class: "facts-table" },
+          done.sections.map((s) =>
+            h("tr", null, h("th", { scope: "row" }, s.name), h("td", null, bytes(s.bytes))),
+          ),
+        ),
+      );
+    } catch (error) {
+      fill(out, h("p", { class: "problem" }, (error as Error).message));
+    }
+    go.disabled = false;
+  };
+  dialog(
+    "Export page",
+    h(
+      "form",
+      { onsubmit: submit },
+      h("p", null, "One HTML file that opens without this service or a network connection."),
+      scored &&
+        h(
+          "label",
+          { class: "check" },
+          truth,
+          "Include the ground-truth meshes. Check that you may share them.",
+        ),
+      api.session.preview_export &&
+        h(
+          "label",
+          { class: "check" },
+          preview,
+          "Smaller, for a preview: meshes and splats are recompressed with some loss.",
+        ),
+      h("div", { class: "buttons" }, go),
+      out,
+    ),
+  );
+}
+
+function tell(error: Error): void {
+  dialog("That did not work", h("p", { role: "alert" }, error.message));
+}
+
+// ---- start ----
+
+initTheme();
+addEventListener("hashchange", () => void navigate());
+addEventListener("keydown", (e) => workspace?.key(e));
+api.open().then(
+  () => navigate(),
+  (error: Error) => {
+    const refused = error instanceof Refused && (error.status === 401 || error.status === 403);
+    const help = "Open the address that the viewer printed when it started; it carries this session's key.";
+    fill(
+      app,
+      notice(
+        "failed",
+        refused ? "This page is not signed in" : "The viewer did not start",
+        h("p", null, refused ? help : error.message),
+      ),
+    );
+  },
+);
