@@ -1,0 +1,296 @@
+"""An attempt's journal: the sequencer that writes it and the functions that read it.
+
+The producers of a run each append records to a file of their own (scripts/events.py). The
+sequencer, inside the run's one supervisor, merges them into `journal.jsonl` and numbers them. Each
+event names the producer file and the position it was read up to, so the journal alone tells a
+restarted supervisor where to go on: no event is lost and none is committed twice.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, get_args
+
+from .artifacts import artifact_id, offer_key, register
+from .protocol import (
+    VERSION,
+    Artifact,
+    ArtifactEvent,
+    ArtifactRecord,
+    AttemptData,
+    AttemptEvent,
+    AttemptState,
+    ErrorData,
+    ErrorEvent,
+    ExitRecord,
+    ProducerRecord,
+    ProgressEvent,
+    Source,
+    Stage,
+    StageEvent,
+    StageStatus,
+    SupersededEvent,
+    VersionsEvent,
+    VideoProbeEvent,
+    dump,
+    parse_event,
+    parse_producer,
+)
+
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+OVERWRITTEN = re.compile(r"[^\r\n]*\r(?!\n)")  # what a progress bar drew before its last state
+# A record is held back until every producer was read after it was written. Producers' clocks are
+# the host's own; one that is further ahead than this does not hold up the journal.
+MAX_WAIT = 1000  # ms
+
+
+def now() -> int:
+    return time.time_ns() // 1_000_000
+
+
+# ---- reading ----
+
+
+class Tail:
+    """The committed events after SINCE, as they arrive."""
+
+    def __init__(self, attempt_dir: Path, since: int = 0) -> None:
+        self.path = attempt_dir / "journal.jsonl"
+        self.seq = since
+        self.offset = 0
+
+    def read(self) -> list[dict[str, Any]]:
+        """The events committed since the last call."""
+        try:
+            with self.path.open("rb") as file:
+                file.seek(self.offset)
+                data = file.read()
+        except FileNotFoundError:
+            return []
+        whole = data[: data.rfind(b"\n") + 1]  # the last record may still be on its way
+        self.offset += len(whole)
+        events = [e for e in map(json.loads, whole.splitlines()) if e["seq"] > self.seq]
+        if events:
+            self.seq = events[-1]["seq"]
+        return events
+
+
+def read_events(attempt_dir: Path, since: int = 0) -> list[dict[str, Any]]:
+    return Tail(attempt_dir, since).read()
+
+
+def ended(attempt_dir: Path) -> int | None:
+    """When the attempt's outcome was committed, or None while there is none."""
+    try:
+        with (attempt_dir / "journal.jsonl").open("rb") as file:
+            # The outcome is the last event, and a short one.
+            file.seek(max(0, file.seek(0, os.SEEK_END) - 4096))
+            lines = file.read().split(b"\n")
+    except FileNotFoundError:
+        return None
+    if len(lines) < 2 or b'"type":"attempt"' not in lines[-2]:
+        return None
+    event = json.loads(lines[-2])
+    return None if event["data"]["state"] == "started" else event["t"]
+
+
+def read_log(attempt_dir: Path, start: int = 0, limit: int = 65536) -> tuple[str, int]:
+    """Whole lines of the log from byte START on, without terminal codes, and the next START."""
+    try:
+        with (attempt_dir / "log.txt").open("rb") as file:
+            file.seek(start)
+            data = file.read(limit)
+    except FileNotFoundError:
+        return "", start
+    end = data.rfind(b"\n") + 1
+    if end == 0 and len(data) == limit:  # a line longer than the limit comes in pieces
+        end = limit
+    text = data[:end].decode(errors="replace")
+    return OVERWRITTEN.sub("", ANSI.sub("", text)), start + end
+
+
+def snapshot(run_id: str, attempt_dir: Path) -> AttemptState:
+    """The attempt's committed events, reduced."""
+    stages = {name: StageStatus(stage=name, state="pending") for name in get_args(Stage)}
+    state = AttemptState(
+        run=run_id,
+        attempt=int(attempt_dir.name),
+        seq=0,
+        status="starting",
+        stages=list(stages.values()),
+    )
+    progress: dict[tuple[str, str], ProgressEvent] = {}
+    artifacts: dict[str, Artifact] = {}
+    for line in read_events(attempt_dir):
+        event = parse_event(line)
+        state.seq = event.seq
+        if isinstance(event, AttemptEvent):
+            state.status = "running" if event.data.state == "started" else event.data.state
+            state.exit_code, state.reason = event.data.exit_code, event.data.reason
+        elif isinstance(event, StageEvent):
+            if event.data.stage is not None:
+                stage = stages[event.data.stage]
+                stage.state, stage.reason = event.data.state, event.data.reason
+                if event.data.state == "running":
+                    stage.started, stage.ended = event.t, None
+                else:
+                    stage.ended = event.t
+        elif isinstance(event, ProgressEvent):
+            progress[event.data.stage, event.data.task] = event
+        elif isinstance(event, VideoProbeEvent):
+            state.probe = event.data
+        elif isinstance(event, ArtifactEvent):
+            artifacts[event.data.id] = event.data
+        elif isinstance(event, SupersededEvent):
+            old = artifacts.get(event.data.id)
+            if old is not None and old.rev == event.data.rev:
+                old.status = "superseded"
+        elif isinstance(event, VersionsEvent):
+            state.versions |= event.data
+        else:
+            state.errors.append(event.data)
+    state.progress = list(progress.values())
+    state.artifacts = list(artifacts.values())
+    return state
+
+
+# ---- writing ----
+
+
+@dataclass
+class _Producer:
+    """How far one producer file was read, and what of it waits to be committed."""
+
+    end: int = 0  # bytes read
+    pseq: int = 0
+    latest: int = 0  # the newest time seen; the file's order counts, not its clock
+    waiting: deque[tuple[int, Source, ProducerRecord | ErrorData]] = field(default_factory=deque)
+
+
+class Sequencer:
+    """The writer of an attempt's journal; its supervisor's lock makes it the only one."""
+
+    def __init__(self, attempt_dir: Path, run_id: str, dataset: Path) -> None:
+        self.attempt_dir = attempt_dir
+        self.run_id = run_id
+        self.attempt = int(attempt_dir.name)
+        self.dataset = dataset
+        self.seq = 0
+        self.exit_codes: dict[str, int] = {}  # what a script reported as its last act
+        self.ended = False  # the attempt's outcome is committed
+        self.started = False
+        self.producers: dict[str, _Producer] = {}
+        self.artifacts: dict[str, Artifact] = {}
+        path = attempt_dir / "journal.jsonl"
+        self.journal = path.open("ab", buffering=0)
+        data = path.read_bytes()
+        whole = data[: data.rfind(b"\n") + 1]
+        if len(whole) < len(data):  # the last supervisor died while writing
+            self.journal.truncate(len(whole))
+        for line in whole.splitlines():
+            event = parse_event(line)
+            self.seq = event.seq
+            if event.src is not None:
+                self.producers[event.src.file] = _Producer(event.src.end, event.src.pseq)
+            if isinstance(event, ArtifactEvent):
+                self.artifacts[event.data.id] = event.data
+            elif isinstance(event, AttemptEvent):
+                self.started = True
+                self.ended = event.data.state != "started"
+
+    def close(self) -> None:
+        self.journal.close()
+
+    def commit(
+        self, kind: Any, producer: str, data: Any, t: int, src: Source | None = None
+    ) -> None:
+        self.seq += 1
+        event = kind(
+            v=VERSION, run=self.run_id, attempt=self.attempt, seq=self.seq, t=t,
+            producer=producer, src=src, data=data,
+        )  # fmt: skip
+        self.journal.write(dump(event).encode() + b"\n")
+
+    def commit_attempt(self, data: AttemptData) -> None:
+        self.commit(AttemptEvent, "supervisor", data, now())
+        self.started = True
+        self.ended = data.state != "started"
+
+    def poll(self, final: bool = False) -> None:
+        """Commit what the producers wrote. With FINAL, when they are gone, nothing is held back."""
+        read_from = now()
+        files = (self.attempt_dir / "producers").glob("*.jsonl")
+        # run.sh first: whatever a stage's processes wrote before run.sh reports its end is then
+        # there when their files are read.
+        for path in sorted(files, key=lambda p: (not p.name.startswith("run.sh."), p.name)):
+            self._read(path)
+        waiting = [p for p in self.producers.values() if p.waiting]
+        while waiting:
+            producer = min(waiting, key=lambda p: p.waiting[0][0])
+            t, src, record = producer.waiting[0]
+            if not final and read_from < t <= read_from + MAX_WAIT:
+                break
+            producer.waiting.popleft()
+            self._commit_record(t, src, record)
+            waiting = [p for p in waiting if p.waiting]
+
+    def _read(self, path: Path) -> None:
+        producer = self.producers.setdefault(path.name, _Producer())
+        with path.open("rb") as file:
+            file.seek(producer.end)
+            data = file.read()
+        for line in data[: data.rfind(b"\n") + 1].splitlines(keepends=True):
+            producer.end += len(line)
+            try:
+                record = parse_producer(line)
+            except ValueError as error:
+                message = f"line ending at byte {producer.end}: {error}"
+                src = Source(file=path.name, end=producer.end, pseq=producer.pseq)
+                problem = ErrorData(producer=path.name, message=message[:500])
+                producer.waiting.append((producer.latest, src, problem))
+                continue
+            if record.pseq <= producer.pseq:
+                continue
+            producer.pseq = record.pseq
+            producer.latest = max(producer.latest, record.t)
+            src = Source(file=path.name, end=producer.end, pseq=record.pseq)
+            producer.waiting.append((producer.latest, src, record))
+
+    def _commit_record(self, t: int, src: Source, record: ProducerRecord | ErrorData) -> None:
+        if isinstance(record, ErrorData):
+            self.commit(ErrorEvent, "supervisor", record, t or now(), src)
+        elif isinstance(record, ExitRecord):
+            self.exit_codes[record.producer] = record.data.code
+        elif isinstance(record, ArtifactRecord):
+            id = artifact_id(self.run_id, self.attempt, offer_key(record.data))
+            artifact = register(
+                record.data,
+                self.dataset,
+                self.attempt_dir,
+                self.run_id,
+                self.attempt,
+                self.artifacts.get(id),
+            )
+            self.artifacts[id] = artifact
+            self.commit(ArtifactEvent, record.producer, artifact, record.t, src)
+        else:
+            kinds = {
+                "stage": StageEvent,
+                "progress": ProgressEvent,
+                "video.probe": VideoProbeEvent,
+                "artifact.superseded": SupersededEvent,
+                "versions": VersionsEvent,
+            }
+            self.commit(kinds[record.type], record.producer, record.data, record.t, src)
+
+
+def write_atomic(path: Path, text: str) -> None:
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.write_text(text, encoding="utf-8")
+    os.replace(temporary, path)

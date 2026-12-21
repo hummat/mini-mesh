@@ -1,0 +1,125 @@
+"""A browser's run request against run.sh's own preset catalogue."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from mini_mesh_viewer.protocol import Preset, RunSpec
+from mini_mesh_viewer.runs import SpecError, build_argv, load_catalogue, preview
+
+REPO = Path(__file__).resolve().parents[1]
+INPUT = Path("/data/warrior/warrior.mp4")
+
+
+@pytest.fixture(scope="module")
+def catalogue() -> list[Preset]:
+    return load_catalogue(REPO)
+
+
+def _spec(**fields) -> RunSpec:
+    base = {"root": "minis", "input": "warrior/warrior.mp4", "mode": "local", "preset": "object"}
+    return RunSpec.model_validate(base | {"overrides": {"process": {"mask": "sam3"}}} | fields)
+
+
+def test_a_spec_becomes_the_command_one_would_type(catalogue: list[Preset]) -> None:
+    spec = _spec(
+        steps=10000,
+        overrides={
+            "export": {"resolution": 1024},
+            "process": {"mask": "sam3", "mask_prompt": ["figurine with base", "a sword"]},
+            "sfm": {"undistort": True},
+            "video": {"fps": 2.0, "sharpest": True},
+        },
+        overwrite=["sfm"],
+        skip=["export"],
+    )
+    typed = (
+        "video --fps 2 --sharpest sfm --undistort --overwrite process --mask sam3"
+        " --mask-prompt figurine_with_base --mask-prompt a_sword"
+        " train --preset object --steps 10000 --name warrior export --resolution 1024 --skip"
+    )
+    expected = [word.replace("_", " ") for word in typed.split()]
+    argv = build_argv(spec, catalogue, REPO, INPUT)
+    assert argv == [str(REPO / "scripts" / "run.sh"), str(INPUT), *expected]
+    docker = build_argv(spec.model_copy(update={"mode": "docker"}), catalogue, REPO, INPUT)
+    assert docker == [str(REPO / "docker" / "run.sh"), *argv[1:]]
+
+
+def test_a_resumed_run_overwrites_only_the_export(catalogue: list[Preset]) -> None:
+    spec = _spec(overwrite=["video", "sfm", "train"])
+    argv = build_argv(spec, catalogue, REPO, INPUT, resume_step=400, resume=True)
+    assert (
+        argv[2:]
+        == (
+            "process --mask sam3 train --preset object --name warrior --resume-step 400"
+            " export --overwrite"
+        ).split()
+    )
+
+
+@pytest.mark.parametrize(
+    ("fields", "field"),
+    [
+        ({"preset": "/tmp/evil.sh"}, "preset"),
+        ({"overrides": {"train": {"extra_args": "--data /etc"}}}, "overrides.train.extra_args"),
+        ({"overrides": {"video": {"frames": 100, "fps": 2}}}, "overrides.video.frames"),
+        ({"overrides": {"video": {"frames": 0}}}, "overrides.video.frames"),
+        ({"overrides": {"video": {"frames": 2.5}}}, "overrides.video.frames"),
+        ({"overrides": {"video": {"fps": True}}}, "overrides.video.fps"),
+        ({"overrides": {"video": {"fps": float("nan")}}}, "overrides.video.fps"),
+        ({"overrides": {"process": {"mask": "none"}}}, "overrides.process.mask"),
+        ({"overrides": {"process": {"mask": "rembg", "mask_prompt": ["a"]}}},
+         "overrides.process.mask_prompt"),
+        ({"overrides": {"process": {"mask": "sam3", "mask_prompt": ["--output"]}}},
+         "overrides.process.mask_prompt"),
+        ({"overwrite": ["score"]}, "overwrite"),
+        ({"overwrite": ["train"], "skip": ["train"]}, "skip"),
+    ],
+)  # fmt: skip
+def test_what_the_catalogue_does_not_allow_is_refused(
+    catalogue: list[Preset], fields: dict, field: str
+) -> None:
+    with pytest.raises(SpecError) as error:
+        build_argv(_spec(**fields), catalogue, REPO, INPUT)
+    assert error.value.field == field
+
+
+def test_an_experiment_needs_a_name_that_can_name_a_directory(catalogue: list[Preset]) -> None:
+    video = Path("/data/my scene/video.mp4")
+    with pytest.raises(SpecError) as error:
+        build_argv(_spec(), catalogue, REPO, video)
+    assert error.value.field == "name"
+    assert "scene" in build_argv(_spec(name="scene"), catalogue, REPO, video)
+
+
+def test_the_input_and_its_directory_must_lie_in_the_root(
+    tmp_path: Path, catalogue: list[Preset]
+) -> None:
+    root = tmp_path / "root"
+    (root / "scene").mkdir(parents=True)
+    (tmp_path / "outside").mkdir()
+    for video in (root / "scene" / "a.mp4", tmp_path / "outside" / "b.mp4"):
+        video.touch()
+    (root / "scene" / "link.mp4").symlink_to(tmp_path / "outside" / "b.mp4")
+    (root / "scene" / "images").mkdir()
+
+    def argv(path: str) -> list[str]:
+        return preview(_spec(input=path), {"minis": root}, REPO, catalogue)
+
+    assert argv("scene/a.mp4")[1] == str(root / "scene" / "a.mp4")
+    for path in ("../outside/b.mp4", "scene/link.mp4", ".", "scene/none.mp4", "scene/images"):
+        with pytest.raises(SpecError) as error:
+            argv(path)
+        assert error.value.field == "input"
+
+
+def test_a_preset_that_needs_masks_asks_for_them(tmp_path: Path, catalogue: list[Preset]) -> None:
+    (tmp_path / "scene").mkdir()
+    (tmp_path / "scene" / "a.mp4").touch()
+    spec = _spec(input="scene/a.mp4", overrides={})
+    with pytest.raises(SpecError) as error:
+        preview(spec, {"minis": tmp_path}, REPO, catalogue)
+    assert error.value.field == "overrides.process.mask"
+    (tmp_path / "scene" / "transforms.json").write_text("{}")  # may hold an earlier run's masks
+    preview(spec, {"minis": tmp_path}, REPO, catalogue)
