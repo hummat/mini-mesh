@@ -1,12 +1,13 @@
-"""Link the base image's torch stack into the IDArb venv.
+"""Link base image distributions (torch stack, nvidia-* libraries) into a venv.
 
 Usage: python link_base.py <pins file> <venv site-packages>
 
 Run with the system Python. For every distribution named in the pins file
-(torch, torchvision, triton, nvidia-*), each top-level entry it installed in
-the system site-packages, package and dist-info alike, gets a symlink in the
-venv. The venv then sees exactly these system distributions and nothing else,
-so pip check there covers only what IDArb can import.
+(torch, torchvision, triton, nvidia-* for IDArb; the nvidia-* the priors lock
+pins at the base image's version for the priors venv), each top-level entry it
+installed in the system site-packages, package and dist-info alike, gets a
+symlink in the venv. The venv then sees exactly these system distributions and
+nothing else, so pip check there covers only what the venv can import.
 """
 
 from __future__ import annotations

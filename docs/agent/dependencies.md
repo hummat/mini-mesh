@@ -22,6 +22,8 @@ mini-mesh (scripts/*.sh, webui.py)
 ├── transformers (SAM 3) ....... text-prompted segmentation for background masking
 ├── Lizb6626/IDArb ............. multi-view albedo/roughness/metallic (export --delight idarb)
 │   └── own venv /opt/idarb, own lock docker/idarb/uv.lock: diffusers 0.31 + transformers 4.46 (clashes with SAM 3's 5.x)
+├── microsoft/MoGe, Metric3D v2, Marigold ... monocular normal priors (train --normal-prior, via the fork's mono_priors.py)
+│   └── own venv /opt/priors, own lock docker/priors/uv.lock: torch 2.6 + numpy 2 (MoGe-3), base nvidia-* linked in
 ├── rembg ...................... automatic background removal
 ├── nvdiffrast ................. NVIDIA differentiable rasterizer (GPU texture baking)
 └── ffmpeg ..................... video frame extraction
@@ -51,6 +53,10 @@ Key fork changes:
 - v0.11.1: BakedSDF and BakedAngelo apply the mask loss and the monocular priors
 - v0.11.2: trains with matplotlib 3.11, which removed `cm.get_cmap`
 - v0.11.3: fixes resuming a run and declares its matplotlib dependency
+- main after v0.11.3, unreleased: the normal prior's weight decays linearly over a step range
+  (`--pipeline.model.mono-normal-decay-end`), and `scripts/datasets/mono_priors.py` predicts MoGe-3, Metric3D v2
+  and Marigold normal priors. `train --normal-prior` needs `37c4b20` or later; the pin stays at v0.11.3 until a
+  release carries it
 - CPU/CUDA variant selection via pip extras
 - CI, docs, and release infrastructure
 

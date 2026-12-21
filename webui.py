@@ -188,6 +188,7 @@ def test_cmd(cmd: str, run_cmd: str) -> Optional[str]:
         "--pipeline.model.sdf-field.enable-pred-roughness",
         "--pbr",
         "--no-pbr",
+        "--normal-prior",
         "--pipeline.model.orientation-loss-mult",
         "--pipeline.model.distortion-loss-mult",
         "--logging.local-writer.enable",
@@ -304,6 +305,7 @@ def build_pipeline_argv(
     train_use_specular_tint: bool = False,
     train_enable_pred_roughness: bool = False,
     train_pbr: Optional[str] = None,
+    train_normal_prior: Optional[str] = None,
     train_orientation_loss_mult: Optional[float] = None,
     train_distortion_loss_mult: Optional[float] = None,
     train_disable_appearance_embedding: bool = False,
@@ -403,6 +405,8 @@ def build_pipeline_argv(
         train_enable_pred_roughness: Enable PBR roughness prediction
         train_pbr: PBR colour model with ray-traced occlusion (neus-facto models): "on" adds
             --pbr, "off" adds --no-pbr, anything else leaves run.sh's default
+        train_normal_prior: Monocular normal prior for SDF models on masked data (moge3,
+            metric3d or marigold); None trains without one
         train_orientation_loss_mult: Ref-NeRF orientation loss multiplier
         train_distortion_loss_mult: Mip-NeRF 360 distortion loss multiplier
         train_disable_appearance_embedding: Disable appearance embedding
@@ -611,6 +615,8 @@ def build_pipeline_argv(
             cmd_parts.append("--pbr")
         elif train_pbr == "off":
             cmd_parts.append("--no-pbr")
+        if train_normal_prior:
+            cmd_parts.extend(["--normal-prior", train_normal_prior])
         if train_orientation_loss_mult is not None:
             cmd_parts.extend(
                 [
@@ -1381,6 +1387,20 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                                 "the export writes PBR textures."
                             ),
                         )
+                        train_normal_prior = gr.Dropdown(
+                            label="Normal prior (SDF models, masked data)",
+                            choices=[
+                                ("none", "none"),
+                                ("MoGe-3, non-commercial weights (--normal-prior moge3)", "moge3"),
+                                ("Metric3D v2 (--normal-prior metric3d)", "metric3d"),
+                                ("Marigold (--normal-prior marigold)", "marigold"),
+                            ],
+                            value="none",
+                            info=(
+                                "Predicts a normal map per frame and pulls the surface towards it "
+                                "early in training; MoGe-3 raised F@0.1 mm by 0.003 to 0.015."
+                            ),
+                        )
                         train_orientation_loss_mult = gr.Number(
                             label="Orientation loss multiplier",
                             value=None,
@@ -1642,6 +1662,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             train_use_specular_tint_val,
             train_enable_pred_roughness_val,
             train_pbr_val,
+            train_normal_prior_val,
             train_orientation_loss_mult_val,
             train_distortion_loss_mult_val,
             train_disable_appearance_embedding_val,
@@ -1751,6 +1772,8 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                 train_config_val = None
             if train_pbr_val == "auto":
                 train_pbr_val = None
+            if train_normal_prior_val == "none":
+                train_normal_prior_val = None
             if train_vis_val == "tensorboard":
                 train_vis_val = None
             if export_method_val == "poisson":
@@ -1830,6 +1853,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                     train_use_specular_tint_val,
                     train_enable_pred_roughness_val,
                     train_pbr_val,
+                    train_normal_prior_val,
                     train_orientation_loss_mult_val,
                     train_distortion_loss_mult_val,
                     train_disable_appearance_embedding_val,
@@ -1944,6 +1968,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                 train_use_specular_tint=bool(train_use_specular_tint_val),
                 train_enable_pred_roughness=bool(train_enable_pred_roughness_val),
                 train_pbr=train_pbr_val,
+                train_normal_prior=train_normal_prior_val,
                 train_orientation_loss_mult=float(train_orientation_loss_mult_val)
                 if train_orientation_loss_mult_val is not None
                 else None,
@@ -2144,6 +2169,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             train_use_specular_tint,
             train_enable_pred_roughness,
             train_pbr,
+            train_normal_prior,
             train_orientation_loss_mult,
             train_distortion_loss_mult,
             train_disable_appearance_embedding,

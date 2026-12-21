@@ -1,0 +1,35 @@
+# Python environment for the monocular normal priors (train --normal-prior, the sdfstudio fork's
+# scripts/datasets/mono_priors.py), installed into the image's /opt/priors venv. MoGe-3 imports
+# flex-gemm, whose triton kernels need triton 3.2 and so torch 2.6, while the base image ships
+# torch 2.5.1; MoGe also needs numpy 2, while the main environment keeps numpy 1.26. The venv
+# therefore has its own torch, torchvision and triton. torch 2.6.0 asks for the same nvidia-*
+# CUDA 12.4 libraries as the base image's torch 2.5.1, so the Dockerfile links those in instead.
+[project]
+name = "mini-mesh-priors"
+version = "0"
+requires-python = "==3.11.*"
+dependencies = [
+    "torch==2.6.0",
+    "torchvision==0.21.0",
+    # MoGe-3 (moge3); its git dependencies are pure Python
+    "moge @ git+https://github.com/microsoft/MoGe.git@7ff472ddecc2f05fa2efc5396337b3e0de5f7247",
+    # Metric3D v2's torch.hub code (metric3d, and the confidence of moge3)
+    "mmengine",
+    "timm",
+    # Marigold (marigold, and iid)
+    "diffusers>=0.43",
+    # 5.18 and later ask torch 2.6 for the current accelerator at import, which raises without a GPU
+    "transformers<5.18",
+    "accelerate",
+    "numpy>=2",
+    "pillow",
+    # triton 3.2 imports it at run time and does not declare it
+    "setuptools",
+]
+
+[tool.uv]
+package = false
+# PyPI's torch 2.6.0 is the CUDA 12.4 build. Sources stay off: MoGe's own pyproject.toml points
+# torch at the CUDA 13.0 index.
+no-sources = true
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]

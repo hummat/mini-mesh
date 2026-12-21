@@ -69,6 +69,7 @@ jobs:
         run: |
           uv lock --check
           uv lock --check --project docker/idarb
+          uv lock --check --project docker/priors
 
       - name: Sync dependencies
         # Use --frozen to skip lockfile updates (avoids fetching CUDA git deps)

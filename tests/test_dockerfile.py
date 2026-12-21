@@ -49,7 +49,7 @@ class TestDockerfile:
             assert "--no-deps" in install, install
             if "--no-index" not in install and "-e ." not in install and ".whl" not in install:
                 assert re.search(r"-r /tmp/req/\S+\.txt", install), install
-            if re.search(r"-r /tmp/req/(core|full|idarb)\.txt", install):
+            if re.search(r"-r /tmp/req/(core|full|idarb|priors)\.txt", install):
                 assert "--require-hashes" in install, install
 
     def test_base_torch_stack_is_checked_before_and_after_installs(self) -> None:
@@ -110,3 +110,13 @@ def test_requirement_export_splits_the_lock(tmp_path: Path) -> None:
     assert "lightglue" in names("full-vcs.txt")
     assert {"torch", "torchvision", "triton"} <= names("base-pins.txt")
     assert names("sources.txt") == {"gsplat", "hloc"}
+
+    # The priors venv brings its own torch and links in the base's nvidia-* at the same version.
+    registry = [line for line in joined["priors.txt"] if line[:1].isalnum()]
+    assert all(re.match(r"\S+==\S+ .*--hash=sha256:", line) for line in registry)
+    assert {"torch", "torchvision", "triton"} <= names("priors.txt")
+    assert names("priors-base-pins.txt")
+    assert set(joined["priors-base-pins.txt"]) <= set(joined["base-pins.txt"])
+    assert not names("priors.txt") & names("priors-base-pins.txt")
+    assert "moge" in names("priors-vcs.txt")
+    assert all(re.search(r" @ git\+\S+@[0-9a-f]{40} ", line) for line in joined["priors-vcs.txt"])

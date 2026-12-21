@@ -43,7 +43,8 @@ The `<NAME>` values are exactly the model identifiers referenced below.
 
 - If your views are **sparse or indoor** and you have good depth/normal predictions:  
   MonoSDF-style variants (`monosdf`, `mono-neus`, `mono-unisurf`) are the right research family, but mini-mesh's
-  default processed data path does not generate or pass those monocular priors yet.
+  processed data path does not generate the monocular depth they also use. `train --normal-prior` adds
+  monocular normals to any SDF model on masked data.
 
 - If you need **material maps** (base colour, roughness, metallic) for a viewer or game engine:
   Train with `--pbr` (neus-facto with a metallic-roughness colour model and occlusion, on masked data). For a base

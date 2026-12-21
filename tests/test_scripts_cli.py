@@ -2131,7 +2131,7 @@ class TestRunScript:
         assert "sdf-train neus " not in log
 
     def _run_train(
-        self, tmp_path: Path, extra: list[str]
+        self, tmp_path: Path, extra: list[str], env: dict[str, str] | None = None
     ) -> tuple[subprocess.CompletedProcess[str], str]:
         """Run the train stage alone on a stub scene; return the run.sh result and the stub log."""
         repo_root = Path(__file__).resolve().parents[1]
@@ -2144,10 +2144,96 @@ class TestRunScript:
             repo_root,
             "scripts/run.sh",
             [str(images_dir), "sfm", "--skip", *extra, "export", "--skip"],
-            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}", **(env or {})},
         )
         log = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
         return result, log
+
+    def _run_normal_prior(
+        self, tmp_path: Path, train: list[str], masked: bool = True
+    ) -> tuple[subprocess.CompletedProcess[str], str]:
+        """Run train --normal-prior on a processed stub scene with a stub fork and priors venv."""
+        scene = tmp_path / "scene"
+        scene.mkdir()
+        (scene / "transforms.json").write_text(
+            json.dumps({"frames": [], **({"fg_mask_from_alpha": True} if masked else {})}),
+            encoding="utf-8",
+        )
+        fork = tmp_path / "fork"
+        (fork / "sdfstudio").mkdir(parents=True)
+        (fork / "sdfstudio" / "__init__.py").write_text("", encoding="utf-8")
+        (fork / "scripts" / "datasets").mkdir(parents=True)
+        (fork / "scripts" / "datasets" / "mono_priors.py").write_text("", encoding="utf-8")
+        priors_python = tmp_path / "priors-python"
+        priors_python.write_text(
+            f'#!/usr/bin/env bash\necho "priors-python $*" >> "{tmp_path / "stub.log"}"\n',
+            encoding="utf-8",
+        )
+        priors_python.chmod(0o755)
+        return self._run_train(
+            tmp_path,
+            ["process", "--skip", "train", *train],
+            {"PYTHONPATH": str(fork), "MONO_PRIORS_PYTHON": str(priors_python)},
+        )
+
+    @pytest.mark.parametrize(
+        ("train", "weight", "decay_end"),
+        [
+            (["--normal-prior", "moge3"], "0.064", "5000"),
+            (["--normal-prior", "metric3d"], "0.064", "5000"),
+            (["--normal-prior", "marigold"], "0.05", "5000"),
+            (
+                ["--normal-prior", "moge3", "--pipeline.model.mono-normal-loss-mult", "0.1"],
+                "0.1",
+                "5000",
+            ),
+            (
+                ["--pipeline.model.mono-normal-decay-end", "8000", "--normal-prior", "marigold"],
+                "0.05",
+                "8000",
+            ),
+        ],
+    )
+    def test_run_script_normal_prior_computes_priors_then_trains_with_its_weight(
+        self, tmp_path: Path, train: list[str], weight: str, decay_end: str
+    ) -> None:
+        """The prior's measured weight and decay apply unless the train args set their own."""
+        result, log = self._run_normal_prior(tmp_path, train)
+        assert result.returncode == 0, result.stderr
+        prior = train[train.index("--normal-prior") + 1]
+        lines = log.splitlines()
+        priors = [i for i, line in enumerate(lines) if line.startswith("priors-python ")]
+        trains = [i for i, line in enumerate(lines) if "sdf-train " in line]
+        assert len(priors) == 1 and len(trains) == 1
+        assert priors[0] < trains[0], "the priors exist before training starts"
+        script = tmp_path / "fork" / "scripts" / "datasets" / "mono_priors.py"
+        expected = f"priors-python {script} normals {tmp_path / 'scene'} --model {prior}"
+        assert lines[priors[0]] == expected
+        flags = lines[trains[0]].split()
+
+        def values(flag: str) -> list[str]:
+            return [flags[i + 1] for i, f in enumerate(flags) if f == flag]
+
+        assert values("--pipeline.model.mono-normal-loss-mult") == [weight]
+        assert values("--pipeline.model.mono-normal-decay-end") == [decay_end]
+        assert "--normal-prior" not in flags
+
+    @pytest.mark.parametrize(
+        ("train", "masked", "error"),
+        [
+            (["--normal-prior", "moge3"], False, "needs masked data"),
+            (["--model", "splatfacto", "--normal-prior", "moge3"], True, "requires an SDF model"),
+            (["--normal-prior", "dsine"], True, "Unsupported normal prior"),
+        ],
+    )
+    def test_run_script_normal_prior_rejects_unusable_runs(
+        self, tmp_path: Path, train: list[str], masked: bool, error: str
+    ) -> None:
+        result, log = self._run_normal_prior(tmp_path, train, masked)
+        assert result.returncode != 0
+        assert error in result.stdout + result.stderr
+        assert "priors-python" not in log
+        assert "-train " not in log
 
     def test_run_script_masked_sdf_keeps_background_model_and_mixed_precision(
         self, tmp_path: Path

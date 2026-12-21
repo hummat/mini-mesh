@@ -8,7 +8,7 @@ FROM ${UV_IMAGE} AS uv
 
 ############################
 # Requirements stage: the image's Python packages, exported from uv.lock
-# and docker/idarb/uv.lock (docker/requirements.sh lists the files).
+# docker/idarb/uv.lock and docker/priors/uv.lock (docker/requirements.sh lists the files).
 ############################
 FROM ${RUNTIME_IMAGE} AS requirements
 
@@ -18,6 +18,7 @@ COPY --from=uv /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock /src/
 COPY docker/requirements.sh /src/docker/
 COPY docker/idarb/pyproject.toml docker/idarb/uv.lock /src/docker/idarb/
+COPY docker/priors/pyproject.toml docker/priors/uv.lock /src/docker/priors/
 RUN UV_NO_CACHE=1 /src/docker/requirements.sh /requirements
 
 ############################
@@ -334,6 +335,27 @@ RUN --mount=type=bind,from=requirements,source=/requirements/idarb.txt,target=/t
     fi
 ENV IDARB_PYTHON=/opt/idarb/bin/python \
     IDARB_ROOT=/opt/git/IDArb
+
+# Monocular normal priors (train --normal-prior, the sdfstudio fork's mono_priors.py). MoGe-3
+# needs numpy 2 and, through its triton kernels, torch 2.6, so the priors get their own venv
+# locked by docker/priors/uv.lock, with their own torch. link_base.py links in the base image's
+# nvidia-* libraries the lock pins at the same version. The weights come from the Hugging Face
+# hub and torch.hub at run time.
+RUN --mount=type=bind,from=requirements,source=/requirements/priors.txt,target=/tmp/req/priors.txt \
+    --mount=type=bind,from=requirements,source=/requirements/priors-vcs.txt,target=/tmp/req/priors-vcs.txt \
+    --mount=type=bind,from=requirements,source=/requirements/priors-base-pins.txt,target=/tmp/req/priors-base-pins.txt \
+    --mount=type=bind,source=docker/idarb/link_base.py,target=/tmp/link_base.py \
+    --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    if [ "$INSTALL_OPTIONAL_DEPS" = "ON" ]; then \
+    python -m venv /opt/priors && \
+    python /tmp/link_base.py /tmp/req/priors-base-pins.txt /opt/priors/lib/python3.11/site-packages && \
+    /opt/priors/bin/pip install --no-deps --no-index -r /tmp/req/priors-base-pins.txt && \
+    /opt/priors/bin/pip install --require-hashes --no-deps -r /tmp/req/priors.txt && \
+    /opt/priors/bin/pip install --no-deps -r /tmp/req/priors-vcs.txt && \
+    /opt/priors/bin/pip check && \
+    cat /tmp/req/priors.txt /tmp/req/priors-vcs.txt > /opt/mini-mesh/lock/priors.txt ; \
+    fi
+ENV MONO_PRIORS_PYTHON=/opt/priors/bin/python
 
 # Nothing above moved the base image's torch stack, and the environment is consistent.
 RUN --mount=type=bind,from=requirements,source=/requirements/base-pins.txt,target=/tmp/req/base-pins.txt \

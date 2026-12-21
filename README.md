@@ -357,6 +357,34 @@ and mixed precision; the fork applies the mask loss to the object's opacity alon
 off. PBR is on by default for neus-facto models on masked data, the setting all PBR measurements used;
 `train --pbr` also turns it on for unmasked data (untested), and `train --no-pbr` turns it off.
 
+**Normal prior (`train --normal-prior moge3|metric3d|marigold`, SDF models on masked data):** before training,
+predicts a normal map and a confidence for every processed frame with the sdfstudio fork's
+`scripts/datasets/mono_priors.py`, then trains with the normal loss at the weight measured for that model (0.064
+for `moge3` and `metric3d`, 0.05 for `marigold`), lowered linearly to 0 by step 5000. Frames that have a prior
+keep it, and `process --overwrite` deletes them. `--pipeline.model.mono-normal-loss-mult` and
+`--pipeline.model.mono-normal-decay-end` in the train args override the weight and the decay. `moge3` takes
+MoGe-3's normals and Metric3D v2's confidence; we recommend it. On two sculpts with reference geometry it raised
+F@0.1 mm by 0.011 and 0.015 and F@0.05 mm by 0.014 and 0.026 (10 000 steps), and on a glossy real capture by
+0.003, where runs differ by 0.002 to 0.004 between seeds. `metric3d` and `marigold` gained on one of the sculpts
+only, and Marigold at a constant weight cost up to 0.09 at 0.1 mm
+([recon_and_generation.md](docs/recon_and_generation.md#miniatures), item 5). The gain is small, and each model
+downloads about 5 GB of weights on first use, so the prior stays off by default.
+
+The weights come with their own licences. MoGe-3's ([`microsoft/moge-3-vitg`](https://huggingface.co/microsoft/moge-3-vitg))
+are CC BY-NC-SA 4.0, for non-commercial use only. Metric3D v2's (`JUGGHM/Metric3D`, used by `moge3` and `metric3d`)
+state no licence; its code is [BSD 2-Clause](https://github.com/YvanYin/Metric3D/blob/main/LICENSE) and the
+authors [ask for commercial inquiries](https://github.com/YvanYin/Metric3D#license-and-contact). Marigold's
+([`prs-eth/marigold-normals-v1-1`](https://huggingface.co/prs-eth/marigold-normals-v1-1)) are CreativeML Open
+RAIL++-M, which allows commercial use under its use restrictions; use `marigold` where the others' terms rule a
+use out.
+
+The option needs the sdfstudio fork from commit `37c4b20` on (hummat/sdfstudio `main`), newer than the
+`v0.11.3` the image installs; until a fork release carries it, point `MINI_MESH_SDFSTUDIO_SRC` at a checkout of
+that commit or later. In Docker the full image runs the script in its own environment (`/opt/priors`, 3.7 GB,
+locked by `docker/priors/uv.lock`), since MoGe-3 needs torch 2.6 and numpy 2; the slim image does not have it.
+A local install runs the script with `uv run --script`, which builds that environment from the script's inline
+metadata.
+
 **Capacity:** `-small`, (none), `-large` — e.g. `neuralangelo-small-short`
 
 <details markdown="1">

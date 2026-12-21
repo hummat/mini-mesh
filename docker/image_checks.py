@@ -90,7 +90,7 @@ def check_pins(path: Path) -> int:
 
 def cmd_locks(args: argparse.Namespace) -> None:
     files = ["base.txt", "system.txt", "local.txt"] + (
-        ["idarb.txt"] if args.variant == "full" else []
+        ["idarb.txt", "priors.txt"] if args.variant == "full" else []
     )
     missing = [name for name in files if not (LOCK_DIR / name).is_file()]
     if missing:
@@ -109,6 +109,10 @@ def cmd_locks(args: argparse.Namespace) -> None:
 
 def cmd_idarb_locks(_: argparse.Namespace) -> None:
     print(f"idarb.txt: {check_pins(LOCK_DIR / 'idarb.txt')} pins installed as locked")
+
+
+def cmd_priors_locks(_: argparse.Namespace) -> None:
+    print(f"priors.txt: {check_pins(LOCK_DIR / 'priors.txt')} pins installed as locked")
 
 
 def cmd_versions(_: argparse.Namespace) -> None:
@@ -184,6 +188,18 @@ def cmd_idarb_imports(_: argparse.Namespace) -> None:
     names = [AutoencoderKL, DDIMScheduler, UNetDR2DConditionModel, IDArbDiffusionPipeline]
     names += [CLIPImageProcessor, CLIPTextModel, CLIPTokenizer]
     print(f"IDArb under {sys.executable}: {', '.join(n.__name__ for n in names)}")
+
+
+def cmd_priors_imports(_: argparse.Namespace) -> None:
+    import mmengine
+    import timm
+    import torch
+    from diffusers import MarigoldIntrinsicsPipeline, MarigoldNormalsPipeline
+    from moge.model.v3 import MoGeModel
+
+    names = [MoGeModel.__name__, MarigoldNormalsPipeline.__name__]
+    names += [MarigoldIntrinsicsPipeline.__name__, mmengine.__name__, timm.__name__]
+    print(f"priors under {sys.executable}, torch {torch.__version__}: {', '.join(names)}")
 
 
 def cmd_libs(args: argparse.Namespace) -> None:
@@ -423,11 +439,13 @@ def main() -> None:
     for name, func in [
         ("locks", cmd_locks),
         ("idarb-locks", cmd_idarb_locks),
+        ("priors-locks", cmd_priors_locks),
         ("versions", cmd_versions),
         ("sdfstudio-commit", cmd_sdfstudio_commit),
         ("sdfstudio-origin", cmd_sdfstudio_origin),
         ("imports", cmd_imports),
         ("idarb-imports", cmd_idarb_imports),
+        ("priors-imports", cmd_priors_imports),
         ("libs", cmd_libs),
         ("gpu-native", cmd_gpu_native),
         ("gpu-full", cmd_gpu_full),
