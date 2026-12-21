@@ -1,0 +1,765 @@
+# Viewer design
+
+Status: design only, nothing is built yet (December 2026).
+
+Today you watch a reconstruction through three separate things: the Gradio web UI (`webui.py`) that starts it, the
+`prep.html` page that `process` writes, and the benchmark page that compares finished meshes against ground truth.
+None of them shows SfM while it registers frames, the neural field while it trains, or splats at all. This document
+designs one browser app that covers the whole pipeline (start a run, watch every stage update live, inspect the
+results at high quality) and replaces `webui.py`, `scripts/prep_viewer.{py,html}` and
+`scripts/benchmark_viewer.{py,html}`. It supersedes issue #26 (dedicated viewers per artifact type).
+
+The fixed decisions behind it: a TypeScript client on three.js's `WebGPURenderer` (WebGL2 fallback), Spark for splats,
+a browser path tracer for stills, and a small Python backend that runs the pipeline, streams progress and renders the
+live field from the training process. An optional server-side mode adds hardware ray tracing and DLSS, streamed over
+WebRTC; it is NVIDIA-only and the only place proprietary SDKs are allowed. Everything else stays FOSS, and a one-file
+static export stays for sharing results.
+
+The design is written against mini-mesh `main` at `013cd68`, the sdfstudio fork at v0.11.3, the nerfstudio fork pinned
+in `pyproject.toml` (`55a1f83`), and the preset consolidation in issue #53, which is still open. Line references point
+into those versions. Claims about third-party projects link their source; where a claim needs a build or a GPU run to
+check, the text says so and the phase plan schedules a spike for it.
+
+---
+
+## 0. What exists today
+
+| Piece | What it does | Where the new design takes it |
+|---|---|---|
+| `webui.py` (2211 lines, Gradio) | A ~90-field form mirroring every `run.sh` flag (`build_pipeline_argv`); `validate_run_argv` rejects `train --resume` with `--skip`/`--overwrite`; `PipelineRunner` runs one pipeline in its own process group (`start_new_session=True`, `stdbuf -oL`), streams merged stdout, stops with SIGTERM then SIGKILL after 5 s; `StageTracker` infers stage state by regex over `run.sh` banners; `find_mesh_artifacts` ranks outputs; `gr.Model3D` previews one mesh; local or Docker mode. | A detached run supervisor owns the process; the form becomes preset + typed overrides; stage state comes from structured records. |
+| `scripts/prep_viewer.py` + `.html` | End of `process`: one HTML file with poses, SfM points (≤40k), mask-hull surface voxels (≤30k), object box, the fork's unit sphere, and a thumbnail per input frame with mask and hull outline, flagged `empty`/`hull`/`border`/`unposed`, worst first. three.js 0.169 from a CDN, data inlined. | `build()` stays as the producer; manifest and binary arrays split; the page becomes the Prep view and the reduced export. |
+| `scripts/benchmark_viewer.py` + `.html` | Per scene, GT and every scored run in panes with one shared camera, placed by `benchmark.py score`'s alignment (z-up to y-up); score table; channels lit/base/metal/rough/normal map/clay/clay+nmap/normals (keys 1–8, GLSL `ShaderMaterial`); IBL only. | `build()` stays as the manifest producer; channels ported to TSL node materials; the page becomes the Compare view. |
+| sdfstudio viewer bridge | `ViewerState.update_scene` after every step (`trainer.py:186`); ZMQ bridge + tornado WebSocket on 7007 to the hosted nerfstudio app; resolution from a ray budget (`viewer_utils.py:558–609`); renders aborted via `sys.settrace`; base64 JPEG q75. Viewer mode also suppresses evaluation (`utils/decorators.py:67–72`). mini-mesh never enables it (`--vis tensorboard`). | Replaced by a small live hook per fork (1.6). |
+| Trainer outputs | `step-%09d.ckpt` every `steps_per_save`, keeping only the latest by default (`base_config.py:128`); scalars via `writer.put_*` every `steps_per_log`; composite eval images every `steps_per_eval_image` (2500 fast, 5000 default); `GLOBAL_BUFFER` rates and ETA. | The live hook adds one `Writer` that handles every event type. |
+
+---
+
+## 1. Architecture
+
+### 1.1 Processes and ownership
+
+```
+browser (TS app; three.js WebGPURenderer w/ WebGL2 fallback; Spark on its own WebGLRenderer)
+  │ HTTP (commands, uploads, artifacts)   SSE (durable events, log deltas)   WS /live (binary frames + cameras)
+  ▼
+web service  (Python, host, no torch; Starlette + uvicorn)        restartable; owns no pipeline state
+  │ ctl.sock per run (commands)      reads journal.jsonl / log.txt (tail)      live.sock per run (relay)
+  ▼
+run supervisor  (Python, host, one per attempt, detached: setsid, survives web restarts)
+  ├── spawns scripts/run.sh | docker/run.sh   (argv, no shell; stdout+stderr → log.txt directly)
+  ├── sequencer: ingests producers/*.jsonl → journal.jsonl (sole writer, explicit seq)
+  ├── cancellation: process group + Docker container by --cidfile/label, verified stop
+  └── holds the GPU lock for the attempt
+pipeline producers (run.sh, stage scripts, live hook): each writes its own producer journal
+training live hook (sdfstudio / nerfstudio fork): live.sock (Unix socket, private dir), durable records → producer journal
+native renderer (P4, optional, C++): started by the web service on demand; WebRTC media direct to browser
+```
+
+- **Web service**: one Python process on the host, like `webui.py` today. Dependencies: `starlette` (BSD-3),
+  `uvicorn` (BSD-3), `pydantic` v2 (MIT), `watchfiles` (MIT; notifications are wake-ups only, never proof of
+  completeness), `numpy`, `pillow` (frame thumbnails; already an optional core dependency, pinned for issue #52). It
+  can be killed and restarted at any time; on start it rediscovers attempts and reconnects to live supervisors through
+  their `ctl.sock`.
+- **Run supervisor** (`python -m mini_mesh_viewer.supervise <attempt_dir>`): started detached (`setsid`, stdio to
+  files) by the web service. It owns the pipeline process, writes its stdout/stderr straight into `log.txt` (so the
+  pipeline does not die of SIGPIPE if the supervisor dies), records the exit status, performs cancellation, and is the
+  one writer of `journal.jsonl`. It serves `ctl.sock` (status, stop, pause lease forwarding) and exits after the
+  pipeline ends and the journal is drained. If a supervisor dies, the web service starts a new one in adopt mode: it
+  finds the pipeline by the recorded PID/process-group start time and container ID, resumes ingestion from the
+  recorded offsets, and takes the outcome from `run.sh`'s own exit record.
+- **Pipeline producers**: `scripts/run.sh` and everything below it, unchanged in contract. When `MINI_MESH_ATTEMPT_DIR`
+  is set they append records to their own producer journal; when it is unset they behave as now, so CLI use,
+  `batch.sh` and `scene.sh` are unaffected.
+- **Training live hook**: fork-side, off by default (`--live.enabled True`), serves `live.sock` (1.6).
+- **Native renderer** (P4): separate C++ process, section 2.3.
+- **GPU lock**: `flock` on `$XDG_RUNTIME_DIR/mini-mesh/gpu.lock`, held by the supervisor for the attempt. A second web
+  service, a restarted one, or a CLI run started through the viewer cannot start a second reconstruction silently.
+
+### 1.2 Runs, attempts, on-disk layout
+
+A **run** is one reconstruction the user started (one RunSpec). An **attempt** is one invocation of `run.sh` for it.
+Resume creates a new attempt of the same run with `parent_attempt` and `resumed_from_step`; a new configuration is a
+new run. IDs: `run_id = <UTC yyyymmddThhmmssZ>-<8 hex from os.urandom>`, created with exclusive `mkdir`; attempts are
+`1, 2, …`. Each attempt has its own sequence namespace.
+
+```
+<dataset_root>/.mini-mesh/runs/<run_id>/
+  run.json                  RunSpec as submitted, immutable
+  attempts/<n>/
+    attempt.json            argv as executed, mode, versions (mini-mesh, forks, COLMAP), parent/resume info, PIDs, container id
+    journal.jsonl           committed events, explicit seq, single writer (supervisor)
+    producers/<name>.<pid>.jsonl   one file per producer process, one writer each
+    ingest.json             per-producer byte offsets already committed (for adopt mode)
+    log.txt                 merged stdout/stderr
+    ctl.sock                supervisor control
+    cidfile                 Docker container ID (docker mode)
+    artifacts/              immutable copies: previews, thumbnails, prep data, sharpness, metrics, SfM snapshots,
+                            mesh/splat snapshots, eval images
+```
+
+`dataset_root` is the directory `run.sh` writes into: `dirname "$input_path"` for both file and directory inputs
+(`run.sh:305–307`). The web service validates that this directory, not just the selected input, lies inside a
+configured `--root` (realpath, no symlink escape). Discovery scans `--root` for `.mini-mesh/runs/*/run.json`, including
+roots that are datasets themselves; nested roots are deduplicated by realpath.
+
+**Dataset mode.** Datasets processed from the CLI (no run directory) open read-only. The web service infers which
+artifacts are **available** (frames, SfM model, `transforms.json`, prep data, experiment configs and checkpoints,
+exported files), never that a stage succeeded; completion is "unknown" where the evidence is insufficient (for
+example a training directory without a final checkpoint, which `run.sh:149–162,797–813` also treats specially).
+
+### 1.3 Producers, records and the sequencer
+
+Producers write **complete records** to their own file; the supervisor alone sequences them. This avoids the false
+assumption that concurrent `O_APPEND` writes of arbitrary size to a regular file stay whole (`PIPE_BUF` covers pipes
+and FIFOs, [pipe(7)](https://man7.org/linux/man-pages/man7/pipe.7.html); [open(2)](https://man7.org/linux/man-pages/man2/open.2.html)).
+
+- **Emitters**, stdlib only, so they run in every environment the pipeline uses (host venv, Docker image, IDArb venv):
+  - `scripts/events.py`: `emit(type, **data)`; serialises with `json.dumps`, writes the line with one `os.write` to
+    `producers/<name>.<pid>.jsonl`. Also a CLI (`python scripts/events.py <type> key=value …`) for shell callers, so
+    bash never hand-escapes JSON.
+  - `scripts/events.sh`: `emit` wraps the CLI; a no-op without `MINI_MESH_ATTEMPT_DIR`; always `|| true`, so an
+    emitter failure never aborts a stage under `set -e`.
+- **Producer record**: `{"pv":1, "producer":"run.sh", "pseq":17, "t":<unix ms>, "type":…, "data":{…}}`. `pseq` is
+  per-producer and monotonic.
+- **Sequencer** (in the supervisor): tails every producer file (inotify wake-ups plus a 250 ms poll), takes only
+  newline-terminated lines, validates them against the producer schema, and appends the accepted event to
+  `journal.jsonl` with the next explicit `seq`. A malformed line becomes a `producer.error` event; it does not stop the
+  run. Ordering: within a producer by `pseq`; across producers by ingest order, with one rule that keeps stages
+  causal: before committing a `stage` record from `run.sh`, the sequencer drains every other producer file (child
+  processes of that stage have exited by then, because `run.sh` waits for them).
+- **Recovery**: on start or adopt, the reader of `journal.jsonl` accepts lines up to the last valid newline-terminated
+  record; an interrupted final record is truncated away (the supervisor) or ignored (readers). Clients reduce events
+  idempotently by `(run, attempt, seq)`. The guarantee: no committed event is lost and no event has its effect twice;
+  network delivery itself is at-least-once.
+
+**Stage instrumentation.** `stage_run`/`stage_skip`/`output_skip` describe starts and skips only, and `finish_script`
+also fires on early validation failures (`run.sh:17–34,55–70`). So `run.sh` emits `stage{state:"done"}` explicitly
+after each stage's command succeeds, `stage{state:"failed"}` from the trap with the stage that was running (or
+`stage:null` for validation failures), and avoids the duplicated video skip (`run.sh:619–629`). Cancellation is
+recorded by the supervisor (`attempt{state:"cancelled"}`), not inferred from a failing exit code.
+
+| Stage | Event (`type`) | Payload | Producer and notes |
+|---|---|---|---|
+| all | `stage` | `stage` ∈ video,sfm,process,train,export,score; `state` ∈ running,skipped,done,failed; `reason` | `run.sh` (above). |
+| all | `progress` | `stage`, `task`, `done`, `total?`, `unit` | Throttled to ≤4 Hz by the emitter. Parsed log progress (COLMAP) is advisory, never authoritative. |
+| all | `artifact` | registration (1.4) | Any file a view can show. |
+| all | `attempt` | `state` ∈ started,succeeded,failed,cancelled; `exit_code` | Supervisor. |
+| video | `video.probe` | duration, fps, size, frame count (nullable) | `ffmpeg.sh` probes unconditionally under `MINI_MESH_ATTEMPT_DIR` (today it probes duration only in some branches, `ffmpeg.sh:148–156`). |
+| video | `video.frames` | batch of completed frame names | FFmpeg's image2 muxer publishes each image atomically by rename ([img2enc.c](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/img2enc.c#L386)); `ffmpeg.sh` reports the batch of new complete files once a second from `-progress`. Thumbnails are made lazily by the web service. |
+| video | `artifact` role=`sharpness` | per-frame scores, window bounds, picks | `sharp_frames.py --scores <file>`; its stdout (the picked indices consumed at `ffmpeg.sh:210`) stays unchanged. |
+| sfm | `artifact` role=`sfm_model`, revision n | COLMAP binary model | COLMAP's incremental mapper writes snapshots with `--Mapper.snapshot_path` every `--Mapper.snapshot_frames_freq` registered frames; the Docker build's COLMAP has the option ([option_manager.cc at c5f9cefc](https://github.com/colmap/colmap/blob/c5f9cefc/src/colmap/controllers/option_manager.cc#L613-L615)). The mapper creates the directory before writing ([incremental_pipeline.cc](https://github.com/colmap/colmap/blob/c5f9cefc/src/colmap/controllers/incremental_pipeline.cc#L62-L75)), so a watcher in `sfm.sh` publishes a snapshot only once all three files parse, copying it into `artifacts/sfm/<n>/`. The option is probed in the execution environment (inside the container in Docker mode). Each revision **replaces** poses and points: bundle adjustment moves existing cameras and points (`sfm.sh:292–305`). GLOMAP and HLoc/VGGSfM publish the final model only. |
+| sfm | `artifact` role=`sfm_model` final | after canonicalisation, BA and `--undistort` | `sfm.sh`, `undistort.sh`. Read on the host by one numpy COLMAP reader, extracted from `clean_mesh.py:191–206` into a shared module and extended with cameras/images. |
+| process | `progress` task=`sam3.track` | pass (forward/reverse), frame k/N | `sam3_masks.py`: it tracks both passes before writing any cutout (`sam3_masks.py:133–174`), so progress comes from the tracker loop. |
+| process | `artifact` role=`masks` | batch of finished mask files | `sam3_masks.py` after writing; for `rembg` from its per-file output. |
+| process | `artifact` role=`object_bound` | centre, radius, box | `object_bound.py`. |
+| process | `artifact` role=`prep` | manifest (summary, warnings, frames worst-first with flags, thresholds, bound) + binary arrays (points, colours, voxels, frusta) + thumbnails as separate files | `prep_viewer.py --out-dir`; same `build()` data, split so a live view does not reload one large JSON. |
+| train | `train.config` | model, preset, steps, channels offered, frame edge `data→train` | Live hook at trainer setup. |
+| train | `scalars` | `step`, `{name: value}` | Live hook, decimated to ≤2 Hz into the producer journal. |
+| train | `artifact` role=`eval_image` | the composite eval images as the fork produces them | `LiveWriter.write_image`. |
+| train | `checkpoint` | step, path, still_present | After `save_checkpoint`; the hook marks older ones gone when the trainer deletes them. |
+| train | `artifact` role=`mesh_snapshot` / `splat_snapshot` | PLY, step | Opt-in, 2.2. |
+| export | `artifact` | every output: `mesh.ply`, OBJ + MTL + textures, `mesh.glb`, `mesh.clean.glb`, `*.idarb.glb`, TSDF/Poisson PLY, point clouds, `splat.ply`, `splat.clean.ply`, `.sog`, orbit frames, `mesh_frame.json` | `export.sh` and its Python steps (`export.sh:88–109,124–144,671–721,742–790`); a run may legitimately end without a GLB. |
+| score | `artifact` role=`scores` | metrics + alignment, bound to a benchmark scene | 1.8. |
+
+### 1.4 Artifacts: registration, identity, serving
+
+Every `artifact` event registers `{id, rev, role, attempt, frame, resources:[{name, relpath, size, identity}], meta}`.
+`identity` is `sha256` for files ≤256 MB and `(dev, inode, size, mtime_ns)` above that. Resources list every file the
+artifact needs (a glTF's buffers and images, an OBJ's MTL and textures), validated at registration: a glTF that
+references a URI outside its own resource list is registered as broken.
+
+- **Serving**: `GET /artifacts/<id>/<rev>/<name>` only, with range requests and `ETag` = identity; there is no path
+  route. The handler re-checks identity before serving; a mismatch returns `410 Gone` and appends
+  `artifact.superseded{id, rev}`.
+- **Immutability**: small things are copied into `artifacts/` at registration (previews, thumbnails, prep data,
+  sharpness, metrics, SfM and training snapshots, eval images). Large outputs (meshes, splats, textures) are
+  reflinked into `artifacts/` when the filesystem supports it (`FICLONE`); otherwise they stay in place and become
+  superseded when the pipeline rewrites them (`run.sh:635–638` removes frames on rerun, `undistort.sh:72–75` moves
+  frames and models, `run.sh:724–750` moves `images/`, `run.sh:792,814–816` reuses and deletes experiment
+  directories). The UI shows superseded artifacts as unavailable; it never serves newer bytes under an old identity.
+- GT meshes are registered by the score step like any other artifact.
+
+### 1.5 Wire protocol
+
+**One schema.** `viewer/backend/mini_mesh_viewer/protocol.py` (pydantic v2) defines three families: producer records,
+committed events, and live messages. `make protocol` writes `viewer/protocol/schema.json` and
+`viewer/web/src/protocol.gen.ts` (via `json-schema-to-typescript`). `make check` regenerates into a temporary
+directory and diffs, so it stays non-mutating. The emitters and the fork hooks do not import pydantic; recorded
+fixtures from them are validated against `schema.json` in mini-mesh's tests.
+
+**Versioning.** Producer records carry `pv`, committed events and live messages `v`. Additive changes (new optional
+fields, new event types) keep the version; readers ignore unknown fields and unknown event types. Unknown **commands**
+return `400 unknown_command`. A major bump changes the version; the web service keeps readers for every major it has
+shipped, so old run directories stay readable, and rejects live peers with another major
+(`{"error":"protocol_version","expected":…,"got":…}`).
+
+**Transports.**
+
+1. **HTTP (JSON)** for commands, uploads, artifacts, snapshots of state:
+
+   | Request | Effect |
+   |---|---|
+   | `GET /api/session` | Exchanges the start-up token for the session cookie (1.7). |
+   | `GET /api/presets` | Preset and override catalogue from `run.sh --list-presets --json` (#53). |
+   | `GET /api/runs`, `GET /api/runs/{run}` | Run index; one run with attempts and a state snapshot at watermark `seq`. |
+   | `POST /api/runs` | RunSpec → validate → new run, attempt 1, supervisor started; `409 busy` if the GPU lock is held. |
+   | `POST /api/runs/{run}/stop` | Forwards to the supervisor; returns once termination is verified (1.7). |
+   | `POST /api/runs/{run}/resume` | New attempt (1.7). |
+   | `POST /api/uploads` (chunked, size-capped) | Video upload into a new dataset directory under a root. |
+   | `GET /api/browse?root=&path=` | Directory listing inside roots for the input picker. |
+   | `POST /api/exports` | One-file export (section 3); returns an artifact. |
+   | `GET /artifacts/<id>/<rev>/<name>` | 1.4. |
+   | `POST /api/native/…` | P4 start/stop/signaling. |
+
+2. **SSE** `GET /api/runs/{run}/events?attempt=&since=<seq>`: committed events after the watermark, then live; each SSE
+   message carries `id: <attempt>:<seq>`, so the browser's `Last-Event-ID` resumes reconnects. Log deltas go on a
+   second stream, `/api/runs/{run}/log?attempt=&from=<byte>`, batched at ≤10 Hz. A large backlog never delays a
+   command, because commands travel over separate HTTP requests.
+
+3. **Binary WebSocket** `GET /api/runs/{run}/live` for disposable traffic only: camera requests up, field frames down.
+   Frame layout: `u32 LE header_len | header JSON (≤4 KiB, UTF-8) | payload (≤16 MiB)`. Header:
+   `{"v":1,"type":"field.frame","step":…,"cam_rev":…,"settings_rev":…,"w":…,"h":…,"color":{"format":"jpeg|webp|png","offset":0,"length":…},"depth":null|{"format":"u16le","compression":"deflate-raw","kind":"z","near":…,"far":…,"invalid":65535,"offset":…,"length":…},"alpha":null|{…}}`.
+   Flow control by **credits**: the browser grants one credit after it has decoded and displayed a frame (two at most);
+   the web service forwards credits to the hook; the hook sends only with credit. Up: `field.camera` (newest replaces
+   any pending one), `field.settings`, `field.pause` (lease, 2.2), `credit`.
+
+Envelope of a committed event (SSE `data`, and one line of `journal.jsonl`):
+
+```json
+{"v":1,"run":"20261221T140501Z-3fa1c2d9","attempt":2,"seq":412,"t":1766325912345,
+ "producer":"run.sh","type":"stage","data":{"stage":"sfm","state":"done"}}
+```
+
+### 1.6 Training live hook (both forks)
+
+One module per fork (`sdfstudio/viewer/live.py`, `nerfstudio/viewer/live.py`), a `LiveConfig` section independent of
+`--vis`, so TensorBoard logging and evaluation stay as they are. The two forks share the wire contract, not model
+code: their models differ in chunking and outputs (sdfstudio `base_model.py:169–196` takes `keys=`; nerfstudio's
+pinned [base_model.py](https://github.com/hummat/nerfstudio/blob/55a1f83025bb28cbf792760c9b79f9eb22c3a2e4/nerfstudio/models/base_model.py#L164-L201)
+does not), so each has its own adapter.
+
+- **Hook point**: called on the training thread after each iteration (next to `_update_viewer_state`). An I/O thread
+  owns the socket and a latest-request mailbox; it never touches model weights.
+- **IPC**: Unix socket `live.sock` in a short private directory `$XDG_RUNTIME_DIR/mini-mesh/<run_id>-<attempt>/`
+  (mode 0700; short because `sun_path` holds 108 bytes, [unix(7)](https://man7.org/linux/man-pages/man7/unix.7.html)).
+  In Docker mode `docker/common.sh` bind-mounts that directory at `/run/mini-mesh`; the container already runs as the
+  host user (`-u $(id -u):$(id -g)`), so permissions match. A TCP port would not do: a trainer listening on the
+  container's loopback is unreachable through a published port, which forwards to the container's network address
+  ([Docker port publishing](https://docs.docker.com/engine/network/port-publishing/)).
+- **Durable vs disposable**: scalars, checkpoints, snapshots, eval images and `train.config` go only to the hook's
+  producer journal (and thus the sequencer); frames and cameras go only over `live.sock`. No event takes both routes.
+- **`LiveWriter(Writer)`** implements every method the dispatch in `utils/writer.py:185–195` can call
+  (`write_image`, `write_scalar`, `write_scalar_dict`, `write_config`), so registering it cannot break existing
+  scalar or config events.
+- **Channels**: canonical names `rgb, depth, normal, accumulation, base_color, roughness, metallic`. Today the PBR field
+  calls base colour `diffuse` (`fields/sdf_field.py:745–784`); the adapter maps it, and after #53/fork v0.12.0 every
+  appearance (`radiance|reflective|pbr`) exposes `base_color` where it has one. The hook renders only the displayed
+  channel plus depth, through `keys=` where the model supports it, since unfiltered outputs include large per-sample
+  tensors. Eval images stay the fork's composites.
+- **Render hygiene**: `torch.no_grad()` (not `inference_mode`: SDF normals take local gradients,
+  `sdf_field.py:961–986`), save and restore `model.training` and the CPU/CUDA RNG states in `finally`. Only rank 0
+  serves; the hook disables itself with a message when `world_size > 1`.
+- **Depth**: sdfstudio's `depth` output divides expected ray distance by `directions_norm`
+  (`base_surface_model.py:530`), i.e. z along the optical axis in training units; the header says `kind:"z"` and the
+  units, the client converts to its renderer's depth, background pixels (accumulation below a threshold) are `invalid`.
+  A depth buffer is drawn only against the camera revision it was rendered for, and it is sent only while depth-tested
+  overlays are visible.
+- **Landing**: after fork v0.12.0 (the #53 option rewrite), additive, as v0.12.x; mini-mesh pins it.
+
+### 1.7 Run control and security
+
+**RunSpec** (designed against #53):
+
+```json
+{"input": "warrior/warrior.mp4", "root": "minis", "mode": "local|docker",
+ "preset": "object", "steps": 10000, "name": "warrior",
+ "overrides": {"video": {"fps": 2, "sharpest": true}, "sfm": {"undistort": true},
+               "process": {"mask": "sam3", "mask_prompt": ["figurine with base"]},
+               "export": {"resolution": 1024, "sog": true}},
+ "overwrite": [], "benchmark": {"scene": "warrior"}}
+```
+
+- **Typed overrides only.** The allowed overrides, their types and ranges come from the same `--list-presets --json`
+  output that lists the presets (#53 implements it); `RunSpec → argv` is one pure function that rejects anything else.
+  There are no free-form `extra_args` in the web API: an argv array blocks shell injection but not dangerous CLI
+  options (`train.sh:37–61` sources config files). Unrestricted arguments remain a CLI feature.
+- **Names**: `name` must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`, because `run.sh:792,814–816` builds and removes
+  directories from it.
+- **One active run**, enforced by the GPU lock (1.1).
+- **Stop**: supervisor sends SIGTERM to the process group; in Docker mode `docker/run.sh` is started with
+  `--cidfile <attempt>/cidfile` and `--label mini-mesh.run=<run_id>.<attempt>` (new env passthrough
+  `MINI_MESH_DOCKER_CIDFILE`, `MINI_MESH_DOCKER_LABEL`), and the supervisor runs `docker stop -t 10 <cid>`, then
+  `docker kill`, then checks `docker inspect` until the container is gone, before killing the client process group and
+  releasing the lock ([`--cidfile`](https://docs.docker.com/reference/cli/docker/container/run/#capture-container-id---cidfile)).
+  A stop during start-up waits for the cidfile or the label lookup. `attempt{state:"cancelled"}` follows verification.
+- **Resume**: new attempt from the run's spec with every `overwrite` cleared, skips that `run.sh:535–545` would reject
+  removed, and `train --resume[-step]`; the service checks first that the checkpoint still exists (only the latest is
+  kept by default) and that the experiment's `config.yml` belongs to this run. Resume is offered only for runs the
+  viewer created; it never loads configs or checkpoints from uploaded or foreign datasets.
+- **Security, even on loopback** ([OWASP WebSocket cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html#origin-header-validation)):
+  bind 127.0.0.1 by default; reject requests whose `Host` is not the bound name; check `Origin` on every state-changing
+  request, SSE and WebSocket handshake; the start-up URL carries a random token that `/api/session` trades for an
+  `HttpOnly; SameSite=Strict` cookie; state-changing requests also need a CSRF header (double-submit); upload size cap;
+  roots are explicit command-line arguments. Remote use goes through SSH port forwarding or a TLS reverse proxy; plain
+  HTTP on a LAN address is not a secure context, so WebGPU would not be available there either
+  ([Secure Contexts](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Secure_Contexts)).
+
+### 1.8 Coordinate frames and cameras
+
+Named frames, with directed transforms published by the producer that creates them:
+
+| Frame | Defined by | Edge (producer) |
+|---|---|---|
+| `sfm/<rev>` | a COLMAP model revision | none until processing; displayed with a provisional up (mean camera up) |
+| `data` | `transforms.json` after `sdf-process-data` | `sfm→data` from the process step, which transforms the point cloud too (`process_data/colmap_utils.py:523–538,744–746`) |
+| `train` | the fork's dataparser output | `data→train` exactly as the dataparser reports it (it already composes `applied_transform` and `applied_scale`, `nerfstudio_dataparser.py:329–361`); never re-derived, to avoid applying it twice |
+| `mesh` | `mesh_frame.json` | `train→mesh` (`mesh_frame.py`) |
+| `gt/<scene>` | the benchmark scene | `mesh→gt` from `benchmark.py score`'s fitted alignment |
+| `display` | `data` rotated so its `up` is +Y | `data→display`; benchmark alignment stays separate from this display rotation (`benchmark_viewer.py:143–163,240–248`) |
+
+Edges are `{from, to, matrix (4×4, row-major), scale}`; the client composes the path to `display` and never guesses.
+Cameras everywhere (SfM, prep, live requests) carry `fx, fy, cx, cy, width, height`, `distortion {model, params}` or
+`undistorted: true`, `crop` (when `process` cropped), `convention` (`opencv`), and `c2w` row-major. `benchmark.py`'s
+camera round trip (`:1552–1589`) is the template for the projection tests.
+
+**Scoring binding.** `benchmark.py score` is a separate command (`benchmark.py:1713–1806`), not part of `run.sh`. A
+RunSpec may name `benchmark.scene`; after export the supervisor runs `benchmark.py score` for that scene in its own
+uv-script environment (Open3D) and registers the scores, alignment and GT mesh. Existing benchmark results can be
+imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are still shown.
+
+---
+
+## 2. Rendering
+
+### 2.1 Client
+
+**Renderer facts.** three.js `WebGPURenderer` falls back to a WebGL2 backend ([docs](https://threejs.org/docs/pages/WebGPURenderer.html));
+r188 imports that backend statically, and the on-demand loading PR is still open
+([PR #34334](https://github.com/mrdoob/three.js/pull/34334), [r188 source](https://github.com/mrdoob/three.js/blob/r188/src/renderers/webgpu/WebGPURenderer.js#L1-L5)).
+Spark 2.4 (MIT) needs a real `WebGLRenderer` ([SparkRenderer docs](https://sparkjs.dev/docs/spark-renderer/);
+[spark#394](https://github.com/sparkjsdev/spark/issues/394), open). The browser path tracer and `@pmndrs/upscaler` are
+WebGPU only ([three-gpu-pathtracer README](https://github.com/gkjohnson/three-gpu-pathtracer/blob/main/README.md),
+"not yet stable"; [upscaler README](https://github.com/pmndrs/upscaler), "no WebGL fallback").
+
+**Two viewport kinds, one scene description.**
+
+- **Main viewport** (`WebGPURenderer`): meshes, point clouds, frusta, hull voxels, field layer, mesh snapshots, path
+  tracer, upscaling.
+- **Splat viewport** (`WebGLRenderer` + Spark): splats with the same overlays. The views share geometry *descriptions*
+  (typed arrays, transforms, styles); each renderer builds its own GPU objects.
+- `SplatLayer` interface (load, camera, dispose, pick) so Radix or a Spark WebGPU backend can replace Spark later.
+- **Points and voxels** as instanced sprites/quads with a size attribute: `WebGPURenderer` draws point primitives at one
+  pixel on both backends ([PointsNodeMaterial](https://threejs.org/docs/pages/PointsNodeMaterial.html)).
+- **Benchmark channels** ported to TSL node materials, since `ShaderMaterial` does not run on `WebGPURenderer`
+  ([ShaderMaterial](https://threejs.org/docs/pages/ShaderMaterial.html)). Metal and roughness shown as raw linear
+  values, normal maps decoded, sidedness kept, and baked-radiance meshes labelled as such (no relighting implied).
+
+**Capability ladder, per feature.** At start the client initialises the main renderer and records which backend it
+actually got, then probes a WebGL2 context for Spark, `timestamp-query`, and texture formats. Each feature has its own
+row in the status panel:
+
+| Feature | Needs | Without it |
+|---|---|---|
+| Meshes, points, frusta, field layer, compare | WebGPU or WebGL2 backend | n/a |
+| Splats | a WebGL2 context | message in the splat pane |
+| Temporal upscaling | WebGPU | MSAA at native resolution |
+| Path tracer, OIDN | WebGPU (+ shader-f16 for OIDN speed, unverified) | button disabled with the reason; native mode if available |
+| GPU frame timing | `timestamp-query` ([GPUTimer returns null without it](https://threejs.org/docs/pages/GPUTimer.html)) | rolling CPU frame-time estimate |
+
+WebGPU on Linux: Chrome ships it by default on Intel Gen12+ (144) and NVIDIA with driver ≥535.183.01 on Wayland
+(147); NVIDIA on X11 and AMD need flags; Firefox on Linux only in Nightly
+([gpuweb implementation status](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status)). The reference machine
+(RTX 4070, driver 620.85.02, Wayland) is in the supported set.
+
+**One temporal solution first.** `@pmndrs/upscaler` (MIT, three r186+; FSR1 EASU/RCAS and an FSR 2/3-style temporal
+path) covers both anti-aliasing and upscaling with one history buffer. three's `TRAANode`/`TAAUNode` are not stacked on
+top. History resets on camera cuts, material or channel changes, scene revisions (new snapshot, SfM revision) and
+resizes. The WebGL2 path uses MSAA.
+
+**Render on invalidation.** Frames are drawn only when the camera, scene or a loader changes, or while temporal
+accumulation converges; Spark's `onDirty` drives the splat pane ([on-demand rendering](https://sparkjs.dev/docs/on-demand-rendering/)).
+Adaptive device-pixel ratio, a texture memory budget, at most four concurrent downloads, cancellation of stale
+downloads when a newer revision arrives, virtualised thumbnail grids, explicit `dispose()`.
+
+**Views** (all work live and on finished runs or datasets; linked frame selection across Capture, SfM, Prep and Train;
+the app follows the active stage until the user opens an earlier one):
+
+- **Capture**: frame strip as `video.frames` batches arrive, sharpness curve with windows and picks (uPlot, MIT).
+- **SfM**: points and frusta per `sfm_model` revision, replacing the previous one; registered/total counts.
+- **Prep** (parity with `prep.html`): hull voxels, box, sphere, frusta coloured by worst flag, frames worst-first with
+  filters, mask and hull outline, look through a camera, warnings; SAM tracking progress while masks are pending.
+- **Train**: scalar charts, eval images with a step slider, field layer (2.2) over a local proxy (SfM points, hull or
+  latest snapshot), mesh/splat snapshots when enabled, the hook's measured cost and field latency.
+- **Result**: every export artifact (GLB, OBJ, PLY meshes, point clouds, splats), channels 1–8, IBL from the Poly Haven
+  HDRIs or `RoomEnvironment`, sizes and maps present.
+- **Compare** (parity with `benchmark_viewer`): GT and runs in panes, shared camera, alignment and scores from the
+  `scores` artifact. GT error view (P3): unsigned prediction-to-GT surface distance in scene units, computed per vertex
+  with `benchmark.py`'s `surface_distance()` (`:897–906`) in the scoring environment and registered as an artifact. It
+  is labelled as a diagnostic: the scored numbers come from area-weighted surface samples (`:975–1000`), not vertices.
+- **Render** (P3): `WebGPUPathTracer` still of the current view, BVH built in a worker, sample budget, cancel/reset,
+  OIDN denoise (`oidn-webgpu`, MIT code, Apache-2.0 OIDN weights, bundled with a pinned weight set and documented colour
+  space), optional FSR upscale ([API](https://github.com/gkjohnson/three-gpu-pathtracer/blob/main/src/webgpu/API.md)),
+  PNG at a chosen size and spp.
+
+### 2.2 Server-streamed live neural field
+
+**Budget.** The hook keeps a rolling 10 s window of wall-clock time spent in training steps and in live work (renders,
+snapshots, GPU-to-CPU copies, encoding). Live work may start only while
+`live / (train + live) ≤ 1 − train_share` (default `train_share` 0.9) plus a 200 ms burst allowance. Within the credit
+it picks the resolution from its own measured preview rays/s, the sdfstudio/nerfstudio square-root law
+(sdfstudio `viewer_utils.py:558–609`; nerfstudio
+[`render_state_machine.py`](https://github.com/nerfstudio-project/nerfstudio/blob/main/nerfstudio/viewer/render_state_machine.py);
+instant-ngp's `factor = sqrt(pixel_ratio / render_ms * 1000 / target_fps)`, `testbed.cu` ~3316 in
+[instant-ngp](https://github.com/NVlabs/instant-ngp)). If the minimum useful height (120 px) does not fit, it lowers
+the cadence instead. Snapshots draw from the same budget.
+
+**Rendering rules.**
+
+- At most one pending camera (newest wins) and one unacknowledged frame (credits, 1.5). The hook checks the camera
+  revision between ray chunks and before sending; the client checks it again after decoding and drops stale frames.
+- During training every frame is a single pass at the current weights, tagged with `step`. There is no accumulation
+  across steps: weights change every iteration.
+- **Refinement** (higher resolution, jittered passes accumulated in the hook) happens only on a frozen model: while an
+  explicit **pause lease** is held (`field.pause{ttl_s:30}`, renewed by the client every 10 s; disconnect, timeout or a
+  lost controller resumes training automatically), or after training has finished. Accumulation resets on any camera,
+  projection, channel or model change.
+- Camera motion is shown immediately on the local proxy; the field layer fades in when the matching frame arrives, and
+  the Train view shows the field's latency and staleness.
+- Memory: on `torch.cuda.OutOfMemoryError` inside the render path the hook frees its buffers, halves the resolution
+  cap and reports it; after three OOMs it suspends live rendering for the attempt. Other exceptions propagate
+  unchanged.
+- Encoding: JPEG (`cv2.imencode`, already a fork dependency) during motion, PNG for a lossless refined still.
+
+**Snapshots** are opt-in per run (`off` by default, `on demand`, or `every N steps`) and otherwise driven by a
+subscribed Train view. Mesh snapshots (SDF models) evaluate the SDF on a 128³–192³ grid (2.1–7.1 M points) inside the
+object bound, or the fork's scene box for unmasked runs; the GPU evaluation runs within the budget, the result is
+copied to CPU, and marching cubes and PLY writing run on a worker thread. The fork's `get_surface_sliding` needs
+resolution % 512 == 0 (`utils/marching_cubes.py:41`), hence the hook's own small-grid path. Splat snapshots copy the
+Gaussians to CPU on the training thread and serialise in the background with the existing exporter's layout and
+filtering ([exporter.py](https://github.com/hummat/nerfstudio/blob/55a1f83025bb28cbf792760c9b79f9eb22c3a2e4/nerfstudio/scripts/exporter.py#L568-L645)).
+Skipped or deferred snapshots are reported; retention keeps the last 10 per attempt.
+
+**Measurement.** Overhead is end-to-end wall-clock time for a fixed number of steps with a fixed seed, hook off versus
+on with a scripted camera path, because `TRAIN_RAYS_PER_SEC` is measured before `_update_viewer_state`
+(`trainer.py:162–186`) and would not see the hook's cost. Gates, in priority order: training slowdown, then memory,
+then frame rate and resolution (2.1 phases).
+
+### 2.3 Native mode: hardware RT + DLSS + NVENC over WebRTC (P4, optional)
+
+**SDKs on Linux (checked at source):**
+
+| Component | Linux | Licence | Consequence |
+|---|---|---|---|
+| DLSS SR, Ray Reconstruction, Frame Generation | Linux x86_64 libraries ship in [NVIDIA/DLSS](https://github.com/NVIDIA/DLSS) 310.9.16 (`libnvidia-ngx-dlss.so`, `-dlssd.so`, `-dlssg.so`). The SR guide's engine requirement is D3D11/12 or Vulkan ([programming guide](https://github.com/NVIDIA/DLSS/blob/main/doc/DLSS_Programming_Guide_Release.pdf) §2.2); the SDK ships D3D and Vulkan helpers only ([include/](https://github.com/NVIDIA/DLSS/tree/main/include)); NGX's temporal features need explicit history resets ([`nvsdk_ngx_helpers_vk.h`](https://github.com/NVIDIA/DLSS/blob/main/include/nvsdk_ngx_helpers_vk.h#L64-L86)). FG: RTX 40+, Vulkan, the app paces generated frames ([FG guide](https://github.com/NVIDIA/DLSS/blob/main/doc/DLSS-FG%20Programming%20Guide.pdf)). | NVIDIA RTX SDKs License ([LICENSE.txt](https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt)), see the licence plan below. | Vulkan path only. |
+| Vulkan ray tracing | `VK_KHR_ray_tracing_pipeline` in NVIDIA's Linux driver | Khronos API | Used. |
+| OptiX | headers `LicenseRef-NvidiaProprietary` with distribution and hosted-use restrictions ([optix-dev](https://github.com/NVIDIA/optix-dev/blob/main/LICENSE.txt)) | proprietary | Not used, also not as a fallback. |
+| NVENC | `nv-codec-headers` (MIT, Video Codec SDK 13.1, driver ≥610 for the newest headers) ([repo](https://github.com/FFmpeg/nv-codec-headers)); input resources are CUDA, OpenGL or DirectX, not Vulkan ([nvEncodeAPI.h](https://github.com/FFmpeg/nv-codec-headers/blob/master/include/ffnvcodec/nvEncodeAPI.h#L784-L812)); absent on A100/H100 ([matrix](https://developer.nvidia.com/video-encode-decode-support-matrix)) | MIT headers | Vulkan→CUDA interop, below. |
+| WebRTC | libdatachannel (MPL-2.0), with an H.264 packetiser and RTCP chain in its [streamer example](https://github.com/paullouisageneau/libdatachannel/blob/master/examples/streamer/main.cpp#L209-L223) | MPL-2.0 | Used. |
+| Python options (not used) | aiortc 1.18 (BSD-3) encodes with libx264 by default but already sends pre-encoded packets through `encoder.pack()` ([rtcrtpsender.py](https://github.com/aiortc/aiortc/blob/1.18.0/src/aiortc/rtcrtpsender.py#L471-L489)), so NVENC output from PyNvVideoCodec 3.0 (MIT, [PyPI](https://pypi.org/project/pynvvideocodec/)) could feed it; GStreamer `webrtcbin` + `nvh264enc` with CUDA memory ([docs](https://gstreamer.freedesktop.org/documentation/nvcodec/nvh264enc.html)). | | Relevant only if the field stream ever moves to WebRTC. |
+
+**Base**: [nvpro-samples/vk_gaussian_splatting](https://github.com/nvpro-samples/vk_gaussian_splatting) (Apache-2.0)
+at a pinned commit, built with the DLSS version that commit requests (CMake `DLSS_VERSION 310.5.0`,
+[CMakeLists.txt](https://github.com/nvpro-samples/vk_gaussian_splatting/blob/main/CMakeLists.txt#L111-L116)). Its
+2026.2 release loads glTF/GLB with PBR ([news](https://github.com/nvpro-samples/vk_gaussian_splatting#news),
+[gltf_loader.cpp](https://github.com/nvpro-samples/vk_gaussian_splatting/blob/main/src/gltf_loader.cpp#L370-L389)) and
+has a headless path ([main.cpp](https://github.com/nvpro-samples/vk_gaussian_splatting/blob/main/src/main.cpp#L56-L60)).
+It is a testbed, not a streaming backend: DLSS is wired only as Ray Reconstruction and only for the RTX and hybrid
+pipelines ([`isDlssSupportedPipeline`](https://github.com/nvpro-samples/vk_gaussian_splatting/blob/main/src/gaussian_splatting.h#L204-L208),
+[dlss_wrapper.cpp](https://github.com/nvpro-samples/vk_gaussian_splatting/blob/main/src/dlss_wrapper.cpp#L269-L307)),
+and headless mode renders a fixed frame count. Our diff therefore covers a long-running headless session, camera
+control, Vulkan→CUDA interop, NVENC and WebRTC.
+
+**Scope v1**: GLB meshes and native 3DGS PLY; RTX or hybrid pipeline with Ray Reconstruction; one browser peer.
+Raster + DLSS-SR, SOG import and Frame Generation are separate later projects; FG stays an optional experiment (it adds
+latency and encoder load and does not make the camera more responsive). The neural field is **not** rendered natively:
+the P2 stream stays the field path, and native field upscaling would need motion vectors and stable history that a
+training field does not provide.
+
+**Frame path**: render into a Vulkan image exported with `VK_KHR_external_memory_fd`, imported into CUDA together with
+an external semaphore on the same device ([CUDA Vulkan interop](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/graphics-interop.html#vulkan-interoperability)),
+colour-converted to NV12 in CUDA into a bounded pool of NVENC input surfaces; no host readback (a spike proves it).
+
+**Stream**: H.264 Constrained Baseline, packetization-mode 1 ([RFC 7742](https://www.rfc-editor.org/rfc/rfc7742.html));
+Main, HEVC or AV1 only when negotiated. NVENC low-latency, no B-frames; IDR with SPS/PPS on connect and on PLI/FIR;
+correct RTP timestamps; a bounded send queue; bitrate adaptation from RTCP feedback. Data channels: unordered,
+unreliable "latest camera" and reliable "settings". Signaling through the web service's authenticated HTTP API, each
+peer bound to one run and native session.
+
+**Networking**: WebRTC media is UDP and does not follow an SSH port forward of the web port. Local and LAN use work
+directly; Docker needs `--network host` or a published UDP port range with the host address announced as ICE
+candidate. Remote use over SSH alone is not supported for native mode.
+
+**Docker**: optional image `viewer/native/Dockerfile`, built locally with the user's DLSS SDK
+(`--build-arg DLSS_SDK=…`), run with `NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics,video`
+([container toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html)).
+Whether NGX loads inside the container is a spike.
+
+**Licence plan** (needs maintainer sign-off before P4 ships anything):
+1. The repo contains no NVIDIA SDK files; `viewer/native/` (Apache-2.0 upstream + our MIT diff) builds against an SDK
+   the user downloads and accepts from NVIDIA. No published binaries or images with DLSS.
+2. §4(e): nothing outside `viewer/native/` links NGX, and the SDK is never relicensed or vendored.
+3. Supplement §7.1(b): when DLSS is active the app shows the required NVIDIA attribution and marks in its About panel
+   and the native view's start screen, following NVIDIA's trademark terms (§7.2–7.3; no combination marks without
+   approval).
+4. Supplement §3: no hosted/cloud service except on NVIDIA vGPU; the docs say so.
+5. Supplement §4: notify NVIDIA before any commercial release that includes native mode.
+6. A `viewer/native/NOTICE` records the above; P4 does not start before the maintainer signs off on it.
+
+**Fallback**: without an RTX GPU, NVENC, the SDK, or a working spike, native mode reports itself unavailable with the
+reason; the browser path (WebGPU path tracer, upscaler) remains. There is no automatic proprietary fallback.
+
+---
+
+## 3. Static one-file export
+
+`POST /api/exports` and `python -m mini_mesh_viewer export <run|dataset> -o out.html` write one HTML file that opens
+offline by double-click in Chromium and Firefox (WebGL2 path; WebGPU used when present).
+
+- **Code**: the web app built in `static` mode with `vite-plugin-singlefile` (MIT,
+  [README](https://github.com/richardtallent/vite-plugin-singlefile#readme), which notes that it does not inline every
+  asset or dynamic import). So the static build avoids dynamic imports and inlines the meshopt decoder
+  ([GLTFLoader.setMeshoptDecoder](https://threejs.org/docs/pages/GLTFLoader.html#setMeshoptDecoder)), Spark's workers
+  and WASM, fonts and shader chunks; a Playwright test opens the file with the network disabled in both browsers. The
+  prebuilt template ships inside the wheel and the Docker image, so exports and `prep.html` work without Node.
+- **Modes**: `fidelity` (default) embeds the original exported bytes (GLB, OBJ + MTL + textures, PLY meshes, point
+  clouds, `splat.ply` or `.sog`). `preview` embeds a compressed copy (meshopt + WebP, 2k textures) labelled as a
+  preview in the UI; metrics and the GT error view always refer to the scored original, and the GT error view is
+  disabled on preview geometry. Compression uses locked tools from `viewer/web` (`@gltf-transform/cli` 4.5,
+  `@playcanvas/splat-transform` 3.13, both MIT) and needs Node at export time; it never runs `npx` against the
+  registry. glTF Transform's optimiser welds, flattens, reorders and quantises
+  ([cli.ts](https://github.com/donmccurdy/glTF-Transform/blob/main/packages/cli/src/cli.ts#L376-L406),
+  [meshopt.ts](https://github.com/donmccurdy/glTF-Transform/blob/main/packages/functions/src/meshopt.ts#L83-L91)),
+  which is why preview is not the default.
+- **Data**, base64 in `<script type="application/octet-stream">` blocks, decoded lazily: a sanitised manifest (preset,
+  typed overrides, versions, stage timings, warnings, frame edges; no absolute paths, raw argv, environment or user
+  names); capture sharpness curve; prep manifest, arrays and 256 px thumbnails (each embedded once); SfM cameras and
+  ≤40k points; training scalars decimated to ≤2k points per series and the final eval images; the chosen result
+  artifacts by role and revision (not by filename ranking); scores and GT only with `--with-gt` (GT meshes can be
+  licence-restricted); `RoomEnvironment` lighting (HDRIs only when online).
+- **Not included**: logs, checkpoints, full-resolution frames, live field, snapshots (opt-in `--with-snapshots`), OIDN
+  weights.
+- **Size**: the export reports its size broken down by section, accounting for base64's 4/3 expansion and the ~2–3 MB
+  app bundle (estimate); `--max-mb` fails with that breakdown. 30 MB is the target for the fixture run, not a bound.
+- `run.sh`'s end-of-`process` `prep.html` becomes this export with the capture, prep and SfM sections; if the template
+  is missing it warns, as today when the preview fails.
+
+---
+
+## 4. Repository, tooling, tests, Docker, migration
+
+### 4.1 Layout
+
+```
+viewer/
+  backend/mini_mesh_viewer/
+    __main__.py      mini-mesh-viewer --root DIR… [--host 127.0.0.1 --port 8008 --repo PATH]
+    app.py           HTTP, SSE, live WS, auth (Host/Origin/session/CSRF)
+    protocol.py      pydantic models (schema source)
+    runs.py          RunSpec, overrides catalogue, RunSpec→argv, validation, discovery, dataset mode
+    supervise.py     detached supervisor: process, log, sequencer, cancellation, GPU lock, ctl.sock, adopt mode
+    journal.py       journal reader/writer, recovery, SSE replay
+    artifacts.py     registration, identity, reflink/copy, serving
+    colmap_model.py  shared COLMAP binary reader (moved from clean_mesh.py, extended)
+    frames.py        coordinate frames and camera model
+    live.py          relay: browser WS ⇄ live.sock, credits
+    export.py        one-file packer
+    native.py        P4 supervisor and signaling
+    static/          prebuilt web app + export template (wheel data)
+  web/               package.json, package-lock.json, vite.config.ts, tsconfig.json, biome.json, src/{net,state,scene,render,views,static}
+  native/            P4: CMake for the pinned vk_gaussian_splatting fork, Dockerfile, NOTICE
+  protocol/schema.json
+scripts/events.py, scripts/events.sh
+```
+
+The fork hook files live in the forks. The web service finds the pipeline through `--repo` (default: the checkout it
+was installed from in editable mode, else `MINI_MESH_HOME`), and refuses to start without `scripts/run.sh` there.
+
+### 4.2 Build tooling
+
+- **Python**: uv. `[project.dependencies]` drops `gradio`, gains the web service's packages; the wheel ships
+  `mini_mesh_viewer` including `static/` (today it ships only `webui.py`, `pyproject.toml:157–164`); console script
+  `mini-mesh-viewer`; pyright and coverage move from `webui` to `mini_mesh_viewer`. CI installs the built wheel in a
+  clean venv and starts it against a fixture root.
+- **Web**: npm with a lockfile (Node LTS in `.nvmrc`), Vite 8, TypeScript, Biome, Vitest 5, Playwright 1.66
+  (Chromium and Firefox). Exact pins for the GPU stack as one tested set: `three` 0.188, `@sparkjsdev/spark` 2.4.0,
+  `three-gpu-pathtracer` 0.0.31, `three-mesh-bvh` 0.10.1, `@pmndrs/upscaler` 0.6.2, `oidn-webgpu` 0.7.1 plus its weight
+  files; versions from the npm registry on 2026-12-21.
+- **Make**: the dev bootstrap (`uv sync …` in the README) gains `npm ci --prefix viewer/web`; `make web` builds
+  `static/`; `make protocol` regenerates; `make check` stays non-mutating (protocol diff in a temp dir, `npm run
+  check` = biome + tsc + vitest).
+
+### 4.3 Tests
+
+Per `AGENTS.md` and `docs/agent/testing_patterns.md`: behaviour of our code, one scenario test per failure boundary
+rather than many single assertions, no GPU or performance work in the default run (`testing_patterns.md:34–46`).
+
+Default run (CPU, seconds each):
+
+- **RunSpec → argv** matches `run.sh`'s contexts and flags; unknown overrides, unsafe names and roots outside `--root`
+  are rejected; resume clears overwrites and refuses a missing checkpoint. Coverage of `test_webui.py`'s surviving
+  behaviours is carried over before that file is deleted.
+- **Supervisor lifecycle** (fake pipeline script that spawns a child and writes producer records): web service killed
+  and restarted mid-run reattaches with no lost or doubled events; supervisor killed mid-run is adopted and the
+  outcome comes from the exit record; stop during spawn, during the run and during a pause lease leaves no process
+  behind. Docker cancellation by cidfile is tested against a fake `docker` on `PATH`.
+- **Journal**: replay while producers append, an interrupted final line, a duplicated producer line, a reconnect with
+  a large backlog.
+- **Artifacts**: a rewritten file returns 410 and a superseded event; a snapshot directory read before it is complete
+  is not published; a glTF referencing a foreign URI is refused; symlink swaps cannot escape.
+- **Security**: wrong `Host`, wrong `Origin`, missing session or CSRF header are refused on HTTP, SSE and WS.
+- **Frames and projection**: round trips with non-central intrinsics, crop, distortion flag, a prior `applied_transform`
+  with scale, and benchmark alignment, against `benchmark.py`'s camera round trip; depth-occlusion decisions as CPU
+  math.
+- **Producers match the schema**: emitter output and recorded hook fixtures validate against `schema.json`.
+- **Existing producers**: `test_flags_the_bad_frames_first` and `test_run_is_placed_onto_ground_truth` move to the
+  split outputs.
+- **Live hook** (each fork, CPU, tiny model): model mode and RNG are restored after a cancelled and a failing render;
+  a stale camera revision is never sent; the pause lease expires on disconnect; `LiveWriter` handles every writer
+  event type; nothing renders without a client.
+- **Web** (Vitest): event reducer (duplicates, gaps, attempts, cancelled runs), frame-graph composition, credit flow.
+- **Playwright**: the fixture export opens offline in Chromium and Firefox and shows prep flags worst-first, compare
+  panes with scores, and a meshopt GLB plus a SOG splat.
+
+Opt-in GPU qualification (`make qualify`, not CI): tolerance-based image checks of our channel handling, projection
+overlay alignment and depth occlusion on the reference machine; live-hook overhead and memory; path-tracer reference
+comparisons; native-mode latency.
+
+### 4.4 Docker
+
+- The web service and supervisor run on the host and drive `docker/run.sh` as `webui.py` does. `docker/common.sh`
+  gains: `-e MINI_MESH_ATTEMPT_DIR` (path under `/data`), the bind mount of the live IPC directory at `/run/mini-mesh`,
+  and `--cidfile`/`--label` from the two new variables. The 7007 port publishing stays for the legacy viewer only.
+- The image carries the prebuilt export template and the fork versions with `LiveConfig`.
+- Native mode: separate, locally built image (2.3).
+
+### 4.5 Migrated vs dropped
+
+| From | Migrated | Dropped |
+|---|---|---|
+| `webui.py` | process-group stop, single active run (now a lock), resume/skip/overwrite checks, local/Docker modes, artifact priority as a default selection, ANSI stripping, `MINI_MESH_COMMAND_DISPLAY` | Gradio, the ~90-field form, `StageTracker`, free-form extra args, `--show`, the Ref-NeRF/appearance checkboxes (#53 deletes the flags), `gr.Model3D`, `web.py` alias; `tests/test_webui.py` after its behaviours are covered |
+| `prep_viewer` | `build()`, flags, thresholds, deterministic sampling, thumbnails; split outputs; `prep.html` as reduced export | `prep_viewer.html`, CDN three.js |
+| `benchmark_viewer` | `build()`, alignment, scores, GT GLB, pane naming; channel logic ported to TSL | `benchmark_viewer.html`, the symlink farm served by `http.server` |
+| `clean_mesh.py` | COLMAP point reader moves to the shared module | its private copy |
+| Docs | README "Web UI", `architecture.md`, `testing_patterns.md`, `AGENTS.md` (update the RunSpec mapping instead of `webui.py`), `docs/benchmark.md` "Viewing results" | issue #26 closes as superseded |
+
+---
+
+## 5. Phases
+
+Reference machine for measured gates: RTX 4070 12 GB, Chrome on Wayland. Scenes: the benchmark scenes in
+`docs/benchmark.md` (warrior on horseback for SDF) plus one splat scene.
+
+### P1a: scene contract, inspection, parity, export
+
+Scope: protocol (events, artifacts, frames, cameras), artifact registry and serving, dataset mode, COLMAP reader,
+`prep_viewer --out-dir`, `benchmark_viewer` manifest, Prep/Compare/Result/SfM(final model) views, splat viewport,
+TSL channels, static export with fidelity/preview modes, `prep.html` via the export, security layer, wheel packaging.
+
+Acceptance:
+- Opening any existing dataset shows its available artifacts; Prep matches `prep_viewer.build()` flags, order and
+  warnings on the fixture and two real datasets; Compare reproduces `benchmark_viewer`'s placement and score table on
+  the existing benchmark runs; Result shows every export kind.
+- The fixture export opens offline in Chromium and Firefox (Playwright, network off).
+- Then, and only then, `prep_viewer.html` and `benchmark_viewer.html` are deleted.
+
+Independent of #53: all of P1a.
+
+### P1b: supervisor, launcher, instrumentation, stage views
+
+Scope: supervisor and sequencer, emitters in `run.sh` and stage scripts, `sharp_frames.py --scores`, COLMAP snapshot
+watcher, SAM progress, Docker cidfile/label/IPC mount, preset launcher, Capture/SfM(live)/Prep(live) views,
+scoring binding.
+
+Acceptance:
+- A run started from the browser executes the same argv as the CLI with the same preset and overrides (shown in the
+  run header); stop leaves no process or container behind; resume continues from the last checkpoint as a new attempt.
+- Every stage transition appears in the browser within 1 s; browser reload, web-service restart and supervisor kill
+  mid-run each recover the full state with no lost or doubled events.
+- The SfM view shows at least one intermediate revision on a 150-frame COLMAP run, with earlier cameras moving.
+- `make check` green; `webui.py`, Gradio and `test_webui.py` are removed once the launcher covers the CLI's preset
+  flow.
+
+Before #53: supervisor, sequencer, emitters, Docker changes and stage views can land; the launcher form,
+`--list-presets --json` consumption and the deletion of `webui.py` wait for #53, so there is never a second run
+configuration grammar.
+
+### P2: live training
+
+Order: telemetry (scalars, eval images, checkpoints) → SDF field preview → snapshots → nerfstudio adapter.
+
+Acceptance (measured on the reference machine, fixed seed, wall clock):
+- Scalars update at ≥1 Hz; eval images appear at each `steps_per_eval_image`.
+- Training slowdown with the hook enabled and no client: <1%. With a client moving the camera at `train_share` 0.9:
+  ≤10%. Peak VRAM ≤ training peak + 1 GB.
+- Experiments (reported, not gates): achieved field frame rate and height while moving (the old target was 15 fps at
+  240 px, which needs ~15 M preview rays/s within a 10% share), and time to a refined still under a pause lease.
+- Snapshots, when enabled, stay within the same budget and report skips.
+
+Before #53: telemetry relay and Train view against recorded fixtures; the hook merges after fork v0.12.0.
+
+### P3: quality
+
+Scope: Render view (path tracer, OIDN, FSR), upscaler in the main viewport, GT error view.
+
+Acceptance:
+- Fixed reference scenes with fixed lighting, materials and output settings; a path-traced still at a set spp budget
+  is compared against a 16× spp reference (error threshold set at the first measurement) plus a visual review.
+- Upscaled interaction holds 60 fps at 1440p on a 1M-triangle mesh where native resolution does not; a still camera
+  converges without shimmer; history resets on cuts.
+- GT error colours match `surface_distance()` on fixture vertices.
+- In a WebGL2-only browser every P1/P2 feature works and P3 controls state why they are off.
+
+Can start any time.
+
+### P4: native RT + DLSS stream
+
+Spikes first, each go/no-go: (1) DLSS-RR in a long-running headless session on Linux; (2) the same in Docker;
+(3) Vulkan→CUDA→NVENC without host readback; (4) browser decode and feedback (PLI, bitrate) with libdatachannel.
+
+Acceptance (scope v1: one GLB or 3DGS PLY, RTX/hybrid + RR, one peer):
+- 1080p60 to a browser on the LAN; transport and decode timing from [WebRTC stats](https://www.w3.org/TR/webrtc-stats/),
+  and motion-to-photon ≤80 ms on wired Ethernet measured with an instrumented on-screen marker and a high-speed camera.
+- Without RTX, NVENC or the SDK, the app stays fully usable and says why native mode is off.
+- Licence plan signed off by the maintainer before anything ships.
+
+Frame Generation, raster + SR and native field upscaling are not part of P4 acceptance. Can start before #53.
+
+---
+
+## 6. Risks (each with a recommendation)
+
+1. **Spark is WebGL-only.** Keep it in its own viewport behind `SplatLayer`; revisit when spark#394 lands or Radix is
+   stable.
+2. **WebGPU availability on Linux.** WebGL2 is first-class for everything except path tracing and upscaling; the
+   capability panel says which backend runs and why.
+3. **Young WebGPU libraries.** Pin the GPU stack as one tested set; each library behind one module; none in P1/P2.
+4. **Training slowdown and VRAM on 12 GB.** One wall-clock budget for all live work, credits, opt-in snapshots, OOM
+   back-off; measure end to end.
+5. **Restart safety.** Detached supervisor, single journal writer, explicit seq, adopt mode, tested by killing each
+   process.
+6. **Fork churn from #53.** Land `LiveConfig` after v0.12.0, additive.
+7. **DLSS licence.** The licence plan in 2.3; maintainer sign-off before P4 ships.
+8. **DLSS headless/in Docker unproven.** Spikes first; if they fail, native mode is reported unavailable and the browser
+   path stays. No OptiX substitute.
+9. **Local attack surface** (a page in another tab can reach localhost). Host/Origin checks, session cookie, CSRF,
+   typed overrides, registered artifacts only.
+10. **WebRTC across Docker/SSH.** Document host networking or a UDP range; native mode is LAN/local only.
+11. **Schema drift** across bash, Python, two forks, TS. One pydantic source, generated schema and types, fixture
+    validation, versions on every record.
+12. **Coordinate mistakes.** Named frames and directed edges from the producer that knows them; round-trip tests.
+13. **COLMAP version differences.** Probe options in the execution environment; parsed progress is advisory; final
+    model always works.
+14. **Mutable dataset files.** Content identity, reflinks or superseded marking; never serve new bytes under old IDs.
+15. **Export fidelity and size.** Fidelity by default, labelled preview, size breakdown.
+16. **Native fork maintenance.** Pinned upstream commit, narrow v1 scope; the diff includes session lifecycle,
+    synchronisation and encoder integration, so budget for it.
+
+Open questions, with the answer this design assumes:
+
+- **Preset grammar**: whatever #53 decides. The viewer needs `--list-presets --json` to list the presets *and* their
+  allowed overrides, so it never defines either itself.
+- **Radix instead of Spark**: not now; reconsider once an alternative meets the format, quality and stability needs.
+- **Field over WebRTC**: no; binary WebSocket first, revisited only if measurements call for it.
+- **Concurrent runs**: one per machine, enforced by the lock.
+- **DLSS licence plan**: needs sign-off before P4.
+
