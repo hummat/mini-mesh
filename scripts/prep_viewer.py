@@ -92,6 +92,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("transforms", type=Path, help="the dataset's transforms.json")
     parser.add_argument("--out", type=Path, help="HTML file to write (default: DATA/prep.html)")
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        help="write prep.json and its arrays and thumbnails for the browser viewer into this "
+        "directory instead of an HTML file",
+    )
     return parser.parse_args(argv)
 
 
@@ -225,8 +231,8 @@ def outline(region: np.ndarray) -> np.ndarray:
     return region & ~inner
 
 
-def thumbnail(rgb: np.ndarray, mask: np.ndarray | None, hull: np.ndarray | None) -> str:
-    """JPEG data URI of RGB: the background (outside MASK) dark grey, the mask's pixels outside
+def thumbnail(rgb: np.ndarray, mask: np.ndarray | None, hull: np.ndarray | None) -> bytes:
+    """JPEG of RGB: the background (outside MASK) dark grey, the mask's pixels outside
     the HULL's silhouette tinted magenta, the silhouette's outline yellow."""
     out = rgb.astype(np.float32)
     if mask is not None:
@@ -238,7 +244,7 @@ def thumbnail(rgb: np.ndarray, mask: np.ndarray | None, hull: np.ndarray | None)
         out[outline(hull)] = (255, 214, 0)
     buffer = io.BytesIO()
     Image.fromarray(out.clip(0, 255).astype(np.uint8)).save(buffer, "JPEG", quality=JPEG_QUALITY)
-    return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
+    return buffer.getvalue()
 
 
 def ratio(a: int, b: int) -> float | None:
@@ -267,6 +273,7 @@ def render(
         "lost": None,  # share of the hull's silhouette outside the mask
         "thumb": None,
         "crop": None,  # the thumbnail's part of the image, in units of its size
+        "camera": pose(meta, item) if item.frame else None,
     }
     if seen is None:
         return record
@@ -387,6 +394,26 @@ def frustum(meta: dict, frame: dict, depth: float) -> list[float]:
     return np.round(np.concatenate(points), 5).tolist()
 
 
+def pose(meta: dict, item: Input) -> dict:
+    """The camera of the posed ITEM as the viewer's protocol describes it (OpenCV axes)."""
+    assert item.frame is not None
+    width, height = (float(item.frame.get(key, meta.get(key))) for key in ("w", "h"))
+    cam = camera(meta, item.frame, width, height)
+    k1, k2, k3, k4, p1, p2 = cam["distortion"]
+    c2w = np.vstack([cam["c2w"] * [1, -1, -1, 1], [0, 0, 0, 1]])
+    lens = {"model": "OPENCV", "params": [k1, k2, p1, p2, k3, k4]}
+    return {
+        "name": item.name,
+        "width": width,
+        "height": height,
+        **{key: cam[key] for key in ("fx", "fy", "cx", "cy")},
+        "distortion": lens if any(lens["params"]) else None,
+        "crop": None,
+        "convention": "opencv",
+        "c2w": c2w.ravel().tolist(),
+    }
+
+
 def up(meta: dict) -> list[float]:
     """The cameras' mean up direction."""
     if not meta["frames"]:
@@ -491,19 +518,53 @@ def build(path: Path) -> dict:
         "up": up(meta),
         "centre": centre.tolist(),
         "distance": distance,
-        "points": None if points is None else np.round(points, 4).ravel().tolist(),
-        "colours": None if colours is None else colours.ravel().tolist(),
-        "voxels": None
-        if shell is None
-        else np.round(shell[subsample(len(shell), MAX_VOXELS)], 4).ravel().tolist(),
+        "frustum_depth": 0.08 * distance,
+        "points": points,
+        "colours": colours,
+        "voxels": None if shell is None else shell[subsample(len(shell), MAX_VOXELS)],
         "step": step,
         "bound": bound,
         "sphere": bound["radius"] / OBJECT_RADIUS if bound else None,
-        "thresholds": {"iou": HULL_IOU, "border": BORDER_SHARE},
+        "thresholds": {"iou": HULL_IOU, "extra": HULL_EXTRA, "border": BORDER_SHARE},
     }
 
 
+def write_dir(data: dict, out: Path) -> None:
+    """The viewer's form of DATA in the directory OUT: prep.json (`PrepScene` in the viewer's
+    protocol.py), the arrays it names and one thumbnail per image."""
+    (out / "thumbs").mkdir(parents=True, exist_ok=True)
+    scene = {k: v for k, v in data.items() if k != "cameras"}
+    for key, name in (
+        ("points", "points.f32"),
+        ("colours", "colours.u8"),
+        ("voxels", "voxels.f32"),
+    ):
+        if (array := data[key]) is not None:
+            dtype = name.rpartition(".")[2]
+            (out / name).write_bytes(array.astype("<f4" if dtype == "f32" else "u1").tobytes())
+            scene[key] = {"name": name, "dtype": dtype, "shape": list(array.shape)}
+    scene["frames"] = []
+    for record in data["frames"]:
+        thumb = f"thumbs/{record['name']}.jpg" if record["thumb"] else None
+        if thumb:
+            (out / thumb).write_bytes(record["thumb"])
+        scene["frames"].append({**record, "thumb": thumb})
+    # Last, since its presence marks the directory as complete.
+    (out / "prep.json").write_text(json.dumps(scene), encoding="utf-8")
+
+
 def write(data: dict, out: Path) -> None:
+    def inline(thumb: bytes | None) -> str | None:
+        return thumb and "data:image/jpeg;base64," + base64.b64encode(thumb).decode()
+
+    data = {
+        **data,
+        "frames": [{**r, "thumb": inline(r["thumb"])} for r in data["frames"]],
+        **{
+            key: None if data[key] is None else np.round(data[key], 4).ravel().tolist()
+            for key in ("points", "colours", "voxels")
+        },
+    }
     payload = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
     page = PAGE.read_text(encoding="utf-8").replace("/*DATA*/null", payload, 1)
     out.write_text(page, encoding="utf-8")
@@ -511,9 +572,13 @@ def write(data: dict, out: Path) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-    out = args.out or args.transforms.parent / "prep.html"
     data = build(args.transforms)
-    write(data, out)
+    if args.out_dir:
+        out = args.out_dir
+        write_dir(data, out)
+    else:
+        out = args.out or args.transforms.parent / "prep.html"
+        write(data, out)
     flagged = sum(bool(r["flags"]) for r in data["frames"])
     print(
         f"[INFO]: data preview -> {out} ({flagged} of {len(data['frames'])} input images "

@@ -107,7 +107,7 @@ def test_footprint_keeps_points_near_the_object_only() -> None:
     assert clean_mesh.footprint(xyz, kept).tolist() == [[0.5, 0.5, -0.2]]
 
 
-def test_read_points3d_reads_binary_and_text_models(tmp_path: Path) -> None:
+def test_read_points_reads_binary_and_text_models(tmp_path: Path) -> None:
     xyz = np.array([[1.0, 2.0, 3.0], [-4.0, 5.5, 6.25]])
     binary = tmp_path / "bin"
     binary.mkdir()
@@ -121,8 +121,8 @@ def test_read_points3d_reads_binary_and_text_models(tmp_path: Path) -> None:
     (text / "points3D.txt").write_text(
         "# header\n1 1 2 3 0 0 0 0.5 1 2\n2 -4 5.5 6.25 0 0 0 0.5\n", encoding="utf-8"
     )
-    np.testing.assert_array_equal(clean_mesh.read_points3d(binary), xyz)
-    np.testing.assert_array_equal(clean_mesh.read_points3d(text), xyz)
+    np.testing.assert_array_equal(clean_mesh.read_points(binary)[0], xyz)
+    np.testing.assert_array_equal(clean_mesh.read_points(text)[0], xyz)
 
 
 def test_cut_removes_the_part_below_the_plane_and_caps_it() -> None:

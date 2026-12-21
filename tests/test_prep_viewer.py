@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+from mini_mesh_viewer.protocol import PrepScene
 from PIL import Image
 
 from tests.test_object_bound import (
@@ -76,4 +77,16 @@ def test_flags_the_bad_frames_first(tmp_path: Path) -> None:
     assert flags[f"frame_{DROPS_PART:05d}"] == ["hull"]
     assert flags[f"frame_{EMPTY:05d}"] == ["empty"]
     assert [r["flags"] for r in data["frames"][3:]] == [[]] * (len(views) - 3)
-    assert len(data["points"]) == 3 * len(sample)
+
+    # The viewer's files carry the same frames, points and thumbnails.
+    prep_viewer.write_dir(data, tmp_path / "prep")
+    scene = PrepScene.model_validate_json((tmp_path / "prep" / "prep.json").read_bytes())
+    assert [f.name for f in scene.frames] == [r["name"] for r in data["frames"]]
+    assert scene.warnings == data["warnings"] and scene.points is not None
+    points_file = tmp_path / "prep" / scene.points.name
+    shown = np.fromfile(points_file, "<f4").reshape(scene.points.shape)
+    np.testing.assert_allclose(shown, sample, atol=1e-4)
+    for frame in scene.frames:
+        assert frame.thumb is not None
+        with Image.open(tmp_path / "prep" / frame.thumb) as thumb:
+            assert max(thumb.size) <= prep_viewer.THUMB

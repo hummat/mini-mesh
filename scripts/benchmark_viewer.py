@@ -24,7 +24,8 @@
 # ///
 """Side-by-side 3D viewer of scored benchmark runs (docs/benchmark.md, "Viewing results").
 
-Writes OUT/index.html and OUT/manifest.json: per scene, the ground truth and every run given, each
+Writes OUT/index.html, OUT/manifest.json and OUT/files.json (where the files the manifest names
+are). The manifest holds, per scene, the ground truth and every run given, each
 with the 4x4 matrix that places its mesh in the scene frame (the alignment `benchmark.py score`
 fitted, moved from Blender's z-up into glTF's y-up), its scores and the texture maps it carries.
 Meshes are linked into OUT, not copied; serve it with `python -m http.server -d OUT`.
@@ -41,30 +42,17 @@ import shutil
 import struct
 import sys
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import numpy as np
+
+sys.path.append(str(Path(__file__).resolve().parents[1] / "viewer" / "backend"))
+from mini_mesh_viewer.gltf import maps, references  # noqa: E402
 
 PAGE = Path(__file__).with_name("benchmark_viewer.html")
 GLTF_TO_ZUP = np.array([[1.0, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]])
 ZUP_TO_GLTF = np.linalg.inv(GLTF_TO_ZUP)
 FIRST = ("GT", "mini-mesh")  # panes whose name starts with these come first, in this order
-
-
-def maps(mesh: Path) -> list[str]:
-    """Texture maps the materials of a .glb or .gltf file carry."""
-    with mesh.open("rb") as f:
-        if mesh.suffix.lower() == ".glb":
-            doc = json.loads(f.read(struct.unpack_from("<I", f.read(20), 12)[0]))
-        else:
-            doc = json.load(f)
-    found = set()
-    for m in doc.get("materials", []):
-        pbr = m.get("pbrMetallicRoughness", {})
-        found |= {"base"} if "baseColorTexture" in pbr else set()
-        found |= {"metal-rough"} if "metallicRoughnessTexture" in pbr else set()
-        found |= {"normal"} if "normalTexture" in m else set()
-    return sorted(found)
 
 
 def gt_glb(npz: Path, out: Path) -> Path:
@@ -156,6 +144,8 @@ def pane(name: str, url: str, mesh: Path, to_scene: np.ndarray, metrics: dict | 
     return {
         "name": name,
         "url": url,
+        "mesh": unquote(url),  # its name in files.json
+        "gt": metrics is None,
         "matrix": m.ravel().tolist(),  # row-major
         "mb": round(mesh.stat().st_size / 2**20, 1),
         "maps": maps(mesh),
@@ -201,6 +191,19 @@ def run_panes(paths: list[Path], out: Path) -> dict[str, list[dict]]:
 def order(p: dict) -> tuple:
     first = next((i for i, k in enumerate(FIRST) if p["name"].startswith(k)), len(FIRST))
     return first, p["name"].lower()
+
+
+def files(manifest: dict, out: Path) -> dict[str, str]:
+    """Every file MANIFEST names, with the textures its meshes refer to, by its path below OUT:
+    where it really is, relative to OUT."""
+    names = []
+    for asset in manifest["assets"]:
+        names += asset["views"]
+        for p in asset["panes"]:
+            base = p["mesh"].rpartition("/")[0]
+            names += [p["mesh"], *(f"{base}/{name}" for name in references(out / p["mesh"]))]
+    real = {name: (out / name).resolve() for name in names if (out / name).exists()}
+    return {name: os.path.relpath(path, out.resolve()) for name, path in real.items()}
 
 
 def build(paths: list[Path], scenes: Path, out: Path) -> dict:
@@ -254,11 +257,12 @@ def build(paths: list[Path], scenes: Path, out: Path) -> dict:
                 "center": (R @ ((lo + hi) / 2)).tolist(),
                 "radius": float(np.linalg.norm(hi - lo) / 2),
                 "eye": (R @ c2w[[f["name"] for f in frames].index(views["4"][0]), :3, 3]).tolist(),
-                "views": [f"scenes/{quote(scene)}/input/images/{quote(n)}.png" for n in views["4"]],
+                "views": [f"scenes/{scene}/input/images/{n}.png" for n in views["4"]],
                 "panes": panes,
             }
         )
     manifest = {"assets": assets}
+    (out / "files.json").write_text(json.dumps(files(manifest, out), indent=1))
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
     shutil.copyfile(PAGE, out / "index.html")
     return manifest
