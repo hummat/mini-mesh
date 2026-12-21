@@ -6,7 +6,7 @@
 - Indentation: 2 spaces
 - Naming: lowercase with underscores (`video_input_dir`, `run_sfm_step`)
 - Extend existing case/flag patterns in `scripts/run.sh`; don't invent new ones
-- Source configs with `source config/<name>.sh`
+- Load presets through `scripts/preset.sh` (`load_preset`), not with a bare `source`
 
 ## Python (webui.py, tests/)
 - Indentation: 4 spaces
@@ -15,10 +15,10 @@
 - Keep side effects in `run()`/`run_workflow()`
 - Follow Zen of Python
 
-## Configuration (config/*.sh)
-- Format: `CONFIG=(--flag1 value1 --flag2 value2 ...)`
-- Use Nerfstudio CLI flags consistent with existing configs
-- Add new configs as separate files in `config/`
+## Presets (config/*.sh)
+- One file per use case, with the variables `config/object.sh` documents; PURPOSE and EVIDENCE are one line each
+- A new preset needs a measurement behind it, a row in the README preset table and in `docs/choosing_settings.md`,
+  and an argv that `sdf-train`/`ns-train` accepts
 
 ## Python Config (pyproject.toml)
 - Build backend: hatchling

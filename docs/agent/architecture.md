@@ -18,9 +18,9 @@
 │   ├── batch.sh              # sequential batch wrapper around run.sh/docker/run.sh
 │   ├── scene.sh              # multi-video same-scene assembler around run.sh/docker/run.sh
 │   └── lint.sh               # runs all checks (shellcheck/ruff/pyright/pytest)
-├── config/                   # training configurations
+├── config/                   # training presets
 │   ├── defaults.sh           # base defaults for all model types
-│   └── *.sh                  # model-specific configs (CONFIG=(...) arrays)
+│   └── *.sh                  # one use-case preset per file (MODEL, STEPS, SCHEDULE, CONFIG, ...)
 ├── docker/                   # container runtime
 │   ├── Dockerfile            # canonical image build
 │   ├── run.sh                # docker wrapper around scripts/run.sh
@@ -63,9 +63,13 @@ the five `run.sh` stage banners, and previews discovered mesh artifacts through
 Gradio's native 3D model component. Keep pipeline semantics in `scripts/run.sh`;
 the UI should only translate form state into the existing command contract.
 
-## Configuration System
-- Training configs are Bash arrays in `config/*.sh`: `CONFIG=(--flag1 value1 --flag2 value2 ...)`
-- `scripts/train.sh` resolves config names and dispatches:
+## Presets
+- Each `config/<name>.sh` other than `defaults.sh` is a use-case preset; the header of `config/object.sh`
+  documents its variables (PURPOSE, EVIDENCE, MODEL, MASKS, STEPS, SCHEDULE, PROCESS, CONFIG, EXPORT)
+- `scripts/preset.sh` resolves and loads presets and scales SCHEDULE ends with `--steps`;
+  `scripts/presets.py` prints them (`run.sh --list-presets [--json]`, read by the planned viewer)
+- `scripts/run.sh` picks the preset (`object` on masked data, `unmasked` otherwise) and adds its PROCESS and
+  EXPORT args; `scripts/train.sh` loads it again and dispatches:
   - SDF models → `sdf-train` (SDFStudio)
   - NeRF/splat models → `ns-train` (Nerfstudio)
 - `config/defaults.sh` provides base defaults for all model types

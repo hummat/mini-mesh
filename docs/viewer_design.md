@@ -282,7 +282,7 @@ does not), so each has its own adapter.
 - **Typed overrides only.** The allowed overrides, their types and ranges come from the same `--list-presets --json`
   output that lists the presets (#53 implements it); `RunSpec → argv` is one pure function that rejects anything else.
   There are no free-form `extra_args` in the web API: an argv array blocks shell injection but not dangerous CLI
-  options (`train.sh:37–61` sources config files). Unrestricted arguments remain a CLI feature.
+  options (`train --preset ./file.sh` sources a shell file). Unrestricted arguments remain a CLI feature.
 - **Names**: `name` must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`, because `run.sh:792,814–816` builds and removes
   directories from it.
 - **One active run**, enforced by the GPU lock (1.1).

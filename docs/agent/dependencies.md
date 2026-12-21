@@ -48,7 +48,7 @@ Key fork changes:
 - PBR/GLB export fixes (dielectric defaults, metallic channel)
 - Texture bake from the training cameras that face each texel (`--num-cameras`), not along the normal
 - v0.11.0: mask loss on the object's opacity only, bf16 NeRF background (mixed precision with or without a
-  background model), PBR colour model with ray-traced occlusion (`train --pbr`), finite-difference normal bake
+  background model), PBR colour model with ray-traced occlusion, finite-difference normal bake
   (`--normal-fd-step`, mini-mesh default 0.004), alpha-channel masks (`fg_mask_from_alpha`), monocular normal priors
 - v0.11.1: BakedSDF and BakedAngelo apply the mask loss and the monocular priors
 - v0.11.2: trains with matplotlib 3.11, which removed `cm.get_cmap`

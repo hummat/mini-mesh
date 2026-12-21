@@ -58,8 +58,8 @@ make type        # type check (pyright)
 
 ### Configuration Files
 
-- Model configs are Bash arrays in `config/*.sh`
-- Follow naming convention: `{model}-{capacity}-{duration}.sh`
+- Presets are shell files in `config/`, one per use case, named after the use case
+- A new preset needs a measurement behind it; see `docs/agent/code_conventions.md`
 
 ## Architecture
 
