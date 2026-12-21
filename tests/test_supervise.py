@@ -35,6 +35,7 @@ for stage in {" ".join(STAGES)}; do
     run="$dataset/train/scene/$(cat "$dataset/model")/run"
     mkdir -p "$run/sdfstudio_models"
     echo "max_num_iterations: 100" > "$run/config.yml"
+    touch "$run/mesh.glb"
     cp "$dataset/checkpoint" "$run/sdfstudio_models/step-000000040.ckpt" 2> /dev/null || true
   fi
   if [ "$(cat "$dataset/hold" 2> /dev/null)" = $stage ]; then
@@ -292,6 +293,44 @@ def test_stop_kills_what_ignores_the_request(fake: Runs) -> None:
     fake.wait_held()
     assert runs.stop_attempt(attempt) == "cancelled"
     until(lambda: not processes(attempt), timeout=2)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_run_bound_to_a_benchmark_scene_is_scored(
+    fake: Runs, tmp_path: Path, monkeypatch, fails: bool
+) -> None:
+    reference = tmp_path / "root" / "scenes" / "figure" / "reference"
+    reference.mkdir(parents=True)
+    (reference / "scene.json").write_text("{}")
+    (tmp_path / "bin").mkdir()
+    # Stands for `uv run benchmark.py score` and `uv run benchmark_viewer.py`.
+    tools = {
+        "uv": f'echo "uv $*"\nout="${{@: -1}}"\nmkdir -p "$out"\n[ {fails:d} = 0 ] || exit 4\n'
+        'echo "{}" > "$out/manifest.json"\necho "{}" > "$out/files.json"\n',
+        "blender": "",
+    }
+    for name, body in tools.items():
+        (tmp_path / "bin" / name).write_text(f"#!/usr/bin/env bash\n{body}")
+        (tmp_path / "bin" / name).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.delenv("BLENDER", raising=False)
+    with pytest.raises(runs.SpecError, match="no root holds"):
+        fake.start(benchmark={"scene": "other"})
+
+    for name in ("events.py", "events.sh", "score_run.sh"):
+        (fake.repo / "scripts" / name).symlink_to(REPO / "scripts" / name)
+    attempt = fake.start(benchmark={"scene": "figure"})
+    finish(attempt)
+    state = snapshot("r", attempt)
+    assert state.stages[4].state == "done"
+    if fails:
+        assert (state.status, state.exit_code) == ("failed", 4)
+        assert state.stages[5].state == "failed"
+        return
+    assert (state.status, state.stages[5].state) == ("succeeded", "done")
+    assert [(a.role, a.status) for a in state.artifacts] == [("scores", "ok")]
+    log = read_log(attempt)[0]
+    assert f"score {reference.parent} {fake.experiment}/mesh.glb" in log
 
 
 def test_only_one_run_at_a_time(fake: Runs) -> None:
