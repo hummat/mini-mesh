@@ -13,7 +13,7 @@ export class LogView implements View {
   private at = 0;
   private length = 0;
 
-  constructor(ctx: ViewContext) {
+  constructor(ctx: ViewContext, bar = true) {
     const end = () => {
       this.text.scrollTop = this.text.scrollHeight;
     };
@@ -22,7 +22,7 @@ export class LogView implements View {
       { class: "view-body log-view" },
       h(
         "div",
-        { class: "viewbar" },
+        { class: "viewbar", hidden: !bar },
         h("button", { type: "button", onclick: end }, "Jump to the end"),
         this.state,
       ),

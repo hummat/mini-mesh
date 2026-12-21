@@ -41,7 +41,7 @@ export class CaptureView implements View {
   update(): void {
     const { work, files } = this.ctx;
     const frames = work
-      .newest("frames")
+      .having("frames")
       .filter((a) => a.status === "ok")
       .flatMap((artifact) => artifact.resources.map((r) => ({ name: stem(r.name), artifact, file: r.name })))
       .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
@@ -107,7 +107,7 @@ export class CaptureView implements View {
   }
 
   private async updateChart(): Promise<void> {
-    const artifact = this.ctx.work.newest("sharpness").at(-1);
+    const artifact = this.ctx.work.having("sharpness").at(-1);
     this.chart.hidden = !artifact;
     if (!artifact || this.plotted === `${artifact.id}:${artifact.rev}`) return;
     this.plotted = `${artifact.id}:${artifact.rev}`;

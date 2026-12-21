@@ -44,7 +44,8 @@ export function reduce(state: AttemptState, event: Event): Outcome {
       state.probe = event.data;
       break;
     case "artifact": {
-      const at = state.artifacts.findIndex((a) => a.id === event.data.id && a.rev === event.data.rev);
+      // A higher revision replaces the last, as in the service's own snapshots.
+      const at = state.artifacts.findIndex((a) => a.id === event.data.id);
       if (at < 0) state.artifacts.push(event.data);
       else state.artifacts[at] = event.data;
       break;
@@ -66,16 +67,6 @@ export function supersede(artifacts: Artifact[], id: string, rev: number): void 
   for (const artifact of artifacts) {
     if (artifact.id === id && artifact.rev === rev) artifact.status = "superseded";
   }
-}
-
-/** The newest revision of each artifact, in the order they first appeared. */
-export function latest(artifacts: Artifact[]): Artifact[] {
-  const newest = new Map<string, Artifact>();
-  for (const artifact of artifacts) {
-    const known = newest.get(artifact.id);
-    if (!known || artifact.rev > known.rev) newest.set(artifact.id, artifact);
-  }
-  return [...newest.values()];
 }
 
 /** The stage to look at: the running one, else the one that ended the attempt, else the last that finished. */

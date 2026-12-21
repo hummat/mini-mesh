@@ -323,7 +323,7 @@ export class LauncherView {
       h(
         "p",
         { class: "hint" },
-        `${preset.model}. ${preset.evidence}${preset.needs_masks ? " Needs object masks." : ""}`,
+        `${preset.model}. ${preset.evidence.replace(/\.$/, "")}.${preset.needs_masks ? " Needs object masks." : ""}`,
       ),
     );
     this.renderOverrides();
@@ -487,15 +487,21 @@ export class LauncherView {
   }
 
   private explain(error: Error | null): void {
-    this.problem.textContent = error?.message ?? "";
     for (const e of this.el.querySelectorAll(".row.invalid")) e.classList.remove("invalid");
+    this.problem.textContent = error?.message ?? "";
+    if (!error) return;
+    this.command.textContent = "The command appears once the problem below is solved.";
     const field = error instanceof Refused ? error.field : null;
     if (!field) return;
-    const bare = field.replace(/^overrides\./, "");
-    const at = this.el.querySelector(`[data-field="${CSS.escape(bare)}"]`);
-    at?.classList.add("invalid");
-    const section = at?.closest("details");
+    const at = this.el.querySelector(`[data-field="${CSS.escape(field.replace(/^overrides\./, ""))}"]`);
+    if (!at) return;
+    at.classList.add("invalid");
+    const section = at.closest("details");
     if (section) section.open = true;
+    this.problem.textContent =
+      field === "name"
+        ? "An experiment name takes letters, digits, dots, dashes and underscores, and starts with a letter or digit."
+        : `${at.querySelector("label")?.textContent}: ${error.message}`;
   }
 
   private async submit(): Promise<void> {

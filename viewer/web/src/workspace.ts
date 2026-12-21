@@ -14,7 +14,7 @@ import { PrepView } from "./views/prep";
 import { ResultView } from "./views/result";
 import { SfmView } from "./views/sfm";
 import { TrainView } from "./views/train";
-import { elapsed, stageState, type View, type ViewContext, type ViewName } from "./views/view";
+import { elapsed, STATUS_LABEL, stageState, type View, type ViewContext, type ViewName } from "./views/view";
 
 const ENTRIES: {
   view: ViewName;
@@ -44,13 +44,6 @@ const STATE_LABEL = {
   done: "done",
   failed: "failed",
   stopped: "stopped",
-};
-const STATUS_LABEL = {
-  starting: "starting",
-  running: "running",
-  succeeded: "finished",
-  failed: "failed",
-  cancelled: "stopped",
 };
 
 interface Options {
@@ -153,7 +146,7 @@ export class Workspace {
   private get entries() {
     const { work, api } = this.ctx;
     return ENTRIES.filter(({ view, stage }) => {
-      if (work.newest(...(ROLES[view] ?? [])).length) return true;
+      if (work.having(...(ROLES[view] ?? [])).length) return true;
       if (view === "log") return work.run !== null && api !== null;
       if (!api) return false;
       if (work.run) return stage !== "score" || work.run.summary.spec.benchmark !== null;
@@ -170,7 +163,7 @@ export class Workspace {
       const view = entries.find((e) => e.stage === stage)?.view;
       if (view) return view;
     }
-    const filled = (view: ViewName) => work.newest(...(ROLES[view] ?? [])).length > 0;
+    const filled = (view: ViewName) => work.having(...(ROLES[view] ?? [])).length > 0;
     const order: ViewName[] = ["compare", "result", "prep", "sfm", "capture"];
     return order.find(filled) ?? entries[0]?.view ?? "capture";
   }

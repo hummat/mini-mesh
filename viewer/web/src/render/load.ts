@@ -252,7 +252,7 @@ export function extent(positions: ArrayLike<number>): { centre: THREE.Vector3; r
 /** The same for every mesh below ROOT, in ROOT's parent frame. */
 export function extentOf(root: THREE.Object3D): { centre: THREE.Vector3; radius: number } {
   root.updateWorldMatrix(true, true);
-  const box = new THREE.Box3().setFromObject(root);
+  const box = new THREE.Box3().setFromObject(root, true);
   const sphere = box.getBoundingSphere(new THREE.Sphere());
   return { centre: sphere.center, radius: sphere.radius };
 }

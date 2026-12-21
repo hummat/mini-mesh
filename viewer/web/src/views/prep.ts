@@ -13,7 +13,7 @@ import {
 } from "../render/shapes";
 import { frustumPoints } from "../scene/cameras";
 import { css, fill, h } from "../ui/dom";
-import { count, fixed, percent } from "../ui/format";
+import { count, fixed, percent, stem } from "../ui/format";
 import { ScenePanel } from "./canvas";
 import {
   notice,
@@ -33,6 +33,10 @@ const FLAGS: Record<Flag, { label: string; colour: string }> = {
   unposed: { label: "no pose", colour: "--flag-unposed" },
 };
 const worst = (frame: PrepFrame) => (frame.flags.length ? FLAGS[frame.flags[0]].colour : "--ok");
+
+/** The input image a frame was made from, where its name says more than the frame's own. */
+const sourceOf = (frame: PrepFrame) =>
+  frame.source && stem(frame.source) !== frame.name ? ` · ${frame.source}` : "";
 
 const flagBadges = (frame: PrepFrame) =>
   frame.flags.map((f) => h("span", { class: "flag", style: `--c: var(${FLAGS[f].colour})` }, FLAGS[f].label));
@@ -70,7 +74,7 @@ export class PrepView implements View {
 
   update(): void {
     const { work } = this.ctx;
-    const artifact = work.newest("prep").at(-1);
+    const artifact = work.having("prep").at(-1);
     const id = artifact ? `${artifact.id}:${artifact.rev}:${artifact.status}` : "";
     if (artifact && id === this.shown) return;
     this.shown = id;
@@ -311,6 +315,15 @@ class PrepPanel {
     return h("img", { src: this.ctx.files.url(this.data.artifact, frame.thumb), alt: "", ...props });
   }
 
+  /** Width over height of the first posed frame's thumbnail, within what a card can hold. */
+  private shape(): number {
+    const { camera, crop } = this.frames.find((f) => f.camera) ?? {};
+    if (!camera) return 1;
+    const [u0, v0, u1, v1] = crop ?? [0, 0, 1, 1];
+    const shape = (camera.width * (u1 - u0)) / (camera.height * (v1 - v0));
+    return Math.min(1.8, Math.max(0.6, shape));
+  }
+
   private card(frame: PrepFrame, index: number): HTMLButtonElement {
     const numbers =
       frame.iou !== null
@@ -330,7 +343,7 @@ class PrepPanel {
       h(
         "span",
         { class: "name", title: frame.source ? `${frame.name} (${frame.source})` : frame.name },
-        frame.name.replace("frame_", "#") + (frame.source ? ` · ${frame.source}` : ""),
+        frame.name.replace("frame_", "#") + sourceOf(frame),
       ),
       h("span", { class: "flags" }, flagBadges(frame)),
       h("span", { class: "num" }, numbers),
@@ -351,7 +364,7 @@ class PrepPanel {
         h("div", { class: "segmented" }, this.filters),
         h("span", { class: "hint" }, "Worst first. ", h("kbd", null, "←"), h("kbd", null, "→"), " step"),
       ),
-      h("div", { class: "cards" }, this.cards),
+      h("div", { class: "cards", style: `--shape: ${this.shape()}` }, this.cards),
     );
   }
 
@@ -398,7 +411,7 @@ class PrepPanel {
       h(
         "div",
         null,
-        h("strong", null, frame.name, frame.source && ` · ${frame.source}`),
+        h("strong", null, frame.name, sourceOf(frame)),
         h(
           "div",
           { class: "flags" },

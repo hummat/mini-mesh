@@ -12,7 +12,6 @@ import {
   spritePoints,
 } from "../render/shapes";
 import { frustumPoints } from "../scene/cameras";
-import { meta } from "../state/work";
 import { css, fill, h } from "../ui/dom";
 import { count, stem } from "../ui/format";
 import { ScenePanel } from "./canvas";
@@ -35,7 +34,6 @@ export class SfmView implements View {
   private readonly body = h("div", { class: "split" }, h("div", { class: "main" }, this.panel.el), this.side);
   private readonly photo = new PhotoPlane();
   private shown: Artifact | null = null;
-  private chosen: string | null = null; // a revision the user opened; null follows the newest
   private request = 0;
   private scene: SfmScene | null = null;
   private frustums: Frustum[] = [];
@@ -48,13 +46,8 @@ export class SfmView implements View {
     this.update();
   }
 
-  private get revisions(): Artifact[] {
-    return this.ctx.work.all.filter((a) => a.role === "sfm_model");
-  }
-
   update(): void {
-    const revisions = this.revisions;
-    const artifact = revisions.find((a) => key(a) === this.chosen) ?? revisions.at(-1);
+    const artifact = this.ctx.work.having("sfm_model").at(-1);
     if (!artifact) return fill(this.el, stageNotice(this.ctx, "sfm", "This dataset has no SfM model"));
     if (this.shown && key(this.shown) === key(artifact) && this.shown.status === artifact.status)
       return this.describe();
@@ -101,7 +94,7 @@ export class SfmView implements View {
       {
         key: "points",
         label: "Points",
-        object: spritePoints({ positions, colours, size: 0.0015 * scene.distance }),
+        object: spritePoints({ positions, colours, size: 0.004 * scene.distance }),
       },
       { key: "cameras", label: "Cameras", object: new THREE.Group().add(this.lines, this.photo) },
     ]);
@@ -154,7 +147,7 @@ export class SfmView implements View {
 
   /** The chosen frame's photo as an artifact and a file, if this run or dataset lists it. */
   private photoOf(frame: string): string | null {
-    for (const artifact of this.ctx.work.newest("frames")) {
+    for (const artifact of this.ctx.work.having("frames")) {
       const file = artifact.resources.find((r) => stem(r.name) === frame);
       if (file && artifact.status === "ok") return this.ctx.files.url(artifact, file.name, 512);
     }
@@ -171,7 +164,6 @@ export class SfmView implements View {
   private describe(): void {
     const { scene, shown } = this;
     if (!scene || !shown) return;
-    const revisions = this.revisions;
     const live = stageState(this.ctx.work, "sfm") === "running";
     const facts: [string, string][] = [
       [
@@ -197,42 +189,11 @@ export class SfmView implements View {
         h(
           "p",
           { class: "warn" },
-          `${scene.total - scene.registered} images have no pose; training leaves them out.`,
+          `Images without a pose, which training leaves out: ${scene.total - scene.registered}`,
         ),
-      revisions.length > 1 && this.revisionList(revisions, shown),
       camera
         ? this.cameraFacts(camera)
         : h("p", { class: "hint" }, "Click a camera to see its photo and intrinsics."),
-    );
-  }
-
-  private revisionList(revisions: Artifact[], shown: Artifact): HTMLElement {
-    const pick = (artifact: Artifact | null) => {
-      this.chosen = artifact && key(artifact);
-      this.update();
-    };
-    return h(
-      "section",
-      null,
-      h("h3", null, "Revisions"),
-      h(
-        "p",
-        { class: "hint" },
-        "Bundle adjustment moves earlier cameras too, so each revision replaces the last.",
-      ),
-      h(
-        "div",
-        { class: "chips" },
-        revisions.map((a) => {
-          const label = meta(a).final ? "final" : String(meta(a).registered ?? a.rev);
-          return h(
-            "button",
-            { type: "button", "aria-pressed": String(key(a) === key(shown)), onclick: () => pick(a) },
-            label,
-          );
-        }),
-        this.chosen && h("button", { type: "button", onclick: () => pick(null) }, "Follow newest"),
-      ),
     );
   }
 

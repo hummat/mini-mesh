@@ -20,7 +20,19 @@ const GROUPS = [
   { role: "point_cloud", label: "Point clouds" },
   { role: "splat", label: "Gaussian splats" },
 ];
+/** The turn that brings each choice of a file's own axis upright, for files without a recorded transform. */
+const UPRIGHT: Record<string, Matrix> = {
+  "+Y": IDENTITY,
+  "+Z": [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1],
+  "−Y": [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1],
+};
 const id = (a: Artifact) => `${a.id}:${a.rev}`;
+
+interface Shown {
+  view: OrbitView;
+  radius: number;
+  facts: [string, string][];
+}
 
 /** One exported file at a time: meshes with their texture channels, point clouds and splats. */
 export class ResultView implements View {
@@ -38,6 +50,7 @@ export class ResultView implements View {
   private splats: SplatLayer | null = null;
   private cameras: FrustumLines | null = null;
   private showCameras = false;
+  private up = "+Y";
   private opened = "";
   private listed = "";
   private abort = new AbortController();
@@ -62,7 +75,7 @@ export class ResultView implements View {
   }
 
   private get files(): Artifact[] {
-    return this.ctx.work.newest(...GROUPS.map((g) => g.role));
+    return this.ctx.work.having(...GROUPS.map((g) => g.role));
   }
 
   update(): void {
@@ -133,13 +146,18 @@ export class ResultView implements View {
         },
       });
       const kind = kindOf(name, data);
-      const matrix = this.ctx.work.toDisplay(artifact.frame);
-      if (kind === "splat") await this.openSplat(artifact, name, data, matrix, signal);
+      const placed = this.ctx.work.toDisplay(artifact.frame);
+      const matrix = placed ?? UPRIGHT[this.up];
+      let shown: Shown | undefined;
+      if (kind === "splat") shown = await this.openSplat(name, data, matrix, signal);
       else {
         const loaded = await loadFile(this.ctx.files, artifact, name, data, kind);
         if (signal.aborted) return disposeTree(loaded.object);
-        await this.openGeometry(artifact, loaded, matrix, signal);
+        shown = await this.openGeometry(artifact, loaded, matrix, signal);
       }
+      if (!shown) return;
+      this.describe(artifact, shown.facts, placed !== null);
+      await this.addCameras(shown.view, shown.radius, signal);
       if (!signal.aborted) fill(this.overlay);
     } catch (error) {
       if (!signal.aborted)
@@ -147,15 +165,23 @@ export class ResultView implements View {
     }
   }
 
-  private async openGeometry(artifact: Artifact, loaded: Loaded, matrix: Matrix | null, signal: AbortSignal) {
+  private async openGeometry(
+    artifact: Artifact,
+    loaded: Loaded,
+    matrix: Matrix,
+    signal: AbortSignal,
+  ): Promise<Shown | undefined> {
     const { object, kind } = loaded;
     const viewport = await this.look.attach(this.ctx.gpu);
-    if (signal.aborted) return disposeTree(object);
+    if (signal.aborted) {
+      disposeTree(object);
+      return;
+    }
     if (this.splats) this.splats.view.unmount();
     this.viewport = viewport;
     const group = new THREE.Group().add(object);
     group.matrixAutoUpdate = false;
-    group.matrix.copy(matrix4(matrix ?? IDENTITY));
+    group.matrix.copy(matrix4(matrix));
     this.scene.add(group);
     viewport.layout = (width, height) => {
       pane.rect = { x: 0, y: 0, width, height };
@@ -174,17 +200,15 @@ export class ResultView implements View {
     const positions = loaded.positions && transformed(loaded.positions, group.matrix);
     const { centre, radius } = positions ? extent(positions) : extentOf(group);
     this.frame(viewport, centre, radius);
-    this.describe(artifact, meshFacts(loaded), matrix !== null);
-    await this.addCameras(viewport, radius, signal);
+    return { view: viewport, radius, facts: meshFacts(loaded) };
   }
 
   private async openSplat(
-    artifact: Artifact,
     name: string,
     data: ArrayBuffer,
-    matrix: Matrix | null,
+    matrix: Matrix,
     signal: AbortSignal,
-  ) {
+  ): Promise<Shown | undefined> {
     const { SparkLayer } = await import("../render/splats");
     if (signal.aborted) return;
     this.splats ??= new SparkLayer();
@@ -196,11 +220,10 @@ export class ResultView implements View {
     this.splats.setBackground(css("--view"));
     fill(this.bar);
     this.look.light.hidden = true;
-    const info = await this.splats.load(name, data, matrix4(matrix ?? IDENTITY));
+    const info = await this.splats.load(name, data, matrix4(matrix));
     if (signal.aborted) return;
     this.frame(view, info.centre, info.radius);
-    this.describe(artifact, splatFacts(info), matrix !== null);
-    await this.addCameras(view, info.radius, signal);
+    return { view, radius: info.radius, facts: splatFacts(info) };
   }
 
   private get view(): OrbitView | null {
@@ -217,7 +240,7 @@ export class ResultView implements View {
   private async addCameras(view: OrbitView, radius: number, signal: AbortSignal): Promise<void> {
     const { work, files } = this.ctx;
     const source = work
-      .newest("prep", "sfm_model")
+      .having("prep", "sfm_model")
       .findLast((a) => a.status === "ok" && work.toDisplay(a.frame));
     if (!source) return;
     const scene = await json<PrepScene | SfmScene>(files, source);
@@ -265,6 +288,24 @@ export class ResultView implements View {
           experiment
             ? "No recorded transform leads from this file to the capture, so it is shown in its own axes."
             : "Shown in the file's own axes.",
+        ),
+      !placed &&
+        h(
+          "label",
+          { class: "field" },
+          h("span", null, "Up axis"),
+          h(
+            "select",
+            {
+              onchange: (e: Event) => {
+                this.up = (e.target as HTMLSelectElement).value;
+                void this.open(artifact);
+              },
+            },
+            Object.keys(UPRIGHT).map((axis) =>
+              h("option", { value: axis, selected: axis === this.up }, axis),
+            ),
+          ),
         ),
       this.ctx.api &&
         h(

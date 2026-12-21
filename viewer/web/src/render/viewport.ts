@@ -37,13 +37,13 @@ export class Viewport extends OrbitView {
   static async create(forceWebGL: boolean): Promise<Viewport> {
     const view = new Viewport(forceWebGL);
     await view.renderer.init();
+    view.renderer.setScissorTest(true); // needs the backend
     return view;
   }
 
   private constructor(forceWebGL: boolean) {
     super(40);
     this.renderer = new THREE.WebGPURenderer({ canvas: this.canvas, antialias: true, forceWebGL });
-    this.renderer.setScissorTest(true);
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.onDeviceLost = (info) => this.onLost?.(info.message || "The graphics device was lost.");
     this.timer = new THREE.GPUTimer(this.renderer);

@@ -1,4 +1,4 @@
-import { instancedBufferAttribute } from "three/tsl";
+import { float, instancedBufferAttribute } from "three/tsl";
 import * as THREE from "three/webgpu";
 
 /** Points as typed arrays, shared by both renderers: positions xyz, colours rgb 0..255 sRGB or one colour. */
@@ -33,6 +33,7 @@ export function spritePoints({ positions, colours, size, opacity = 1 }: Points):
     new THREE.InstancedBufferAttribute(positions, 3),
     "vec3",
   );
+  material.scaleNode = float(size); // scaling the sprite itself would also scale the positions
   if (typeof colours === "string") material.color.set(colours);
   else
     material.colorNode = instancedBufferAttribute<"vec3">(
@@ -41,7 +42,6 @@ export function spritePoints({ positions, colours, size, opacity = 1 }: Points):
     );
   const sprite = new THREE.Sprite(material);
   sprite.count = positions.length / 3;
-  sprite.scale.setScalar(size);
   sprite.frustumCulled = false; // its bounds are one square's, not the cloud's
   return sprite;
 }

@@ -280,7 +280,11 @@ function askResume(work: Work, reopen: (attempt?: number) => void): void {
     h(
       "form",
       { onsubmit: go },
-      h("p", null, "Training goes on from a saved checkpoint as a new attempt of this run."),
+      h(
+        "p",
+        null,
+        "Training goes on from a saved checkpoint as a new attempt of this run. Steps after that checkpoint are trained again.",
+      ),
       h("label", { class: "field" }, h("span", null, "Checkpoint step"), step),
       problem,
       h("div", { class: "buttons" }, h("button", { type: "submit", class: "primary" }, "Resume")),
@@ -289,8 +293,9 @@ function askResume(work: Work, reopen: (attempt?: number) => void): void {
 }
 
 function askExport(work: Work): void {
-  const scored = work.newest("scores").length > 0;
-  const truth = h("input", { type: "checkbox" });
+  const scored = work.having("scores").length > 0;
+  const comparison = work.dataset?.dataset.kind === "benchmark";
+  const truth = h("input", { type: "checkbox", required: comparison });
   const preview = h("input", { type: "checkbox" });
   const out = h("div", { role: "status" });
   const go = h("button", { type: "submit", class: "primary" }, "Make the file");
@@ -338,7 +343,9 @@ function askExport(work: Work): void {
           "label",
           { class: "check" },
           truth,
-          "Include the ground-truth meshes. Check that you may share them.",
+          comparison
+            ? "Include the ground-truth meshes, which a comparison needs. Check that you may share them."
+            : "Include the ground-truth meshes. Check that you may share them.",
         ),
       api.session.preview_export &&
         h(

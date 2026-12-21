@@ -378,7 +378,7 @@ kbd {
   border: 1.5px solid var(--muted);
 }
 .plain .mark {
-  border-color: var(--line);
+  visibility: hidden;
 }
 .done .mark {
   background: var(--ok);
@@ -423,7 +423,7 @@ kbd {
   grid-template-columns: minmax(0, 1fr) 320px;
 }
 .split.wide-side {
-  grid-template-columns: minmax(0, 1fr) 380px;
+  grid-template-columns: minmax(0, 1fr) 430px;
 }
 .main {
   display: flex;
@@ -576,11 +576,6 @@ kbd {
   width: 100%;
   border-radius: 3px;
 }
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
 
 /* Frames as cards; `content-visibility` keeps thousands of them cheap. */
 .cards {
@@ -609,14 +604,14 @@ kbd {
 .card img,
 .no-image {
   width: 100%;
-  aspect-ratio: 1;
+  aspect-ratio: var(--shape, 1);
   object-fit: contain;
-  background: #000;
+  background: var(--view);
 }
 .no-image {
   display: grid;
   place-items: center;
-  color: #aaa;
+  color: var(--muted);
 }
 .card .name {
   font-weight: 600;
@@ -649,10 +644,13 @@ kbd {
   gap: 10px;
   max-width: calc(100% - 16px);
 }
-.frame-detail > img,
+.frame-detail > img {
+  height: 230px;
+  max-width: 300px;
+  object-fit: contain;
+}
 .frame-detail > .no-image {
   width: 210px;
-  height: 210px;
 }
 .frame-detail > div:last-child {
   display: grid;
@@ -734,7 +732,9 @@ kbd {
 .pane-label {
   position: absolute;
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
   padding: 6px 10px;
   pointer-events: none;
 }
@@ -759,24 +759,29 @@ kbd {
 .scores table {
   border-collapse: collapse;
   width: 100%;
+  font-size: 12px;
 }
 .scores th,
 .scores td {
-  padding: 3px 6px;
-  border-bottom: 1px solid var(--line);
+  padding: 3px 4px;
   text-align: right;
-  white-space: nowrap;
-}
-.scores th:first-child {
-  text-align: left;
-  padding-left: 0;
+  vertical-align: bottom;
 }
 .scores thead th {
   color: var(--muted);
   font-weight: 600;
 }
+.scores tbody {
+  border-top: 1px solid var(--line);
+}
 .scores tbody th {
+  padding: 5px 0;
   font-weight: 400;
+  font-size: 13px;
+  text-align: left;
+}
+.scores tbody td {
+  padding: 0 4px 5px;
 }
 .scores .best {
   font-weight: 700;
@@ -785,6 +790,17 @@ kbd {
   margin-top: 6px;
 }
 
+.above-log {
+  border-bottom: 1px solid var(--line);
+}
+.above-log .notice {
+  margin: 0;
+}
+.above-log + .log-view {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
 .log-view .log {
   flex: 1;
   min-height: 0;

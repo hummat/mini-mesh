@@ -7,10 +7,15 @@ const HDRI = (slug: string) => `https://dl.polyhaven.org/file/ph-assets/HDRIs/hd
 
 /** Image-based lighting only, no lamps, so highlights show roughness, metalness and normal maps. */
 export const LIGHTS = {
-  room: { label: "room (built in)", url: null },
-  studio: { label: "studio (HDRI, online)", url: HDRI("studio_small_09") },
-  photostudio: { label: "photo studio (HDRI, online)", url: HDRI("brown_photostudio_02") },
-  outdoor: { label: "outdoor sun (HDRI, online)", url: HDRI("kloofendal_48d_partly_cloudy_puresky") },
+  // The room is about 1.4 times as bright as the HDRIs, enough to clip a light surface that faces its panel.
+  room: { label: "room (built in)", url: null, intensity: 0.7 },
+  studio: { label: "studio (HDRI, online)", url: HDRI("studio_small_09"), intensity: 1 },
+  photostudio: { label: "photo studio (HDRI, online)", url: HDRI("brown_photostudio_02"), intensity: 1 },
+  outdoor: {
+    label: "outdoor sun (HDRI, online)",
+    url: HDRI("kloofendal_48d_partly_cloudy_puresky"),
+    intensity: 1,
+  },
 } as const;
 export type Light = keyof typeof LIGHTS;
 

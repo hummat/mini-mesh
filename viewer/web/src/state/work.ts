@@ -11,7 +11,7 @@ import type {
   StageStatus,
 } from "../protocol.gen";
 import { between, type Matrix } from "../scene/frames";
-import { latest, type Outcome, reduce, type Stage } from "./reduce";
+import { type Outcome, reduce, type Stage } from "./reduce";
 
 const STAGE_OF_ROLE: Record<string, Stage> = {
   frames: "video",
@@ -73,7 +73,7 @@ export class Work {
     return status === "running" || status === "starting";
   }
 
-  /** Every revision of every artifact in view. */
+  /** The artifacts in view, each at its newest revision. */
   get all(): Artifact[] {
     if (!this.run) return this.dataset?.artifacts ?? [];
     const own = this.run.state.artifacts;
@@ -87,9 +87,9 @@ export class Work {
     return this.all.flatMap((a) => a.edges);
   }
 
-  /** The newest revision of every artifact with one of ROLES. */
-  newest(...roles: string[]): Artifact[] {
-    return latest(this.all.filter((a) => roles.includes(a.role)));
+  /** The artifacts with one of ROLES. */
+  having(...roles: string[]): Artifact[] {
+    return this.all.filter((a) => roles.includes(a.role));
   }
 
   /** The transform from FRAME to the display frame; null when no artifact connects them. */

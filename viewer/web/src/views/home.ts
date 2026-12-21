@@ -1,7 +1,7 @@
 import type { DatasetSummary, RunIndex, RunSummary } from "../protocol.gen";
 import { fill, h } from "../ui/dom";
 import { date } from "../ui/format";
-import { notice } from "./view";
+import { notice, STATUS_LABEL } from "./view";
 
 /** Every run started from the viewer and every dataset found under the roots. */
 export class HomeView {
@@ -80,7 +80,7 @@ export class HomeView {
           runs.map((r) => [
             h("a", { href: `#/run/${r.id}` }, r.title),
             r.spec.preset,
-            h("span", { class: `status ${r.status}` }, r.status === "cancelled" ? "stopped" : r.status),
+            h("span", { class: `status ${r.status}` }, STATUS_LABEL[r.status]),
             date(r.created),
           ]),
         ),

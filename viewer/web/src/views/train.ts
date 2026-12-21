@@ -1,14 +1,23 @@
 import { fill, h } from "../ui/dom";
 import { count } from "../ui/format";
+import { LogView } from "./log";
 import { elapsed, progressBars, stageNotice, stageState, type View, type ViewContext } from "./view";
 
-/** How far training is, and which experiments a dataset holds. */
+/** How far training is, above the console output; for a dataset, which experiments it holds. */
 export class TrainView implements View {
   readonly el = h("div", { class: "view-body" });
   private readonly ctx: ViewContext;
+  private readonly state: HTMLElement;
+  private readonly log: LogView | null = null;
 
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
+    this.state = this.el;
+    if (ctx.work.run && ctx.api) {
+      this.state = h("div", { class: "above-log" });
+      this.log = new LogView(ctx, false);
+      this.el.append(this.state, this.log.el);
+    }
     this.update();
   }
 
@@ -18,7 +27,7 @@ export class TrainView implements View {
     if (work.run && stageState(work, "train") === "done" && status) {
       const { spec } = work.run.summary;
       return fill(
-        this.el,
+        this.state,
         h(
           "div",
           { class: "page" },
@@ -30,9 +39,10 @@ export class TrainView implements View {
       );
     }
     const experiments = work.dataset?.experiments ?? [];
-    if (!experiments.length) return fill(this.el, stageNotice(this.ctx, "train", "No training runs found"));
+    if (!experiments.length)
+      return fill(this.state, stageNotice(this.ctx, "train", "No training runs found", this.log === null));
     fill(
-      this.el,
+      this.state,
       h(
         "div",
         { class: "page" },
@@ -79,5 +89,7 @@ export class TrainView implements View {
     );
   }
 
-  dispose(): void {}
+  dispose(): void {
+    this.log?.dispose();
+  }
 }

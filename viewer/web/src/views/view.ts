@@ -45,6 +45,13 @@ export const STAGE_LABEL: Record<Stage, string> = {
   export: "Result",
   score: "Compare",
 };
+export const STATUS_LABEL = {
+  starting: "starting",
+  running: "running",
+  succeeded: "finished",
+  failed: "failed",
+  cancelled: "stopped",
+};
 const VERB: Record<Stage, string> = {
   video: "Extracting frames",
   sfm: "Recovering camera poses",
@@ -84,10 +91,11 @@ export function progressBars(work: Work, stage: Stage): HTMLElement | null {
 }
 
 /** Why a view has nothing to show yet: the stage's state, its progress and where to look next. */
-export function stageNotice(ctx: ViewContext, stage: Stage, missing: string): HTMLElement {
+export function stageNotice(ctx: ViewContext, stage: Stage, missing: string, linkLog = true): HTMLElement {
   const { work } = ctx;
   const status = work.stage(stage);
   const toLog =
+    linkLog &&
     ctx.work.run &&
     ctx.api &&
     h("button", { type: "button", onclick: () => ctx.open("log") }, "Open the log");

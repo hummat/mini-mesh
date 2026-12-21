@@ -125,7 +125,10 @@ export class Look {
       const environment = await this.lighting.get(source);
       if (source !== this.source) return;
       this.status.textContent = "";
-      for (const scene of this.scenes) scene.environment = environment;
+      for (const scene of this.scenes) {
+        scene.environment = environment;
+        scene.environmentIntensity = LIGHTS[source].intensity;
+      }
       this.viewport?.invalidate();
     } catch {
       if (source !== this.source) return;

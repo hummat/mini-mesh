@@ -7,7 +7,7 @@ import { homeOf } from "../render/orbit";
 import { matrix4 } from "../render/shapes";
 import type { Rect, Viewport } from "../render/viewport";
 import { css, fill, h } from "../ui/dom";
-import { score } from "../ui/format";
+import { bytes, score } from "../ui/format";
 import { Look } from "./look";
 import { notice, problemOf, stageNotice, type View, type ViewContext } from "./view";
 
@@ -64,7 +64,7 @@ export class CompareView implements View {
   }
 
   update(): void {
-    const artifact = this.ctx.work.newest("scores").at(-1);
+    const artifact = this.ctx.work.having("scores").at(-1);
     if (!artifact) return fill(this.el, stageNotice(this.ctx, "score", "Nothing has been scored here"));
     const id = `${artifact.id}:${artifact.rev}:${artifact.status}`;
     if (id === this.shown) return;
@@ -177,7 +177,7 @@ export class CompareView implements View {
     fill(
       pane.label,
       h("strong", null, name),
-      h("span", null, `${maps.join(", ") || "no textures"} · ${mb} MB`),
+      h("span", null, `${maps.join(", ") || "no textures"} · ${bytes(mb * 2 ** 20)}`),
       pane.state && h("span", { class: "pane-state" }, `(${pane.state})`),
     );
   }
@@ -200,19 +200,29 @@ export class CompareView implements View {
         pane.shown = (e.target as HTMLInputElement).checked;
         this.viewport?.setPanes(this.panes);
       };
+      // The name gets a line of its own, so that every score fits beside the panes.
       return h(
-        "tr",
+        "tbody",
         null,
         h(
-          "th",
-          { scope: "row" },
-          h("label", { class: "check" }, h("input", { type: "checkbox", checked: true, onchange }), name),
+          "tr",
+          null,
+          h(
+            "th",
+            { scope: "rowgroup", colSpan: Math.max(1, metrics.length) },
+            h("label", { class: "check" }, h("input", { type: "checkbox", checked: true, onchange }), name),
+          ),
         ),
-        metrics.map((m) => {
-          const value = scores[m];
-          if (value === undefined) return h("td", null, "–");
-          return h("td", { class: !gt && value === best.get(m) ? "best" : undefined }, score(value));
-        }),
+        Object.keys(scores).length > 0 &&
+          h(
+            "tr",
+            null,
+            metrics.map((m) => {
+              const value = scores[m];
+              if (value === undefined) return h("td", null, "–");
+              return h("td", { class: !gt && value === best.get(m) ? "best" : undefined }, score(value));
+            }),
+          ),
       );
     };
     fill(
@@ -226,11 +236,10 @@ export class CompareView implements View {
           h(
             "tr",
             null,
-            h("th", { scope: "col" }, "Mesh"),
             metrics.map((m) => h("th", { scope: "col" }, m)),
           ),
         ),
-        h("tbody", null, this.panes.map(row)),
+        this.panes.map(row),
       ),
       best.size > 0 && h("p", { class: "hint" }, "Bold: best in its column. Untick a mesh to hide it."),
     );
