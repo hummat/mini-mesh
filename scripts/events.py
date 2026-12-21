@@ -230,6 +230,7 @@ def watch_colmap(command: list[str], task: str, total: int | None, snapshots: Pa
             if model not in offered and offer_model(model, total, final=False):
                 offered.add(model)
 
+    blocks = 0
     child = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     assert child.stdout is not None
     for line in child.stdout:
@@ -239,11 +240,14 @@ def watch_colmap(command: list[str], task: str, total: int | None, snapshots: Pa
             progress("sfm", task, int(match[1]), int(match[2]), "images")
         elif match := MATCHES.search(line):
             i, n, j, m = (int(g) if g else 1 for g in match.groups())
-            progress("sfm", task, (i - 1) * m + j - 1, n * m, "blocks")
+            blocks = n * m
+            progress("sfm", task, (i - 1) * m + j - 1, blocks, "blocks")  # the line opens a block
         elif match := REGISTERED.search(line):
             progress("sfm", task, int(match[1]), total, "images")
             offer_snapshots()
     status = child.wait()
+    if blocks and status == 0:
+        progress("sfm", task, blocks, blocks, "blocks")
     offer_snapshots()
     return status
 
