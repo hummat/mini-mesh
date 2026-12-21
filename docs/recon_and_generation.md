@@ -28,6 +28,7 @@ Pixal3D is not part of mini-mesh (see [Later](#later)).
 | a result within minutes | Pixal3D | 2.5 to 5 minutes plus about 2 to load the model, against 37 to 67 for NeuS |
 | masks a few pixels off | neither; fix the masks | masks 14 px too small or too large drop NeuS on the vase from 0.80 to 0.49 and 0.62, Pixal3D from 1.00 to 0.83 and 0.76 |
 | poses from mini-mesh's own SfM | NeuS on matte objects; check the poses of shiny ones | Chamfer on knight-polearm 0.27 mm with SfM poses against 0.26 with the true ones; on the glazed vase 1.09 against 0.37 mm |
+| more fine detail from NeuS on masked data | `train --normal-prior moge3` | F@0.1 mm +0.011 and +0.015 on two sculpts, +0.003 on a glossy real capture (item 5) |
 
 For materials, the numbers are base-colour PSNR on the seven lit synthetic objects, after one
 brightness scale per run, since no method can know how bright the light was.
@@ -394,12 +395,38 @@ bounds what one run per variant can show.
    first and showed that capacity does not limit knight-polearm (a hash table of 2²¹ entries up to
    resolution 4096 with a four-layer colour head: 35.03 against 35.37 dB held-out PSNR, at 37% more
    time), and the round then moved to materials.
-5. A monocular normal prior, Marigold weighted by its confidence. It helps the glossy real scan and
-   costs the synthetic figure its detail: mokka's F@0.25 vis rises from 0.708 to 0.803 (above
-   Pixal3D's 0.778) and its accuracy error falls from 1.55 to 0.82 mm, while knight-polearm falls
-   from 0.987 to 0.935 and from 0.975 to 0.866 at 0.1 mm, and c3po from 0.786 to 0.771. On c3po
-   Marigold is off by a median 36° near the surface NeuS misses, at the same confidence as
-   elsewhere, so the weight cannot filter it. The prior stays out.
+5. A monocular normal prior. Marigold weighted by its confidence, at a constant weight, helps the
+   glossy real scan and costs the synthetic figure its detail: mokka's F@0.25 vis rises from 0.708
+   to 0.803 (above Pixal3D's 0.778) and its accuracy error falls from 1.55 to 0.82 mm, while
+   knight-polearm falls from 0.987 to 0.935 and from 0.975 to 0.866 at 0.1 mm, and c3po from 0.786
+   to 0.771. On c3po Marigold is off by a median 36° near the surface NeuS misses, at the same
+   confidence as elsewhere, so the weight cannot filter it.
+
+   A second round lowered the weight linearly to 0 by step 5000, so that the prior shapes the
+   surface early and the photos alone refine it, and compared three estimators. The runs trained
+   NeuS on a hash grid with PBR colour for 10,000 steps, on frames cropped to the object. F@0.1 /
+   F@0.05 mm on the reference surface the training cameras see, change against the same recipe
+   without a prior:
+
+   | prior and weight | tarian | warrior-horseback | c3po |
+   |---|---|---|---|
+   | MoGe-3 normals, Metric3D v2 confidence, 0.064 | +0.011 / +0.014 (seed 7: +0.015 / +0.019) | +0.015 / +0.026 | +0.003 / +0.003 |
+   | Metric3D v2, 0.064 | -0.004 / -0.004 | +0.010 / +0.010 | |
+   | Marigold, 0.05 | +0.000 / +0.000 | +0.010 / +0.015 | |
+   | Marigold, 0.05, constant | -0.024 / -0.060 | -0.088 / -0.180 | |
+
+   Controls at two seeds differ by 0.002 to 0.004 at 0.1 mm. On warrior-horseback MoGe-3 also
+   raises normal consistency by 0.018 and lowers the 90th-percentile accuracy error from 0.283 to
+   0.126 mm. At 20,000 steps its gain shrinks and holds: tarian +0.006 / +0.007 and +0.007 /
+   +0.009, warrior-horseback +0.008 / +0.010 and +0.007 / +0.012, against controls at two seeds;
+   Marigold gets -0.003 and +0.007 / +0.009 there. A weight that followed image texture lost as
+   well. On the training frames MoGe-3's normals lie closest to the reference (median 17.2, 14.1
+   and 21.6° on tarian, warrior-horseback and c3po, Marigold 23.2, 18.3 and 22.7), but inside
+   tarian's deep recesses every estimator is off by 36 to 44°, which a constant weight presses
+   into the surface. MoGe-3's and Metric3D's confidences average 0.78 of Marigold's, hence 0.064
+   instead of 0.05. The decayed prior ships as `train --normal-prior` and stays off by default: the
+   gain is small, each model downloads about 5 GB of weights, and MoGe-3's weights are licensed for
+   non-commercial use only (see the README).
 6. Albedo and materials. Removing the export's factor of 2 on the Ref-NeRF diffuse colour darkens
    aragorn's base colour from 15.8 to 14.0 dB, since the specular branch already holds the
    brightness, so the factor stays. Marigold-IID per frame gives a plausible albedo on mokka and
@@ -549,8 +576,9 @@ bounds what one run per variant can show.
 - Feed-forward PBR reconstruction with [LSRM](https://arxiv.org/abs/2604.05182): its inference
   needs up to 40 GB.
 - Flash capture: casual users film under room light.
-- A monocular normal prior (item 5): it pulls the surface where Marigold is wrong, at full
-  confidence, and flattens detail on the synthetic figure.
+- A monocular normal prior at a constant weight (item 5): it pulls the surface where Marigold is
+  wrong, at full confidence, and flattens detail on the synthetic figure. Decayed to 0 by step
+  5000 it helps and ships as `train --normal-prior`.
 - A colour loss weighted towards dark pixels: it grows unseen inner surface on most objects.
 - Learned camera refinement: its gain on mokka sits within run-to-run noise, and Chamfer worsens.
 - Pinning Pixal3D's texture to the photos: the photos' lighting ends up in the base colour.

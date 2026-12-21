@@ -202,6 +202,43 @@ append_resume_args() {
   fi
 }
 
+# train --normal-prior: each model's weight, measured with the decay to 0 by step 5000
+# (docs/recon_and_generation.md, item 5). MoGe-3 and Metric3D confidences average 0.78 of Marigold's.
+normal_prior_weight() {
+  case "$1" in
+    marigold) echo 0.05 ;;
+    *) echo 0.064 ;;
+  esac
+}
+
+# Normal priors for the processed frames from the sdfstudio fork's scripts/datasets/mono_priors.py,
+# which skips frames that have one and sets normal_path in transforms.json. The full image runs it
+# in its priors venv (MONO_PRIORS_PYTHON); a local install lets uv build the script's environment.
+compute_normal_priors() {
+  local data="$1" prior="$2" prior_script=""
+  if ! grep -Eq '"fg_mask_from_alpha": *true' "$data/transforms.json"; then
+    echo "[ERROR]: train --normal-prior needs masked data (process --mask rembg, sam3 or true)" >&2
+    exit 1
+  fi
+  # The fork installs scripts/ next to sdfstudio/, in site-packages as in a checkout.
+  prior_script=$(python3 -c 'import pathlib, sdfstudio
+print(pathlib.Path(sdfstudio.__file__).parents[1] / "scripts/datasets/mono_priors.py")') || exit 1
+  if [ ! -f "$prior_script" ]; then
+    echo "[ERROR]: train --normal-prior needs the sdfstudio fork from commit 37c4b20 on, with" \
+      "scripts/datasets/mono_priors.py; in Docker, MINI_MESH_SDFSTUDIO_SRC can mount such a checkout" >&2
+    exit 1
+  fi
+  if [ -n "${MONO_PRIORS_PYTHON:-}" ]; then
+    if [ ! -x "$MONO_PRIORS_PYTHON" ]; then
+      echo "[ERROR]: train --normal-prior needs the priors venv, which only the full image has" >&2
+      exit 1
+    fi
+    run_cmd "$MONO_PRIORS_PYTHON" "$prior_script" normals "$data" --model "$prior"
+  else
+    run_cmd uv run --script "$prior_script" normals "$data" --model "$prior"
+  fi
+}
+
 function show_help {
   echo "Usage: $0 <input_path> [options] [contexts] [args...]"
   echo
@@ -245,6 +282,10 @@ function show_help {
   echo "                                                              (neus-facto models only; default on for neus-facto models"
   echo "                                                              on masked data, i.e. process --mask other than none)"
   echo "                       --no-pbr                               Radiance colour model even where PBR is the default"
+  echo "                       --normal-prior <str>                   Monocular normal prior: moge3, metric3d, marigold"
+  echo "                                                              (SDF models on masked data; computes the priors for"
+  echo "                                                              the processed frames and trains with the measured"
+  echo "                                                              weight, decayed to 0 by step 5000)"
   echo "                       --resume                               Resume from existing checkpoint directory"
   echo "                       --resume-step <int>                    Resume from a specific checkpoint step"
   echo "                     Data processing flags (passed to nerfstudio-data):"
@@ -328,6 +369,7 @@ mask=none
 mask_prompts=()
 model=neus-facto
 pbr=auto
+normal_prior=""
 name=$(basename "$input_dir")
 config=""
 config_source=""
@@ -475,6 +517,20 @@ while [ $# -gt 0 ]; do
         exit 1
       fi
       ;;
+    --normal-prior)
+      if [ "$current_context" = "train" ]; then
+        if [ "$2" = moge3 ] || [ "$2" = metric3d ] || [ "$2" = marigold ]; then
+          normal_prior="$2"
+          shift 2
+        else
+          echo "Error: Unsupported normal prior '$2'. Supported: moge3, metric3d, marigold"
+          exit 1
+        fi
+      else
+        echo "Error: --normal-prior can only be used with the train context"
+        exit 1
+      fi
+      ;;
     --resume)
       if [ "$current_context" = "train" ]; then
         train_resume=true
@@ -562,6 +618,12 @@ fi
 # NeuS-facto one, so only the neus-facto family takes both.
 if [ "$pbr" = true ] && [[ "$model" != neus-facto* ]]; then
   echo "[ERROR]: train --pbr requires a neus-facto model (neus-facto, neus-facto-angelo, neus-facto-bigmlp), not $model" >&2
+  exit 1
+fi
+
+# The normal loss lives in the fork's surface models.
+if [ -n "$normal_prior" ] && uses_nerfstudio_trainer "$model"; then
+  echo "[ERROR]: train --normal-prior requires an SDF model, not $model" >&2
   exit 1
 fi
 
@@ -710,7 +772,8 @@ else
       echo "Process args: ${process_args[*]}"
     fi
     if [ "$process_overwrite" = true ]; then
-      stale_dirs=("$input_dir/images_2" "$input_dir/images_4" "$input_dir/images_8")
+      # train --normal-prior's maps belong to the frames processing replaces.
+      stale_dirs=("$input_dir/images_2" "$input_dir/images_4" "$input_dir/images_8" "$input_dir"/normals-*)
       # Only masks the pipeline regenerates are stale; masks/ may hold the user's own masks.
       if [ "$mask" = rembg ] || [ "$mask" = sam3 ]; then
         stale_dirs+=("$input_dir/masks")
@@ -828,6 +891,15 @@ else
         train_args+=("--pipeline.model.pbr-occlusion" "True")
     else
       colour_model=radiance
+    fi
+    if [ -n "$normal_prior" ]; then
+      compute_normal_priors "$input_dir" "$normal_prior"
+      # Flags appended here would override the train args' own, so theirs stay.
+      [[ " ${train_args[*]}" == *" --pipeline.model.mono-normal-loss-mult"[\ =]* ]] ||
+        train_args+=("--pipeline.model.mono-normal-loss-mult" "$(normal_prior_weight "$normal_prior")")
+      [[ " ${train_args[*]}" == *" --pipeline.model.mono-normal-decay-end"[\ =]* ]] ||
+        train_args+=("--pipeline.model.mono-normal-decay-end" "5000")
+      echo "[INFO]: Normal prior $normal_prior; train args set its weight and decay with --pipeline.model.mono-normal-loss-mult and --pipeline.model.mono-normal-decay-end"
     fi
     echo "[INFO]: Colour model $colour_model ($pbr_source), config $config ($config_source); train --pbr/--no-pbr and --config override these"
     run_cmd "$script_dir"/train.sh "$model" "$name" "$input_dir" "$config" \

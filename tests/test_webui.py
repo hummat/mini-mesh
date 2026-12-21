@@ -1071,6 +1071,13 @@ class TestRunPipelineExportContext:
         cmd = run_pipeline(input_path="/data/scene", train_enable=True, train_pbr="off")
         assert cmd == "scripts/run.sh /data/scene train --no-pbr"
 
+    def test_train_normal_prior_passes_validation(self):
+        from webui import run_pipeline, test_cmd
+
+        cmd = run_pipeline(input_path="/data/scene", train_enable=True, train_normal_prior="moge3")
+        assert cmd == "scripts/run.sh /data/scene train --normal-prior moge3"
+        assert test_cmd(cmd, "scripts/run.sh") is None
+
 
 class TestRunPipelineMultipleContexts:
     """Test run_pipeline() function with multiple contexts combined."""
