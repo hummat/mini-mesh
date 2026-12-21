@@ -15,7 +15,6 @@ MATCHER="exhaustive"
 EXTRA=false
 REFINE_PRINCIPAL_POINT=true
 CONVERT_TXT=false
-UNDISTORT=false
 OVERWRITE=false
 USE_GLOMAP=false
 
@@ -143,7 +142,6 @@ function show_help {
   echo "  --extra                           Set additional arguments for improved feature extraction and matching. No GPU support (slow)."
   echo "  --refine_principal_point <bool>   Run bundle adjustment with principal point refinement (default: true)"
   echo "  --convert_txt                     Convert the model to TXT format after reconstruction"
-  echo "  --undistort                       Undistort images after reconstruction"
   echo "  --overwrite                       Overwrite existing sparse directory without confirmation"
   echo "  --use_glomap                      Use GLOMAP mapper instead of COLMAP mapper if available"
   echo "  --num_threads <int>               Number of threads to use for feature extraction and matching (default: all available)"
@@ -154,6 +152,8 @@ function show_help {
   echo "2. Feature matching"
   echo "3. Sparse mapping (3D reconstruction)"
   echo "4. Bundle adjustment"
+  echo
+  echo "With sfm --undistort, scripts/run.sh then undistorts the frames to pinhole cameras."
   echo
   echo "If GPU support is detected (via nvidia-smi), feature extraction and matching will use the GPU."
   exit 0
@@ -203,10 +203,6 @@ while [[ $# -gt 0 ]]; do
     ;;
     --convert_txt)
       CONVERT_TXT=true
-      shift
-    ;;
-    --undistort)
-      UNDISTORT=true
       shift
     ;;
     --overwrite)
@@ -311,17 +307,4 @@ if [ "$CONVERT_TXT" = true ]; then
     --input_path "$SPARSE" \
     --output_path "$SPARSE" \
     --output_type TXT
-fi
-
-if [ "$UNDISTORT" = true ]; then
-  UNDISTORT_PATH="$(dirname "$DB")/undistorted"
-  colmap image_undistorter \
-    --image_path "$IMAGES" \
-    --input_path "$SPARSE" \
-    --output_path "$UNDISTORT_PATH"
-
-  colmap model_converter \
-  --input_path "$UNDISTORT_PATH/sparse" \
-  --output_path "$UNDISTORT_PATH/sparse" \
-  --output_type TXT
 fi

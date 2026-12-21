@@ -222,8 +222,11 @@ function show_help {
   echo "  video [...args]    Additional arguments for ffmpeg.sh. Call ffmpeg.sh --help for details."
   echo "  sfm [...args]      Additional arguments for sfm.sh. Call sfm.sh --help for details."
   echo "                       --method <str>                         SfM method: colmap, glomap, hloc, vggsfm"
-  echo "                       default auto: <=150 colmap exhaustive, >150 glomap exhaustive"
-  echo "                                     video inputs with >500 frames use glomap sequential"
+  echo "                     default auto: <=150 colmap exhaustive, >150 glomap exhaustive"
+  echo "                                   video inputs with >500 frames use glomap sequential"
+  echo "                       --undistort                            Turn the frames, your masks/ and the model into"
+  echo "                                                              PINHOLE ones after SfM (undistort.sh); by default"
+  echo "                                                              training rays carry the lens distortion"
   echo "  process [...args]  Additional arguments for sdf-process-data:"
   echo "                       --mask <str>                           Mask background: rembg, sam3, true, none (default: none)"
   echo "                       --mask-prompt <str>                    Object for --mask sam3 to keep; repeat to add parts it holds (default: 'figurine with base', then 'weapon')"
@@ -320,6 +323,7 @@ verbose=false
 overwrite=false
 current_context=global
 sfm_method=""
+sfm_undistort=false
 mask=none
 mask_prompts=()
 model=neus-facto
@@ -388,6 +392,15 @@ while [ $# -gt 0 ]; do
         shift 2
       else
         echo "Error: --method can only be used with the sfm or export context"
+        exit 1
+      fi
+      ;;
+    --undistort)
+      if [ "$current_context" = "sfm" ]; then
+        sfm_undistort=true
+        shift
+      else
+        echo "Error: --undistort can only be used with the sfm context"
         exit 1
       fi
       ;;
@@ -619,8 +632,8 @@ elif [ -f "$input_path" ]; then
     stage_run "video"
     echo "Video args: ${video_args[*]}"
     if [ -d "$input_dir/images" ]; then
-      verbose_echo "Removing: $input_dir/images $input_dir/images_orig"
-      rm -rf "$input_dir/images" "$input_dir/images_orig"
+      verbose_echo "Removing: $input_dir/images $input_dir/images_orig $input_dir/images_distorted $input_dir/sparse_distorted $input_dir/masks_distorted"
+      rm -rf "$input_dir/images" "$input_dir/images_orig" "$input_dir/images_distorted" "$input_dir/sparse_distorted" "$input_dir/masks_distorted"
     fi
     run_cmd "$script_dir"/ffmpeg.sh "$input_path" "${video_args[@]}"
   else
@@ -637,6 +650,16 @@ if [ "$sfm_skip" = true ]; then
 else
   if ! [ -d "$input_dir/sparse" ] || [ "$overwrite" = true ] || [ "$sfm_overwrite" = true ]; then
     stage_run "SfM"
+    if [ -d "$input_dir/images_distorted" ] && { [ "$overwrite" = true ] || [ "$sfm_overwrite" = true ]; }; then
+      # The frames an earlier SfM undistorted, and everything made from them, go with its model.
+      verbose_echo "Restoring: $input_dir/images from $input_dir/images_distorted"
+      rm -rf "$input_dir/images" "$input_dir/images_orig" "$input_dir/sparse_distorted"
+      mv "$input_dir/images_distorted" "$input_dir/images"
+      if [ -d "$input_dir/masks_distorted" ]; then
+        rm -rf "$input_dir/masks"
+        mv "$input_dir/masks_distorted" "$input_dir/masks"
+      fi
+    fi
     apply_sfm_auto_defaults
     echo "SFM args: ${sfm_args[*]}"
     if [ -d "$input_dir/sparse" ] && { [ "$overwrite" = true ] || [ "$sfm_overwrite" = true ]; }; then
@@ -658,6 +681,11 @@ else
         exit 1
         ;;
     esac
+    # Pinhole frames give every later step one camera model: masks, the object bound, crops,
+    # transforms.json, training rays and the texture bake.
+    if [ "$sfm_undistort" = true ]; then
+      run_cmd "$script_dir"/undistort.sh "$input_dir"
+    fi
   else
     output_skip "SfM" "$input_dir/sparse"
   fi

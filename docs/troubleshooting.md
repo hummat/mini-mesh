@@ -9,7 +9,8 @@ This guide covers common issues and advanced tuning for mini-mesh.
 Most likely, your input data is not as good as it could be. Tips to improve:
 
 - Record a 30-120 second video or capture 50-200 images
-- Prevent motion blur (avoid fast motion or low light)
+- Prevent motion blur (avoid fast motion or low light). From a video, `video --sharpest` keeps the sharpest frame of
+  each time window, but a window whose frames are all blurred still gives a blurred frame
 - Use bright, even, diffuse lighting (e.g. outside on a cloudy day)
 - Cover all details of the object from all sides
 - Ensure sufficient contrast between object and background

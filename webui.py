@@ -106,6 +106,7 @@ def test_cmd(cmd: str, run_cmd: str) -> Optional[str]:
         "--max-frames",
         "--time_slice",
         "--hdr",
+        "--sharpest",
         "--skip",
         "--overwrite",
     ]
@@ -122,6 +123,7 @@ def test_cmd(cmd: str, run_cmd: str) -> Optional[str]:
         "--method",
         "--matcher",
         "--camera_model",
+        "--undistort",
         "--extra",
         "--num_threads",
         "--refine_principal_point",
@@ -253,6 +255,7 @@ def build_pipeline_argv(
     video_max_frames: Optional[int] = None,
     video_time_slice: Optional[str] = None,
     video_hdr: bool = False,
+    video_sharpest: bool = False,
     video_skip: bool = False,
     video_overwrite: bool = False,
     # SfM context
@@ -260,6 +263,7 @@ def build_pipeline_argv(
     sfm_method: Optional[str] = None,
     sfm_matcher: Optional[str] = None,
     sfm_camera_model: Optional[str] = None,
+    sfm_undistort: bool = False,
     sfm_extra: bool = False,
     sfm_refine_principal_point: Optional[bool] = None,
     sfm_num_threads: Optional[int] = None,
@@ -352,12 +356,14 @@ def build_pipeline_argv(
         video_max_frames: Maximum number of frames to extract
         video_time_slice: Time slice for video (e.g., "0:10")
         video_hdr: Enable HDR processing
+        video_sharpest: Keep the sharpest frame per time step instead of the one on it
         video_skip: Skip video processing
         video_overwrite: Overwrite video outputs
         sfm_enable: Enable SfM context
         sfm_method: SfM method (colmap, glomap, etc.)
         sfm_matcher: Feature matcher
         sfm_camera_model: Camera model for SfM
+        sfm_undistort: Undistort the frames to pinhole cameras after SfM
         sfm_extra: Enable extra SfM options (heavier, CPU-heavy)
         sfm_refine_principal_point: Whether to refine principal point
         sfm_num_threads: Number of threads for SfM
@@ -460,6 +466,8 @@ def build_pipeline_argv(
             cmd_parts.extend(["--time_slice", video_time_slice])
         if video_hdr:
             cmd_parts.append("--hdr")
+        if video_sharpest:
+            cmd_parts.append("--sharpest")
         if video_skip:
             cmd_parts.append("--skip")
         if video_overwrite:
@@ -474,6 +482,8 @@ def build_pipeline_argv(
             cmd_parts.extend(["--matcher", sfm_matcher])
         if sfm_camera_model and sfm_camera_model != "OPENCV":
             cmd_parts.extend(["--camera_model", sfm_camera_model])
+        if sfm_undistort:
+            cmd_parts.append("--undistort")
         if sfm_extra:
             cmd_parts.append("--extra")
         if sfm_refine_principal_point is not None and sfm_refine_principal_point is not True:
@@ -1072,6 +1082,10 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                         label="Time Slice", placeholder="0:10", info="Time range (e.g., 0:10)"
                     )
                     video_hdr = gr.Checkbox(label="HDR", info="Enable HDR processing")
+                    video_sharpest = gr.Checkbox(
+                        label="Sharpest frames",
+                        info="Keep the sharpest frame near each time step instead of the one on it",
+                    )
                     with gr.Row():
                         video_skip = gr.Checkbox(label="Skip")
                         video_overwrite = gr.Checkbox(label="Overwrite")
@@ -1103,6 +1117,13 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                             ],
                             value="OPENCV",
                             info="Camera model to use in COLMAP/GLOMAP/HLoc.",
+                        )
+                        sfm_undistort = gr.Checkbox(
+                            label="Undistort",
+                            info=(
+                                "Undistort the frames and masks to pinhole cameras after SfM; "
+                                "otherwise training rays carry the distortion"
+                            ),
                         )
                         sfm_extra = gr.Checkbox(
                             label="Extra COLMAP options",
@@ -1578,11 +1599,13 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             video_max_frames_val,
             video_time_slice_val,
             video_hdr_val,
+            video_sharpest_val,
             video_skip_val,
             video_overwrite_val,
             sfm_method_val,
             sfm_matcher_val,
             sfm_camera_model_val,
+            sfm_undistort_val,
             sfm_extra_val,
             sfm_refine_principal_point_val,
             sfm_num_threads_val,
@@ -1751,6 +1774,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                     video_fps_val,
                     video_time_slice_val,
                     video_hdr_val,
+                    video_sharpest_val,
                     video_skip_val,
                     video_overwrite_val,
                 ]
@@ -1760,6 +1784,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                     sfm_method_val,
                     sfm_matcher_val,
                     sfm_camera_model_val,
+                    sfm_undistort_val,
                     sfm_extra_val,
                     sfm_refine_principal_point_val is False,
                     sfm_num_threads_val,
@@ -1853,12 +1878,14 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                 video_max_frames=int(video_max_frames_val) if video_max_frames_val else None,
                 video_time_slice=video_time_slice_val if video_time_slice_val else None,
                 video_hdr=video_hdr_val,
+                video_sharpest=video_sharpest_val,
                 video_skip=video_skip_val,
                 video_overwrite=video_overwrite_val,
                 sfm_enable=sfm_enable,
                 sfm_method=sfm_method_val or None,
                 sfm_matcher=sfm_matcher_val or None,
                 sfm_camera_model=sfm_camera_model_val or None,
+                sfm_undistort=sfm_undistort_val,
                 sfm_extra=sfm_extra_val,
                 sfm_refine_principal_point=sfm_refine_principal_point_val,
                 sfm_num_threads=int(sfm_num_threads_val)
@@ -2074,11 +2101,13 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             video_max_frames,
             video_time_slice,
             video_hdr,
+            video_sharpest,
             video_skip,
             video_overwrite,
             sfm_method,
             sfm_matcher,
             sfm_camera_model,
+            sfm_undistort,
             sfm_extra,
             sfm_refine_principal_point,
             sfm_num_threads,

@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -e
 
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/env.sh
+source "$script_dir/env.sh"
+
 if ! command -v ffmpeg &> /dev/null; then
   echo "[ERROR] ffmpeg could not be found"
   exit 1
@@ -12,6 +16,7 @@ FRAMES_TARGET=""
 MAX_FRAMES=""
 TIME_SLICE=""
 HDR=false
+SHARPEST=false
 OVERWRITE=false
 
 function show_help {
@@ -24,6 +29,9 @@ function show_help {
   echo "  --max-frames <int>         Cap extracted frames by lowering FPS only when needed"
   echo "  --time_slice <start,end>   Extract images between <start> and <end> seconds (e.g. --time_slice 10,20)"
   echo "  --hdr                      Convert HDR video to SDR"
+  echo "  --sharpest                 Keep the sharpest frame within each 1/FPS window instead of the"
+  echo "                             frame at each fixed time step; the video is decoded once more"
+  echo "                             to score every frame (scripts/sharp_frames.py)"
   echo "  --overwrite                Overwrite existing images directory without confirmation"
   echo "  --help                     Show this help message and exit"
   exit 0
@@ -98,6 +106,10 @@ while [[ $# -gt 0 ]]; do
       HDR=true
       shift
     ;;
+    --sharpest)
+      SHARPEST=true
+      shift
+    ;;
     --overwrite)
       OVERWRITE=true
       shift
@@ -132,13 +144,13 @@ else
   mkdir -p "$IMAGES"
 fi
 
-if [[ -n "$FRAMES_TARGET" || -n "$MAX_FRAMES" ]]; then
+if [[ -n "$FRAMES_TARGET" || -n "$MAX_FRAMES" || "$SHARPEST" = true ]]; then
   duration=""
   if [[ -n "$TIME_SLICE" ]]; then
     duration="$(awk -v start="$start" -v end="$end" 'BEGIN { printf "%.6f", end - start }')"
   else
     if ! command -v ffprobe &> /dev/null; then
-      echo "[ERROR] ffprobe could not be found; frame budgeting requires ffprobe to read video duration"
+      echo "[ERROR] ffprobe could not be found; frame budgeting and sharp frame selection read the video duration with it"
       exit 1
     fi
     duration="$(ffprobe -v error -show_entries format=duration -of default=nokey=1:noprint_wrappers=1 "$VIDEO_IN")"
@@ -157,11 +169,6 @@ if [[ -n "$MAX_FRAMES" ]]; then
   fi
 fi
 
-time_slice_value=""
-if [[ -n "$TIME_SLICE" ]]; then
-  time_slice_value=",select='between(t,$start,$end)'"
-fi
-
 hdr_to_sdr=""
 if [[ "$HDR" = true ]]; then
   hdr_to_sdr=",zscale=t=linear:npl=100,tonemap=hable:desat=0,zscale=transfer=bt709:matrix=bt709:primaries=bt709,format=yuv420p"
@@ -174,9 +181,50 @@ echo "FPS:            $FPS"
 [[ -n "$MAX_FRAMES" ]] && echo "Max frames:     $MAX_FRAMES"
 [[ -n "$TIME_SLICE" ]] && echo "Time slice:     $TIME_SLICE"
 $HDR && echo "HDR to SDR:     Enabled"
+if [[ "$SHARPEST" = true ]]; then
+  echo "Frame choice:   sharpest within each 1/FPS window"
+else
+  echo "Frame choice:   uniform (one per 1/FPS step)"
+fi
 echo "Images dir:     $IMAGES"
 echo "Overwrite dir:  $OVERWRITE"
 echo "-----------------------------"
 
-# Avoiding -fps_mode vfr for backward compatibility with older versions of ffmpeg
-ffmpeg -i "$VIDEO_IN" -q:v 1 -qmin 1 -vsync vfr -vf "fps=$FPS$time_slice_value$hdr_to_sdr" "$IMAGES/%04d.jpg"
+if [[ "$SHARPEST" != true ]]; then
+  frame_filter="fps=$FPS"
+  if [[ -n "$TIME_SLICE" ]]; then
+    frame_filter+=",select='between(t,$start,$end)'"
+  fi
+else
+  if ! python3 -c "import numpy" 2>/dev/null; then
+    echo "[ERROR] --sharpest needs python3 with numpy" >&2
+    exit 1
+  fi
+  windows="$(awk -v fps="$FPS" -v duration="$duration" 'BEGIN { n = int(fps * duration + 0.5); print (n < 1 ? 1 : n) }')"
+  sharp_args=("$VIDEO_IN" --windows "$windows")
+  frame_filter=""
+  if [[ -n "$TIME_SLICE" ]]; then
+    sharp_args+=(--time_slice "$start,$end")
+    frame_filter="select='between(t,$start,$end)',"
+  fi
+  picked="$(python3 "$script_dir/sharp_frames.py" "${sharp_args[@]}")"
+  # select's n counts the frames reaching it, which is sharp_frames.py's decoding order. Two
+  # picked frames can share a timestamp in a variable-rate video, and vfr would drop one of them;
+  # one second apart, none is. The sum of eq(n,i) terms is nested as a balanced tree: recent
+  # ffmpeg releases refuse an expression nested deeper than 100, which a flat sum of 101 terms is.
+  picked_sum="$(awk 'function sum(lo, hi,  mid) {
+      if (lo == hi) return "eq(n," idx[lo] ")"
+      mid = int((lo + hi) / 2)
+      return "(" sum(lo, mid) "+" sum(mid + 1, hi) ")"
+    }
+    NF { idx[n++] = $1 }
+    END { print sum(0, n - 1) }' <<< "$picked")"
+  frame_filter+="select='$picked_sum',setpts=N/TB"
+fi
+
+# -fps_mode replaced -vsync in ffmpeg 5.1, and later releases dropped -vsync
+fps_mode=-vsync
+if ffmpeg -hide_banner -h long 2>/dev/null | grep -q -- "-fps_mode"; then
+  fps_mode=-fps_mode
+fi
+ffmpeg -i "$VIDEO_IN" -q:v 1 -qmin 1 "$fps_mode" vfr -vf "$frame_filter$hdr_to_sdr" "$IMAGES/%04d.jpg"
