@@ -350,6 +350,7 @@
    "type": "object"
   },
   "AttemptData": {
+   "description": "`cleaning` is no outcome: the pipeline is over or stopped, but its container is not\nconfirmed gone, for the REASON given. The GPU stays taken; the supervisor keeps trying.",
    "properties": {
     "exit_code": {
      "anyOf": [
@@ -376,6 +377,7 @@
     "state": {
      "enum": [
       "started",
+      "cleaning",
       "succeeded",
       "failed",
       "cancelled"
@@ -521,9 +523,11 @@
      "enum": [
       "starting",
       "running",
+      "cleaning",
       "succeeded",
       "failed",
-      "cancelled"
+      "cancelled",
+      "unfinished"
      ],
      "type": "string"
     },
@@ -627,9 +631,11 @@
      "enum": [
       "starting",
       "running",
+      "cleaning",
       "succeeded",
       "failed",
-      "cancelled"
+      "cancelled",
+      "unfinished"
      ],
      "type": "string"
     },
@@ -2215,6 +2221,10 @@
     "id": {
      "type": "string"
     },
+    "imported": {
+     "default": false,
+     "type": "boolean"
+    },
     "path": {
      "type": "string"
     },
@@ -2231,9 +2241,11 @@
      "enum": [
       "starting",
       "running",
+      "cleaning",
       "succeeded",
       "failed",
-      "cancelled"
+      "cancelled",
+      "unfinished"
      ],
      "type": "string"
     },
@@ -2251,7 +2263,8 @@
     "status",
     "attempts",
     "spec",
-    "resumable"
+    "resumable",
+    "imported"
    ],
    "type": "object"
   },
@@ -2655,6 +2668,20 @@
    ],
    "type": "object"
   },
+  "StopRequest": {
+   "additionalProperties": false,
+   "description": "Stop the run, if ATTEMPT is still its last one; else 409 `stale`.",
+   "properties": {
+    "attempt": {
+     "minimum": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "attempt"
+   ],
+   "type": "object"
+  },
   "SupersededData": {
    "properties": {
     "id": {
@@ -3032,6 +3059,9 @@
   "static_manifest": {
    "$ref": "#/$defs/StaticManifest"
   },
+  "stop": {
+   "$ref": "#/$defs/StopRequest"
+  },
   "upload": {
    "$ref": "#/$defs/UploadResult"
   }
@@ -3051,6 +3081,7 @@
   "run_ref",
   "command_preview",
   "resume",
+  "stop",
   "browse",
   "upload",
   "log",

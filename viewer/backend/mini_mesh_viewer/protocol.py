@@ -278,7 +278,10 @@ class ErrorData(Model):
 
 
 class AttemptData(Model):
-    state: Literal["started", "succeeded", "failed", "cancelled"]
+    """`cleaning` is no outcome: the pipeline is over or stopped, but its container is not
+    confirmed gone, for the REASON given. The GPU stays taken; the supervisor keeps trying."""
+
+    state: Literal["started", "cleaning", "succeeded", "failed", "cancelled"]
     exit_code: int | None = None
     reason: str | None = None
 
@@ -497,7 +500,10 @@ class RunRecord(Model):
     spec: RunSpec
 
 
-AttemptStatus = Literal["starting", "running", "succeeded", "failed", "cancelled"]
+# unfinished: started elsewhere, and without an outcome.
+AttemptStatus = Literal[
+    "starting", "running", "cleaning", "succeeded", "failed", "cancelled", "unfinished"
+]
 
 
 class AttemptRecord(Model):
@@ -570,6 +576,7 @@ class RunSummary(Model):
     attempts: int
     spec: RunSpec
     resumable: bool
+    imported: bool = False  # started elsewhere, moved or copied: no stop and no resume
 
 
 class RunDetail(Model):
@@ -653,6 +660,14 @@ class ResumeRequest(Model):
     model_config = ConfigDict(extra="forbid")
 
     step: Annotated[int, Field(ge=0)] | None = None
+
+
+class StopRequest(Model):
+    """Stop the run, if ATTEMPT is still its last one; else 409 `stale`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    attempt: Annotated[int, Field(ge=1)]
 
 
 class BrowseEntry(Model):
@@ -746,6 +761,7 @@ class Viewer(Model):
     run_ref: RunRef
     command_preview: CommandPreview
     resume: ResumeRequest
+    stop: StopRequest
     browse: BrowseListing
     upload: UploadResult
     log: LogDelta

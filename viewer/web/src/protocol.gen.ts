@@ -34,6 +34,7 @@ export interface Viewer {
   sfm: SfmScene;
   sharpness: Sharpness;
   static_manifest: StaticManifest;
+  stop: StopRequest;
   upload: UploadResult;
 }
 /**
@@ -281,10 +282,14 @@ export interface AttemptEvent {
   type: "attempt";
   v: 1;
 }
+/**
+ * `cleaning` is no outcome: the pipeline is over or stopped, but its container is not
+ * confirmed gone, for the REASON given. The GPU stays taken; the supervisor keeps trying.
+ */
 export interface AttemptData {
   exit_code: number | null;
   reason: string | null;
-  state: "started" | "succeeded" | "failed" | "cancelled";
+  state: "started" | "cleaning" | "succeeded" | "failed" | "cancelled";
 }
 export interface VersionsEvent {
   attempt: number;
@@ -478,7 +483,7 @@ export interface AttemptSummary {
   parent_attempt: number | null;
   resumed_from_step: number | null;
   started: number | null;
-  status: "starting" | "running" | "succeeded" | "failed" | "cancelled";
+  status: "starting" | "running" | "cleaning" | "succeeded" | "failed" | "cancelled" | "unfinished";
   versions: {
     [k: string]: string | null;
   };
@@ -488,11 +493,12 @@ export interface RunSummary {
   created: number;
   dataset_id: string;
   id: string;
+  imported: boolean;
   path: string;
   resumable: boolean;
   root: string;
   spec: RunSpec;
-  status: "starting" | "running" | "succeeded" | "failed" | "cancelled";
+  status: "starting" | "running" | "cleaning" | "succeeded" | "failed" | "cancelled" | "unfinished";
   title: string;
 }
 /**
@@ -531,7 +537,7 @@ export interface AttemptState {
   run: string;
   seq: number;
   stages: StageStatus[];
-  status: "starting" | "running" | "succeeded" | "failed" | "cancelled";
+  status: "starting" | "running" | "cleaning" | "succeeded" | "failed" | "cancelled" | "unfinished";
   versions: {
     [k: string]: string | null;
   };
@@ -615,6 +621,12 @@ export interface StaticManifest {
   sections: ExportSection[];
   v: 1;
   version: string;
+}
+/**
+ * Stop the run, if ATTEMPT is still its last one; else 409 `stale`.
+ */
+export interface StopRequest {
+  attempt: number;
 }
 export interface UploadResult {
   input: string;
