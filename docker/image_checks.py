@@ -233,6 +233,12 @@ def cmd_libs(args: argparse.Namespace) -> None:
             if missing:
                 problems.append(f"{obj.name}: {', '.join(sorted(missing))} not found")
         print(f"{dist_name}: {len(objects)} shared objects checked")
+    # A desktop program whose X11 libraries the image only has because ffmpeg pulls them in.
+    out = subprocess.run(
+        ["ldd", "/usr/local/bin/instant-meshes"], capture_output=True, text=True, check=True
+    ).stdout
+    if missing := [line.split()[0] for line in out.splitlines() if "not found" in line]:
+        problems.append(f"instant-meshes: {', '.join(missing)} not found")
     if problems:
         fail("; ".join(problems))
 

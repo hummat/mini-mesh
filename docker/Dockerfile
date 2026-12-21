@@ -22,6 +22,17 @@ COPY docker/priors/pyproject.toml docker/priors/uv.lock /src/docker/priors/
 RUN UV_NO_CACHE=1 /src/docker/requirements.sh /requirements
 
 ############################
+# Instant Meshes (export --retopo instant): the author's Linux build, linked from its README.
+# There are no releases; the last commit and this build are both from 2019-11-03.
+############################
+FROM ${RUNTIME_IMAGE} AS instant-meshes
+
+ADD --checksum=sha256:0ca8b7126f0e4cef89b02bf2febb9ca3f9a27c893445696bfc660868eccb7c0c \
+    https://instant-meshes.s3.eu-central-1.amazonaws.com/instant-meshes-linux.zip /tmp/instant-meshes.zip
+RUN python -m zipfile -e /tmp/instant-meshes.zip /tmp && \
+    install -m 755 "/tmp/Instant Meshes" /usr/local/bin/instant-meshes
+
+############################
 # Builder stage
 ############################
 FROM ${BUILDER_IMAGE} AS builder
@@ -223,6 +234,7 @@ RUN if [ "$WITH_GUI" = "ON" ]; then \
 
 COPY --from=builder /workspace/colmap /usr/local
 COPY --from=builder /workspace/glomap /usr/local
+COPY --from=instant-meshes /usr/local/bin/instant-meshes /usr/local/bin/instant-meshes
 
 # Python packages come from the locks only (docs/agent/dependencies.md). Registry
 # packages install with hash checking, VCS packages and locally built wheels with

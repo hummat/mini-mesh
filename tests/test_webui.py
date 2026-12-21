@@ -953,6 +953,27 @@ class TestRunPipelineExportContext:
         )
         assert cmd == "scripts/run.sh /data/scene export --no-clean --delight idarb"
 
+    def test_export_retopo(self):
+        """The target only means something with retopology on; 'off' adds neither flag."""
+        from webui import run_pipeline, test_cmd
+
+        cmd = run_pipeline(
+            input_path="/data/scene",
+            export_enable=True,
+            export_retopo="off",
+            export_retopo_target=20000,
+        )
+        assert cmd == "scripts/run.sh /data/scene export"
+
+        cmd = run_pipeline(
+            input_path="/data/scene",
+            export_enable=True,
+            export_retopo="instant",
+            export_retopo_target=20000,
+        )
+        assert cmd == "scripts/run.sh /data/scene export --retopo instant --retopo-target 20000"
+        assert test_cmd(cmd, "scripts/run.sh") is None
+
     def test_train_normal_prior_passes_validation(self):
         from webui import run_pipeline, test_cmd
 

@@ -29,7 +29,7 @@ What it shipped and the directions it left open are below.
                     │  Phase 2 ─────────────────────────────────── │
                     │  #11 PBR textures    done (PBR mode)         │
                     │  #13 Gaussian surface recon ← #8       P2    │
-                    │  #6  retopology                        P2    │
+                    │  #6  retopology      done (--retopo)         │
                     │                                               │
                     │  Phase 3 ─────────────────────────────────── │
                     │  #14 hybrid SDF→GS   ← #13, blocked   P3    │
@@ -51,6 +51,7 @@ Together with version 0.11.0 of the sdfstudio fork:
 | SDF exports bake the normal map from finite differences, by default | same, item 7 |
 | `--delight idarb`: IDArb's per-view base colour, roughness and metallic baked onto the mesh (optional; skip it for dark or mirror-like metal) | [recon_and_generation.md](recon_and_generation.md#what-to-use-when) |
 | Benchmark: base-colour, roughness and metallic scores, a relit score, a silhouette pose check, and downloadable scenes | [benchmark.md](benchmark.md) |
+| `--retopo instant`: quad-dominant remeshing with Instant Meshes before texturing (optional; loses fine detail) | [choosing_settings.md](choosing_settings.md#export) |
 
 ## Open research directions
 
@@ -126,14 +127,6 @@ with an estimated light it ties PBR mode on the vase and loses on the brass and 
 | [#13](https://github.com/hummat/mini-mesh/issues/13) | mini-mesh | Support Gaussian-based surface recon (2DGS, SuGaR, DN-Splatter) | #8 |
 
 Extends the pipeline to extract meshes from Gaussian methods, not just SDF. Requires updating `train.sh` routing and `export.sh`.
-
-### Mesh quality
-
-| Issue | Repo | Summary | Depends on |
-|-------|------|---------|------------|
-| [#6](https://github.com/hummat/mini-mesh/issues/6) | mini-mesh | Optional mesh retopology step (quad-dominant remeshing) | — |
-
-Independent, but more valuable after PBR export exists (clean topology improves texturing).
 
 ## Phase 3: Research & Integration
 

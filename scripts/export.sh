@@ -116,6 +116,21 @@ sdf_output_current() {
   [ -f "$output_path" ] && [ "${overwrite:-false}" != true ] && [ ! "$source_path" -nt "$output_path" ]
 }
 
+# --retopo instant: Instant Meshes rebuilds the marching-cubes mesh from quads (-D: plus a few
+# triangles and pentagons, which keeps the face count near the target; without it the count is
+# four times that). The texture bake splits them into triangles when it loads the file.
+# Off by default: edges run along the surface, which helps editing, but the mesh follows the
+# extracted surface less closely than the default simplification (docs/choosing_settings.md).
+retopo_sdf_mesh() {
+  local input_path="$1"
+  local output_path="$2"
+  if sdf_output_current "$output_path" "$input_path"; then
+    echo "[INFO]: $output_path is current; skipping retopology (use --overwrite to rerun)"
+    return 0
+  fi
+  run_cmd instant-meshes "$input_path" -o "$output_path" -f "$retopo_target" -D -d
+}
+
 # The cleanup (on unless --no-clean) writes mesh.clean.glb next to mesh.glb, and
 # --delight idarb bakes IDArb's albedo and material onto whichever of the two is
 # the final mesh. Both need the training cameras in the mesh's frame, which only
@@ -360,6 +375,10 @@ function show_help {
   echo "                              --px-per-uv-triangle <int>                Pixels per UV triangle, NeRF exports only (default: 4)"
   echo "                              --num-pixels-per-side <int>               Pixels per side (default: 2048)"
   echo "                              --target-num-faces <int>                  Target number of faces (default: 50000)"
+  echo "                              --retopo <off|instant>                    SDF only: rebuild the mesh from quads with Instant Meshes (mesh_retopo.ply)"
+  echo "                                                                        and texture that instead of the simplified mesh (default: off)"
+  echo "                              --retopo-target <int>                     Quads for --retopo, about twice as many triangles (default: 50000);"
+  echo "                                                                        replaces --target-num-faces"
   echo "                              --use-average-appearance-embedding <bool> Use average appearance embedding (default: True)"
   echo "                              --num-cameras <int>                       Training cameras averaged per texel for texturing (default: 3)"
   echo "                              --texture-method <string>                 Texturing method: cpu, gpu (default: gpu)"
@@ -425,6 +444,8 @@ clean_splat_args=()
 clean_splat=true
 clean_mesh=true
 delight=none
+retopo=off
+retopo_target=50000
 nerf_methods=()
 method_requested=false
 orbit_frames_requested=false
@@ -584,6 +605,24 @@ while [ $i -lt ${#export_args[@]} ]; do
       esac
       i=$((i+2))
       ;;
+    --retopo)
+      require_args "${export_args[$i]}" 1 "$remaining"
+      retopo="${export_args[$((i+1))]}"
+      case "$retopo" in
+        off|instant) ;;
+        *) echo "[ERROR]: --retopo must be one of: off, instant"; exit 1 ;;
+      esac
+      i=$((i+2))
+      ;;
+    --retopo-target)
+      require_args "${export_args[$i]}" 1 "$remaining"
+      retopo_target="${export_args[$((i+1))]}"
+      if ! [[ "$retopo_target" =~ ^[1-9][0-9]*$ ]]; then
+        echo "[ERROR]: --retopo-target must be a positive integer"
+        exit 1
+      fi
+      i=$((i+2))
+      ;;
     --clean-opacity|--clean-max-scale-quantile|--clean-max-anisotropy|--clean-crop-quantile|--clean-crop-radius|--clean-crop-centre|--clean-sor-neighbours|--clean-sor-std-ratio)
       require_args "${export_args[$i]}" 1 "$remaining"
       clean_splat_args+=("${export_args[$i]/--clean-/--}" "${export_args[$((i+1))]}")
@@ -663,6 +702,10 @@ if [ -f "$exp_path/config.yml" ]; then
       echo "[ERROR]: --delight is only supported for SDF experiments."
       exit 1
     fi
+    if [ "$retopo" != off ]; then
+      echo "[ERROR]: --retopo is only supported for SDF experiments."
+      exit 1
+    fi
     if [ "$model_name" != splatfacto-w-light ] && [[ ${#splatfactow_args[@]} -gt 0 ]]; then
       echo "[ERROR]: --appearance-mode/--appearance-index are only supported for splatfacto-w-light exports."
       exit 1
@@ -738,6 +781,16 @@ if [ -f "$exp_path/config.yml" ]; then
       echo "[ERROR]: --delight needs the textured mesh; drop --mesh-only"
       exit 1
     fi
+    if [ "$retopo" != off ]; then
+      if [ "$texture_only" = true ]; then
+        echo "[ERROR]: --retopo runs after mesh extraction; drop --texture-only"
+        exit 1
+      fi
+      if ! command -v instant-meshes >/dev/null 2>&1; then
+        echo "[ERROR]: --retopo instant needs the instant-meshes binary on PATH; see the README's installation section"
+        exit 1
+      fi
+    fi
 
     default_mesh_path="$exp_path/mesh.ply"
 
@@ -770,13 +823,21 @@ if [ -f "$exp_path/config.yml" ]; then
           --output-path "$default_mesh_path" \
           "${extract_mesh_args[@]}"
       fi
+      mesh_path="$default_mesh_path"
+      if [ "$retopo" != off ] && [ -f "$default_mesh_path" ]; then
+        mesh_path="$exp_path/mesh_retopo.ply"
+        retopo_sdf_mesh "$default_mesh_path" "$mesh_path"
+        # Simplifying the quads again would undo them.
+        texture_mesh_args+=(--target-num-faces None)
+      fi
       if [ "$mesh_only" != true ]; then
         if [ -f "$default_mesh_path" ]; then
-          if [ ! -f "$exp_path/mesh.obj" ] || [ "${overwrite:-false}" = true ]; then
+          if [ ! -f "$exp_path/mesh.obj" ] || [ "${overwrite:-false}" = true ] ||
+            { [ "$retopo" != off ] && [ "$mesh_path" -nt "$exp_path/mesh.obj" ]; }; then
             run_cmd sdf-texture-mesh \
               --load-config "$exp_path/config.yml" \
               --output-dir "$exp_path" \
-              --input-mesh-filename "$default_mesh_path" \
+              --input-mesh-filename "$mesh_path" \
               "${texture_mesh_args[@]}"
           fi
         else

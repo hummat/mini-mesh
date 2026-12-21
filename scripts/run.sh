@@ -350,6 +350,8 @@ function show_help {
   echo "                       --px-per-uv-triangle <int>                 Pixels per UV triangle, NeRF exports only (default: 4)"
   echo "                       --num-pixels-per-side <int>                Pixels per side (default: 2048)"
   echo "                       --target-num-faces <int>                   Target number of faces (default: 50000)"
+  echo "                       --retopo <off|instant>                     SDF only: rebuild the mesh from quads (Instant Meshes; default: off)"
+  echo "                       --retopo-target <int>                      Quads for --retopo, about twice as many triangles (default: 50000)"
   echo "                       --use-average-appearance-embedding <bool>  Use average appearance embedding (default: True)"
   echo "                       --num-cameras <int>                        Training cameras averaged per texel for texturing (default: 3)"
   echo "                       --texture-method <str>                     Texturing method: cpu, gpu (default: gpu)"

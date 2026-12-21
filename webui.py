@@ -212,6 +212,7 @@ def test_cmd(cmd: str, run_cmd: str) -> Optional[str]:
         "--method",
         "--orbit-image-format",
         "--target-num-faces",
+        "--retopo",
         "--bounding-box-min",
         "--bounding-box-max",
         "--obb-center",
@@ -323,6 +324,8 @@ def build_pipeline_argv(
     export_texture_only: bool = False,
     export_no_clean: bool = False,
     export_delight: Optional[str] = None,
+    export_retopo: Optional[str] = None,
+    export_retopo_target: Optional[int] = None,
     export_input_mesh_filename: Optional[str] = None,
     export_skip: bool = False,
     export_overwrite: bool = False,
@@ -411,6 +414,8 @@ def build_pipeline_argv(
         export_texture_only: SDF only: texture an existing mesh, skip extraction
         export_no_clean: Keep exports uncleaned (splat filter and SDF mesh cleanup)
         export_delight: SDF only: material source baked onto the mesh (idarb)
+        export_retopo: SDF only: rebuild the mesh from quads before texturing (instant)
+        export_retopo_target: Quads for export_retopo
         export_input_mesh_filename: SDF only: custom mesh file for texturing
         export_skip: Skip export
         export_overwrite: Overwrite export outputs
@@ -640,6 +645,10 @@ def build_pipeline_argv(
             cmd_parts.append("--no-clean")
         if export_delight and export_delight != "none":
             cmd_parts.extend(["--delight", export_delight])
+        if export_retopo and export_retopo != "off":
+            cmd_parts.extend(["--retopo", export_retopo])
+            if export_retopo_target is not None:
+                cmd_parts.extend(["--retopo-target", str(export_retopo_target)])
         if export_input_mesh_filename:
             cmd_parts.extend(["--input-mesh-filename", export_input_mesh_filename])
         if export_extra_args:
@@ -1384,6 +1393,21 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                             "Needs masked data and a GPU; skip it for dark metal or glossy objects."
                         ),
                     )
+                    export_retopo = gr.Dropdown(
+                        label="Retopology (SDF)",
+                        choices=["off", "instant"],
+                        value="off",
+                        info=(
+                            "instant: rebuild the mesh from quads with Instant Meshes, for editing;"
+                            " loses more fine detail than the default simplification."
+                        ),
+                    )
+                    export_retopo_target = gr.Number(
+                        label="Retopology Target (quads)",
+                        value=None,
+                        precision=0,
+                        info="Quads to aim for (default 50000), about twice as many triangles.",
+                    )
                     export_input_mesh_filename = gr.Textbox(
                         label="Input mesh filename (SDF, optional)",
                         placeholder="Defaults to mesh.ply in the experiment directory",
@@ -1555,6 +1579,8 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             export_texture_only_val,
             export_no_clean_val,
             export_delight_val,
+            export_retopo_val,
+            export_retopo_target_val,
             export_input_mesh_filename_val,
             export_obb_center_x_val,
             export_obb_center_y_val,
@@ -1620,6 +1646,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             export_marching_cube_threshold_val = _norm_num(export_marching_cube_threshold_val)
             export_num_pixels_per_side_val = _norm_num(export_num_pixels_per_side_val)
             export_target_num_faces_val = _norm_num(export_target_num_faces_val)
+            export_retopo_target_val = _norm_num(export_retopo_target_val)
             export_px_per_uv_triangle_val = _norm_num(export_px_per_uv_triangle_val)
             export_obb_center_x_val = _norm_num(export_obb_center_x_val)
             export_obb_center_y_val = _norm_num(export_obb_center_y_val)
@@ -1742,6 +1769,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                     export_texture_only_val,
                     export_no_clean_val,
                     export_delight_val not in (None, "", "none"),
+                    export_retopo_val not in (None, "", "off"),
                     export_obb_center_x_val,
                     export_obb_center_y_val,
                     export_obb_center_z_val,
@@ -1857,6 +1885,10 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                 export_texture_only=bool(export_texture_only_val),
                 export_no_clean=bool(export_no_clean_val),
                 export_delight=export_delight_val or None,
+                export_retopo=export_retopo_val or None,
+                export_retopo_target=int(export_retopo_target_val)
+                if export_retopo_target_val is not None
+                else None,
                 export_input_mesh_filename=(
                     str(export_input_mesh_filename_val).strip()
                     if export_input_mesh_filename_val
@@ -2036,6 +2068,8 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             export_texture_only,
             export_no_clean,
             export_delight,
+            export_retopo,
+            export_retopo_target,
             export_input_mesh_filename,
             export_obb_center_x,
             export_obb_center_y,

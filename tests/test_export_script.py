@@ -34,6 +34,7 @@ def _make_stub_binaries(bin_dir: Path, log_path: Path) -> None:
         "ns-export",
         "ns-render",
         "python",
+        "instant-meshes",
     )
     for name in names:
         script_path = bin_dir / name
@@ -1489,6 +1490,50 @@ class TestExportScriptSdfPostprocessing:
             assert result.returncode != 0
             assert message in result.stdout + result.stderr
             assert not any("idarb_delight.py" in line for line in lines)
+
+    def test_retopo_replaces_the_simplification(self, tmp_path: Path) -> None:
+        flags = ["--target-num-faces", "9000", "--retopo", "instant", "--retopo-target", "700"]
+        result, lines, exp_path = self._run(tmp_path, flags)
+        assert result.returncode == 0, result.stderr
+        retopo = [line for line in lines if "instant-meshes" in line]
+        texture = [line for line in lines if "sdf-texture-mesh" in line]
+        quads = exp_path / "mesh_retopo.ply"
+        assert len(retopo) == 1 and f"{exp_path / 'mesh.ply'} -o {quads} -f 700" in retopo[0]
+        assert len(texture) == 1 and f"--input-mesh-filename {quads}" in texture[0]
+        assert texture[0].rindex("--target-num-faces None") > texture[0].rindex("9000")
+
+    def test_retopo_retextures_an_already_exported_run_once(self, tmp_path: Path) -> None:
+        """mesh.obj from a plain export is not the retopologised one; a second run reuses both."""
+        exp_path = tmp_path / "train" / "scene" / "neus-facto"
+        exp_path.mkdir(parents=True)
+        (exp_path / "mesh.obj").write_text("obj\n", encoding="utf-8")
+        os.utime(exp_path / "mesh.obj", (1, 1))
+        quads = exp_path / "mesh_retopo.ply"
+        quads.write_text("ply\n", encoding="utf-8")
+        os.utime(quads, (2**31, 2**31))
+        result, lines, _ = self._run(tmp_path, ["--retopo", "instant"])
+        assert result.returncode == 0, result.stderr
+        assert not any("instant-meshes" in line for line in lines)
+        assert sum("sdf-texture-mesh" in line for line in lines) == 1
+
+        (tmp_path / "stub.log").unlink()
+        os.utime(exp_path / "mesh.obj", (2**31, 2**31))
+        result, lines, _ = self._run(tmp_path, ["--retopo", "instant"])
+        assert result.returncode == 0, result.stderr
+        assert not any("sdf-texture-mesh" in line for line in lines)
+
+    def test_retopo_rejects_what_it_cannot_do(self, tmp_path: Path) -> None:
+        cases = [
+            (["--retopo", "quadriflow"], "neus-facto", "--retopo must be one of"),
+            (["--retopo", "instant", "--retopo-target", "5e4"], "neus-facto", "positive integer"),
+            (["--retopo", "instant"], "nerfacto", "--retopo is only supported for SDF"),
+            (["--retopo", "instant", "--texture-only"], "neus-facto", "drop --texture-only"),
+        ]
+        for i, (args, model, message) in enumerate(cases):
+            result, lines, _ = self._run(tmp_path / str(i), args, model=model)
+            assert result.returncode != 0
+            assert message in result.stdout + result.stderr
+            assert not lines
 
     def test_texture_bake_uses_finite_difference_normals_unless_overridden(
         self, tmp_path: Path

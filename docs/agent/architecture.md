@@ -47,7 +47,8 @@ The `run.sh` script orchestrates a 5-stage pipeline:
 2. **sfm**: Structure-from-motion reconstruction (via `sfm.sh` or `dl_sfm.sh`)
 3. **process**: Data preprocessing (masking, transforms.json generation)
 4. **train**: Train 3D model (via `train.sh` dispatching to sdf-train or ns-train)
-5. **export**: Extract and texture mesh (via `export.sh`); SDF exports then run `mesh_frame.py` and
+5. **export**: Extract and texture mesh (via `export.sh`; `--retopo instant` remeshes to quads with
+   Instant Meshes in between, `mesh_retopo.ply`); SDF exports then run `mesh_frame.py` and
    `clean_mesh.py` (unless `--no-clean`) and, with `--delight idarb`, `idarb_delight.py`
 
 ## Single Source of Truth

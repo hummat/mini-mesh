@@ -26,6 +26,7 @@ mini-mesh (scripts/*.sh, webui.py)
 │   └── own venv /opt/priors, own lock docker/priors/uv.lock: torch 2.6 + numpy 2 (MoGe-3), base nvidia-* linked in
 ├── rembg ...................... automatic background removal
 ├── nvdiffrast ................. NVIDIA differentiable rasterizer (GPU texture baking)
+├── Instant Meshes ............. quad-dominant remeshing (export --retopo instant), prebuilt binary
 └── ffmpeg ..................... video frame extraction
 ```
 
@@ -177,6 +178,7 @@ gsplat and nvdiffrast fall back to PTX JIT.
 | [tiny-cuda-nn](https://github.com/NVlabs/tiny-cuda-nn) | `32507f0` | ~1.7 | Multi-resolution hash encoding (used by sdfstudio) |
 | [nvdiffrast](https://github.com/NVlabs/nvdiffrast) | `253ac4f` | — | GPU-accelerated rasterization for texture baking |
 | [gsplat](https://github.com/nerfstudio-project/gsplat) | `v1.4.0` | 1.4.0 | CUDA Gaussian splatting kernels (used by nerfstudio) |
+| [Instant Meshes](https://github.com/wjakob/instant-meshes) | authors' Linux binary, SHA-256 `0ca8b712…` of the zip | no releases, last commit 2019 | Quad-dominant remeshing for `export --retopo instant` |
 
 ## Stale Branches
 
