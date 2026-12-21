@@ -351,7 +351,7 @@ function show_help {
   echo "                       --target-num-faces <int>                   Target number of faces (default: 50000)"
   echo "                       --use-average-appearance-embedding <bool>  Use average appearance embedding (default: True)"
   echo "                       --num-cameras <int>                        Training cameras averaged per texel for texturing (default: 3)"
-  echo "                       --texture-method <str>                     Texturing method: legacy, cpu, gpu, open3d (default: gpu)"
+  echo "                       --texture-method <str>                     Texturing method: cpu, gpu (default: gpu)"
   echo "                       --pad-px <int>                             Chart edge dilation pixels (default: 32)"
   echo "                       --normal-map-convention <str>              Normal map convention: opengl, directx (default: opengl)"
   echo "                       --appearance-idx <int>                     Camera index for appearance embedding"
