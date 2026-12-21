@@ -4,6 +4,8 @@
 !uv.lock
 !docker/requirements.sh
 !docker/idarb/
+!docker/priors/pyproject.toml
+!docker/priors/uv.lock
 !scripts/
 !config/
 **/__pycache__

@@ -113,6 +113,10 @@ check_pip_idarb() {
   cpu_run "$image_id" /opt/idarb/bin/python -m pip check
 }
 
+check_pip_priors() {
+  cpu_run "$image_id" /opt/priors/bin/python -m pip check
+}
+
 check_pipeline() {
   local scene="$work/scene" run log="$work/pipeline.log"
   mkdir -p "$scene"
@@ -161,8 +165,10 @@ full=false
 echo "=== CPU stage"
 check "pip check" cpu_run "$image_id" python -m pip check
 $full && check "pip check (IDArb)" check_pip_idarb
+$full && check "pip check (priors)" check_pip_priors
 check "lock files" cpu_run "$image_id" python /qa/image_checks.py locks --variant "$checks_variant"
 $full && check "lock files (IDArb)" cpu_run "$image_id" /opt/idarb/bin/python /qa/image_checks.py idarb-locks
+$full && check "lock files (priors)" cpu_run "$image_id" /opt/priors/bin/python /qa/image_checks.py priors-locks
 check "torch and CUDA" cpu_run "$image_id" python /qa/image_checks.py versions
 check "sdfstudio tests" check_fork_tests
 $full && check "imports" cpu_run "$image_id" python /qa/image_checks.py imports
@@ -175,6 +181,8 @@ if $gpu; then
   echo "=== GPU stage"
   gpu_start=$SECONDS
   check "CUDA kernels" gpu_run "$image_id" python /qa/image_checks.py gpu-native
+  # MoGe imports flex-gemm, whose triton kernels need a GPU driver at import.
+  $full && check "imports (priors)" gpu_run "$image_id" /opt/priors/bin/python /qa/image_checks.py priors-imports
   $full && check "CUDA kernels (full)" gpu_run -v "$HOME/.cache:/.cache" -e U2NET_HOME=/.cache/u2net \
     "$image_id" python /qa/image_checks.py gpu-full
   check "pipeline" check_pipeline

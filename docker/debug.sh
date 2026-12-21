@@ -331,6 +331,20 @@ if [ "${INSTALL_PYTHON_DEPS}" = "ON" ]; then
     run_step 10f "fetch IDArb ${IDARB_REF}" git -C IDArb fetch -q --depth 1 https://github.com/Lizb6626/IDArb.git "${IDARB_REF}"
     git -C IDArb checkout -q FETCH_HEAD
     echo "IDArb: IDARB_PYTHON=${WORKDIR}/idarb/bin/python IDARB_ROOT=${WORKDIR}/git/IDArb"
+
+    echo "=== Step 10g: priors venv ==="
+    rm -rf "${WORKDIR}/priors"
+    run_step 10g "create priors venv" python -m venv "${WORKDIR}/priors"
+    run_step 10h "link base nvidia-* libraries" python "${DOCKER_DIR}/idarb/link_base.py" \
+      "${REQ}/priors-base-pins.txt" "${WORKDIR}/priors/lib/python3.11/site-packages"
+    run_step 10i "priors venv sees the linked libraries" \
+      "${WORKDIR}/priors/bin/pip" install --no-deps --no-index -r "${REQ}/priors-base-pins.txt"
+    run_step 10j "pip install priors deps (hashed)" \
+      "${WORKDIR}/priors/bin/pip" install --require-hashes --no-deps -r "${REQ}/priors.txt"
+    run_step 10k "pip install priors VCS packages" \
+      "${WORKDIR}/priors/bin/pip" install --no-deps -r "${REQ}/priors-vcs.txt"
+    run_step 10l "pip check (priors venv)" "${WORKDIR}/priors/bin/pip" check
+    echo "priors: MONO_PRIORS_PYTHON=${WORKDIR}/priors/bin/python"
   else
     echo "=== Step 9-10: SKIPPED (INSTALL_OPTIONAL_DEPS=${INSTALL_OPTIONAL_DEPS}) ==="
   fi
