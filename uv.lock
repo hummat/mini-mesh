@@ -1690,7 +1690,6 @@ name = "mini-mesh"
 version = "0.7.0"
 source = { editable = "." }
 dependencies = [
-    { name = "gradio" },
     { name = "numpy" },
     { name = "pillow" },
     { name = "pydantic" },
@@ -1762,7 +1761,6 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "gradio", specifier = ">=4.0.0" },
     { name = "hloc", marker = "extra == 'hloc'", git = "https://github.com/cvg/Hierarchical-Localization.git?rev=3bdf494c852f157db57a1cf2039a6c826d52e702" },
     { name = "hloc-cli", marker = "extra == 'hloc'", git = "https://github.com/hummat/hloc-cli.git?rev=1b714e1183bbc3cb6f4031ddedcc4bd5190ece29" },
     { name = "mini-mesh", extras = ["core", "rembg", "splat", "sam3", "vggsfm"], marker = "extra == 'local'" },

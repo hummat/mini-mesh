@@ -37,9 +37,8 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Scientific/Engineering :: Image Processing",
 ]
-# gradio: webui.py; the rest: the browser viewer (viewer/backend).
+# What the browser viewer (viewer/backend) needs.
 dependencies = [
-    "gradio>=4.0.0",
     "numpy>=1.26",
     "pillow>=10",
     "pydantic>=2.11",
@@ -143,7 +142,6 @@ python_functions = ["test_*"]
 addopts = [
     "--strict-markers",
     "--strict-config",
-    "--cov=webui",
     "--cov=mini_mesh_viewer",
     "--cov-report=term-missing",
     "--cov-report=html",
@@ -174,10 +172,10 @@ artifacts = ["viewer/backend/mini_mesh_viewer/static/**"]
 dev-mode-dirs = [".", "viewer/backend"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["webui.py", "viewer/backend/mini_mesh_viewer"]
+packages = ["viewer/backend/mini_mesh_viewer"]
 
 [tool.pyright]
-include = ["webui.py", "viewer/backend", "tests"]
+include = ["viewer/backend", "tests"]
 extraPaths = ["viewer/backend"]
 exclude = ["**/__pycache__", ".venv", "venv"]
 pythonVersion = "3.11"

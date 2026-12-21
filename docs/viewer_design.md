@@ -55,7 +55,7 @@ training live hook (sdfstudio / nerfstudio fork): live.sock (Unix socket, privat
 native renderer (P4, optional, C++): started by the web service on demand; WebRTC media direct to browser
 ```
 
-- **Web service**: one Python process on the host, like `webui.py` today. Dependencies: `starlette` (BSD-3),
+- **Web service**: one Python process on the host, as `webui.py` was. Dependencies: `starlette` (BSD-3),
   `uvicorn` (BSD-3), `pydantic` v2 (MIT), `watchfiles` (MIT; notifications are wake-ups only, never proof of
   completeness), `numpy`, `pillow` (frame thumbnails; already an optional core dependency, pinned for issue #52). It
   can be killed and restarted at any time: it rediscovers attempts from their directories, and reads their journals.

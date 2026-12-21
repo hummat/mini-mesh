@@ -3,7 +3,7 @@
 help:
 	@echo "Targets:"
 	@echo "  deps    Install frozen dev dependencies and git hooks"
-	@echo "  build   Build local pipeline dependencies for webui local mode"
+	@echo "  build   Build local pipeline dependencies for runs without Docker"
 	@echo "  web     Build the viewer's web app and export template (needs Node)"
 	@echo "  web-check Lint, type-check and test the web app (needs Node)"
 	@echo "  protocol Regenerate the viewer's schemas and TypeScript types (needs Node)"

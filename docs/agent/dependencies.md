@@ -190,7 +190,7 @@ merged, not actively pursued. Preserved on remote for reference.
 - Modifies `scripts/train.sh` and `scripts/export.sh` with NeuS2 dispatch
 - Treats NeuS2 as an external binary (`NEUS2_ROOT` env var), not an sdfstudio
   model
-- Includes Dockerfile additions, tests, and webui changes
+- Includes Dockerfile additions, tests, and viewer changes
 - 688 lines across 9 files
 
 If reviving NeuS2 support, this branch is the starting point — but it would

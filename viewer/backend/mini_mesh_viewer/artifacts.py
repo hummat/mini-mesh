@@ -36,7 +36,7 @@ IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp")
 EXPERIMENT = re.compile(r"^train/(?P<name>[^/]+)/(?P<model>[^/]+)/")
 FICLONE = 0x40049409  # linux/fs.h
 
-# Which export to open first, as webui.py ranked them.
+# Which export to open first.
 RANKING = (
     "mesh.clean.idarb.glb",
     "mesh.idarb.glb",
