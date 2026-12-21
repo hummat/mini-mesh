@@ -23,6 +23,14 @@ docker/run.sh /path/to/your/video/or/images
 This uses a Docker image and runs the full pipeline through the checked-out
 repository wrapper. Add `--help` for options.
 
+For an object you filmed all round with a phone, mask it and let the `object` preset train:
+
+```bash
+docker/run.sh /path/to/video.mp4 video --sharpest sfm --undistort process --mask sam3
+```
+
+[Choosing settings](docs/choosing_settings.md) explains which preset and options to pick and why.
+
 ## Installation
 
 ### Docker (recommended)
@@ -174,14 +182,9 @@ By default, the runner chooses SfM from the number of images it will process:
 up to 150 images use COLMAP exhaustive matching, 151-500 images use GLOMAP
 exhaustive matching, and video inputs with more than 500 extracted frames use
 GLOMAP sequential matching. Large image-directory inputs stay on GLOMAP
-exhaustive matching unless you pass `sfm --matcher sequential`. Training defaults
-to `neus-facto`. On masked data (`process --mask` other than `none`) it uses the
-PBR colour model with `neus-facto-fast` (10 000 steps); without masks it keeps
-the radiance colour model with `neus-facto-short` (20 000 steps). On five masked
-scenes, the 10 000-step PBR runs matched the 20 000-step ones (F-score at 0.25 mm
-within 0.03 on the four scenes with reference geometry, higher held-out PSNR on
-all five) in about half the training time, 33 instead of 63 minutes on an
-RTX 4070. `train --no-pbr` and `train --config` override either choice.
+exhaustive matching unless you pass `sfm --matcher sequential`. Training uses a
+preset (see [Presets](#presets)): `object` on masked data (`process --mask` other
+than `none`), `unmasked` without masks.
 
 The Web UI is a local single-user launcher for the same pipeline contract. It
 builds the command, starts one active run, streams the combined log, supports
@@ -191,7 +194,7 @@ artifacts with the built-in 3D viewer.
 Pass arguments to specific steps using sub-commands:
 
 ```bash
-docker/run.sh /path/to/input video --fps 1 sfm --method glomap process --mask rembg train --model neus-facto
+docker/run.sh /path/to/input video --fps 1 sfm --method glomap process --mask rembg train --preset object-best
 ```
 
 Use `video --frames <N>` instead of `--fps` when you want a fixed frame budget
@@ -204,16 +207,11 @@ into as many equal windows as frames instead, and `scripts/sharp_frames.py`
 keeps the sharpest frame of each: the mean of the strongest 10% of gradients in
 the central 60% of the frame, which follows the object's edges rather than a
 defocused background. Within one window all frames show nearly the same view,
-so coverage stays as it was. The motivation is handheld motion blur: on six
-videos with reference geometry, the frame a fixed time step lands on reached a
-median 0.83 to 0.94 of its window's best score, and on four of them 36 to 42% of
-these frames fell below 0.8, about what 1 to 2 px of motion blur costs. Scoring
-decodes the video once more at up to 1600 px, 7 to 25 s for a 30 to 60 s video
-on the CPU. On the geometry it made no difference: on one video capture with a
-reference mesh (244 frames, 214 for training, 10k steps, one seed), the picked
-frames scored F@0.1 mm 0.440 against 0.438 for the uniform ones and F@0.05 mm
-0.241 against 0.244, with normal consistency 0.003 lower, all within the noise
-of a single run. So the option stays off by default.
+so coverage stays as it was. Scoring decodes the video once more at up to
+1600 px, 7 to 25 s for a 30 to 60 s video on the CPU. We recommend it for
+handheld phone video, where a fixed time step often lands on a blurred frame;
+on the one capture with a reference mesh it tied the uniform frames. It stays
+opt-in; [Choosing settings](docs/choosing_settings.md#capture) has the numbers.
 
 `sfm --undistort` turns the frames into pinhole frames after SfM
 (`scripts/undistort.sh`), so masks, the object bound, crops, `transforms.json`,
@@ -229,13 +227,9 @@ new size, which kept 40 to 57% of the edge measure above on 4K frames and 71% on
 originals instead (89 to 98%). Masked images in `masks/` (for
 `process --mask true`) are undistorted with them. The originals stay in
 `images_distorted/`, `sparse_distorted/` and `masks_distorted/`. Datasets whose
-cameras are pinhole already are left as they are. On one video capture with a
-reference mesh and mild distortion (about 5 px at the frame corners and 1 px
-near the object), undistorted frames scored F@0.1 mm 0.436 against 0.430 with
-the distortion left in the camera model, and F@0.05 mm 0.243 against 0.236 (10k
-steps, one seed; the seed spread on this scene is about 0.001 at 0.1 mm), with
-equal normal consistency. One scene with small distortion does not show the
-gain holds for wider lenses, so the option stays off by default.
+cameras are pinhole already are left as they are. We recommend it for phone
+video: on one capture with mild distortion it gained F@0.1 mm 0.005 and F@0.05 mm
+0.007, a small win on a single scene, so it stays opt-in.
 
 The final mesh appears next to your input. Steps already completed are skipped
 (use `--overwrite` to re-run).
@@ -252,7 +246,7 @@ rerun after an interruption trains again from scratch. To resume instead, keepin
 the checkpoints:
 
 ```bash
-docker/run.sh /path/to/input train --model neus-facto --config neus-facto-short --name my-run --resume
+docker/run.sh /path/to/input train --name my-run --resume
 ```
 
 Use `--resume-step <step>` to load a specific checkpoint. Resume uses
@@ -268,7 +262,7 @@ video stem and stages the video there, so outputs do not collide.
 ```bash
 scripts/batch.sh /path/to/videos -- \
   video --fps 4 \
-  train --model splatfacto-mcmc --config splatfacto-mcmc-short --name sfmcmc --vis viewer \
+  train --preset splat --name splat --vis viewer \
   export --obb-scale 1.5 1.5 1.0
 ```
 
@@ -289,7 +283,7 @@ scripts/scene.sh --runner docker --work-dir /path/to/scene \
   /path/to/video1.mp4 /path/to/video2.mp4 -- \
   video --fps 4 \
   sfm --method glomap process --mask rembg \
-  train --model splatfacto-mcmc --config splatfacto-mcmc-short --name sfmcmc \
+  train --preset splat --name splat \
   export --obb-scale 1.5 1.5 1.0
 ```
 
@@ -329,38 +323,40 @@ Use the baked scripts in the image for release smoke tests:
 MINI_MESH_DOCKER_APP=image docker/run.sh /path/to/input video --fps 1
 ```
 
-### Models
+### Presets
 
-| Model | Description |
-|-------|-------------|
-| `neus` | Plain NeuS baseline for debugging/tuning |
-| `neus-facto` | Default faster surface reconstruction (recommended) |
-| `neuralangelo` | Higher quality via multi-resolution features, slower |
-| `nerfacto` | View synthesis, not watertight meshes (requires nerfstudio) |
-| `splatfacto` | Fast view synthesis via point clouds (requires nerfstudio) |
-| `splatfacto-w-light` | Splatfacto-W variant compatible with mini-mesh/Nerfstudio data |
+A preset picks the model and its settings for one use case. `train --preset NAME` selects one; without it the
+run trains `object` on masked data and `unmasked` otherwise. `train --steps N` changes the length and scales
+every schedule end with it (half the steps, half the annealing). `scripts/run.sh --list-presets` prints each
+preset with the measurement behind it, and `--list-presets --json` adds the options each preset takes.
 
-Full `splatfacto-w` is intentionally not exposed: it expects the plugin's
-Phototourism/Nerf-W dataparser and dataset layout, not mini-mesh's processed
-`transforms.json` data.
+| Preset | Model, steps | Use it for |
+|--------|--------------|------------|
+| `object` | `neus-grid`, 10k | Mesh and colour of a masked object filmed all round (default on masked data) |
+| `object-best` | `neus-grid`, 20k | The final mesh of an object, at twice the training time |
+| `preview` | `neus-grid`, 5k | Checking masks, poses and framing before a full run |
+| `asset-pbr` | `neus-grid`, 10k | A textured asset: base colour, roughness, metallic and ambient occlusion maps |
+| `glossy` | `neus-grid`, 10k | Glossy or partly metallic objects with blown highlights |
+| `unmasked` | `neus-facto`, 20k | A capture without masks, background and all (default without masks) |
+| `splat` | `splatfacto-mcmc`, 30k | Gaussian splats as a PLY any splat viewer renders |
+| `splat-web` | `splatfacto-mcmc`, 30k | Splats for a web page, capped at 250k Gaussians and also written as SOG |
+| `nerf` | `nerfacto`, 30k | Flythrough renders and a Poisson mesh of the whole scene |
 
-**Config suffixes:** `-test` (5K iters), `-min` (3K for NeRF and splat models, 10K for SDF models), `-fast` (10K), `-short` (10-30K), (none) (100K), `-long` (200K+)
+The `object` family needs masks (`process --mask sam3`, `rembg` or `true`). It trains on the photo crops, with
+the background rendered past the object's box, and shades with base colour, roughness and metallic; the export
+writes a base colour texture and an ORM texture (occlusion, roughness, metallic). [Choosing
+settings](docs/choosing_settings.md) gives the numbers behind each preset.
 
-`train --config` takes the name of a bundled config in `config/` (without `.sh`). A config is a shell file the
-trainer sources, so a custom one needs an explicit path with a `/`, such as `./my-config.sh`; a bare name never
-loads a file from the working directory.
-
-**PBR colour (`train --pbr`, neus-facto models):** swaps the SDF colour head for base colour, roughness and
-metallic, shaded with ray-traced occlusion against the SDF. The export then writes a base colour texture and an
-ORM texture (occlusion, roughness, metallic) instead of baked radiance. Masked SDF runs keep the background model
-and mixed precision; the fork applies the mask loss to the object's opacity alone, so neither has to be switched
-off. PBR is on by default for neus-facto models on masked data, the setting all PBR measurements used;
-`train --pbr` also turns it on for unmasked data (untested), and `train --no-pbr` turns it off.
+A preset is a shell file in `config/`. A custom one needs a path with a `/`, such as `./my-preset.sh`, since a
+bare name never loads a file from the working directory; copy a bundled preset to start. `train --model NAME`
+instead trains that method with its own settings and no preset, e.g. `neus`, `neuralangelo` or
+`splatfacto-w-light`. Full `splatfacto-w` is not exposed: it expects the plugin's Phototourism/Nerf-W dataparser
+and dataset layout, not mini-mesh's processed `transforms.json` data.
 
 **Normal prior (`train --normal-prior moge3|metric3d|marigold`, SDF models on masked data):** before training,
 predicts a normal map and a confidence for every processed frame with the sdfstudio fork's
 `scripts/datasets/mono_priors.py`, then trains with the normal loss at the weight measured for that model (0.064
-for `moge3` and `metric3d`, 0.05 for `marigold`), lowered linearly to 0 by step 5000. Frames that have a prior
+for `moge3` and `metric3d`, 0.05 for `marigold`), lowered linearly to 0 halfway through the run. Frames that have a prior
 keep it, and `process --overwrite` deletes them. `--pipeline.model.mono-normal-loss-mult` and
 `--pipeline.model.mono-normal-decay-end` in the train args override the weight and the decay. `moge3` takes
 MoGe-3's normals and Metric3D v2's confidence; we recommend it. On two sculpts with reference geometry it raised
@@ -384,8 +380,6 @@ that commit or later. In Docker the full image runs the script in its own enviro
 locked by `docker/priors/uv.lock`), since MoGe-3 needs torch 2.6 and numpy 2; the slim image does not have it.
 A local install runs the script with `uv run --script`, which builds that environment from the script's inline
 metadata.
-
-**Capacity:** `-small`, (none), `-large` — e.g. `neuralangelo-small-short`
 
 <details markdown="1">
 <summary><strong>Export methods</strong></summary>
@@ -471,7 +465,7 @@ bakes its albedo, roughness and metallic onto the cleaned mesh as `mesh.clean.id
 `--no-clean`). It needs masked data and about 11 GB of GPU memory, and on an RTX 4070 it takes about 6 s per frame
 plus a few minutes of baking. On matte and plastic objects the base colour matches or beats the PBR alternatives we
 tried (23.3 dB on a vase, 22.7 dB on a thermos). Skip it for dark or mirror-like metal (binoculars, a chrome lighter,
-brass), where its base colour scored below the alternatives; `train --pbr` did best on brass. The weights
+brass), where its base colour scored below the alternatives; the trained PBR colour did best on brass. The weights
 (`lizb6626/IDArb`) come from the Hugging Face hub on first use.
 
 **Shipping to the web:** the container format is a larger lever than anything in this filter. One 250k-Gaussian
@@ -530,7 +524,7 @@ docker/run.sh video.mp4 train --vis wandb
 1. Run pipeline up to mesh extraction only:
 
    ```bash
-   docker/run.sh /path/to/input video --fps 2 sfm --method glomap process --mask rembg train --model neus-facto --config neus-facto export --mesh-only
+   docker/run.sh /path/to/input video --fps 2 sfm --method glomap process --mask sam3 train --preset object-best export --mesh-only
    ```
 
 2. Edit `train/<name>/<model>/run/mesh.ply` in Blender (don't change global transform)
@@ -564,7 +558,7 @@ docker/run.sh video.mp4 train --vis wandb
 ```bash
 # Step 1: Extract mesh only
 scripts/run.sh /path/to/input \
-  video --fps 2 sfm --method glomap process --mask rembg train --model neus-facto --config neus-facto export --mesh-only
+  video --fps 2 sfm --method glomap process --mask sam3 train --preset object-best export --mesh-only
 
 # Step 3: Texture only (after editing mesh)
 scripts/export.sh /path/to/data/train/<name>/<model>/run --texture-only
@@ -582,20 +576,22 @@ Common issues and solutions:
 
 | Problem | Quick fix |
 |---------|-----------|
-| Bad results | Improve input: 30-120s video, good lighting, cover all angles |
-| CUDA OOM | Reduce ray batch sizes; for full-image or 4K training, use `--downscale-factor 2` or higher |
+| Bad results | Improve input: 30-120s video, good lighting, cover all angles; then see [FAQ](docs/faq.md) |
+| CUDA OOM | Reduce `--pipeline.datamanager.train-num-rays-per-batch`; `--downscale-factor 2` fits too but costs accuracy |
 | Few SfM poses | Try `--matcher exhaustive`, `--method glomap`, or `--method hloc` |
 | Training diverges | Check dataparser near/far logs; SDF defaults auto-derive bounds, but explicit `near-plane`/`far-plane` still override |
 | Wrong mesh scale | Adjust `--scale-factor` (default 2.5); masked runs scale the object from its mask hull to radius 0.8 of the SDF sphere, `--object-radius 0` restores the camera-based scale |
 
-For advanced tuning (BRDF flags, regularizers, NeuS parameters), see **[docs/troubleshooting.md](docs/troubleshooting.md)**.
+More symptoms and fixes are in **[docs/troubleshooting.md](docs/troubleshooting.md)**.
 
 ## Documentation
 
-- **[Troubleshooting](docs/troubleshooting.md)** — Common issues and advanced tuning
-- **[Methods & Models](docs/methods_and_models.md)** — How NeuS, NeRF, and other methods work
-- **[BRDF & Shading](docs/brdf_and_shading_effects.md)** — Handling reflective and glossy surfaces
-- **[Examples](docs/examples.md)** — Additional usage examples
+- **[Choosing settings](docs/choosing_settings.md)** — Which preset and options to use, with the measurements behind them
+- **[FAQ](docs/faq.md)** — Short answers to common questions
+- **[Troubleshooting](docs/troubleshooting.md)** — Symptoms and fixes
+- **[Examples](docs/examples.md)** — Commands for common captures
+- **[Methods & Models](docs/methods_and_models.md)** — Background: how NeuS, NeRF, and other methods work
+- **[BRDF & Shading](docs/brdf_and_shading_effects.md)** — Background on reflective and glossy surfaces (research report)
 - **[Evaluating splat quality](docs/evaluation.md)** — Why PSNR/SSIM/LPIPS undersell splat quality differences
 - **[Benchmark](docs/benchmark.md)** — Scoring meshes and materials against ground truth on synthetic and real scenes; `scripts/benchmark.py fetch scripts/benchmark-scenes.tsv ROOT` downloads the scenes
 - **[Reconstruction and generation](docs/recon_and_generation.md)** — Generative 3D models against NeuS on the benchmark, and how to combine them

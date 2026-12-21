@@ -1,0 +1,46 @@
+# FAQ
+
+Short answers; [Choosing settings](choosing_settings.md) has the measurements behind them.
+
+**Which preset should I use?**
+With masks, `object`, which run.sh picks on its own. Use `preview` first if you are unsure about the masks or
+poses and `object-best` for the final mesh. Without masks, `unmasked`. For splats, `splat`.
+`scripts/run.sh --list-presets` lists all nine.
+
+**Do I need masks?**
+For the object presets, yes. Without masks a run trains `unmasked`, which reconstructs the table and the room
+along with the object. `process --mask sam3` masks most objects from a text prompt; name what you filmed with
+`--mask-prompt`.
+
+**How long does a run take?**
+It depends on the GPU and the number of frames. `object-best` takes about twice as long as `object`, and
+`preview` about half. Set any length with `train --steps N`; the schedules scale with it.
+
+**Should I use `--sharpest` and `--undistort`?**
+For handheld phone video, yes. Each tied or gained a little on the one video we could score, so both stay
+opt-in.
+
+**Why is my object's surface wavy or dented on shiny parts?**
+Highlights that burn out to white carry no colour the model can match. Try `train --preset glossy`, film in
+diffuse light, or both.
+
+**Can I train with plain RGB colour instead of PBR?**
+Not through a preset. On polished metal the plain colour head broke the surface (normal consistency 0.974 to
+0.914 on a steel thermos), so the object presets keep the PBR head. `train --model neus-grid
+--pipeline.model.sdf-field.appearance radiance` still runs it.
+
+**What does the normal prior do, and may I use it commercially?**
+`train --normal-prior moge3` pulls the surface towards predicted normals early in training and gained up to
+0.015 F@0.1 mm. MoGe-3's weights are for non-commercial use only; `marigold` (CreativeML Open RAIL++-M) allows
+commercial use under its use restrictions.
+
+**My GPU runs out of memory.**
+Lower `--pipeline.datamanager.train-num-rays-per-batch` first. `--downscale-factor 2` also fits, but half the
+resolution cost about 0.05 F@0.1 mm on the figures we measured.
+
+**Can I use my own masks?**
+Yes: put RGBA frames in `masks/`, with the photo in RGB and the object in alpha, and pass `process --mask true`.
+
+**Can I change a preset?**
+Train arguments after `--preset` override it for one run. For a lasting change, copy a file from `config/` and
+pass its path: `train --preset ./my-preset.sh`. `train --model NAME` trains any method with its own settings.

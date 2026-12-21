@@ -1,0 +1,125 @@
+# Choosing settings
+
+mini-mesh offers one preset per use case and keeps an option only where a measurement backs it. This page says
+which preset and options to pick and gives the numbers behind each choice. Status: 2026-12-21.
+
+Most numbers are F-scores at 0.1 mm and 0.05 mm (F@0.1, F@0.05) on the part of the reference surface the
+training cameras see, from the [benchmark](benchmark.md): rendered miniatures with known geometry (tarian,
+warrior-horseback, knight-polearm), a real capture with a reference scan (c3po) and lit synthetic objects (a
+steel thermos among them). Most comparisons ran once per scene and seed; two seeds of the same run differ by
+0.002 to 0.004 at 0.1 mm, so smaller differences count as ties.
+
+## The short version
+
+| You have | Run |
+|----------|-----|
+| A phone video of an object, filmed all round | `video --sharpest sfm --undistort process --mask sam3` (trains `object`) |
+| The same, for the final mesh | add `train --preset object-best` |
+| A first look before a long run | `train --preset preview` |
+| An asset for a game engine or renderer, with material maps | `train --preset asset-pbr` |
+| A glossy or partly metallic object with blown highlights | `train --preset glossy` |
+| A scene or object you cannot mask | no `process --mask` (trains `unmasked`) |
+| A scene to look at rather than measure | `train --preset splat`, or `splat-web` for a web page |
+| Flythrough renders | `train --preset nerf` |
+
+`scripts/run.sh --list-presets` prints the same presets with one line of evidence each.
+
+## Capture
+
+**Frames.** `video --sharpest` keeps the sharpest frame of each 1/fps window instead of the one a fixed time
+step lands on. Handheld video blurs often: on four of six test videos, 36 to 42% of the frames a fixed step
+picks scored below 0.8 of their window's best, about what 1 to 2 px of motion blur costs. On the one video
+with a reference mesh it tied the fixed step (F@0.1 / F@0.05 +0.002 / -0.002). We recommend it for handheld
+phone video; it stays opt-in.
+
+**Lens distortion.** `sfm --undistort` turns the frames into pinhole frames after SfM, so every later step sees
+one camera model. On the same video, with mild distortion, it gained +0.005 / +0.007. One scene is too little
+to promise the gain for wider lenses, so it stays opt-in as well, recommended for phone video.
+
+**Masks.** Every object preset needs masks: `process --mask sam3` (text prompt, gated weights), `rembg`, or
+`true` for your own RGBA frames in `masks/`. Mask accuracy matters more than any training option: masks 14 px
+too small or too large dropped a vase's F@0.25 from 0.80 to 0.49 and 0.62. Check them in `prep.html` before
+training. The object presets train on the photo behind the mask too, so your own masks should keep the photo's
+colours in RGB and mark the object in alpha; SAM 3 and rembg masks are written that way.
+
+**Resolution.** The presets train on every pixel. Half the input resolution cost F@0.1 / F@0.05 -0.051 /
+-0.110 and -0.057 / -0.145 on two figures, and twice the input resolution gained +0.019 at 0.05 mm. If a run
+does not fit into memory, lower the rays per batch before the resolution.
+
+## Objects
+
+**Why `object`.** The object presets train `neus-grid`, NeuS on a hash grid, on crops around the mask
+(`process --crop-factor auto`) with the photo's background rendered past the object's box. Against the same
+model on cut-outs this gained F@0.1 +0.033, +0.036 and +0.011 on tarian, warrior-horseback and knight-polearm.
+The NeuS sampler also leaves no inner shell in a steel thermos, where `neus-facto` builds one (chamfer 0.03
+against 0.38 mm).
+
+**Steps.** `preview` (5k steps) reached F@0.1 0.874 against 0.894 for `object` (10k) on tarian. `object-best`
+(20k) gained +0.017 / +0.031 over 10k on average and won in 4 of 4 runs (two figures, two seeds). Spending the
+time on more rays per step instead (4,096 at 10k) gained less, +0.011 / +0.020. `train --steps N` sets any
+other length and moves the annealing and learning-rate schedules with it.
+
+**Colour.** The object presets keep the fork's PBR colour head: base colour, roughness and metallic under a
+learned light. Against it, the plain radiance head tied on tarian and gained +0.007 / +0.012 on
+warrior-horseback, but broke on the steel thermos: normal consistency fell from 0.974 to 0.914 and the
+90th-percentile accuracy error rose from 0.03 to 2.7 mm. Radiance is not offered for objects for that reason.
+The reflective head (a Ref-NeRF split without geometry features in the specular part) lost on tarian (-0.011 /
+-0.026), gained +0.005 / +0.014 on warrior-horseback and tied on c3po and the thermos, so it is not offered
+either.
+
+**Material maps (`asset-pbr`).** Every object preset exports base colour plus an ORM texture; `asset-pbr` adds
+the ambient occlusion traced through the SDF. The PBR base colour beat the photo texture by 2.7 to 6.0 dB on
+five of seven lit objects (it lost on a glazed vase and a chrome lighter). The traced occlusion tied on the
+figures and cost c3po -0.007 / -0.005, which is why only `asset-pbr` turns it on. For matte or plastic objects,
+`export --delight idarb` gives a better base colour (23.3 dB on the vase, 26.3 on a plastic thermos); skip it
+for dark or mirror-like metal, where it scored below the trained PBR colour.
+
+**Highlights (`glossy`).** `glossy` ignores pixels clipped at 0.98, which no colour head can match. On c3po, the
+one capture with blown highlights, it tied (-0.001 / +0.001), so it is a choice for objects whose highlights
+you can see burn out, not a measured improvement.
+
+**Normal prior.** `train --normal-prior moge3` predicts a normal map per frame and pulls the surface towards it
+over the first half of training. It gained +0.011 / +0.014 on tarian, +0.015 / +0.026 on warrior-horseback and
++0.003 on c3po. `metric3d` and `marigold` gained on warrior-horseback only. The gain is small, each model
+downloads about 5 GB of weights, and the weights carry their own licences: MoGe-3's are CC BY-NC-SA 4.0 (non-
+commercial use only), Metric3D's code is BSD 2-Clause and its weights state no licence, and Marigold's are
+CreativeML Open RAIL++-M. So the prior stays opt-in. A prior at constant weight lost badly (-0.024 / -0.060 and
+-0.088 / -0.180 for Marigold), since every estimator is off by 36 to 44° inside deep recesses.
+
+**What is fixed.** Some settings have no option because the alternatives lost: a learning rate of 0.01, an
+eikonal weight of 0.1, no camera optimisation (refining SfM poses with SO3xR3 cost -0.18 to -0.25 at 0.1 mm
+when the poses were exact), all hash-grid levels from the start (coarse-to-fine lost -0.011 to -0.037) and no
+patch-warp loss.
+
+## Export
+
+The defaults hold: marching cubes at 1024³ scored within 0.0011 of 2048³, and decimating to 50k faces cost at
+most 0.002 at 0.1 mm (up to 0.011 at 0.05 mm on warrior-horseback). Raise `export --target-num-faces` if you
+need the finest detail at 0.05 mm.
+
+## Without masks
+
+`unmasked` trains `neus-facto` with the radiance head for 20k steps, mini-mesh's default up to version 0.7 and
+the only path measured without masks. It reconstructs the background as well. The hash-grid NeuS and PBR colour
+never ran without masks, so nothing here says they would do better or worse.
+
+## Splats and NeRF
+
+`splat` trains `splatfacto-mcmc` for 30k steps. MCMC densification beat the default on both scenes tried
+(LPIPS 0.184 against 0.197 and 0.036 against 0.037). 30k steps instead of 10k bought 0.105 LPIPS on a cluttered
+scene, and 100k nothing more. Per-image appearance embeddings (Splatfacto-W) brought no gain. `splat-web` caps
+the count at 250k Gaussians, trains antialiased and writes SOG next to the PLY: one 224k-Gaussian export took
+55.6 MB as PLY and 2.6 MB as SOG. Antialiased splats render right only in viewers that compensate for it
+(Spark, Brush, PlayCanvas with `antiAlias`). [evaluation.md](evaluation.md) explains why image metrics
+undersell splat differences.
+
+`nerf` runs `nerfacto` as Nerfstudio ships it, with predicted normals for the Poisson mesh. We have not
+measured it.
+
+## Changing a preset
+
+Train arguments after `--preset` go to the trainer and win over the preset's, for example
+`train --preset object --pipeline.datamanager.train-num-rays-per-batch 1024` on a small GPU. For a lasting
+change, copy a preset from `config/` and pass its path: `train --preset ./my-preset.sh`. The header of
+`config/object.sh` describes the variables. `train --model NAME` trains a method with its own settings and no
+preset; nothing on this page applies to such a run.
