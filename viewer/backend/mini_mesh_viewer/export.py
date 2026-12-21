@@ -10,19 +10,21 @@ from __future__ import annotations
 import base64
 import hashlib
 import html
-import os
 import re
+import secrets
 import shutil
 import subprocess
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from io import BufferedReader
 
 import numpy as np
 
-from .artifacts import GEOMETRY, Served, preference, resource, subsample
+from . import gltf
+from .artifacts import GEOMETRY, Gone, Served, preference, resource, subsample
 from .datasets import cache_dir
 from .protocol import (
     Artifact,
@@ -42,6 +44,7 @@ SLOT = "<!--MM-DATA-->"
 SFM_POINTS = 40_000
 TEXTURE_SIZE = 2048
 MAX_TEXT = 2**29 - 24  # characters in one string, as V8 allows
+KEPT_PAGES = 4  # of one request
 READ = 3 << 20  # bytes at a time; a multiple of 3, so the base64 pieces join up
 # Roles whose files go in; `transforms` and `mesh_frame` go in for the frames they define.
 INPUTS = ("sharpness", "prep", "sfm_model")
@@ -56,12 +59,15 @@ class TooLarge(ExportError):
     """The page would exceed the size asked for."""
 
 
+Source = Callable[[], BufferedReader]
+
+
 @dataclass
 class Blob:
     id: str
     section: str
     size: int
-    source: Path
+    open: Source
 
 
 def tools(repo: Path) -> tuple[Path, Path] | None:
@@ -80,46 +86,71 @@ def _compress(command: list[str | Path]) -> None:
         raise ExportError(f"{name} failed: {lines[-1] if lines else done.returncode}")
 
 
-def _preview(served: Served, repo: Path, work: Path) -> dict[str, Path]:
-    """Compressed copies of the export SERVED, or its own files where no tool handles them."""
+def _sources(served: Served) -> dict[str, Source]:
+    """SERVED's files by name; opening one checks it as for a download."""
+
+    def source(name: str) -> Source:
+        return lambda: served.open(name)
+
+    return {entry.name: source(entry.name) for entry in served.artifact.resources}
+
+
+def _made(path: Path) -> Source:
+    return lambda: path.open("rb")
+
+
+def _preview(served: Served, repo: Path, work: Path) -> dict[str, Source] | None:
+    """Compressed copies of the export SERVED, or None where no tool handles it. The tools get
+    copies of the checked files under names of our own; a mesh that refers to other files stays
+    as it is, since a tool would read them unchecked."""
     found = tools(repo)
     if found is None:
         raise ExportError("preview exports need Node and `npm ci` in viewer/web")
-    name = served.artifact.resources[0].name
-    main, suffix = served.paths[name], Path(name).suffix.lower()
-    out = work / served.artifact.id
     optimize = ["--compress", "meshopt", "--texture-compress", "webp"]
     optimize += ["--texture-size", str(TEXTURE_SIZE)]
-    if served.artifact.role == "scores":
-        files = dict(served.paths)
-        for i, (name, path) in enumerate(served.paths.items()):
-            if path.suffix.lower() == ".glb":
-                files[name] = out.with_name(f"{out.name}-{i}.glb")
-                _compress([found[0], "optimize", path, files[name], *optimize])
+
+    def compress(name: str, suffix: str) -> Source | None:
+        staged = work / f"{secrets.token_hex(8)}{Path(name).suffix.lower()}"
+        with served.open(name) as src, staged.open("xb") as dst:
+            shutil.copyfileobj(src, dst)
+        out = staged.with_name(f"{staged.stem}-out{suffix}")
+        if suffix == ".glb":
+            if gltf.references(staged):
+                return None
+            _compress([found[0], "optimize", staged, out, *optimize])
+        else:
+            _compress([found[1], staged, out])
+        return _made(out)
+
+    files = _sources(served)
+    name = served.artifact.resources[0].name
+    kind = served.artifact.role, Path(name).suffix.lower()
+    if kind[0] == "scores":
+        for name in files:
+            if name.lower().endswith(".glb") and (small := compress(name, ".glb")):
+                files[name] = small
         return files
-    if served.artifact.role == "mesh" and suffix in (".glb", ".gltf"):
-        out = out.with_suffix(".glb")
-        _compress([found[0], "optimize", main, out, *optimize])
-    elif served.artifact.role == "splat" and suffix == ".ply":
-        out = out.with_suffix(".sog")
-        _compress([found[1], main, out])
-    else:
-        return served.paths
-    return {str(Path(name).with_suffix(out.suffix)): out}
+    suffix = {("mesh", ".glb"): ".glb", ("splat", ".ply"): ".sog"}.get(kind)
+    small = compress(name, suffix) if suffix else None
+    return {str(Path(name).with_suffix(suffix)): small} if suffix and small else None
 
 
-def _fewer_points(served: Served, work: Path) -> dict[str, Path]:
+def _fewer_points(served: Served, work: Path) -> dict[str, Source]:
     """The SfM model of SERVED with at most SFM_POINTS points."""
-    scene = SfmScene.model_validate_json(served.paths["sfm.json"].read_bytes())
+    with served.open("sfm.json") as f:
+        scene = SfmScene.model_validate_json(f.read())
     keep = subsample(scene.points.shape[0], SFM_POINTS)
-    out = work / served.artifact.id
-    out.mkdir()
-    for ref, dtype in ((scene.points, "<f4"), (scene.colours, "u1")):
-        array = np.fromfile(served.paths[ref.name], dtype).reshape(ref.shape)[keep]
-        array.tofile(out / ref.name)
-        ref.shape = list(array.shape)
+    out = Path(tempfile.mkdtemp(dir=work))
+    for ref, name, dtype in (
+        (scene.points, "points.f32", "<f4"),
+        (scene.colours, "colours.u8", "u1"),
+    ):
+        with served.open(ref.name) as f:
+            array = np.frombuffer(f.read(), dtype).reshape(ref.shape)[keep]
+        (out / name).write_bytes(array.tobytes())
+        ref.name, ref.shape = name, list(array.shape)
     (out / "sfm.json").write_text(dump(scene), encoding="utf-8")
-    return {name: out / name for name in served.paths}
+    return {name: _made(out / name) for name in ("sfm.json", "points.f32", "colours.u8")}
 
 
 def _chosen(served: list[Served], with_gt: bool) -> list[Served]:
@@ -164,7 +195,7 @@ def _parts(template: str, manifest: StaticManifest, blobs: list[Blob]) -> Iterat
     yield f'<script type="application/json" id="mm-manifest">{text}</script>\n'
     for blob in blobs:
         yield f'<script type="application/octet-stream" id="{html.escape(blob.id)}">'
-        with blob.source.open("rb") as f:
+        with blob.open() as f:
             while piece := f.read(READ):
                 yield base64.b64encode(piece).decode()
         yield "</script>\n"
@@ -186,31 +217,37 @@ def write_page(
 
         def embed(served: Served) -> Artifact:
             artifact = served.artifact.model_copy(deep=True)
-            files = served.paths
+            files: Mapping[str, Source] = _sources(served)
             if artifact.role in EDGES:
                 files = {}  # mesh_frame.json lists the training images' absolute paths
             elif artifact.role == "sfm_model":
                 files = _fewer_points(served, work)
             elif artifact.role in (*GEOMETRY, "scores") and request.mode == "preview":
-                files = _preview(served, service.repo, work)
-                if files is not served.paths:
+                if small := _preview(served, service.repo, work):
+                    files = small
                     artifact.meta["preview"] = True
             artifact.resources = []
-            for name, path in files.items():
-                entry = resource(path, name, True)
+            for name, source in files.items():
+                with source() as f:
+                    entry = resource(f, name, True)
                 entry.stat = None
                 if 4 * entry.size / 3 > MAX_TEXT:
                     raise TooLarge(f"{name} is too large for a browser to read from a page")
                 artifact.resources.append(entry)
                 id = f"mm-blob:{artifact.id}:{artifact.rev}:{name}"
-                blobs.append(Blob(id, artifact.role, entry.size, path))
+                blobs.append(Blob(id, artifact.role, entry.size, source))
             return artifact
 
         def pick(served: list[Served]) -> list[Artifact]:
             chosen = _chosen(served, request.with_gt)
             if not results:
                 chosen = [s for s in chosen if s.artifact.role in (*INPUTS, "transforms")]
-            return [embed(s) for s in chosen]
+            try:
+                return [embed(s) for s in chosen]
+            except Gone as error:
+                raise ExportError(f"the export was not written: {error}") from error
+            except (LookupError, ValueError, TypeError) as error:
+                raise ExportError(f"a file to embed is damaged: {error}") from error
 
         detail = _strip(detail)
         if isinstance(detail, RunDetail):
@@ -229,13 +266,16 @@ def write_page(
         for blob in blobs:
             sizes[blob.section] = sizes.get(blob.section, 0) + 4 * -(-blob.size // 3)
         sections = [ExportSection(name=name, bytes=size) for name, size in sizes.items()]
-        total = sum(sizes.values())
-        if request.max_mb is not None and total > request.max_mb * 2**20:
-            parts = ", ".join(f"{name} {size / 2**20:.1f} MB" for name, size in sizes.items())
-            raise TooLarge(
-                f"the page would take {total / 2**20:.1f} MB of the {request.max_mb:g} MB allowed: "
-                + parts
-            )
+
+        def check_size(total: int) -> None:
+            if request.max_mb is not None and total > request.max_mb * 2**20:
+                parts = ", ".join(f"{name} {size / 2**20:.1f} MB" for name, size in sizes.items())
+                raise TooLarge(
+                    f"the page would take {total / 2**20:.1f} MB of the {request.max_mb:g} MB "
+                    f"allowed: {parts}"
+                )
+
+        check_size(sum(sizes.values()))  # before anything is written
         manifest = StaticManifest(
             created=time.time_ns() // 1_000_000,
             version=package_version(),
@@ -245,14 +285,18 @@ def write_page(
             sections=sections,
         )
         out.parent.mkdir(parents=True, exist_ok=True)
-        temporary = out.with_name(f".{out.name}.{os.getpid()}.tmp")
+        temporary = out.with_name(f".{out.name}.{secrets.token_hex(8)}.tmp")
         try:
-            with temporary.open("w", encoding="utf-8") as f:
+            with temporary.open("x", encoding="utf-8") as f:
                 f.writelines(_parts(template, manifest, blobs))
+            size = temporary.stat().st_size
+            check_size(size)  # now with the manifest
             temporary.replace(out)
+        except Gone as error:
+            raise ExportError(f"the export was not written: {error}") from error
         finally:
             temporary.unlink(missing_ok=True)
-    return out.stat().st_size, sections
+    return size, sections
 
 
 def _collect(
@@ -276,13 +320,20 @@ def for_browser(service: Service, request: ExportRequest) -> ExportResult:
     name = re.sub(r"[^A-Za-z0-9._-]+", "-", title).strip("-.") or "export"
     asked = f"{request.source}/{request.attempt}/{request.mode}/{request.with_gt}"
     id = hashlib.sha256(f"export/{asked}".encode()).hexdigest()[:20]
-    page = cache_dir().resolve() / "exports" / id / f"{name}.html"
-    size, sections = write_page(service, request, page)
-    entry = resource(page, page.name, hashed=False)
-    rev = 1 + max((r for i, r in service.artifacts if i == id), default=0)
-    artifact = Artifact(id=id, rev=rev, role="export", resources=[entry])
-    served = Served(artifact, {page.name: page}, [page.parent])
-    service.artifacts[id, rev] = Entry(served)
+    folder = cache_dir().resolve() / "exports" / id
+    page = folder / secrets.token_hex(8) / f"{name}.html"
+    with service.exporting:
+        size, sections = write_page(service, request, page)
+        with page.open("rb") as f:
+            entry = resource(f, page.name, hashed=False)
+        rev = 1 + max((r for i, r in list(service.artifacts) if i == id), default=0)
+        artifact = Artifact(id=id, rev=rev, role="export", resources=[entry])
+        served = Served(artifact, {page.name: page}, [page.parent])
+        service.artifacts[id, rev] = Entry(served)
+        # Whoever asked for the same page just before may still be downloading it.
+        pages = sorted(folder.iterdir(), key=lambda p: p.stat().st_mtime_ns)
+        for old in pages[:-KEPT_PAGES]:
+            shutil.rmtree(old, ignore_errors=True)
     return ExportResult(artifact=served.current(), bytes=size, sections=sections)
 
 

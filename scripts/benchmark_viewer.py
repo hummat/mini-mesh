@@ -45,7 +45,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "viewer" / "backend"))
-from mini_mesh_viewer.gltf import maps, references  # noqa: E402
+from mini_mesh_viewer.gltf import bundle, maps  # noqa: E402
 
 GLTF_TO_ZUP = np.array([[1.0, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]])
 ZUP_TO_GLTF = np.linalg.inv(GLTF_TO_ZUP)
@@ -163,6 +163,8 @@ def run_panes(paths: list[Path], files: dict[str, Path]) -> dict[str, list[dict]
             )
         elif not mesh.exists():
             print(f"skipping {path}: mesh {mesh} not found", file=sys.stderr)
+        elif problem := bundle(mesh)[1]:
+            print(f"skipping {path}: {problem}", file=sys.stderr)
         else:
             runs.setdefault(metrics["scene"], []).append((path, metrics, mesh))
     by_scene = {}
@@ -173,9 +175,8 @@ def run_panes(paths: list[Path], files: dict[str, Path]) -> dict[str, list[dict]
         by_scene[scene] = []
         for i, (name, (_, metrics, mesh)) in enumerate(zip(names, rows, strict=True)):
             folder = f"runs/{scene}/{i}"
-            for ref in (mesh.name, *references(mesh)):
-                if (mesh.parent / ref).exists():
-                    files[f"{folder}/{ref}"] = mesh.parent / ref
+            for file in bundle(mesh)[0]:
+                files[f"{folder}/{os.path.relpath(file, mesh.parent)}"] = file
             matrix = np.array(metrics["alignment"]["matrix"])
             by_scene[scene].append(pane(name, f"{folder}/{mesh.name}", mesh, matrix, metrics))
     return by_scene

@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import shlex
+import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
@@ -14,8 +15,9 @@ from pathlib import Path
 from typing import Any
 
 from . import journal, runs
-from .artifacts import IMAGES, Served, from_journal, inside, mark_preferred
+from .artifacts import IMAGES, Served, from_journal, mark_preferred
 from .datasets import Dataset, Library, dataset_id, find_datasets
+from .paths import inside
 from .protocol import (
     ApiError,
     Artifact,
@@ -68,6 +70,7 @@ class Service:
         self.catalogue = catalogue
         self.library = Library(self.roots, repo)
         self.artifacts: dict[tuple[str, int], Entry] = {}
+        self.exporting = threading.Lock()  # one export is written at a time
         self.states: dict[Path, tuple[int, AttemptState]] = {}
         self.reported = 0  # records in this process's producer files
 

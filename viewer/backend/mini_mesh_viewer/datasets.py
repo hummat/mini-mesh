@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 import threading
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,19 +19,20 @@ from .artifacts import (
     GEOMETRY,
     IMAGES,
     Served,
-    bundle,
     comparison_files,
     export_meta,
     geometry_frame,
-    inside,
     mark_preferred,
     ply_role,
-    resource,
+    printable,
+    resource_at,
     stat_key,
     write_sfm,
 )
 from .colmap_model import find_model, model_files
 from .frames import camera_up, display_edge, transforms_edges
+from .gltf import bundle
+from .paths import Outside, allowed
 from .protocol import Artifact, DatasetDetail, DatasetSummary, Experiment, FrameEdge, SfmScene
 
 MAX_DEPTH = 6  # directory levels searched below a root
@@ -39,6 +40,9 @@ SKIPPED = re.compile(
     r"^(\..*|images.*|masks.*|sparse.*|train|colmap|hloc|normals-.*|node_modules)$"
 )
 SIDE_FILES = {"sparse_pc.ply"}
+EXPORTS = {".glb": "mesh", ".gltf": "mesh", ".obj": "mesh", ".sog": "splat", ".ply": None}
+# What a parser raises on a file that is not what its name says.
+MALFORMED = (OSError, ValueError, LookupError, TypeError, AttributeError, RuntimeError)
 
 
 def cache_dir() -> Path:
@@ -141,7 +145,7 @@ class Library:
             served = [*self._inputs(dataset), *self._exports(dataset)]
             prep, state, problem = self._prep(dataset)
             served += prep
-            experiments = find_experiments(dataset.path)
+            experiments = find_experiments(dataset.path, self.roots)
         detail = DatasetDetail.model_validate(
             {
                 "dataset": dataset.summary(),
@@ -163,15 +167,19 @@ class Library:
         edges: list[FrameEdge] | None = None,
         meta: dict | None = None,
         problem: str | None = None,
+        derived: bool = False,
     ) -> Served:
-        allowed = [*self.roots, cache_dir().resolve()]
-        if outside := {n: p.resolve() for n, p in files.items() if not inside(p, allowed)}:
-            folder = os.path.commonpath([path.parent for path in outside.values()])
-            problem = (
-                f"{next(iter(outside))} lies outside the configured roots; to see it, start the "
-                f"viewer with --root {folder} as well"
-            )
-        resources = [] if problem else [resource(p, n, False) for n, p in files.items()]
+        """FILES as an artifact, broken when one of them lies outside the roots, or outside the
+        cache when they are DERIVED."""
+        roots = [cache_dir().resolve()] if derived else self.roots
+        resources = []
+        if problem is None:
+            try:
+                resources = [resource_at(allowed(p, roots, n), n, False) for n, p in files.items()]
+                for name in files:
+                    name.encode()
+            except (OSError, ValueError) as error:
+                resources, problem = [], str(error)
         id = hashlib.sha256(f"{dataset.id}/{role}/{key}".encode()).hexdigest()[:20]
         state = "|".join(f"{r.name}:{r.identity}" for r in resources)
         with self.lock:
@@ -185,20 +193,17 @@ class Library:
             role=role,
             frame=frame,
             status="broken" if problem else "ok",
-            problem=problem,
+            problem=problem and printable(problem),
             resources=resources,
             edges=edges or [],
             meta=meta or {},
         )
-        return Served(artifact, dict(files), allowed)
+        return Served(artifact, dict(files), roots)
 
     def _comparison(self, dataset: Dataset) -> Served:
         try:
-            files, problem = comparison_files(dataset.path / "manifest.json"), None
-            missing = next((name for name, path in files.items() if not path.is_file()), None)
-            if missing:
-                problem = f"{missing} does not exist"
-        except (OSError, ValueError) as error:
+            files, problem = comparison_files(dataset.path / "manifest.json", self.roots), None
+        except MALFORMED as error:
             files, problem = {}, str(error)
         return self._serve(dataset, "scores", files, problem=problem)
 
@@ -218,8 +223,9 @@ class Library:
         if transforms.is_file():
             edges, problem = [], None
             try:
-                edges = transforms_edges(json.loads(transforms.read_text(encoding="utf-8")))
-            except (ValueError, KeyError) as error:
+                text = allowed(transforms, self.roots).read_text(encoding="utf-8")
+                edges = transforms_edges(json.loads(text))
+            except MALFORMED as error:
                 problem = f"transforms.json: {error}"
             files = {"transforms.json": transforms}
             meta = {"stage": "process"}
@@ -237,9 +243,9 @@ class Library:
                 scene = SfmScene.model_validate_json((out / "sfm.json").read_bytes())
             else:
                 work = out.with_name(f"{out.name}.{os.getpid()}.{threading.get_ident()}")
-                scene, _ = write_sfm(model, work, total)
+                scene, _ = write_sfm(model, work, self.roots, total)
                 _publish(work, out)
-        except (OSError, ValueError, KeyError) as error:
+        except MALFORMED as error:
             return self._serve(dataset, "sfm_model", {}, frame="sfm/final", problem=str(error))
         return self._serve(
             dataset,
@@ -248,6 +254,7 @@ class Library:
             frame="sfm/final",
             edges=[display_edge("sfm/final", camera_up(scene.cameras), provisional=True)],
             meta={"stage": "sfm", "final": True, "registered": scene.registered, "total": total},
+            derived=True,
         )
 
     def _exports(self, dataset: Dataset) -> list[Served]:
@@ -255,15 +262,18 @@ class Library:
         served = []
         for folder in [root, *experiment_dirs(root)]:
             for main in sorted(p for p in folder.iterdir() if p.is_file()):
-                role = _export_role(main)
-                if role is None or main.name in SIDE_FILES:
+                if main.suffix.lower() not in EXPORTS or main.name in SIDE_FILES:
                     continue
                 relpath = str(main.relative_to(root))
+                role = EXPORTS[main.suffix.lower()]
                 try:
+                    allowed(main, self.roots)
+                    role = role or ply_role(main)
                     files, problem = bundle(main)
-                    meta = export_meta(role, main, relpath)
-                    frame, edges = geometry_frame(relpath, root)
-                except (OSError, ValueError, KeyError) as error:
+                    meta = export_meta(role, main, relpath, self.roots)
+                    frame, edges = geometry_frame(relpath, root, self.roots)
+                except MALFORMED as error:
+                    role = role or "point_cloud"
                     files, problem, meta, frame, edges = [main], str(error), {}, None, []
                 named = {str(p.relative_to(main.parent)): p for p in files}
                 served.append(
@@ -303,7 +313,9 @@ class Library:
             return [], "building" if error is None else "failed", error
         files = {str(p.relative_to(out)): p for p in sorted(out.rglob("*")) if p.is_file()}
         files = {"prep.json": files.pop("prep.json"), **files}
-        prep = self._serve(dataset, "prep", files, frame="data", meta={"stage": "process"})
+        prep = self._serve(
+            dataset, "prep", files, frame="data", meta={"stage": "process"}, derived=True
+        )
         return [prep], "ready", None
 
     def build_prep(self, dataset: Dataset, wait: bool = False) -> None:
@@ -324,8 +336,9 @@ class Library:
     def _run_prep(self, dataset: Dataset, out: Path) -> None:
         work = out.with_name(f"{out.name}.{os.getpid()}.tmp")
         script = self.repo / "scripts" / "prep_viewer.py"
+        roots = [option for root in self.roots for option in ("--root", root)]
         done = subprocess.run(
-            [sys.executable, script, dataset.path / "transforms.json", "--out-dir", work],
+            [sys.executable, script, dataset.path / "transforms.json", "--out-dir", work, *roots],
             capture_output=True,
             text=True,
         )
@@ -347,15 +360,6 @@ def _publish(work: Path, out: Path) -> None:
         shutil.rmtree(work)
 
 
-def _export_role(path: Path) -> str | None:
-    suffix = path.suffix.lower()
-    if suffix in (".glb", ".gltf", ".obj"):
-        return "mesh"
-    if suffix == ".sog":
-        return "splat"
-    return ply_role(path) if suffix == ".ply" else None
-
-
 def _folder(served: Served) -> Path:
     return served.paths[served.artifact.resources[0].name].parent
 
@@ -367,14 +371,19 @@ def experiment_dirs(root: Path) -> list[Path]:
     )
 
 
-def find_experiments(root: Path) -> list[Experiment]:
+def find_experiments(root: Path, roots: Sequence[Path]) -> list[Experiment]:
     found = []
     for folder in experiment_dirs(root):
         name, model = folder.relative_to(root).parts[1:3]
-        text = (folder / "config.yml").read_text(encoding="utf-8", errors="replace")
-        match = re.search(r"^\s*max_num_iterations: *(\d+)", text, re.M)
+        try:
+            config = allowed(folder / "config.yml", roots)
+        except Outside:
+            continue
+        text = config.read_text(encoding="utf-8", errors="replace")
+        match = re.search(r"^\s*max_num_iterations: *(\d{1,18})\b", text, re.M)
         steps = int(match[1]) if match else None
-        saved = [int(p.stem.removeprefix("step-")) for p in folder.glob("*_models/step-*.ckpt")]
+        names = [p.stem.removeprefix("step-") for p in folder.glob("*_models/step-*.ckpt")]
+        saved = [int(name) for name in names if re.fullmatch(r"[0-9]{1,18}", name)]
         last = max(saved, default=None)
         # Trainers save the last step's checkpoint at the end (run.sh, train_finished); without it
         # a run may have been cut off or cleaned up.

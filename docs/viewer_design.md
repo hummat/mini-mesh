@@ -101,8 +101,8 @@ new run. IDs: `run_id = <UTC yyyymmddThhmmssZ>-<8 hex from os.urandom>`, created
 
 `dataset_root` is the directory `run.sh` writes into: `dirname "$input_path"` for both file and directory inputs
 (`run.sh:305–307`). The web service validates that this directory, not just the selected input, lies inside a
-configured `--root` (realpath, no symlink escape). Discovery scans `--root` for `.mini-mesh/runs/*/run.json`, including
-roots that are datasets themselves; nested roots are deduplicated by realpath.
+configured `--root` (realpath, no symlink escape; `paths.py` holds the one check). Discovery scans
+`--root` for `.mini-mesh/runs/*/run.json`, including roots that are datasets themselves; nested roots are deduplicated by realpath.
 
 **Dataset mode.** Datasets processed from the CLI (no run directory) open read-only. The web service infers which
 artifacts are **available** (frames, SfM model, `transforms.json`, prep data, experiment configs and checkpoints,

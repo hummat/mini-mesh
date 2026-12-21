@@ -9,7 +9,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import export
-from .artifacts import comparison_files
 from .datasets import dataset_id, find_datasets
 from .protocol import ExportRequest
 from .runs import dataset_of, load_catalogue
@@ -81,10 +80,7 @@ def write_export(args: argparse.Namespace) -> None:
         if not any(d.path == folder for d in find_datasets({"data": folder})):
             raise SystemExit(f"[ERROR]: {folder} is no dataset, run or benchmark comparison")
     # The label becomes part of the page; the full path must not.
-    roots = {root.name: root}
-    if (folder / "files.json").is_file():  # a comparison refers to runs and scenes elsewhere
-        files = comparison_files(folder / "manifest.json").values()
-        roots |= {str(i): d for i, d in enumerate({f.resolve().parent for f in files})}
+    roots = {root.name: root} | {str(i): path for i, path in enumerate(args.root)}
     service = Service(roots, find_repo(args.repo), [])
     request = ExportRequest(
         source=source,
@@ -113,6 +109,14 @@ def export_parser() -> argparse.ArgumentParser:
         "directory of scripts/benchmark_viewer.py",
     )
     parser.add_argument("-o", "--out", type=Path, required=True, help="HTML file to write")
+    parser.add_argument(
+        "--root",
+        type=Path,
+        action="append",
+        default=[],
+        help="another directory the source may refer to, as a comparison does to its runs and "
+        "scenes (repeatable); files elsewhere are not read",
+    )
     parser.add_argument("--attempt", type=int, help="attempt of the run (default: the last)")
     parser.add_argument(
         "--mode",

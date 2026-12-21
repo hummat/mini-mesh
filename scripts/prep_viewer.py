@@ -29,6 +29,7 @@ import io
 import json
 import os
 import re
+import sys
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -39,6 +40,9 @@ import numpy as np
 from mesh_frame import project
 from object_bound import MIN_VIEWS, View, camera, carve_object, make_view, object_bound
 from PIL import Image
+
+sys.path.append(str(Path(__file__).resolve().parents[1] / "viewer" / "backend"))
+from mini_mesh_viewer.paths import allowed  # noqa: E402
 
 THUMB = 256  # long side of the thumbnails, in pixels
 SUPERSAMPLE = 3  # hull silhouettes are rasterised at this many times the thumbnail size
@@ -94,6 +98,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=Path,
         required=True,
         help="directory for prep.json and the arrays and thumbnails it names",
+    )
+    parser.add_argument(
+        "--root",
+        type=Path,
+        action="append",
+        help="read nothing outside this directory (repeatable; default: read whatever "
+        "transforms.json names); the viewer passes its own",
     )
     return parser.parse_args(argv)
 
@@ -446,12 +457,16 @@ def warnings(summary: dict, records: list[dict], has_points: bool) -> list[str]:
     return out
 
 
-def build(path: Path) -> dict:
-    """The view's data for the dataset whose transforms.json is PATH."""
-    meta = json.loads(path.read_text(encoding="utf-8"))
+def build(path: Path, roots: list[Path] | None = None) -> dict:
+    """The view's data for the dataset whose transforms.json is PATH. With ROOTS, a file outside
+    them, by its path or through a link, is an error."""
+    roots = [root.resolve() for root in roots] if roots else None
+    meta = json.loads(allowed(path, roots).read_text(encoding="utf-8"))
     root = path.parent
     masked = bool(meta.get("fg_mask_from_alpha", False))
     items = inputs(meta, root)
+    for source in (file for item in items for file in (item.path, item.original) if file):
+        allowed(source, roots, os.path.relpath(source, root))
     scans = parallel(lambda item: scan(meta, item, masked), items)
     views = [s.view for s in scans if s is not None and s.view is not None]
     carved = carve_object(views) if len(views) >= MIN_VIEWS else None
@@ -478,7 +493,7 @@ def build(path: Path) -> dict:
     points = colours = None
     ply = meta.get("ply_file_path")
     if ply and (root / ply).is_file():
-        xyz, rgb = read_ply(root / ply)
+        xyz, rgb = read_ply(allowed(root / ply, roots, ply))
         keep = subsample(len(xyz), MAX_POINTS)
         points, colours = xyz[keep], rgb[keep]
 
@@ -533,7 +548,7 @@ def write_dir(data: dict, out: Path) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-    data = build(args.transforms)
+    data = build(args.transforms, args.root)
     write_dir(data, args.out_dir)
     flagged = sum(bool(r["flags"]) for r in data["frames"])
     print(

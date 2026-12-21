@@ -8,12 +8,14 @@ SfM model, not at transforms.json, unless that file names no applied transform.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from .colmap_model import SparseModel
+from .paths import allowed
 from .protocol import Camera, Distortion, FrameEdge
 
 OPENGL_TO_OPENCV = np.diag([1.0, -1.0, -1.0, 1.0])
@@ -72,15 +74,18 @@ def transforms_edges(meta: dict[str, Any]) -> list[FrameEdge]:
     return edges
 
 
-def train_edge(run: Path, frame: str, data: dict[str, Any] | None) -> FrameEdge | None:
+def train_edge(
+    run: Path, frame: str, data: dict[str, Any] | None, roots: Iterable[Path] | None = None
+) -> FrameEdge | None:
     """The edge to the training frame FRAME of the experiment directory RUN, from its
     mesh_frame.json (SDF) or dataparser_transforms.json (nerfstudio); DATA is the transforms.json
-    it trained on. None when the experiment recorded no transform."""
+    it trained on. The files must lie in one of the ROOTS. None when the experiment recorded no
+    transform."""
     for name, key in (("mesh_frame.json", "scale_factor"), ("dataparser_transforms.json", "scale")):
         path = run / name
         if not path.is_file():
             continue
-        meta = json.loads(path.read_text(encoding="utf-8"))
+        meta = json.loads(allowed(path, roots).read_text(encoding="utf-8"))
         matrix = float(meta[key]) * np.asarray(meta["transform"], dtype=float)
         source = "sfm/final" if data is None or "applied_transform" in data else "data"
         return edge(source, frame, matrix)

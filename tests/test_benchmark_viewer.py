@@ -101,3 +101,24 @@ def test_run_is_placed_onto_ground_truth(tmp_path: Path) -> None:
     up = viewer.ZUP_TO_GLTF[:3, :3] @ tilt_x @ [0, 0, 1]
     gt = np.reshape(panes["GT"]["matrix"], (4, 4))
     np.testing.assert_allclose(gt[:3, :3] @ up, [0, 1, 0], atol=1e-9)
+
+
+def test_a_run_whose_mesh_refers_elsewhere_is_left_out(tmp_path: Path, capsys) -> None:
+    metrics = []
+    for i, uri in enumerate(("https://example.org/a.png", "../secret.png", "a.png")):
+        run = tmp_path / str(i)
+        run.mkdir()
+        (run / "a.png").touch()
+        (tmp_path / "secret.png").touch()
+        doc = {"asset": {"version": "2.0"}, "images": [{"uri": uri}]}
+        (run / "mesh.gltf").write_text(json.dumps(doc))
+        meta = {"scene": "fig", "mesh": str(run / "mesh.gltf"), "method": {"name": str(i)}}
+        (run / "metrics.json").write_text(
+            json.dumps({**meta, "alignment": {"matrix": np.eye(4).tolist()}})
+        )
+        metrics.append(run / "metrics.json")
+    files: dict[str, Path] = {}
+    panes = viewer.run_panes(metrics, files)
+    assert [p["name"] for p in panes["fig"]] == ["2"]
+    assert sorted(files) == ["runs/fig/0/a.png", "runs/fig/0/mesh.gltf"]
+    assert "example.org" in capsys.readouterr().err

@@ -27,6 +27,8 @@ from PIL import Image
 from . import gltf
 from .colmap_model import read_model
 from .frames import camera_up, display_edge, model_cameras, train_edge, transforms_edges
+from .gltf import bundle
+from .paths import allowed, inside
 from .protocol import ArrayRef, Artifact, ArtifactOffer, FrameEdge, Resource, SfmScene, dump
 
 HASH_LIMIT = 256 << 20  # bytes in an artifact; the files of a larger one are known by their stat
@@ -80,20 +82,20 @@ def _sha256(file: io.BufferedReader) -> str:
     return "sha256:" + hashlib.file_digest(file, "sha256").hexdigest()
 
 
-def resource(path: Path, name: str, hashed: bool, base: Path | None = None) -> Resource:
-    """PATH as the resource NAME; with BASE, its journal entry relative to that directory."""
-    with path.open("rb") as f:
-        status = os.fstat(f.fileno())
-        key = stat_key(status)
-        identity = _sha256(f) if hashed else f"stat:{key}"
-    relpath = None if base is None else os.path.relpath(path, base)
+def resource(
+    file: io.BufferedReader, name: str, hashed: bool, relpath: str | None = None
+) -> Resource:
+    """The open FILE as the resource NAME; RELPATH is where the journal says it is."""
+    status = os.fstat(file.fileno())
+    key = stat_key(status)
+    identity = _sha256(file) if hashed else f"stat:{key}"
     return Resource(name=name, size=status.st_size, identity=identity, relpath=relpath, stat=key)
 
 
-def inside(path: Path, roots: Iterable[Path]) -> bool:
-    """Whether PATH, symlinks resolved, lies in one of the (resolved) ROOTS."""
-    real = path.resolve()
-    return any(real.is_relative_to(root) for root in roots)
+def resource_at(path: Path, name: str, hashed: bool, base: Path | None = None) -> Resource:
+    """The file at PATH as the resource NAME; with BASE, its journal entry relative to that."""
+    with path.open("rb") as f:
+        return resource(f, name, hashed, None if base is None else os.path.relpath(path, base))
 
 
 def open_resource(path: Path, entry: Resource, roots: Sequence[Path]) -> io.BufferedReader:
@@ -163,26 +165,9 @@ def ply_role(path: Path) -> str:
     return "mesh" if faces else "point_cloud"
 
 
-def bundle(main: Path) -> tuple[list[Path], str | None]:
-    """MAIN with every file it references, directly or through an MTL, and what is wrong with
-    them: a reference that is missing or leads above MAIN's directory."""
-    base = main.parent
-    files, queue, problem = [main], [main], None
-    while queue:
-        for name in gltf.references(queue.pop()):
-            path = base / name
-            if "://" in name or not path.resolve().is_relative_to(base.resolve()):
-                problem = f"{main.name} refers to {name}, outside its directory"
-            elif not path.is_file():
-                problem = f"{main.name} refers to {name}, which does not exist"
-            elif path not in files:
-                files.append(path)
-                queue.append(path)
-    return files, problem
-
-
-def export_meta(role: str, main: Path, relpath: str) -> dict[str, Any]:
-    """The `ArtifactMeta` of an export, from its name and its experiment's config.yml."""
+def export_meta(role: str, main: Path, relpath: str, roots: Sequence[Path]) -> dict[str, Any]:
+    """The `ArtifactMeta` of an export, from its name and its experiment's config.yml, which must
+    lie in one of the ROOTS."""
     meta: dict[str, Any] = {"label": main.name, "stage": "export"}
     if match := EXPERIMENT.match(relpath):
         meta |= {"experiment": match["name"], "model": match["model"]}
@@ -194,21 +179,26 @@ def export_meta(role: str, main: Path, relpath: str) -> dict[str, Any]:
     if ".idarb." in main.name:
         meta["radiance"] = False
     elif match and config.is_file():
-        text = config.read_text(encoding="utf-8", errors="replace")
+        text = allowed(config, roots).read_text(encoding="utf-8", errors="replace")
         kind = re.search(r"^\s+(?:appearance|color_model): *(\w+)", text, re.M)
         meta["radiance"] = kind is None or kind[1] != "pbr"
     return meta
 
 
-def geometry_frame(relpath: str, dataset: Path) -> tuple[str | None, list[FrameEdge]]:
-    """The training frame an experiment's file is in, and the edge to it if one is recorded."""
+def geometry_frame(
+    relpath: str, dataset: Path, roots: Sequence[Path]
+) -> tuple[str | None, list[FrameEdge]]:
+    """The training frame an experiment's file is in, and the edge to it if one is recorded in
+    files that lie in one of the ROOTS."""
     match = EXPERIMENT.match(relpath)
     if match is None:
         return None, []
     frame = f"train/{match['name']}/{match['model']}"
     transforms = dataset / "transforms.json"
-    data = json.loads(transforms.read_text(encoding="utf-8")) if transforms.is_file() else None
-    found = train_edge((dataset / relpath).parent, frame, data)
+    data = None
+    if transforms.is_file():
+        data = json.loads(allowed(transforms, roots).read_text(encoding="utf-8"))
+    found = train_edge((dataset / relpath).parent, frame, data, roots)
     return frame, [found] if found else []
 
 
@@ -223,11 +213,21 @@ def subsample(count: int, limit: int | None) -> np.ndarray:
 
 
 def write_sfm(
-    model_dir: Path, out: Path, total: int | None = None, limit: int | None = None
+    model_dir: Path,
+    out: Path,
+    roots: Sequence[Path],
+    total: int | None = None,
+    limit: int | None = None,
 ) -> tuple[SfmScene, list[Path]]:
-    """Convert the COLMAP model in MODEL_DIR into sfm.json and two arrays in OUT."""
+    """Convert the COLMAP model in MODEL_DIR, whose files must lie in one of the ROOTS, into
+    sfm.json and two arrays in OUT."""
+    for path in sorted(model_dir.glob("*.[bt][ix][nt]")):  # .bin and .txt
+        allowed(path, roots)
     model = read_model(model_dir)
     cameras = model_cameras(model)
+    poses = np.array([c.c2w for c in cameras])
+    if not (np.isfinite(model.points).all() and np.isfinite(poses).all()):
+        raise ValueError("the SfM model holds numbers that are not finite")
     centres = np.array([np.reshape(c.c2w, (4, 4))[:3, 3] for c in cameras]).reshape(-1, 3)
     keep = subsample(len(model.points), limit)
     xyz = model.points[keep]
@@ -284,14 +284,19 @@ def _keep(source: Path, target: Path) -> Path:
         return source
 
 
-def _broken(offer: ArtifactOffer, id: str, rev: int, attempt: int, problem: str) -> Artifact:
+def printable(text: str) -> str:
+    """TEXT without the lone surrogates a file may bring in, which cannot be encoded."""
+    return text.encode("utf-8", "replace").decode()
+
+
+def broken(offer: ArtifactOffer, id: str, rev: int, attempt: int, problem: str) -> Artifact:
     return Artifact(
         id=id,
         rev=rev,
         role=offer.role,
         attempt=attempt,
         status="broken",
-        problem=problem,
+        problem=printable(problem),
         resources=[],
         meta=offer.meta,
     )
@@ -304,32 +309,39 @@ def register(
     run_id: str,
     attempt: int,
     previous: Artifact | None = None,
+    roots: Sequence[Path] = (),
 ) -> Artifact:
     """The artifact for what a producer offered: files checked, kept, identified and described.
-    PREVIOUS is the last revision with the same key. A bad offer gives a `broken` artifact."""
+    PREVIOUS is the last revision with the same key. The files lie in the dataset; what a
+    comparison lists may also lie in one of the ROOTS. Whatever the files hold, this returns: a
+    bad offer gives a `broken` artifact."""
     id = artifact_id(run_id, attempt, offer_key(offer))
     rev = previous.rev + 1 if previous else 1
-    dataset = dataset_root.resolve()
     main_name = offer.main or offer.files[0]
-    ordered = [main_name, *(name for name in dict.fromkeys(offer.files) if name != main_name)]
-    files = [dataset / name for name in ordered]
-    for name, path in zip(ordered, files, strict=True):
-        if not inside(path, [dataset]):
-            return _broken(offer, id, rev, attempt, f"{name} lies outside the dataset")
-        if not path.is_file():
-            return _broken(offer, id, rev, attempt, f"{name} does not exist")
-    store = attempt_dir.resolve() / "artifacts" / id / str(rev)
-    if store.exists():  # left by a sequencer that died before it committed this revision
-        shutil.rmtree(store)
     try:
-        return _register(offer, dataset, attempt_dir.resolve(), store, files, id, rev, attempt)
-    except (OSError, ValueError, KeyError) as error:
-        return _broken(offer, id, rev, attempt, f"{main_name}: {error}")
+        dataset = dataset_root.resolve()
+        ordered = [main_name, *(name for name in dict.fromkeys(offer.files) if name != main_name)]
+        files = [dataset / name for name in ordered]
+        store = attempt_dir.resolve() / "artifacts" / id / str(rev)
+        for name, path in [*zip(ordered, files, strict=True), ("the attempt's copy", store)]:
+            if not inside(path, [dataset]):
+                raise ValueError(f"{name} lies outside the dataset")
+        for name, path in zip(ordered, files, strict=True):
+            if not path.is_file():
+                raise ValueError(f"{name} does not exist")
+        if store.exists():  # left by a sequencer that died before it committed this revision
+            shutil.rmtree(store)
+        return _register(
+            offer, dataset, roots, attempt_dir.resolve(), store, files, id, rev, attempt
+        )
+    except Exception as error:  # parsers meet untrusted files here, and the run must go on
+        return broken(offer, id, rev, attempt, f"{main_name}: {error or type(error).__name__}")
 
 
 def _register(
     offer: ArtifactOffer,
     dataset: Path,
+    roots: Sequence[Path],
     attempt_dir: Path,
     store: Path,
     files: list[Path],
@@ -342,17 +354,18 @@ def _register(
     relpath = str(main.relative_to(dataset))
     problem = None
     if offer.role == "sfm_model":
-        scene, files = write_sfm(main.parent, store, meta.get("total"))
+        scene, files = write_sfm(main.parent, store, [dataset], meta.get("total"))
         meta["registered"] = scene.registered
         frame = "sfm/final" if meta.get("final") else f"sfm/{rev}"
         edges = [display_edge(frame, np.array(scene.up), provisional=True)]
         named = {path.name: path for path in files}
     elif offer.role == "scores":
-        named = {name: _keep(path, store / name) for name, path in comparison_files(main).items()}
+        listed = comparison_files(main, [dataset, *(root.resolve() for root in roots)])
+        named = {name: _keep(path, store / name) for name, path in listed.items()}
     else:
         if offer.role in ("mesh", "splat", "point_cloud", "mesh_snapshot", "splat_snapshot"):
-            meta = export_meta(offer.role, main, relpath) | meta
-            frame, edges = geometry_frame(relpath, dataset)
+            meta = export_meta(offer.role, main, relpath, [dataset]) | meta
+            frame, edges = geometry_frame(relpath, dataset, [dataset])
             extra, problem = bundle(main)
             files += [path for path in extra if path not in files]
         elif offer.role == "transforms":
@@ -360,35 +373,47 @@ def _register(
         elif offer.role == "prep":
             frame = "data"
         elif offer.role == "mesh_frame":
-            frame, edges = geometry_frame(relpath, dataset)
+            frame, edges = geometry_frame(relpath, dataset, [dataset])
         base = Path(os.path.commonpath([path.parent for path in files]))
         named = {str(path.relative_to(base)): path for path in files}
         if not main.is_relative_to(attempt_dir):  # what lies there is this attempt's own already
             named = {name: _keep(path, store / name) for name, path in named.items()}
     if problem:
-        return _broken(offer, id, rev, attempt, problem)
+        return broken(offer, id, rev, attempt, problem)
     hashed = sum(path.stat().st_size for path in named.values()) <= HASH_LIMIT
-    return Artifact(
+    artifact = Artifact(
         id=id,
         rev=rev,
         role=offer.role,
         attempt=attempt,
         frame=frame,
-        resources=[resource(path, name, hashed, dataset) for name, path in named.items()],
+        resources=[resource_at(path, name, hashed, dataset) for name, path in named.items()],
         edges=edges,
         meta=meta,
     )
+    # The journal must be readable afterwards: a NaN from a file would come back as null.
+    return Artifact.model_validate_json(dump(artifact))
 
 
-def comparison_files(manifest: Path) -> dict[str, Path]:
+def comparison_files(manifest: Path, roots: Sequence[Path]) -> dict[str, Path]:
     """The files of a benchmark comparison by resource name: MANIFEST and what the files.json next
-    to it lists (scripts/benchmark_viewer.py writes both)."""
-    listed = json.loads((manifest.parent / "files.json").read_text(encoding="utf-8"))
-    files = {"manifest.json": manifest}
+    to it lists (scripts/benchmark_viewer.py writes both). Each must lie in one of the ROOTS, and
+    a mesh may refer only to files that are listed."""
+    text = allowed(manifest.parent / "files.json", roots).read_text(encoding="utf-8")
+    listed = json.loads(text)
+    if not isinstance(listed, dict) or not all(isinstance(t, str) for t in listed.values()):
+        raise ValueError("files.json does not list files by name")
+    files = {"manifest.json": allowed(manifest, roots)}
     for name, target in listed.items():
         if name.startswith("/") or ".." in Path(name).parts:
             raise ValueError(f"files.json names a resource {name}")
-        files[name] = manifest.parent / target  # an absolute target replaces the directory
+        # An absolute target replaces the directory.
+        files[name] = allowed(manifest.parent / target, roots, name)
+        if not files[name].is_file():
+            raise ValueError(f"{name} does not exist")
+    for name, path in files.items():
+        if Path(name).suffix.lower() in (".glb", ".gltf", ".obj", ".mtl"):
+            gltf.check_listed(name, path, files)
     return files
 
 

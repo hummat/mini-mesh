@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
 import re
 import shutil
 import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +20,14 @@ import pytest
 import uvicorn
 from mini_mesh_viewer import app as web
 from mini_mesh_viewer import artifacts, export
-from mini_mesh_viewer.protocol import ArtifactOffer, ExportRequest
+from mini_mesh_viewer.datasets import find_datasets
+from mini_mesh_viewer.protocol import (
+    ArtifactEvent,
+    ArtifactOffer,
+    ExportRequest,
+    dump,
+    parse_event,
+)
 from mini_mesh_viewer.service import Service
 from starlette.testclient import TestClient
 
@@ -360,6 +369,140 @@ def test_a_mesh_that_refers_outside_its_directory_is_broken(root: Path, referenc
     assert _register(root, "../secret.png").status == "broken"
 
 
+@pytest.mark.parametrize(
+    ("document", "said"),
+    [
+        ("[]", "glTF"),
+        ('{"images": 3}', "images"),
+        ('{"images": [3]}', "images"),
+        ('{"buffers": [{"uri": 5}]}', "URI"),
+        ('{"materials": [{"pbrMetallicRoughness": []}]}', "material"),
+        ('{"images": [{"uri": "https:\\ud800"}]}', "outside"),
+        pytest.param("[" * 100_000, "a.gltf", id="nested"),
+    ],
+)
+def test_a_malformed_mesh_becomes_a_broken_artifact(
+    root: Path, client: TestClient, document: str, said: str
+) -> None:
+    (root / "statue" / "a.gltf").write_text(document)
+    artifact = _register(root, "a.gltf")
+    assert artifact.status == "broken" and said in (artifact.problem or "")
+    parse_event(  # what the journal says of it can be read again
+        dump(ArtifactEvent(run=RUN, attempt=1, seq=1, t=0, producer="x", src=None, data=artifact))
+    )
+    listed = _dataset(client)["artifacts"]  # and the other results still show
+    assert [a["status"] for a in listed if a["problem"]] == ["broken"]
+    assert len(listed) == 12
+
+
+def test_offers_with_unusable_names_or_numbers_are_broken(root: Path) -> None:
+    assert _register(root, "nul\0.glb").status == "broken"
+    run = root / "statue/train/statue/neus-facto/run"
+    frame = json.loads((run / "mesh_frame.json").read_text())
+    (run / "mesh_frame.json").write_text(json.dumps({**frame, "scale_factor": float("nan")}))
+    assert _register(root, "train/statue/neus-facto/run/mesh.glb").status == "broken"
+
+
+# ---- files outside the roots ----
+
+SECRET = b"nobody may see this"
+
+
+@pytest.fixture
+def secret(tmp_path: Path) -> Path:
+    """A directory next to the roots with a picture, a mesh and a model of its own."""
+    folder = tmp_path / "secret"
+    shutil.copytree(FIXTURE / "statue" / "sparse" / "0", folder / "0")
+    shutil.copy(FIXTURE / "statue" / "images" / "frame_00001.png", folder)
+    shutil.copy(FIXTURE / "statue" / "sparse_pc.ply", folder)
+    (folder / "secret.txt").write_bytes(SECRET)
+    return folder
+
+
+def _dataset(client: TestClient, kind: str = "dataset") -> dict[str, Any]:
+    datasets = client.get("/api/runs").json()["datasets"]
+    id = next(d["id"] for d in datasets if d["kind"] == kind)
+    return client.get(f"/api/datasets/{id}").json()
+
+
+def test_comparisons_copy_and_show_nothing_from_outside(
+    root: Path, client: TestClient, secret: Path
+) -> None:
+    listing = root / "comparison" / "files.json"
+    files = json.loads(listing.read_text())
+    offer = ArtifactOffer(role="scores", files=["scores/manifest.json", "scores/files.json"])
+    scores = root / "statue" / "scores"
+    for target in (str(secret / "secret.txt"), "link.txt"):
+        listing.write_text(json.dumps({**files, "extra.txt": target}))
+        (root / "comparison" / "link.txt").unlink(missing_ok=True)
+        (root / "comparison" / "link.txt").symlink_to(secret / "secret.txt")
+        shutil.rmtree(scores, ignore_errors=True)
+        shutil.copytree(root / "comparison", scores, symlinks=True)
+        artifact = artifacts.register(offer, root / "statue", _attempt(root), RUN, 1)
+        assert artifact.status == "broken" and "extra.txt" in (artifact.problem or "")
+        copies = _attempt(root) / "artifacts" / artifact.id
+        assert SECRET not in [p.read_bytes() for p in copies.rglob("*") if p.is_file()]
+        (shown,) = _dataset(client, "benchmark")["artifacts"]
+        assert shown["status"] == "broken" and "--root" in shown["problem"]
+
+
+@pytest.mark.parametrize("uri", ["https://evil.example/a.png", "https:/evil.example/a.png"])
+def test_a_comparison_mesh_refers_only_to_what_is_listed(
+    root: Path, client: TestClient, uri: str
+) -> None:
+    folder = root / "comparison"
+    files = json.loads((folder / "files.json").read_text())
+    mesh = next(name for name in files if name.startswith("runs/"))
+    target = (folder / files[mesh]).with_suffix(".gltf")
+    (target.parent / "https:" / "evil.example").mkdir(parents=True)  # so that the path exists
+    (target.parent / "https:" / "evil.example" / "a.png").touch()
+    target.write_text(json.dumps({"asset": {"version": "2.0"}, "images": [{"uri": uri}]}))
+    files[str(Path(mesh).with_suffix(".gltf"))] = str(target.relative_to(folder))
+    (folder / "files.json").write_text(json.dumps(files))
+    (shown,) = _dataset(client, "benchmark")["artifacts"]
+    assert shown["status"] == "broken" and uri in shown["problem"]
+
+
+def test_a_linked_sfm_model_is_not_converted(root: Path, client: TestClient, secret: Path) -> None:
+    model = root / "statue" / "sparse" / "0"
+    shutil.rmtree(model)
+    model.symlink_to(secret / "0")
+    (shown,) = [a for a in _dataset(client)["artifacts"] if a["role"] == "sfm_model"]
+    assert shown["status"] == "broken" and shown["resources"] == []
+    offer = ArtifactOffer(role="sfm_model", files=["m/cameras.bin", "m/images.bin"])
+    (root / "statue" / "m").mkdir()
+    for name in ("cameras.bin", "images.bin"):
+        shutil.copy(secret / "0" / name, root / "statue" / "m")
+    (root / "statue" / "m" / "points3D.bin").symlink_to(secret / "0" / "points3D.bin")
+    artifact = artifacts.register(offer, root / "statue", _attempt(root), RUN, 1)
+    assert artifact.status == "broken" and "points3D.bin" in (artifact.problem or "")
+
+
+@pytest.mark.parametrize("way", ["frame", "link", "unposed", "points", "transforms"])
+def test_the_data_preview_reads_nothing_from_outside(
+    root: Path, client: TestClient, secret: Path, way: str
+) -> None:
+    transforms, images = root / "statue" / "transforms.json", root / "statue" / "images"
+    meta = json.loads(transforms.read_text())
+    if way == "frame":
+        meta["frames"][0]["file_path"] = str(secret / "frame_00001.png")
+    elif way in ("link", "unposed"):
+        picture = images / ("frame_00001.png" if way == "link" else "frame_00007.png")
+        picture.unlink()
+        picture.symlink_to(secret / "frame_00001.png")
+    elif way == "points":
+        meta["ply_file_path"] = "../../secret/sparse_pc.ply"
+    transforms.write_text(json.dumps(meta))
+    if way == "transforms":
+        transforms.rename(secret / "transforms.json")
+        transforms.symlink_to(secret / "transforms.json")
+    service = Service({"data": root}, REPO, [])
+    dataset = next(d for d in find_datasets(service.roots) if d.kind == "dataset")
+    service.library.build_prep(dataset, wait=True)
+    detail, _ = service.dataset_detail(dataset.id)
+    assert detail.prep == "failed" and "lies outside" in (detail.prep_problem or "")
+
+
 # ---- the one-file export ----
 
 
@@ -402,6 +545,57 @@ def test_export_embeds_the_results_and_nothing_private(
 
     shared, _ = _page(client, with_gt=True)
     assert "scores" in {a["role"] for a in shared["detail"]["state"]["artifacts"]}
+
+
+def test_export_embeds_only_what_a_download_would_give(
+    client: TestClient, root: Path, tmp_path: Path, template: None
+) -> None:
+    kept = _attempt(root) / "artifacts" / _artifact(client, "mesh")["id"] / "1" / "mesh.clean.glb"
+    kept.write_bytes(kept.read_bytes()[::-1])  # the same size
+    response = client.post("/api/exports", json={"source": RUN})
+    assert response.status_code == 409 and "mesh.clean.glb" in response.json()["message"]
+
+
+def test_export_writes_under_names_of_its_own(
+    client: TestClient, root: Path, tmp_path: Path, template: None
+) -> None:
+    """The SfM model says how its arrays are called; that must not become a path."""
+    journal = _attempt(root) / "journal.jsonl"
+    events = [json.loads(line) for line in journal.read_text().splitlines()]
+    victim = tmp_path / "victim"
+    for event in events:
+        if event["type"] != "artifact" or event["data"]["role"] != "sfm_model":
+            continue
+        entries = {r["name"]: r for r in event["data"]["resources"]}
+        path = root / "statue" / entries["sfm.json"]["relpath"]
+        scene = json.loads(path.read_text())
+        scene["points"]["name"] = entries["points.f32"]["name"] = str(victim)
+        path.write_text(json.dumps(scene))
+        with path.open("rb") as f:
+            digest = hashlib.file_digest(f, "sha256").hexdigest()
+        entries["sfm.json"] |= {"identity": f"sha256:{digest}", "size": path.stat().st_size}
+    journal.write_text("".join(json.dumps(e) + "\n" for e in events))
+    _, blobs = _page(client)
+    assert not victim.exists()
+    assert any(id.endswith(":points.f32") for id in blobs)
+
+
+def test_the_size_limit_counts_the_whole_page(client: TestClient, template: None) -> None:
+    """The manifest alone takes some hundred kB, which the limit once left out."""
+    size = client.post("/api/exports", json={"source": RUN}).json()["bytes"]
+    for limit, status in ((size - 1, 409), (size + 1000, 200)):
+        asked = {"source": RUN, "max_mb": limit / 2**20}
+        assert client.post("/api/exports", json=asked).status_code == status
+
+
+def test_the_same_export_asked_for_twice_at_once(client: TestClient, template: None) -> None:
+    with ThreadPoolExecutor(4) as pool:
+        asked = [pool.submit(client.post, "/api/exports", json={"source": RUN}) for _ in range(4)]
+        results = [a.result().json() for a in asked]
+    assert len({r["artifact"]["rev"] for r in results}) == 4
+    for result in results:
+        page = client.get(_url(result["artifact"]))
+        assert (page.status_code, len(page.content)) == (200, result["bytes"])
 
 
 def test_export_refuses_to_exceed_its_size_limit(client: TestClient, template: None) -> None:
