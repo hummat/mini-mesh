@@ -3,13 +3,14 @@
 # MINI_MESH_ATTEMPT_DIR, which the viewer's supervisor sets, every function here does nothing
 # (`watched` only runs its command). A record that fails never fails the stage.
 
-mini_mesh_events_py="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/events.py"
+# -I: the sitecustomize that env.sh puts on PYTHONPATH imports torch, a second per record.
+mini_mesh_events=(python3 -I "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/events.py")
 
 mini_mesh_event() {
   [ -n "${MINI_MESH_ATTEMPT_DIR:-}" ] || return 0
   local command="$1"
   shift
-  python3 "$mini_mesh_events_py" "$command" "$(basename "$0")" "$$" "$@" || true
+  "${mini_mesh_events[@]}" "$command" "$(basename "$0")" "$$" "$@" || true
 }
 
 # emit TYPE [key=text | key:=json]...
@@ -25,7 +26,7 @@ offer() {
 # watched KIND [args...] -- COMMAND...: COMMAND, under events.py's watch-KIND when the viewer listens.
 watched() {
   if [ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]; then
-    python3 "$mini_mesh_events_py" "watch-$1" "${@:2}"
+    "${mini_mesh_events[@]}" "watch-$1" "${@:2}"
     return
   fi
   while [ "$1" != -- ]; do

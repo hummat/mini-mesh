@@ -422,4 +422,4 @@ def test_stop_removes_the_container(fake: Runs, tmp_path: Path, monkeypatch, pha
     assert runs.stop_attempt(attempt) == "cancelled"
     assert not (state / "container").exists()
     until(lambda: not Path(f"/proc/{container}").exists(), timeout=2)
-    assert not processes(attempt)
+    until(lambda: not processes(attempt), timeout=2)  # the supervisor leaves last
