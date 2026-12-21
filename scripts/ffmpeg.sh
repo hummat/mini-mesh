@@ -210,8 +210,16 @@ else
   picked="$(python3 "$script_dir/sharp_frames.py" "${sharp_args[@]}")"
   # select's n counts the frames reaching it, which is sharp_frames.py's decoding order. Two
   # picked frames can share a timestamp in a variable-rate video, and vfr would drop one of them;
-  # one second apart, none is.
-  frame_filter+="select='$(awk 'NF { printf "%seq(n,%d)", (n++ ? "+" : ""), $1 }' <<< "$picked")',setpts=N/TB"
+  # one second apart, none is. The sum of eq(n,i) terms is nested as a balanced tree: recent
+  # ffmpeg releases refuse an expression nested deeper than 100, which a flat sum of 101 terms is.
+  picked_sum="$(awk 'function sum(lo, hi,  mid) {
+      if (lo == hi) return "eq(n," idx[lo] ")"
+      mid = int((lo + hi) / 2)
+      return "(" sum(lo, mid) "+" sum(mid + 1, hi) ")"
+    }
+    NF { idx[n++] = $1 }
+    END { print sum(0, n - 1) }' <<< "$picked")"
+  frame_filter+="select='$picked_sum',setpts=N/TB"
 fi
 
 # -fps_mode replaced -vsync in ffmpeg 5.1, and later releases dropped -vsync

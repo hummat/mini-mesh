@@ -125,8 +125,39 @@ class TestFfmpegScript:
 
         log = log_path.read_text(encoding="utf-8")
         assert f"sharp_frames.py {video_path} --windows 3 --time_slice 1,3" in log
-        assert "select='between(t,1,3)',select='eq(n,2)+eq(n,7)+eq(n,13)'" in log
+        assert "select='between(t,1,3)',select='((eq(n,2)+eq(n,7))+eq(n,13))'" in log
         assert "fps=" not in log
+
+    @pytest.mark.skipif(
+        shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None, reason="needs ffmpeg"
+    )
+    def test_ffmpeg_extracts_more_picked_frames_than_ffmpeg_nests(self, tmp_path: Path) -> None:
+        """Recent ffmpeg refuses select expressions nested deeper than 100; 150 picked frames
+        must still all come out."""
+        repo_root = Path(__file__).resolve().parents[1]
+        video_path = tmp_path / "video.mp4"
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=32x32:rate=30:duration=10"]
+            + ["-pix_fmt", "yuv420p", str(video_path)],
+            check=True,
+        )
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        python = bin_dir / "python3"
+        python.write_text(
+            '#!/usr/bin/env bash\n[[ "$1" == *sharp_frames.py ]] && seq 0 2 298\nexit 0\n',
+            encoding="utf-8",
+        )
+        python.chmod(0o755)
+
+        result = _run_script(
+            repo_root,
+            "scripts/ffmpeg.sh",
+            [str(video_path), "--fps", "15", "--sharpest", "--overwrite"],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+        assert result.returncode == 0, result.stderr
+        assert len(list((tmp_path / "images").iterdir())) == 150
 
     def test_ffmpeg_frames_target_uses_video_duration(self, tmp_path: Path) -> None:
         """--frames should convert a target frame count to an ffmpeg fps filter."""
