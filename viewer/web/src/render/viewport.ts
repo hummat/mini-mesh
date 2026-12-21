@@ -35,6 +35,8 @@ export class Viewport extends OrbitView {
   private timing = false;
 
   static async create(forceWebGL: boolean): Promise<Viewport> {
+    // Chrome on Linux can drop the first request while its graphics process starts; the next one holds.
+    if (!forceWebGL) await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
     const view = new Viewport(forceWebGL);
     await view.renderer.init().catch(noGraphics);
     view.renderer.setScissorTest(true); // needs the backend
