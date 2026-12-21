@@ -16,14 +16,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .artifacts import (
+    GEOMETRY,
     IMAGES,
-    RANKING,
     Served,
     bundle,
     comparison_files,
     export_meta,
     geometry_frame,
     inside,
+    mark_preferred,
     ply_role,
     resource,
     stat_key,
@@ -271,14 +272,11 @@ class Library:
                 served.append(
                     self._serve(dataset, "orbit_frames", files, relpath, meta={"stage": "export"})
                 )
-        fine = [s for s in served if s.artifact.status == "ok"]
-        usable = [s for s in fine if s.artifact.role in ("mesh", "splat")]
-        usable = usable or [s for s in fine if s.artifact.role == "point_cloud"]
-        if usable:
-            newest = max(_folder(s).stat().st_mtime_ns for s in usable)
-            candidates = [s for s in usable if _folder(s).stat().st_mtime_ns == newest]
-            best = min(candidates, key=_rank)
-            best.artifact.meta["preferred"] = True
+        # The newest experiment comes first; among its files the ranking decides.
+        fine = [s for s in served if s.artifact.role in GEOMETRY and s.artifact.status == "ok"]
+        if fine:
+            newest = max(_folder(s).stat().st_mtime_ns for s in fine)
+            mark_preferred(s.artifact for s in fine if _folder(s).stat().st_mtime_ns == newest)
         return served
 
     # ---- data preview ----
@@ -305,8 +303,9 @@ class Library:
         prep = self._serve(dataset, "prep", files, frame="data", meta={"stage": "process"})
         return [prep], "ready", None
 
-    def build_prep(self, dataset: Dataset) -> None:
-        """Build the data preview of DATASET in the background, unless it exists or is under way."""
+    def build_prep(self, dataset: Dataset, wait: bool = False) -> None:
+        """Build the data preview of DATASET, unless it exists or is under way; in the background
+        unless WAIT."""
         out = self._prep_dir(dataset)
         if out is None or (out / "prep.json").is_file():
             return
@@ -314,7 +313,10 @@ class Library:
             if out in self.builds and self.builds[out] is None:
                 return
             self.builds[out] = None
-        threading.Thread(target=self._run_prep, args=(dataset, out), daemon=True).start()
+        if wait:
+            self._run_prep(dataset, out)
+        else:
+            threading.Thread(target=self._run_prep, args=(dataset, out), daemon=True).start()
 
     def _run_prep(self, dataset: Dataset, out: Path) -> None:
         work = out.with_name(f"{out.name}.{os.getpid()}.tmp")
@@ -351,17 +353,8 @@ def _export_role(path: Path) -> str | None:
     return ply_role(path) if suffix == ".ply" else None
 
 
-def _main(served: Served) -> Path:
-    return served.paths[served.artifact.resources[0].name]
-
-
 def _folder(served: Served) -> Path:
-    return _main(served).parent
-
-
-def _rank(served: Served) -> int:
-    name = _main(served).name
-    return RANKING.index(name) if name in RANKING else len(RANKING)
+    return served.paths[served.artifact.resources[0].name].parent
 
 
 def experiment_dirs(root: Path) -> list[Path]:

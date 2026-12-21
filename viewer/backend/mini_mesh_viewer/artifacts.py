@@ -31,6 +31,7 @@ from .protocol import ArrayRef, Artifact, ArtifactOffer, FrameEdge, Resource, Sf
 
 HASH_LIMIT = 256 << 20  # bytes in an artifact; the files of a larger one are known by their stat
 COPY_LIMIT = 64 << 20  # bytes; larger files are kept only when no bytes have to be copied
+GEOMETRY = ("mesh", "splat", "point_cloud")
 IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp")
 EXPERIMENT = re.compile(r"^train/(?P<name>[^/]+)/(?P<model>[^/]+)/")
 FICLONE = 0x40049409  # linux/fs.h
@@ -48,6 +49,20 @@ RANKING = (
     "splat.clean.ply",
     "splat.ply",
 )
+
+
+def preference(artifact: Artifact) -> tuple[bool, int]:
+    """Sorts exports by which to open first; a point cloud is the last resort."""
+    name = Path(artifact.resources[0].name).name
+    known = RANKING.index(name) if name in RANKING else len(RANKING)
+    return artifact.role == "point_cloud", known
+
+
+def mark_preferred(artifacts: Iterable[Artifact]) -> None:
+    exports = [a for a in artifacts if a.role in GEOMETRY and a.status == "ok"]
+    if exports:
+        best = min(exports, key=preference)
+        best.meta = best.meta | {"preferred": True}
 
 
 class Gone(Exception):
