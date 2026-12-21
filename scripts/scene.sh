@@ -169,11 +169,14 @@ clean_scene_outputs() {
   rm -rf \
     "$work_dir/images" \
     "$work_dir/images_orig" \
+    "$work_dir/images_distorted" \
     "$work_dir/images_2" \
     "$work_dir/images_4" \
     "$work_dir/images_8" \
     "$work_dir/masks" \
+    "$work_dir/masks_distorted" \
     "$work_dir/sparse" \
+    "$work_dir/sparse_distorted" \
     "$work_dir/colmap" \
     "$work_dir/hloc" \
     "$work_dir/.mini-mesh/video_frames"

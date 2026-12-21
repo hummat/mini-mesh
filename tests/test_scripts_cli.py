@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -57,7 +58,7 @@ class TestFfmpegScript:
     """Tests for scripts/ffmpeg.sh."""
 
     def test_ffmpeg_invocation_and_args(self, tmp_path: Path) -> None:
-        """ffmpeg.sh should call ffmpeg with expected filters and create images dir."""
+        """ffmpeg.sh --uniform should call ffmpeg with expected filters and create images dir."""
         repo_root = Path(__file__).resolve().parents[1]
         video_path = tmp_path / "video.mp4"
         video_path.write_bytes(b"dummy")
@@ -80,6 +81,7 @@ class TestFfmpegScript:
                 "--time_slice",
                 "1,2",
                 "--hdr",
+                "--uniform",
                 "--overwrite",
             ],
             env_overrides,
@@ -95,6 +97,37 @@ class TestFfmpegScript:
         assert str(video_path) in log
         assert "fps=3" in log
         assert "between(t,1,2)" in log
+
+    def test_ffmpeg_extracts_the_frames_sharp_frames_picks(self, tmp_path: Path) -> None:
+        """By default one window per output frame is scored and exactly the picked frames of the
+        time slice are extracted."""
+        repo_root = Path(__file__).resolve().parents[1]
+        video_path = tmp_path / "video.mp4"
+        video_path.write_bytes(b"dummy")
+
+        log_path = tmp_path / "stub.log"
+        bin_dir = tmp_path / "bin"
+        _make_simple_stub(bin_dir, "ffmpeg", log_path)
+        python = bin_dir / "python3"
+        python.write_text(
+            f'#!/usr/bin/env bash\necho "python3 $*" >> "{log_path}"\n'
+            '[[ "$1" == *sharp_frames.py ]] && printf "2\\n7\\n13\\n"\nexit 0\n',
+            encoding="utf-8",
+        )
+        python.chmod(0o755)
+
+        result = _run_script(
+            repo_root,
+            "scripts/ffmpeg.sh",
+            [str(video_path), "--fps", "1.5", "--time_slice", "1,3", "--overwrite"],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+        assert result.returncode == 0, result.stderr
+
+        log = log_path.read_text(encoding="utf-8")
+        assert f"sharp_frames.py {video_path} --windows 3 --time_slice 1,3" in log
+        assert "select='between(t,1,3)',select='eq(n,2)+eq(n,7)+eq(n,13)'" in log
+        assert "fps=" not in log
 
     def test_ffmpeg_frames_target_uses_video_duration(self, tmp_path: Path) -> None:
         """--frames should convert a target frame count to an ffmpeg fps filter."""
@@ -116,7 +149,7 @@ class TestFfmpegScript:
         result = _run_script(
             repo_root,
             "scripts/ffmpeg.sh",
-            [str(video_path), "--frames", "30", "--overwrite"],
+            [str(video_path), "--frames", "30", "--uniform", "--overwrite"],
             env_overrides,
         )
         assert result.returncode == 0, result.stderr
@@ -167,7 +200,7 @@ class TestFfmpegScript:
         result = _run_script(
             repo_root,
             "scripts/ffmpeg.sh",
-            [str(video_path), "--fps", "10", "--max-frames", "30", "--overwrite"],
+            [str(video_path), "--fps", "10", "--max-frames", "30", "--uniform", "--overwrite"],
             env_overrides,
         )
         assert result.returncode == 0, result.stderr
@@ -713,7 +746,7 @@ class TestSceneScript:
         docker_dir = scene_repo / "docker"
         scripts_dir.mkdir(parents=True)
         docker_dir.mkdir()
-        for script_name in ("scene.sh", "ffmpeg.sh"):
+        for script_name in ("scene.sh", "ffmpeg.sh", "env.sh"):
             script_path = scripts_dir / script_name
             script_path.write_text(
                 (source_repo / "scripts" / script_name).read_text(encoding="utf-8"),
@@ -734,6 +767,7 @@ class TestSceneScript:
                     "#!/usr/bin/env bash",
                     f'echo "$0 $*" >> "{log_path}"',
                     'template="${@: -1}"',
+                    '[[ "$template" == *%04d* ]] || exit 0  # e.g. the -h long option probe',
                     'mkdir -p "$(dirname "$template")"',
                     'printf "frame1" > "${template//%04d/0001}"',
                     'printf "frame2" > "${template//%04d/0002}"',
@@ -774,6 +808,7 @@ class TestSceneScript:
                 "video",
                 "--fps",
                 "4",
+                "--uniform",
                 "sfm",
                 "--method",
                 "glomap",
@@ -802,6 +837,7 @@ class TestSceneScript:
         runner_invocation = runner_log.read_text(encoding="utf-8")
         assert f"{work_dir / 'images'} sfm --method glomap train --skip" in runner_invocation
         assert "video --fps 4" not in runner_invocation
+        assert "--uniform" not in runner_invocation
 
     def test_scene_skips_existing_images_without_overwrite(self, tmp_path: Path) -> None:
         """Existing assembled images should be reused unless --overwrite is set."""
@@ -870,6 +906,8 @@ class TestSceneScript:
                 str(work_dir),
                 str(video),
                 "--",
+                "video",
+                "--uniform",
                 "sfm",
                 "--skip",
             ],
@@ -1840,6 +1878,19 @@ class TestRunScript:
                         '  echo "points" > "$output_path/0/points3D.bin"',
                         'elif [ "$cmd" = "model_analyzer" ]; then',
                         '  echo "Registered images: 1"',
+                        'elif [ "$cmd" = "model_converter" ]; then',
+                        '  output_path="$(value_for --output_path "$@")"',
+                        '  echo "# CAMERA_ID MODEL WIDTH HEIGHT" > "$output_path/cameras.txt"',
+                        '  echo "1 ${STUB_CAMERA_MODEL:-OPENCV} 64 48 50 50 32 24"'
+                        ' >> "$output_path/cameras.txt"',
+                        'elif [ "$cmd" = "image_undistorter" ]; then',
+                        '  image_path="$(value_for --image_path "$@")"',
+                        '  output_path="$(value_for --output_path "$@")"',
+                        '  mkdir -p "$output_path/images" "$output_path/sparse"',
+                        '  for f in "$image_path"/*; do',
+                        '    echo "colmap" > "$output_path/images/$(basename "$f")"',
+                        "  done",
+                        '  echo "pinhole" > "$output_path/sparse/cameras.bin"',
                         "fi",
                     ]
                 )
@@ -1899,6 +1950,24 @@ class TestRunScript:
                 )
             script_path.write_text(body, encoding="utf-8")
             script_path.chmod(0o755)
+        # undistort.py needs pycolmap and cv2; every other python3 call runs for real.
+        python = bin_dir / "python3"
+        python.write_text(
+            "\n".join(
+                [
+                    "#!/usr/bin/env bash",
+                    'if [[ "$1" == *undistort.py ]]; then',
+                    f'  echo "$0 $*" >> "{log_path}"',
+                    '  mkdir -p "$5"',
+                    '  for f in "$4"/*; do echo "bicubic" > "$5/$(basename "$f")"; done',
+                    "  exit 0",
+                    "fi",
+                    f'exec "{shutil.which("python3")}" "$@"',
+                ]
+            ),
+            encoding="utf-8",
+        )
+        python.chmod(0o755)
 
     def _run_sfm_default_selection(
         self,
@@ -2195,6 +2264,63 @@ class TestRunScript:
         assert "[INFO]: Running data processing stage" in result.stdout
         assert "[INFO]: Running train stage" in result.stdout
         assert "[INFO]: Running export stage" in result.stdout
+
+    def _run_sfm_and_process(
+        self, tmp_path: Path, sfm_args: list[str], camera_model: str
+    ) -> tuple[Path, str]:
+        repo_root = Path(__file__).resolve().parents[1]
+        scene_dir = tmp_path / "scene"
+        self._make_images(scene_dir / "images", 2)
+        self._make_images(scene_dir / "masks", 2)  # the user's masked frames
+        log_path = tmp_path / "stub_run_undistort.log"
+        bin_dir = tmp_path / "bin"
+        self._make_pipeline_stubs(bin_dir, log_path)
+
+        result = _run_script(
+            repo_root,
+            "scripts/run.sh",
+            [str(scene_dir / "images"), "sfm", *sfm_args, "process", "--mask", "true"]
+            + ["train", "--skip", "export", "--skip"],
+            {
+                "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+                "STUB_CAMERA_MODEL": camera_model,
+            },
+        )
+        assert result.returncode == 0, result.stderr
+        return scene_dir, log_path.read_text(encoding="utf-8")
+
+    def test_run_script_undistorts_sfm_frames_before_processing(self, tmp_path: Path) -> None:
+        """After SfM with a distorted camera model, processing reads the frames and masks
+        resampled into the PINHOLE model; the originals stay beside them."""
+        scene_dir, log = self._run_sfm_and_process(tmp_path, [], "OPENCV")
+
+        assert "colmap image_undistorter" in log
+        assert f"sdf-process-data images --data {scene_dir / 'masks'}" in log
+        assert f"--colmap-model-path {scene_dir / 'sparse'}" in log
+        assert (scene_dir / "sparse" / "cameras.bin").read_text(encoding="utf-8") == "pinhole\n"
+        for resampled in ("images_orig", "masks"):
+            frames = sorted((scene_dir / resampled).iterdir())
+            assert [p.name for p in frames] == ["0001.jpg", "0002.jpg"]
+            assert all(p.read_text(encoding="utf-8") == "bicubic\n" for p in frames)
+        for kept in ("images_distorted", "masks_distorted"):
+            assert (scene_dir / kept / "0001.jpg").read_text(encoding="utf-8") == "dummy"
+        assert (scene_dir / "sparse_distorted").is_dir()
+
+    @pytest.mark.parametrize(
+        ("sfm_args", "camera_model"),
+        [(["--no-undistort"], "OPENCV"), ([], "PINHOLE")],
+        ids=["opt-out", "pinhole-already"],
+    )
+    def test_run_script_keeps_frames_without_undistortion(
+        self, tmp_path: Path, sfm_args: list[str], camera_model: str
+    ) -> None:
+        """--no-undistort and pinhole SfM cameras leave the frames as they are."""
+        scene_dir, log = self._run_sfm_and_process(tmp_path, sfm_args, camera_model)
+
+        assert "image_undistorter" not in log
+        assert (scene_dir / "images_orig" / "0001.jpg").read_text(encoding="utf-8") == "dummy"
+        assert (scene_dir / "masks" / "0001.jpg").read_text(encoding="utf-8") == "dummy"
+        assert not (scene_dir / "images_distorted").exists()
 
     def test_run_script_sam3_mask_passes_prompt_and_feeds_masks(self, tmp_path: Path) -> None:
         """--mask sam3 writes masks/ from images_orig and hands masks/ to sdf-process-data."""

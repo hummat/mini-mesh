@@ -524,9 +524,9 @@ bounds what one run per variant can show.
   training frames alone, and scenes filmed a second time along a different path, as in Nerfbusters.
 - Object crops at the source resolution (item 4): the figure covers 4% of aragorn's frames, and
   crops would give it four times as many pixels.
-- Frame selection (the sharpest frame within each time window, as long as coverage holds) and advice
-  before training that names the side or detail a capture missed; a repair has to beat one short
-  extra pass in minutes and fidelity.
+- Advice before training that names the side or detail a capture missed; a repair has to beat one
+  short extra pass in minutes and fidelity. Frame selection (the sharpest frame within each time
+  window) is the default now; whether it changes the geometry is still to be measured.
 - For Gaussian-splat scenes: a viewer that stays inside the region the training cameras covered,
   splats no camera sees and transients marked for deletion in an editor instead of deleted, and
   deblurring with Gaussian Splatting on the Move on blurred captures against frame selection.
