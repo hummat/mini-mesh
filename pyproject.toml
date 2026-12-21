@@ -57,7 +57,7 @@ mini-mesh-viewer = "mini_mesh_viewer.__main__:main"
 # ninja replaces the base image's ninja, whose metadata fails pip check.
 core = [
     "numpy<2",
-    "pillow==12.1.0",
+    "pillow==13.0.0",
     "torch==2.5.1",
     "torchvision==0.20.1",
     "ninja==1.13.0",

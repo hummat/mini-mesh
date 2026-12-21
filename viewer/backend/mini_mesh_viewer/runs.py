@@ -255,6 +255,13 @@ def _check(
         raise SpecError("overrides.process.mask", f"preset {preset.name} needs masks")
     if spec.mode == "docker" and shutil.which("docker") is None:
         raise SpecError("mode", "docker is not installed")
+    # export.sh would refuse too, but only after the training.
+    if (
+        spec.mode == "local"
+        and spec.overrides.get("export", {}).get("retopo") == "instant"
+        and shutil.which("instant-meshes") is None
+    ):
+        raise SpecError("overrides.export.retopo", "instant-meshes is not on PATH")
     return path, argv, _score_scene(spec, roots, preset)
 
 

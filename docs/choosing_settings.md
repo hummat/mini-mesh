@@ -99,6 +99,27 @@ The defaults hold: marching cubes at 1024³ scored within 0.0011 of 2048³, and 
 most 0.002 at 0.1 mm (up to 0.011 at 0.05 mm on warrior-horseback). Raise `export --target-num-faces` if you
 need the finest detail at 0.05 mm.
 
+`export --retopo instant` is off by default because it trades accuracy for quads. We remeshed two extracted meshes,
+an armoured figure with a polearm (1.47M triangles) and a smooth thermos (2.78M), and measured the distance from
+`mesh.ply` to each result, scaled so that the object is 32 mm long:
+
+| Mesh | Triangles | Mean (mm) | 99th percentile (mm) | Largest (mm) |
+|------|-----------|-----------|----------------------|--------------|
+| Default simplification | 50,000 | 0.004 | 0.015 to 0.016 | 0.04 to 0.05 |
+| `--retopo-target 25000` | 49,000 | 0.009 to 0.011 | 0.073 | 0.27 to 0.41 |
+| `--retopo-target 50000` (default) | 98,000 | 0.005 to 0.006 | 0.036 | 0.19 to 0.30 |
+| `--retopo-target 200000` | 395,000 | 0.002 | 0.010 to 0.011 | 0.07 to 0.11 |
+
+At the default target 0.5% of the surface moves by more than 0.05 mm, almost all of it along sharp edges and
+creases, which come out rounded. The default simplification moves nothing that far. With 200,000 quads the 99th
+percentile drops below the simplification's, but the largest deviation is still about twice as large. Use
+retopology when you want to sculpt, unwrap or rig the mesh, and leave it off for a print or a viewer. On the figure
+96% of the faces are quads and the rest are triangles and pentagons. The result can have a few non-manifold edges,
+and on the thermos it had 18 open ones. Remeshing takes 4 to 7 s.
+
+We also tried QuadriFlow, the usual alternative. It was no more accurate on the figure, took ten times as long, and
+ran out of memory at 6 GB on the thermos, so it is not included.
+
 ## Without masks
 
 `unmasked` trains `neus-facto` with the radiance head for 20k steps, mini-mesh's default up to version 0.7 and

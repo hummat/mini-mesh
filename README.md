@@ -157,6 +157,11 @@ git clone https://github.com/Lizb6626/IDArb.git && git -C IDArb checkout df26b90
 uv sync --frozen --project docker/idarb
 export IDARB_PYTHON=$PWD/docker/idarb/.venv/bin/python IDARB_ROOT=$PWD/IDArb
 
+# Instant Meshes (export --retopo instant): the authors' prebuilt binary, on PATH
+curl -LO https://instant-meshes.s3.eu-central-1.amazonaws.com/instant-meshes-linux.zip
+echo "0ca8b7126f0e4cef89b02bf2febb9ca3f9a27c893445696bfc660868eccb7c0c  instant-meshes-linux.zip" | sha256sum -c
+unzip instant-meshes-linux.zip && install -Dm755 "Instant Meshes" .local/mini-mesh/bin/instant-meshes
+
 # GPU texture baking (nvdiffrast) - requires CUDA toolkit
 uv pip install --no-deps --no-build-isolation git+https://github.com/NVlabs/nvdiffrast.git@253ac4fcea7de5f396371124af597e6cc957bfae
 ```
@@ -497,6 +502,15 @@ tried (23.3 dB on a vase, 22.7 dB on a thermos). Skip it for dark or mirror-like
 brass), where its base colour scored below the alternatives; the trained PBR colour did best on brass. The weights
 (`lizb6626/IDArb`) come from the Hugging Face hub on first use.
 
+**Quads for editing (`export --retopo instant`, SDF only, off by default):** rebuilds the mesh from quads with
+[Instant Meshes](https://github.com/wjakob/instant-meshes) as `mesh_retopo.ply` and textures that instead of the
+simplified `mesh.ply`. Quads are easier to sculpt, UV-unwrap and rig than the triangles marching cubes leaves. The
+price is fine detail: at the default `--retopo-target 50000` quads (about 98,000 triangles) the largest deviation from
+`mesh.ply` is 0.19 to 0.30 mm on an object 32 mm long, against 0.04 to 0.05 mm for the default 50,000 triangles. Keep
+the default for printing and viewing. [Choosing settings](docs/choosing_settings.md#export) has the measurements. The
+Docker image contains the binary from the next build on; for a local install see the optional dependencies above.
+An existing `mesh_retopo.ply` is kept, so pass `--overwrite` after changing the target.
+
 **Shipping to the web:** the container format is a larger lever than anything in this filter. One 250k-Gaussian
 export measures 43 MB as a PLY, 4.2 MB as `.spz`, and 2.0 MB as `.sog`; running the opacity filter first takes the
 SPZ to 1.6 MB. `npx @playcanvas/splat-transform in.ply out.spz` converts between all three. Clean first, convert
@@ -566,6 +580,9 @@ docker/run.sh video.mp4 train --vis wandb
    docker/run.sh /path/to/input export --texture-only --input-mesh-filename mesh_edited.ply
    ```
 
+   To edit quads instead of triangles, extract with `export --mesh-only --retopo instant`, edit `mesh_retopo.ply`, and
+   texture it with `export --texture-only --input-mesh-filename mesh_retopo.ply --target-num-faces None`.
+
 4. **(Optional) Optimize for web delivery:**
 
    The exported GLB files are ~10MB due to uncompressed geometry and PNG textures. For web use (e.g., `<model-viewer>`), compress with [gltf-transform](https://gltf-transform.dev/):
@@ -619,6 +636,7 @@ More symptoms and fixes are in **[docs/troubleshooting.md](docs/troubleshooting.
 - **[FAQ](docs/faq.md)** — Short answers to common questions
 - **[Troubleshooting](docs/troubleshooting.md)** — Symptoms and fixes
 - **[Examples](docs/examples.md)** — Commands for common captures
+- **[Blender](docs/blender.md)**: Opening splats, textured meshes and the photo cameras in Blender
 - **[Methods & Models](docs/methods_and_models.md)** — Background: how NeuS, NeRF, and other methods work
 - **[BRDF & Shading](docs/brdf_and_shading_effects.md)** — Background on reflective and glossy surfaces (research report)
 - **[Evaluating splat quality](docs/evaluation.md)** — Why PSNR/SSIM/LPIPS undersell splat quality differences
@@ -657,3 +675,4 @@ libraries where upstream is stale or we need faster iteration.
 | **COLMAP** | [colmap/colmap](https://github.com/colmap/colmap) | — | Classical SfM (feature extraction, matching, mapping) |
 | **GLOMAP** | [colmap/glomap](https://github.com/colmap/glomap) | — | Global SfM mapper (faster alternative to COLMAP's incremental mapper) |
 | **nvdiffrast** | [NVlabs/nvdiffrast](https://github.com/NVlabs/nvdiffrast) | — | GPU-accelerated rasterization for texture baking |
+| **Instant Meshes** | [wjakob/instant-meshes](https://github.com/wjakob/instant-meshes) | none | Quad-dominant remeshing for `export --retopo instant` (BSD-3-Clause) |

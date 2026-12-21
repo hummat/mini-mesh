@@ -29,7 +29,7 @@ What it shipped and the directions it left open are below.
                     │  Phase 2 ─────────────────────────────────── │
                     │  #11 PBR textures    done (PBR mode)         │
                     │  #13 Gaussian surface recon ← #8       P2    │
-                    │  #6  retopology                        P2    │
+                    │  #6  retopology      done (--retopo)         │
                     │                                               │
                     │  Phase 3 ─────────────────────────────────── │
                     │  #14 hybrid SDF→GS   ← #13, blocked   P3    │
@@ -51,6 +51,7 @@ Together with version 0.11.0 of the sdfstudio fork:
 | SDF exports bake the normal map from finite differences, by default | same, item 7 |
 | `--delight idarb`: IDArb's per-view base colour, roughness and metallic baked onto the mesh (optional; skip it for dark or mirror-like metal) | [recon_and_generation.md](recon_and_generation.md#what-to-use-when) |
 | Benchmark: base-colour, roughness and metallic scores, a relit score, a silhouette pose check, and downloadable scenes | [benchmark.md](benchmark.md) |
+| `--retopo instant`: quad-dominant remeshing with Instant Meshes before texturing (optional; loses fine detail) | [choosing_settings.md](choosing_settings.md#export) |
 
 ## Open research directions
 
@@ -127,14 +128,6 @@ with an estimated light it ties PBR mode on the vase and loses on the brass and 
 
 Extends the pipeline to extract meshes from Gaussian methods, not just SDF. Requires updating `train.sh` routing and `export.sh`.
 
-### Mesh quality
-
-| Issue | Repo | Summary | Depends on |
-|-------|------|---------|------------|
-| [#6](https://github.com/hummat/mini-mesh/issues/6) | mini-mesh | Optional mesh retopology step (quad-dominant remeshing) | — |
-
-Independent, but more valuable after PBR export exists (clean topology improves texturing).
-
 ## Phase 3: Research & Integration
 
 Forward-looking features, some research-grade. Less deterministic timelines.
@@ -143,7 +136,7 @@ Forward-looking features, some research-grade. Less deterministic timelines.
 |-------|------|---------|------------|
 | [#14](https://github.com/hummat/mini-mesh/issues/14) | mini-mesh | Hybrid SDF→Gaussian pipeline | #13 |
 | [#15](https://github.com/hummat/mini-mesh/issues/15) | mini-mesh | Surface-aware Gaussian densification strategies | #13 |
-| [#16](https://github.com/hummat/mini-mesh/issues/16) | mini-mesh | Blender integration for viewing/artistic workflows | — |
+| [#16](https://github.com/hummat/mini-mesh/issues/16) | mini-mesh | Blender integration for viewing/artistic workflows: opening exports and camera paths is documented in [blender.md](blender.md); a mini-mesh add-on is open | — |
 | [#5](https://github.com/hummat/mini-mesh/issues/5) | mini-mesh | End-to-end validation with ground truth meshes | — |
 
 Note: #5 (E2E validation) and #16 (Blender) have no hard dependencies and could be pulled earlier if prioritized.
