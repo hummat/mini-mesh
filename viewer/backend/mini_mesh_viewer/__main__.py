@@ -67,7 +67,13 @@ def serve(args: argparse.Namespace) -> None:
         print(f"[INFO]: open {address}/?token={access.token}", flush=True)
     # Event streams never end by themselves, so a stop does not wait for them.
     uvicorn.run(
-        app, host=args.host, port=args.port, log_level="warning", timeout_graceful_shutdown=2
+        app,
+        host=args.host,
+        port=args.port,
+        log_level="warning",
+        timeout_graceful_shutdown=2,
+        ws_max_size=1 << 14,  # bytes of a browser's message
+        ws_per_message_deflate=False,  # frames are compressed already
     )
 
 

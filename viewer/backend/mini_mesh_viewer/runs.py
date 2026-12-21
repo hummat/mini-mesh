@@ -272,6 +272,17 @@ def preview(
     return _check(spec, roots, repo, catalogue)[1]
 
 
+# ---- the live preview ----
+
+
+def live_dir(run: str, attempt: int) -> Path:
+    """Where the trainer of an attempt puts its socket live.sock; exists while the attempt runs.
+    Outside the dataset, and short: the path of a socket holds 107 bytes."""
+    base = os.environ.get("XDG_RUNTIME_DIR")
+    private = Path(base) / "mini-mesh" if base else Path(f"/tmp/mini-mesh-{os.getuid()}")
+    return private / f"{run}-{attempt}"
+
+
 # ---- starting ----
 
 

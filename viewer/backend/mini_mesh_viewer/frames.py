@@ -86,10 +86,16 @@ def train_edge(
         if not path.is_file():
             continue
         meta = json.loads(allowed(path, roots).read_text(encoding="utf-8"))
-        matrix = float(meta[key]) * np.asarray(meta["transform"], dtype=float)
-        source = "sfm/final" if data is None or "applied_transform" in data else "data"
-        return edge(source, frame, matrix)
+        return dataparser_edge(meta["transform"], float(meta[key]), frame, data)
     return None
+
+
+def dataparser_edge(
+    transform: list[list[float]], scale: float, frame: str, data: dict[str, Any] | None
+) -> FrameEdge:
+    """The edge to FRAME from what a dataparser reported about the transforms.json DATA."""
+    source = "sfm/final" if data is None or "applied_transform" in data else "data"
+    return edge(source, frame, scale * np.asarray(transform, dtype=float))
 
 
 def model_cameras(model: SparseModel) -> list[Camera]:

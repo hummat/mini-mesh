@@ -17,6 +17,10 @@ function start(): AttemptState {
     artifacts: [],
     errors: [],
     versions: {},
+    train: null,
+    scalars: [],
+    checkpoints: [],
+    snapshots_skipped: [],
     stages: STAGES.map((stage) => ({ stage, state: "pending", started: null, ended: null, reason: null })),
   };
 }

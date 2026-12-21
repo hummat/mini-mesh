@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
 from mini_mesh_viewer.journal import Sequencer, Tail, ended, now, read_events, read_log, snapshot
 from mini_mesh_viewer.protocol import AttemptData, Resource
+
+
+FIXTURE = Path(__file__).resolve().parents[1] / "viewer" / "fixture" / "data"
+_LOSS = {"step": 1, "values": {"loss": 1.0}}
 
 
 def _attempt(dataset: Path) -> Path:
@@ -186,3 +191,58 @@ def test_the_log_comes_in_whole_lines_without_terminal_codes(tmp_path: Path) -> 
     assert read_log(tmp_path, position) == ("half a line \u00e9\n", log.stat().st_size)
     log.write_bytes(b"x" * 30)  # longer than what is asked for at once
     assert read_log(tmp_path, 0, 20) == ("x" * 20, 20)
+
+
+def _training() -> dict:
+    offer = {"run": "train/s/neus/run", "start_step": 0, "steps": 9000, "train_share": 0.9}
+    offer |= {"channels": ["rgb"], "snapshots": "off", "snapshot_every": 1000}
+    return offer | {"transform": [[1, 0, 0, 1], [0, 1, 0, 0], [0, 0, 1, 0]], "scale_factor": 2.0}
+
+
+def test_mesh_snapshots_are_in_the_frame_of_the_training(tmp_path: Path) -> None:
+    attempt = _attempt(tmp_path)
+    shutil.copy(next(FIXTURE.rglob("mesh_010000.ply")), tmp_path / "mesh.ply")
+    offer = {"role": "mesh_snapshot", "key": "snapshot/0", "files": ["mesh.ply"]}
+    _write(attempt, "live", (10, "train.config", _training()), (20, "artifact", offer))
+    _sequencer(attempt, tmp_path).poll(final=True)
+    (artifact,) = snapshot("r", attempt).artifacts
+    assert (artifact.status, artifact.problem) == ("ok", None)
+    assert artifact.frame == "train/s/neus" and artifact.edges[0].matrix[0] == 2.0
+
+
+def test_a_training_reads_no_transforms_from_outside(tmp_path: Path) -> None:
+    dataset = tmp_path / "dataset"
+    attempt = _attempt(dataset)
+    (tmp_path / "transforms.json").write_text('{"applied_transform": []}')
+    (dataset / "transforms.json").symlink_to(tmp_path / "transforms.json")
+    _write(attempt, "live", (10, "train.config", _training()), (20, "scalars", _LOSS))
+    _sequencer(attempt, dataset).poll(final=True)
+    state = snapshot("r", attempt)
+    assert state.train is None and state.scalars[0].values == [1.0]  # and the run goes on
+    assert ["transforms.json" in e.message for e in state.errors] == [True]
+
+
+def test_a_snapshot_holds_the_training_so_far(tmp_path: Path) -> None:
+    attempt = _attempt(tmp_path)
+    offer = _training()
+    metrics = [(20, "scalars", {"step": i, "values": {"loss": float(i)}}) for i in range(4999)]
+    _write(
+        attempt,
+        "live",
+        (10, "train.config", offer),
+        *metrics,
+        (30, "scalars", {"step": 4999, "values": {"loss": None, "psnr": 20.0}}),
+        (31, "checkpoint", {"step": 2000, "present": True}),
+        (32, "checkpoint", {"step": 4000, "present": True}),
+        (33, "checkpoint", {"step": 2000, "present": False}),
+        (34, "snapshot.skipped", {"step": 3000, "reason": "no time"}),
+    )
+    _sequencer(attempt, tmp_path).poll(final=True)
+    state = snapshot("r", attempt)
+    assert state.train is not None and state.train.edge is not None
+    assert state.train.edge.matrix[:4] == [2.0, 0.0, 0.0, 2.0]
+    loss, psnr = state.scalars
+    assert (len(loss.steps), loss.steps[0], loss.steps[-1]) == (2000, 0, 4999)
+    assert loss.values[-1] is None and psnr.values == [20.0]
+    assert [(c.step, c.present) for c in state.checkpoints] == [(2000, False), (4000, True)]
+    assert [s.reason for s in state.snapshots_skipped] == ["no time"]

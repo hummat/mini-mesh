@@ -10,10 +10,35 @@
 [stage] {"stage": "process", "state": "running"}
 [stage] {"stage": "process", "state": "done"}
 [stage] {"stage": "train", "state": "running"}
-[progress] {"stage": "train", "task": "Training", "done": 2500, "total": 10001, "unit": "steps"}
-[progress] {"stage": "train", "task": "Training", "done": 5000, "total": 10001, "unit": "steps"}
-[progress] {"stage": "train", "task": "Training", "done": 7500, "total": 10001, "unit": "steps"}
-[progress] {"stage": "train", "task": "Training", "done": 10000, "total": 10001, "unit": "steps"}
+[train.config] {"run": "train/statue/neus-facto/run", "start_step": 0, "steps": 10000, "train_share": 0.9, "channel
+[progress] {"stage": "train", "task": "Training", "done": 500, "total": 10000, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 1000, "total": 10000, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 1500, "total": 10000, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 2000, "total": 10000, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 2500, "total": 10000, "unit": "steps"}
+[checkpoint] {"step": 2500, "present": true}
+[progress] {"stage": "train", "task": "Training", "done": 3000, "total": 10000, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 3500, "total": 10000, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 4000, "total": 10000, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 4500, "total": 10000, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 5000, "total": 10000, "unit": "steps"}
+[checkpoint] {"step": 2500, "present": false}
+[checkpoint] {"step": 5000, "present": true}
+[progress] {"stage": "train", "task": "Training", "done": 5500, "total": 10000, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 6000, "total": 10000, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 6500, "total": 10000, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 7000, "total": 10000, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 7500, "total": 10000, "unit": "steps"}
+[checkpoint] {"step": 5000, "present": false}
+[checkpoint] {"step": 7500, "present": true}
+[snapshot.skipped] {"step": 7500, "reason": "the last one was not finished"}
+[progress] {"stage": "train", "task": "Training", "done": 8000, "total": 10000, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 8500, "total": 10000, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 9000, "total": 10000, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 9500, "total": 10000, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 10000, "total": 10000, "unit": "steps"}
+[checkpoint] {"step": 7500, "present": false}
+[checkpoint] {"step": 10000, "present": true}
 [stage] {"stage": "train", "state": "done"}
 [stage] {"stage": "export", "state": "running"}
 [stage] {"stage": "export", "state": "done"}

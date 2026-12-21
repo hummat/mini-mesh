@@ -28,11 +28,12 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
-from starlette.routing import Route
+from starlette.routing import BaseRoute, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from starlette.websockets import WebSocket
 
-from . import export, journal, runs
+from . import export, journal, live, runs
 from .artifacts import IMAGES, Gone, thumbnail
 from .service import VIDEOS, Problem, Service, package_version
 from .protocol import (
@@ -397,6 +398,21 @@ async def run_log(request: Request) -> Response:
     return stream(read)
 
 
+async def run_live(websocket: WebSocket) -> None:
+    """The live preview of a run's last attempt: see `Live messages` in protocol.py."""
+    service: Service = websocket.app.state.service
+    await websocket.accept()
+    try:
+        attempt_dir = await run_in_threadpool(
+            service.attempt_dir, websocket.path_params["run"], None
+        )
+    except Problem as error:
+        await websocket.close(live.NOT_LIVE, error.body.message)
+        return
+    folder = runs.live_dir(websocket.path_params["run"], int(attempt_dir.name))
+    await live.relay(websocket, folder / "live.sock")
+
+
 # ---- artifacts ----
 
 
@@ -511,7 +527,7 @@ def create_app(
         yield
         watch.cancel()
 
-    routes = [
+    routes: list[BaseRoute] = [
         Route("/api/session", session),
         Route("/api/presets", presets),
         Route("/api/runs", run_index),
@@ -520,6 +536,7 @@ def create_app(
         Route("/api/runs/{run}", run_detail),
         Route("/api/runs/{run}/events", run_events),
         Route("/api/runs/{run}/log", run_log),
+        WebSocketRoute("/api/runs/{run}/live", run_live),
         Route("/api/runs/{run}/stop", run_stop, methods=["POST"]),
         Route("/api/runs/{run}/resume", run_resume, methods=["POST"]),
         Route("/api/datasets/{id}", dataset_detail),

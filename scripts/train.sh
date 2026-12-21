@@ -35,9 +35,11 @@ EXP_NAME="$2"
 DATA_DIR="$3"
 shift 3
 
-# --preset and --steps are train.sh's own; every other argument goes to the trainer or dataparser.
+# --preset, --steps and --live-* are train.sh's own; every other argument goes to the trainer or
+# dataparser. --live-* configure what a run started from the browser viewer reports while it trains.
 PRESET=""
 STEPS_OVERRIDE=""
+LIVE_ARGS=()
 TRAIN_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -47,6 +49,10 @@ while [ $# -gt 0 ]; do
       ;;
     --steps)
       STEPS_OVERRIDE="$2"
+      shift 2
+      ;;
+    --live-train-share|--live-snapshots|--live-snapshot-every)
+      LIVE_ARGS+=("--live.${1#--live-}" "$2")
       shift 2
       ;;
     *)
@@ -181,6 +187,18 @@ if [[ "$(find_array_option_value --vis "${CONFIG_ARGS[@]}" "${ARGS[@]}")" = view
   ARGS+=("--viewer.quit-on-train-completion" "True")
 fi
 
+# The viewer's supervisor names the attempt; sdfstudio's live hook then reports metrics and
+# evaluation images there and serves previews on a socket.
+if [ -z "$MINI_MESH_ATTEMPT_DIR" ] || uses_nerfstudio_trainer "$MODEL_NAME"; then
+  LIVE_ARGS=()
+elif python -c 'import sys, importlib.util as u; sys.exit(not u.find_spec("sdfstudio.engine.live"))'; then
+  LIVE_ARGS+=(--live.attempt-dir "$MINI_MESH_ATTEMPT_DIR")
+  [ -z "$MINI_MESH_LIVE_DIR" ] || LIVE_ARGS+=(--live.socket "$MINI_MESH_LIVE_DIR/live.sock")
+else
+  LIVE_ARGS=()
+  echo "[WARN] This sdfstudio has no live hook: the viewer shows no metrics or previews" >&2
+fi
+
 # Debug: show argument routing
 [[ ${#DATA_ARGS[@]} -gt 0 ]] && echo "[DEBUG] Data args (CLI): ${DATA_ARGS[*]}"
 [[ ${#DATA_CONFIG_ARGS[@]} -gt 0 ]] && echo "[DEBUG] Data args (config): ${DATA_CONFIG_ARGS[*]}"
@@ -212,6 +230,7 @@ else
     --output-dir "$DATA_DIR/train"
     --experiment-name "$EXP_NAME"
     "${DEFAULTS[@]}"
+    "${LIVE_ARGS[@]}"
     "${CONFIG_ARGS[@]}"
     "${ARGS[@]}"
     nerfstudio-data

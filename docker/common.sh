@@ -212,7 +212,8 @@ mini_mesh_add_sdfstudio_src_args() {
 
 # For the viewer's supervisor (viewer/backend/mini_mesh_viewer/supervise.py): the attempt's
 # directory, which lies in the dataset, as the container sees it, and the ID file and label by which
-# the supervisor finds the container again to stop it.
+# the supervisor finds the container again to stop it. The trainer's preview socket goes into
+# MINI_MESH_LIVE_DIR.
 mini_mesh_add_attempt_args() {
   [[ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]] || return 0
   [[ "$MINI_MESH_ATTEMPT_DIR" = "$mini_mesh_input_mount"/* ]] ||
@@ -223,6 +224,9 @@ mini_mesh_add_attempt_args() {
     --cidfile "$MINI_MESH_DOCKER_CIDFILE"
     --label "$MINI_MESH_DOCKER_LABEL"
   )
+  if [[ -n "${MINI_MESH_LIVE_DIR:-}" ]]; then
+    docker_args+=(-v "$MINI_MESH_LIVE_DIR:/run/mini-mesh" -e MINI_MESH_LIVE_DIR=/run/mini-mesh)
+  fi
 }
 
 # Usage: mini_mesh_build_docker_args <tty default> [container command args...]

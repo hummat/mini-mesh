@@ -316,6 +316,7 @@ function askExport(work: Work): void {
         attempt: work.run?.state.attempt ?? null,
         mode: preview.checked ? "preview" : "fidelity",
         with_gt: truth.checked,
+        with_snapshots: false,
         max_mb: null,
       });
       const name = done.artifact.resources[0].name;

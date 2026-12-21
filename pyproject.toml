@@ -44,6 +44,7 @@ dependencies = [
     "pydantic>=2.11",
     "starlette>=0.45",
     "uvicorn>=0.34",
+    "websockets>=13",
 ]
 
 [project.scripts]

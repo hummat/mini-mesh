@@ -80,6 +80,54 @@
    ],
    "type": "object"
   },
+  "Checkpoint": {
+   "properties": {
+    "present": {
+     "type": "boolean"
+    },
+    "step": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "step",
+    "present"
+   ],
+   "type": "object"
+  },
+  "CheckpointRecord": {
+   "properties": {
+    "data": {
+     "$ref": "#/$defs/Checkpoint"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "pseq": {
+     "type": "integer"
+    },
+    "pv": {
+     "const": 1,
+     "type": "integer"
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "checkpoint",
+     "type": "string"
+    }
+   },
+   "required": [
+    "pv",
+    "producer",
+    "pseq",
+    "t",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
   "ExitData": {
    "properties": {
     "code": {
@@ -187,6 +235,113 @@
     },
     "type": {
      "const": "progress",
+     "type": "string"
+    }
+   },
+   "required": [
+    "pv",
+    "producer",
+    "pseq",
+    "t",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "ScalarsData": {
+   "description": "The latest values of a training's scalars, at most twice a second.",
+   "properties": {
+    "step": {
+     "type": "integer"
+    },
+    "values": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "type": "object"
+    }
+   },
+   "required": [
+    "step",
+    "values"
+   ],
+   "type": "object"
+  },
+  "ScalarsRecord": {
+   "properties": {
+    "data": {
+     "$ref": "#/$defs/ScalarsData"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "pseq": {
+     "type": "integer"
+    },
+    "pv": {
+     "const": 1,
+     "type": "integer"
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "scalars",
+     "type": "string"
+    }
+   },
+   "required": [
+    "pv",
+    "producer",
+    "pseq",
+    "t",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "SnapshotSkipped": {
+   "properties": {
+    "reason": {
+     "type": "string"
+    },
+    "step": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "step",
+    "reason"
+   ],
+   "type": "object"
+  },
+  "SnapshotSkippedRecord": {
+   "properties": {
+    "data": {
+     "$ref": "#/$defs/SnapshotSkipped"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "pseq": {
+     "type": "integer"
+    },
+    "pv": {
+     "const": 1,
+     "type": "integer"
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "snapshot.skipped",
      "type": "string"
     }
    },
@@ -315,6 +470,115 @@
     },
     "type": {
      "const": "artifact.superseded",
+     "type": "string"
+    }
+   },
+   "required": [
+    "pv",
+    "producer",
+    "pseq",
+    "t",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "TrainOffer": {
+   "description": "What the live hook says about the training that starts.",
+   "properties": {
+    "channels": {
+     "items": {
+      "enum": [
+       "rgb",
+       "depth",
+       "normal",
+       "accumulation",
+       "base_color",
+       "roughness",
+       "metallic"
+      ],
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "run": {
+     "type": "string"
+    },
+    "scale_factor": {
+     "default": 1.0,
+     "type": "number"
+    },
+    "snapshot_every": {
+     "type": "integer"
+    },
+    "snapshots": {
+     "enum": [
+      "off",
+      "on-demand",
+      "periodic"
+     ],
+     "type": "string"
+    },
+    "start_step": {
+     "type": "integer"
+    },
+    "steps": {
+     "type": "integer"
+    },
+    "train_share": {
+     "type": "number"
+    },
+    "transform": {
+     "anyOf": [
+      {
+       "items": {
+        "items": {
+         "type": "number"
+        },
+        "maxItems": 4,
+        "minItems": 4,
+        "type": "array"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "start_step",
+    "steps",
+    "train_share",
+    "channels",
+    "snapshots",
+    "snapshot_every",
+    "run"
+   ],
+   "type": "object"
+  },
+  "TrainRecord": {
+   "properties": {
+    "data": {
+     "$ref": "#/$defs/TrainOffer"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "pseq": {
+     "type": "integer"
+    },
+    "pv": {
+     "const": 1,
+     "type": "integer"
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "train.config",
      "type": "string"
     }
    },
@@ -471,9 +735,13 @@
     "mapping": {
      "artifact": "#/$defs/ArtifactRecord",
      "artifact.superseded": "#/$defs/SupersededRecord",
+     "checkpoint": "#/$defs/CheckpointRecord",
      "exit": "#/$defs/ExitRecord",
      "progress": "#/$defs/ProgressRecord",
+     "scalars": "#/$defs/ScalarsRecord",
+     "snapshot.skipped": "#/$defs/SnapshotSkippedRecord",
      "stage": "#/$defs/StageRecord",
+     "train.config": "#/$defs/TrainRecord",
      "versions": "#/$defs/VersionsRecord",
      "video.probe": "#/$defs/VideoProbeRecord"
     },
@@ -497,6 +765,18 @@
     },
     {
      "$ref": "#/$defs/VersionsRecord"
+    },
+    {
+     "$ref": "#/$defs/TrainRecord"
+    },
+    {
+     "$ref": "#/$defs/ScalarsRecord"
+    },
+    {
+     "$ref": "#/$defs/CheckpointRecord"
+    },
+    {
+     "$ref": "#/$defs/SnapshotSkippedRecord"
     },
     {
      "$ref": "#/$defs/ExitRecord"

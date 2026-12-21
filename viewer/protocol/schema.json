@@ -322,6 +322,17 @@
      ],
      "default": null
     },
+    "step": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
     "total": {
      "anyOf": [
       {
@@ -345,7 +356,8 @@
     "preview",
     "final",
     "registered",
-    "total"
+    "total",
+    "step"
    ],
    "type": "object"
   },
@@ -460,6 +472,13 @@
     "attempt": {
      "type": "integer"
     },
+    "checkpoints": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/Checkpoint"
+     },
+     "type": "array"
+    },
     "errors": {
      "default": [],
      "items": {
@@ -510,8 +529,22 @@
     "run": {
      "type": "string"
     },
+    "scalars": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/Series"
+     },
+     "type": "array"
+    },
     "seq": {
      "type": "integer"
+    },
+    "snapshots_skipped": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/SnapshotSkipped"
+     },
+     "type": "array"
     },
     "stages": {
      "items": {
@@ -530,6 +563,17 @@
       "unfinished"
      ],
      "type": "string"
+    },
+    "train": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/TrainConfig"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     },
     "versions": {
      "additionalProperties": {
@@ -558,7 +602,11 @@
     "probe",
     "artifacts",
     "versions",
-    "errors"
+    "errors",
+    "train",
+    "scalars",
+    "checkpoints",
+    "snapshots_skipped"
    ],
    "type": "object"
   },
@@ -854,6 +902,76 @@
    ],
    "type": "object"
   },
+  "Checkpoint": {
+   "properties": {
+    "present": {
+     "type": "boolean"
+    },
+    "step": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "step",
+    "present"
+   ],
+   "type": "object"
+  },
+  "CheckpointEvent": {
+   "properties": {
+    "attempt": {
+     "type": "integer"
+    },
+    "data": {
+     "$ref": "#/$defs/Checkpoint"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "run": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "checkpoint",
+     "default": "checkpoint",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "run",
+    "attempt",
+    "seq",
+    "t",
+    "producer",
+    "src",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
   "CommandPreview": {
    "description": "POST /api/runs/preview: what a RunSpec would execute; starts nothing.",
    "properties": {
@@ -1069,6 +1187,30 @@
    ],
    "type": "object"
   },
+  "DepthBuffer": {
+   "description": "w * h little-endian u16, deflated (raw). z = near + value / 65534 * (far - near), along the\ncamera's axis in the units of TrainConfig.frame; 65535: background.",
+   "properties": {
+    "far": {
+     "type": "number"
+    },
+    "length": {
+     "type": "integer"
+    },
+    "near": {
+     "type": "number"
+    },
+    "offset": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "near",
+    "far",
+    "offset",
+    "length"
+   ],
+   "type": "object"
+  },
   "Distortion": {
    "properties": {
     "model": {
@@ -1245,6 +1387,10 @@
     "with_gt": {
      "default": false,
      "type": "boolean"
+    },
+    "with_snapshots": {
+     "default": false,
+     "type": "boolean"
     }
    },
    "required": [
@@ -1252,6 +1398,7 @@
     "attempt",
     "mode",
     "with_gt",
+    "with_snapshots",
     "max_mb"
    ],
    "type": "object"
@@ -1290,6 +1437,303 @@
    "required": [
     "name",
     "bytes"
+   ],
+   "type": "object"
+  },
+  "FieldBye": {
+   "description": "The last message. `replaced`: another window took over; do not reconnect by itself.",
+   "properties": {
+    "reason": {
+     "enum": [
+      "replaced",
+      "ended"
+     ],
+     "type": "string"
+    },
+    "type": {
+     "const": "field.bye",
+     "default": "field.bye",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "type",
+    "reason"
+   ],
+   "type": "object"
+  },
+  "FieldCameraCommand": {
+   "description": "Show the field from here; replaces a camera that waits.",
+   "properties": {
+    "c2w": {
+     "items": {
+      "type": "number"
+     },
+     "type": "array"
+    },
+    "cx": {
+     "type": "number"
+    },
+    "cy": {
+     "type": "number"
+    },
+    "fx": {
+     "exclusiveMinimum": 0,
+     "type": "number"
+    },
+    "fy": {
+     "exclusiveMinimum": 0,
+     "type": "number"
+    },
+    "height": {
+     "maximum": 8192,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "rev": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "field.camera",
+     "type": "string"
+    },
+    "width": {
+     "maximum": 8192,
+     "minimum": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "type",
+    "rev",
+    "width",
+    "height",
+    "fx",
+    "fy",
+    "cx",
+    "cy",
+    "c2w"
+   ],
+   "type": "object"
+  },
+  "FieldCreditCommand": {
+   "description": "The browser has shown a frame, or is ready for the first: one more may come.",
+   "properties": {
+    "type": {
+     "const": "credit",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "type": "object"
+  },
+  "FieldFrame": {
+   "properties": {
+    "cam_rev": {
+     "type": "integer"
+    },
+    "color": {
+     "$ref": "#/$defs/FieldImage"
+    },
+    "depth": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/DepthBuffer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "h": {
+     "type": "integer"
+    },
+    "passes": {
+     "type": "integer"
+    },
+    "render_ms": {
+     "type": "number"
+    },
+    "settings_rev": {
+     "type": "integer"
+    },
+    "step": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "field.frame",
+     "default": "field.frame",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    },
+    "w": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "type",
+    "step",
+    "cam_rev",
+    "settings_rev",
+    "w",
+    "h",
+    "passes",
+    "render_ms",
+    "color",
+    "depth"
+   ],
+   "type": "object"
+  },
+  "FieldImage": {
+   "description": "The part of a frame's payload with its picture.",
+   "properties": {
+    "format": {
+     "enum": [
+      "jpeg",
+      "png"
+     ],
+     "type": "string"
+    },
+    "length": {
+     "type": "integer"
+    },
+    "offset": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "format",
+    "offset",
+    "length"
+   ],
+   "type": "object"
+  },
+  "FieldPauseCommand": {
+   "description": "Hold training for TTL_S seconds from now, or go on with 0. Leaving also ends the hold.",
+   "properties": {
+    "ttl_s": {
+     "maximum": 60,
+     "minimum": 0,
+     "type": "number"
+    },
+    "type": {
+     "const": "field.pause",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "ttl_s"
+   ],
+   "type": "object"
+  },
+  "FieldSettingsCommand": {
+   "properties": {
+    "channel": {
+     "default": "rgb",
+     "enum": [
+      "rgb",
+      "depth",
+      "normal",
+      "accumulation",
+      "base_color",
+      "roughness",
+      "metallic"
+     ],
+     "type": "string"
+    },
+    "depth": {
+     "default": false,
+     "type": "boolean"
+    },
+    "rev": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "field.settings",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "rev",
+    "channel",
+    "depth"
+   ],
+   "type": "object"
+  },
+  "FieldSnapshotCommand": {
+   "description": "Take a mesh snapshot now, in a run whose snapshots are not off.",
+   "properties": {
+    "type": {
+     "const": "field.snapshot",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "type": "object"
+  },
+  "FieldStatus": {
+   "description": "Sent on connecting and whenever something in it but the step changes.",
+   "properties": {
+    "max_height": {
+     "type": "integer"
+    },
+    "problem": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "state": {
+     "enum": [
+      "training",
+      "paused"
+     ],
+     "type": "string"
+    },
+    "step": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "field.status",
+     "default": "field.status",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "type",
+    "step",
+    "state",
+    "max_height",
+    "problem"
    ],
    "type": "object"
   },
@@ -2268,6 +2712,120 @@
    ],
    "type": "object"
   },
+  "ScalarsData": {
+   "description": "The latest values of a training's scalars, at most twice a second.",
+   "properties": {
+    "step": {
+     "type": "integer"
+    },
+    "values": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "type": "object"
+    }
+   },
+   "required": [
+    "step",
+    "values"
+   ],
+   "type": "object"
+  },
+  "ScalarsEvent": {
+   "properties": {
+    "attempt": {
+     "type": "integer"
+    },
+    "data": {
+     "$ref": "#/$defs/ScalarsData"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "run": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "scalars",
+     "default": "scalars",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "run",
+    "attempt",
+    "seq",
+    "t",
+    "producer",
+    "src",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "Series": {
+   "description": "One scalar over training, thinned to at most 2000 points.",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "steps": {
+     "items": {
+      "type": "integer"
+     },
+     "type": "array"
+    },
+    "values": {
+     "items": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "name",
+    "steps",
+    "values"
+   ],
+   "type": "object"
+  },
   "Session": {
    "description": "GET /api/session",
    "properties": {
@@ -2413,6 +2971,76 @@
     "scores",
     "windows",
     "picks"
+   ],
+   "type": "object"
+  },
+  "SnapshotSkipped": {
+   "properties": {
+    "reason": {
+     "type": "string"
+    },
+    "step": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "step",
+    "reason"
+   ],
+   "type": "object"
+  },
+  "SnapshotSkippedEvent": {
+   "properties": {
+    "attempt": {
+     "type": "integer"
+    },
+    "data": {
+     "$ref": "#/$defs/SnapshotSkipped"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "run": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "snapshot.skipped",
+     "default": "snapshot.skipped",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "run",
+    "attempt",
+    "seq",
+    "t",
+    "producer",
+    "src",
+    "type",
+    "data"
    ],
    "type": "object"
   },
@@ -2752,6 +3380,132 @@
    ],
    "type": "object"
   },
+  "TrainConfig": {
+   "properties": {
+    "channels": {
+     "items": {
+      "enum": [
+       "rgb",
+       "depth",
+       "normal",
+       "accumulation",
+       "base_color",
+       "roughness",
+       "metallic"
+      ],
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "edge": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/FrameEdge"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "experiment": {
+     "type": "string"
+    },
+    "frame": {
+     "type": "string"
+    },
+    "model": {
+     "type": "string"
+    },
+    "snapshot_every": {
+     "type": "integer"
+    },
+    "snapshots": {
+     "enum": [
+      "off",
+      "on-demand",
+      "periodic"
+     ],
+     "type": "string"
+    },
+    "start_step": {
+     "type": "integer"
+    },
+    "steps": {
+     "type": "integer"
+    },
+    "train_share": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "start_step",
+    "steps",
+    "train_share",
+    "channels",
+    "snapshots",
+    "snapshot_every",
+    "experiment",
+    "model",
+    "frame",
+    "edge"
+   ],
+   "type": "object"
+  },
+  "TrainEvent": {
+   "properties": {
+    "attempt": {
+     "type": "integer"
+    },
+    "data": {
+     "$ref": "#/$defs/TrainConfig"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "run": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "train.config",
+     "default": "train.config",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "run",
+    "attempt",
+    "seq",
+    "t",
+    "producer",
+    "src",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
   "UploadResult": {
    "properties": {
     "input": {
@@ -2981,9 +3735,13 @@
      "artifact": "#/$defs/ArtifactEvent",
      "artifact.superseded": "#/$defs/SupersededEvent",
      "attempt": "#/$defs/AttemptEvent",
+     "checkpoint": "#/$defs/CheckpointEvent",
      "producer.error": "#/$defs/ErrorEvent",
      "progress": "#/$defs/ProgressEvent",
+     "scalars": "#/$defs/ScalarsEvent",
+     "snapshot.skipped": "#/$defs/SnapshotSkippedEvent",
      "stage": "#/$defs/StageEvent",
+     "train.config": "#/$defs/TrainEvent",
      "versions": "#/$defs/VersionsEvent",
      "video.probe": "#/$defs/VideoProbeEvent"
     },
@@ -3012,6 +3770,18 @@
      "$ref": "#/$defs/VersionsEvent"
     },
     {
+     "$ref": "#/$defs/TrainEvent"
+    },
+    {
+     "$ref": "#/$defs/ScalarsEvent"
+    },
+    {
+     "$ref": "#/$defs/CheckpointEvent"
+    },
+    {
+     "$ref": "#/$defs/SnapshotSkippedEvent"
+    },
+    {
      "$ref": "#/$defs/ErrorEvent"
     }
    ],
@@ -3022,6 +3792,58 @@
   },
   "export_result": {
    "$ref": "#/$defs/ExportResult"
+  },
+  "live_command": {
+   "discriminator": {
+    "mapping": {
+     "credit": "#/$defs/FieldCreditCommand",
+     "field.camera": "#/$defs/FieldCameraCommand",
+     "field.pause": "#/$defs/FieldPauseCommand",
+     "field.settings": "#/$defs/FieldSettingsCommand",
+     "field.snapshot": "#/$defs/FieldSnapshotCommand"
+    },
+    "propertyName": "type"
+   },
+   "oneOf": [
+    {
+     "$ref": "#/$defs/FieldCameraCommand"
+    },
+    {
+     "$ref": "#/$defs/FieldSettingsCommand"
+    },
+    {
+     "$ref": "#/$defs/FieldPauseCommand"
+    },
+    {
+     "$ref": "#/$defs/FieldCreditCommand"
+    },
+    {
+     "$ref": "#/$defs/FieldSnapshotCommand"
+    }
+   ],
+   "title": "LiveCommand"
+  },
+  "live_message": {
+   "discriminator": {
+    "mapping": {
+     "field.bye": "#/$defs/FieldBye",
+     "field.frame": "#/$defs/FieldFrame",
+     "field.status": "#/$defs/FieldStatus"
+    },
+    "propertyName": "type"
+   },
+   "oneOf": [
+    {
+     "$ref": "#/$defs/FieldFrame"
+    },
+    {
+     "$ref": "#/$defs/FieldStatus"
+    },
+    {
+     "$ref": "#/$defs/FieldBye"
+    }
+   ],
+   "title": "LiveMessage"
   },
   "log": {
    "$ref": "#/$defs/LogDelta"
@@ -3068,6 +3890,8 @@
  },
  "required": [
   "event",
+  "live_command",
+  "live_message",
   "artifact_meta",
   "sfm",
   "prep",

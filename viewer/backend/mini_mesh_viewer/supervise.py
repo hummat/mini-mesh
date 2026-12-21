@@ -29,7 +29,7 @@ from . import registry
 from .journal import Sequencer, now, open_plain, snapshot
 from .protocol import AttemptData, ErrorData, ErrorEvent
 from .registry import Launch
-from .runs import sound
+from .runs import live_dir, sound
 
 POLL = 0.2  # seconds
 GRACE = 5.0  # seconds processes get to end by themselves
@@ -58,6 +58,7 @@ class Supervisor:
         self.launch = launch
         self.dir = launch.attempt_dir
         self.child: subprocess.Popen[bytes] | None = None
+        self.live = live_dir(launch.run, launch.attempt)
         self.ended_since: float | None = None
         self.trouble = ""
         self.sequencer: Sequencer | None = None  # None: the journal cannot be written
@@ -170,9 +171,11 @@ class Supervisor:
             command = [score, launch.score_scene, experiment, "--", *command]
         if stdbuf := shutil.which("stdbuf"):  # log lines as they come, not in blocks
             command = [stdbuf, "-oL", "-eL", *command]
+        self.live.mkdir(mode=0o700, parents=True, exist_ok=True)
         environment = os.environ | {
             "MINI_MESH_ATTEMPT_DIR": str(self.dir),
             "MINI_MESH_RUN_TOKEN": launch.token,
+            "MINI_MESH_LIVE_DIR": str(self.live),
             "PYTHONUNBUFFERED": "1",
         }
         if launch.mode == "docker":
@@ -370,6 +373,7 @@ class Supervisor:
                 train, trained = self.training()
             except (OSError, ValueError):
                 traceback.print_exc()
+        shutil.rmtree(self.live, ignore_errors=True)
         # This frees the GPU: whoever sees the outcome in the journal may start the next run.
         self.save(outcome=data, problem=None, train=train, trained=trained)
         self.tell(data)
