@@ -9,6 +9,8 @@
 !scripts/
 !config/
 !viewer/backend/mini_mesh_viewer/*.py
+!viewer/web/
+**/node_modules
 **/__pycache__
 **/*.py[cod]
 **/.pytest_cache

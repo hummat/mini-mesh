@@ -3,8 +3,20 @@
 ARG BUILDER_IMAGE=pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel
 ARG RUNTIME_IMAGE=pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.17@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9
+ARG NODE_IMAGE=node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 
 FROM ${UV_IMAGE} AS uv
+
+############################
+# Web stage: the viewer's page, into which `process` embeds the data preview
+############################
+FROM ${NODE_IMAGE} AS web
+
+WORKDIR /src/viewer/web
+COPY viewer/web/package.json viewer/web/package-lock.json ./
+RUN npm ci
+COPY viewer/web ./
+RUN npm run build
 
 ############################
 # Requirements stage: the image's Python packages, exported from uv.lock
@@ -367,6 +379,7 @@ ENV MAX_JOBS=${MAX_JOBS}
 COPY scripts /opt/mini-mesh/scripts
 # The scripts import the viewer's COLMAP and glTF readers.
 COPY viewer/backend/mini_mesh_viewer /opt/mini-mesh/viewer/backend/mini_mesh_viewer
+COPY --from=web /src/viewer/backend/mini_mesh_viewer/static /opt/mini-mesh/viewer/backend/mini_mesh_viewer/static
 COPY config /opt/mini-mesh/config
 
 # Last, so a new commit only changes the image metadata.
