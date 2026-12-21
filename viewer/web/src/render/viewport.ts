@@ -1,5 +1,5 @@
 import * as THREE from "three/webgpu";
-import { OrbitView } from "./orbit";
+import { noGraphics, OrbitView } from "./orbit";
 
 export interface Rect {
   x: number;
@@ -36,7 +36,7 @@ export class Viewport extends OrbitView {
 
   static async create(forceWebGL: boolean): Promise<Viewport> {
     const view = new Viewport(forceWebGL);
-    await view.renderer.init();
+    await view.renderer.init().catch(noGraphics);
     view.renderer.setScissorTest(true); // needs the backend
     return view;
   }

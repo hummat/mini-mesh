@@ -3,7 +3,7 @@ import { json } from "../net/files";
 import type { Artifact, Camera, PrepScene, SfmScene } from "../protocol.gen";
 import { disposeTree } from "../render/channels";
 import { extent, extentOf, kindOf, type Loaded, loadFile } from "../render/load";
-import { homeOf, type OrbitView } from "../render/orbit";
+import { homeOf, noGraphics, type OrbitView } from "../render/orbit";
 import { FrustumLines, frustum, matrix4 } from "../render/shapes";
 import type { SplatInfo, SplatLayer } from "../render/splats";
 import type { Viewport } from "../render/viewport";
@@ -212,7 +212,11 @@ export class ResultView implements View {
   ): Promise<Shown | undefined> {
     const { SparkLayer } = await import("../render/splats");
     if (signal.aborted) return;
-    this.splats ??= new SparkLayer();
+    try {
+      this.splats ??= new SparkLayer();
+    } catch (error) {
+      noGraphics(error);
+    }
     this.viewport?.setPanes([]);
     this.viewport?.unmount();
     this.viewport = null;

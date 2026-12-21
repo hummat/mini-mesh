@@ -4,6 +4,14 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 const SLOW_MS = 40; // mean frame interval while moving above which the resolution drops
 const MIN_SCALE = 0.5;
 
+/** Turns a renderer's failure to start into something a user can act on. */
+export function noGraphics(cause: unknown): never {
+  throw new Error(
+    "This browser gives the page neither WebGPU nor WebGL 2, which every 3D view needs. Hardware acceleration may be switched off in its settings.",
+    { cause },
+  );
+}
+
 /** What a view needs to look at something: a centre, a distance and a direction to look from. */
 export interface Home {
   centre: THREE.Vector3;
