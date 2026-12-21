@@ -590,6 +590,7 @@ More symptoms and fixes are in **[docs/troubleshooting.md](docs/troubleshooting.
 - **[FAQ](docs/faq.md)** — Short answers to common questions
 - **[Troubleshooting](docs/troubleshooting.md)** — Symptoms and fixes
 - **[Examples](docs/examples.md)** — Commands for common captures
+- **[Blender](docs/blender.md)**: Opening splats, textured meshes and the photo cameras in Blender
 - **[Methods & Models](docs/methods_and_models.md)** — Background: how NeuS, NeRF, and other methods work
 - **[BRDF & Shading](docs/brdf_and_shading_effects.md)** — Background on reflective and glossy surfaces (research report)
 - **[Evaluating splat quality](docs/evaluation.md)** — Why PSNR/SSIM/LPIPS undersell splat quality differences

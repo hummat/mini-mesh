@@ -12,6 +12,7 @@
 │   ├── mesh_frame.py         # SDF run's cameras, masks and SfM transform in the mesh frame (needs sdfstudio)
 │   ├── clean_mesh.py         # SDF mesh cleanup: small parts, table cut + cap, table carve -> mesh.clean.glb
 │   ├── idarb_delight.py      # export --delight idarb: IDArb maps per frame, bake to *.idarb.glb
+│   ├── camera_path.py        # run's photo cameras as a Nerfstudio camera path (docs/blender.md)
 │   ├── ffmpeg.sh             # video frame extraction
 │   ├── sfm.sh                # structure-from-motion (COLMAP/GLOMAP)
 │   ├── dl_sfm.sh             # advanced SfM methods (hloc/vggsfm)

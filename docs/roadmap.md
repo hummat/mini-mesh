@@ -143,7 +143,7 @@ Forward-looking features, some research-grade. Less deterministic timelines.
 |-------|------|---------|------------|
 | [#14](https://github.com/hummat/mini-mesh/issues/14) | mini-mesh | Hybrid SDF→Gaussian pipeline | #13 |
 | [#15](https://github.com/hummat/mini-mesh/issues/15) | mini-mesh | Surface-aware Gaussian densification strategies | #13 |
-| [#16](https://github.com/hummat/mini-mesh/issues/16) | mini-mesh | Blender integration for viewing/artistic workflows | — |
+| [#16](https://github.com/hummat/mini-mesh/issues/16) | mini-mesh | Blender integration for viewing/artistic workflows: opening exports and camera paths is documented in [blender.md](blender.md); a mini-mesh add-on is open | — |
 | [#5](https://github.com/hummat/mini-mesh/issues/5) | mini-mesh | End-to-end validation with ground truth meshes | — |
 
 Note: #5 (E2E validation) and #16 (Blender) have no hard dependencies and could be pulled earlier if prioritized.

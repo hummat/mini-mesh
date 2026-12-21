@@ -33,6 +33,7 @@ Pipeline orchestrated by Bash scripts (`scripts/`). Configuration in `config/*.s
 - `scripts/mesh_frame.py` — writes `mesh_frame.json` (training cameras, masks, SfM transform in the SDF mesh frame)
 - `scripts/clean_mesh.py` — SDF mesh cleanup: drops small parts the masks don't support, cuts at the table plane, caps the cut (`mesh.clean.glb`)
 - `scripts/idarb_delight.py` — `export --delight idarb`: IDArb maps per frame (`predict`, GPU, runs under `IDARB_PYTHON`) and bake onto the mesh (`bake`)
+- `scripts/camera_path.py`: writes a run's photo cameras as a Nerfstudio camera path in the export's frame, for Blender (`docs/blender.md`)
 - `scripts/sam3_masks.py` — SAM 3 text-prompted background masks (`process --mask sam3`)
 - `scripts/object_bound.py` — masked `process`: carves the visual hull from the masks and writes `object_bound` into `transforms.json` (the fork scales the object by it; `train --object-radius`)
 - `scripts/prep_viewer.py` + `prep_viewer.html` — end of `process`: writes `prep.html` next to `transforms.json` (poses, SfM points, mask hull, per-frame masks against the hull, flagged frames first); a failure only warns
