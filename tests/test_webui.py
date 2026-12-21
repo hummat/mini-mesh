@@ -339,7 +339,8 @@ class TestTrainContextValidation:
 
         valid_commands = [
             "scripts/run.sh /path/to/video.mp4 train --model neus-facto",
-            "scripts/run.sh /path/to/video.mp4 train --config neus-facto-short",
+            "scripts/run.sh /path/to/video.mp4 train --preset object-best",
+            "scripts/run.sh /path/to/video.mp4 train --preset object --steps 4000",
             "scripts/run.sh /path/to/video.mp4 train --name my-experiment",
             "scripts/run.sh /path/to/video.mp4 train --vis tensorboard",
             "scripts/run.sh /path/to/video.mp4 train --downscale-factor 2",
@@ -360,26 +361,10 @@ class TestTrainContextValidation:
                 "scripts/run.sh /path/to/video.mp4 train "
                 "--pipeline.datamanager.train-num-rays-per-batch 4096"
             ),
-            (
-                "scripts/run.sh /path/to/video.mp4 train "
-                "--pipeline.model.sdf-field.use-reflections True"
-            ),
             ("scripts/run.sh /path/to/video.mp4 train --viewer.quit-on-train-completion True"),
             (
-                "scripts/run.sh /path/to/video.mp4 train --model neus-facto "
-                "--config neus-facto-short --vis tensorboard"
-            ),
-            (
-                "scripts/run.sh /path/to/video.mp4 train "
-                "--pipeline.model.sdf-field.enable-pred-roughness True"
-            ),
-            ("scripts/run.sh /path/to/video.mp4 train --pipeline.model.orientation-loss-mult 0.01"),
-            ("scripts/run.sh /path/to/video.mp4 train --pipeline.model.distortion-loss-mult 0.001"),
-            (
-                "scripts/run.sh /path/to/video.mp4 train "
-                "--pipeline.model.sdf-field.enable-pred-roughness True "
-                "--pipeline.model.orientation-loss-mult 0.01 "
-                "--pipeline.model.distortion-loss-mult 0.001"
+                "scripts/run.sh /path/to/video.mp4 train --preset splat "
+                "--steps 10000 --vis tensorboard"
             ),
         ]
         for cmd in valid_commands:
@@ -419,7 +404,7 @@ class TestTrainContextValidation:
         cmd = (
             "scripts/run.sh /path/to/video.mp4 video --fps 2 "
             "sfm --method glomap process --mask rembg "
-            "train --model neus-facto --config neus-facto-short export"
+            "train --preset object export"
         )
         result = test_cmd(cmd, "scripts/run.sh")
         assert result is None
@@ -781,16 +766,17 @@ class TestRunPipelineTrainContext:
         )
         assert cmd == "scripts/run.sh /path/to/video.mp4 train --model neus-facto"
 
-    def test_train_config(self):
-        """Test train --config argument."""
+    def test_train_preset(self):
+        """Test train --preset and --steps arguments."""
         from webui import run_pipeline
 
         cmd = run_pipeline(
             input_path="/path/to/video.mp4",
             train_enable=True,
-            train_config="neus-facto-short",
+            train_preset="object-best",
+            train_steps=15000,
         )
-        assert cmd == "scripts/run.sh /path/to/video.mp4 train --config neus-facto-short"
+        assert cmd == "scripts/run.sh /path/to/video.mp4 train --preset object-best --steps 15000"
 
     def test_train_multiple_args(self):
         """Test train context with multiple arguments."""
@@ -799,14 +785,12 @@ class TestRunPipelineTrainContext:
         cmd = run_pipeline(
             input_path="/path/to/video.mp4",
             train_enable=True,
-            train_model="neus-facto",
-            train_config="neus-facto-short",
+            train_preset="preview",
             train_vis="tensorboard",
             train_skip=True,
         )
         assert cmd == (
-            "scripts/run.sh /path/to/video.mp4 train --model neus-facto "
-            "--config neus-facto-short --vis tensorboard --skip"
+            "scripts/run.sh /path/to/video.mp4 train --preset preview --vis tensorboard --skip"
         )
 
     def test_train_data_args(self):
@@ -829,100 +813,6 @@ class TestRunPipelineTrainContext:
             "--downscale-factor 2 --scale-factor 1.5 --center-method focus "
             "--orientation-method vertical --auto-scale-poses median "
             "--train-split-fraction 0.9"
-        )
-
-    def test_train_brdf_flags(self):
-        """Test train context with BRDF/shading flags."""
-        from webui import run_pipeline
-
-        cmd = run_pipeline(
-            input_path="/path/to/video.mp4",
-            train_enable=True,
-            train_use_reflections=True,
-            train_use_diffuse_specular=True,
-            train_use_specular_tint=True,
-            train_enable_pred_roughness=True,
-        )
-        assert cmd == (
-            "scripts/run.sh /path/to/video.mp4 train "
-            "--pipeline.model.sdf-field.use-reflections True "
-            "--pipeline.model.sdf-field.use-n-dot-v True "
-            "--pipeline.model.sdf-field.use-diffuse-color True "
-            "--pipeline.model.sdf-field.use-specular-tint True "
-            "--pipeline.model.sdf-field.enable-pred-roughness True"
-        )
-
-    def test_train_regularization_losses(self):
-        """Test train context with regularization loss multipliers."""
-        from webui import run_pipeline
-
-        cmd = run_pipeline(
-            input_path="/path/to/video.mp4",
-            train_enable=True,
-            train_model="neus-facto",
-            train_orientation_loss_mult=0.01,
-            train_distortion_loss_mult=0.001,
-        )
-        assert cmd == (
-            "scripts/run.sh /path/to/video.mp4 train --model neus-facto "
-            "--pipeline.model.orientation-loss-mult 0.01 "
-            "--pipeline.model.distortion-loss-mult 0.001"
-        )
-
-    def test_train_all_new_flags_combined(self):
-        """Test train context with all new BRDF and loss flags."""
-        from webui import run_pipeline
-
-        cmd = run_pipeline(
-            input_path="/path/to/video.mp4",
-            train_enable=True,
-            train_model="neus-facto",
-            train_config="neus-facto",
-            train_use_reflections=True,
-            train_use_diffuse_specular=True,
-            train_use_specular_tint=True,
-            train_enable_pred_roughness=True,
-            train_orientation_loss_mult=0.01,
-            train_distortion_loss_mult=0.001,
-        )
-        assert cmd == (
-            "scripts/run.sh /path/to/video.mp4 train --model neus-facto "
-            "--config neus-facto "
-            "--pipeline.model.sdf-field.use-reflections True "
-            "--pipeline.model.sdf-field.use-n-dot-v True "
-            "--pipeline.model.sdf-field.use-diffuse-color True "
-            "--pipeline.model.sdf-field.use-specular-tint True "
-            "--pipeline.model.sdf-field.enable-pred-roughness True "
-            "--pipeline.model.orientation-loss-mult 0.01 "
-            "--pipeline.model.distortion-loss-mult 0.001"
-        )
-
-    def test_train_diffuse_specular_does_not_enable_specular_tint(self):
-        """Diffuse/specular split should not imply metal-only specular tint."""
-        from webui import run_pipeline
-
-        cmd = run_pipeline(
-            input_path="/path/to/video.mp4",
-            train_enable=True,
-            train_use_diffuse_specular=True,
-        )
-        assert cmd == (
-            "scripts/run.sh /path/to/video.mp4 train "
-            "--pipeline.model.sdf-field.use-diffuse-color True"
-        )
-
-    def test_train_specular_tint_flag(self):
-        """Test train context with metal specular tint enabled separately."""
-        from webui import run_pipeline
-
-        cmd = run_pipeline(
-            input_path="/path/to/video.mp4",
-            train_enable=True,
-            train_use_specular_tint=True,
-        )
-        assert cmd == (
-            "scripts/run.sh /path/to/video.mp4 train "
-            "--pipeline.model.sdf-field.use-specular-tint True"
         )
 
 
@@ -1063,14 +953,6 @@ class TestRunPipelineExportContext:
         )
         assert cmd == "scripts/run.sh /data/scene export --no-clean --delight idarb"
 
-    def test_train_pbr(self):
-        from webui import run_pipeline
-
-        cmd = run_pipeline(input_path="/data/scene", train_enable=True, train_pbr="on")
-        assert cmd == "scripts/run.sh /data/scene train --pbr"
-        cmd = run_pipeline(input_path="/data/scene", train_enable=True, train_pbr="off")
-        assert cmd == "scripts/run.sh /data/scene train --no-pbr"
-
     def test_train_normal_prior_passes_validation(self):
         from webui import run_pipeline, test_cmd
 
@@ -1178,8 +1060,7 @@ class TestIntegration:
             process_mask="rembg",
             process_crop_factor=1.2,
             train_enable=True,
-            train_model="neus-facto",
-            train_config="neus-facto-short",
+            train_preset="object",
             train_vis="tensorboard",
             export_enable=True,
             export_resolution=2048,
@@ -1493,17 +1374,6 @@ class TestRunPipelineEdgeCases:
         assert "--pipeline.datamanager.train-num-rays-per-batch 4096" in cmd
         assert "--pipeline.datamanager.eval-num-rays-per-batch 2048" in cmd
 
-    def test_train_camera_optimizer_mode(self):
-        """Test train with camera_optimizer_mode."""
-        from webui import run_pipeline
-
-        cmd = run_pipeline(
-            input_path="/test.mp4",
-            train_enable=True,
-            train_camera_optimizer_mode="SO3xR3",
-        )
-        assert "--pipeline.datamanager.camera-optimizer.mode SO3xR3" in cmd
-
     def test_train_disable_appearance_embedding(self):
         """Test train with appearance embedding disabled."""
         from webui import run_pipeline
@@ -1662,17 +1532,17 @@ class TestStructuredCommandBuilder:
             input_path="/path/to/video.mp4",
             train_enable=True,
             train_name="my run",
-            train_config="configs/has space.sh",
+            train_preset="presets/has space.sh",
         )
         cmd = run_pipeline(
             input_path="/path/to/video.mp4",
             train_enable=True,
             train_name="my run",
-            train_config="configs/has space.sh",
+            train_preset="presets/has space.sh",
         )
 
         assert '"my run"' in cmd
-        assert '"configs/has space.sh"' in cmd
+        assert '"presets/has space.sh"' in cmd
         assert shlex.split(cmd) == argv
 
     def test_validate_run_argv_rejects_resume_with_overwrite(self):
@@ -1693,15 +1563,14 @@ class TestStructuredCommandBuilder:
         assert 'value="auto",' in text
         assert 'label="Matcher",' in text
         assert 'value="auto",' in text
-        assert 'label="Model",' in text
-        assert 'value="neus-facto",' in text
-        assert 'label="Config",' in text
+        assert 'label="Preset",' in text
+        assert 'label="Model without preset",' in text
+        assert 'value="preset",' in text
 
         assert 'if sfm_method_val == "auto":' in text
         assert 'if sfm_matcher_val == "auto":' in text
-        assert 'if train_model_val == "neus-facto":' in text
-        assert 'if train_config_val == "auto":' in text
-        assert 'if train_pbr_val == "auto":' in text
+        assert 'if train_model_val == "preset":' in text
+        assert 'if train_preset_val == "auto" or train_model_val:' in text
 
 
 class TestStageTracker:

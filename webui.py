@@ -64,6 +64,11 @@ APP_CSS = """
 """
 
 
+def _preset_names() -> list[str]:
+    """The bundled presets: config/*.sh apart from defaults.sh, as scripts/preset.sh lists them."""
+    return sorted(p.stem for p in (REPO_ROOT / "config").glob("*.sh") if p.stem != "defaults")
+
+
 def quote_display_arg(arg: str) -> str:
     """Format one argv item for display while preserving existing double-quote style."""
     if not arg:
@@ -166,7 +171,8 @@ def test_cmd(cmd: str, run_cmd: str) -> Optional[str]:
     # Validate train context arguments
     allowed_train_args = [
         "--model",
-        "--config",
+        "--preset",
+        "--steps",
         "--name",
         "--vis",
         "--downscale-factor",
@@ -179,18 +185,8 @@ def test_cmd(cmd: str, run_cmd: str) -> Optional[str]:
         "--pipeline.model.eval-num-rays-per-chunk",
         "--pipeline.datamanager.train-num-rays-per-batch",
         "--pipeline.datamanager.eval-num-rays-per-batch",
-        "--pipeline.datamanager.camera-optimizer.mode",
-        "--pipeline.model.sdf-field.use-reflections",
-        "--pipeline.model.sdf-field.use-n-dot-v",
-        "--pipeline.model.sdf-field.use-diffuse-color",
-        "--pipeline.model.sdf-field.use-specular-tint",
         "--pipeline.model.sdf-field.use-appearance-embedding",
-        "--pipeline.model.sdf-field.enable-pred-roughness",
-        "--pbr",
-        "--no-pbr",
         "--normal-prior",
-        "--pipeline.model.orientation-loss-mult",
-        "--pipeline.model.distortion-loss-mult",
         "--logging.local-writer.enable",
         "--viewer.quit-on-train-completion",
         "--resume",
@@ -287,7 +283,8 @@ def build_pipeline_argv(
     # Train context
     train_enable: bool = False,
     train_model: Optional[str] = None,
-    train_config: Optional[str] = None,
+    train_preset: Optional[str] = None,
+    train_steps: Optional[int] = None,
     train_name: Optional[str] = None,
     train_vis: Optional[str] = None,
     train_downscale_factor: Optional[int] = None,
@@ -299,15 +296,7 @@ def build_pipeline_argv(
     train_eval_num_rays_per_chunk: Optional[int] = None,
     train_train_num_rays_per_batch: Optional[int] = None,
     train_eval_num_rays_per_batch: Optional[int] = None,
-    train_camera_optimizer_mode: Optional[str] = None,
-    train_use_reflections: bool = False,
-    train_use_diffuse_specular: bool = False,
-    train_use_specular_tint: bool = False,
-    train_enable_pred_roughness: bool = False,
-    train_pbr: Optional[str] = None,
     train_normal_prior: Optional[str] = None,
-    train_orientation_loss_mult: Optional[float] = None,
-    train_distortion_loss_mult: Optional[float] = None,
     train_disable_appearance_embedding: bool = False,
     train_viewer_quit_on_completion: bool = False,
     train_resume: bool = False,
@@ -385,8 +374,9 @@ def build_pipeline_argv(
         process_skip: Skip processing
         process_overwrite: Overwrite process outputs
         train_enable: Enable train context
-        train_model: Model to train (neus-facto, etc.)
-        train_config: Training config
+        train_model: Method to train with its own settings instead of a preset (neus-grid, etc.)
+        train_preset: Preset name (object, splat, ...); None leaves run.sh's default by mask state
+        train_steps: Training steps; the preset's schedule ends scale with them
         train_name: Experiment name
         train_vis: Visualization method (viewer, tensorboard, wandb)
         train_downscale_factor: Image downscale factor for training data
@@ -398,17 +388,8 @@ def build_pipeline_argv(
         train_eval_num_rays_per_chunk: Rays per eval chunk
         train_train_num_rays_per_batch: Rays per training batch
         train_eval_num_rays_per_batch: Rays per eval batch
-        train_camera_optimizer_mode: Camera optimizer mode (e.g. SO3xR3)
-        train_use_reflections: Enable SDF reflection model
-        train_use_diffuse_specular: Enable diffuse/specular SDF color split
-        train_use_specular_tint: Enable colored specular tint for metals
-        train_enable_pred_roughness: Enable PBR roughness prediction
-        train_pbr: PBR colour model with ray-traced occlusion (neus-facto models): "on" adds
-            --pbr, "off" adds --no-pbr, anything else leaves run.sh's default
         train_normal_prior: Monocular normal prior for SDF models on masked data (moge3,
             metric3d or marigold); None trains without one
-        train_orientation_loss_mult: Ref-NeRF orientation loss multiplier
-        train_distortion_loss_mult: Mip-NeRF 360 distortion loss multiplier
         train_disable_appearance_embedding: Disable appearance embedding
         train_viewer_quit_on_completion: Close viewer when training ends
         train_resume: Resume training from existing checkpoint
@@ -538,8 +519,10 @@ def build_pipeline_argv(
         cmd_parts.append("train")
         if train_model:
             cmd_parts.extend(["--model", train_model])
-        if train_config and train_config != "auto":
-            cmd_parts.extend(["--config", train_config])
+        if train_preset:
+            cmd_parts.extend(["--preset", train_preset])
+        if train_steps is not None:
+            cmd_parts.extend(["--steps", str(train_steps)])
         if train_name:
             cmd_parts.extend(["--name", train_name])
         if train_vis:
@@ -577,60 +560,8 @@ def build_pipeline_argv(
                     str(train_eval_num_rays_per_batch),
                 ]
             )
-        if train_camera_optimizer_mode:
-            cmd_parts.extend(
-                ["--pipeline.datamanager.camera-optimizer.mode", train_camera_optimizer_mode]
-            )
-        if train_use_reflections:
-            cmd_parts.extend(
-                [
-                    "--pipeline.model.sdf-field.use-reflections",
-                    "True",
-                    "--pipeline.model.sdf-field.use-n-dot-v",
-                    "True",
-                ]
-            )
-        if train_use_diffuse_specular:
-            cmd_parts.extend(
-                [
-                    "--pipeline.model.sdf-field.use-diffuse-color",
-                    "True",
-                ]
-            )
-        if train_use_specular_tint:
-            cmd_parts.extend(
-                [
-                    "--pipeline.model.sdf-field.use-specular-tint",
-                    "True",
-                ]
-            )
-        if train_enable_pred_roughness:
-            cmd_parts.extend(
-                [
-                    "--pipeline.model.sdf-field.enable-pred-roughness",
-                    "True",
-                ]
-            )
-        if train_pbr == "on":
-            cmd_parts.append("--pbr")
-        elif train_pbr == "off":
-            cmd_parts.append("--no-pbr")
         if train_normal_prior:
             cmd_parts.extend(["--normal-prior", train_normal_prior])
-        if train_orientation_loss_mult is not None:
-            cmd_parts.extend(
-                [
-                    "--pipeline.model.orientation-loss-mult",
-                    str(train_orientation_loss_mult),
-                ]
-            )
-        if train_distortion_loss_mult is not None:
-            cmd_parts.extend(
-                [
-                    "--pipeline.model.distortion-loss-mult",
-                    str(train_distortion_loss_mult),
-                ]
-            )
         if train_disable_appearance_embedding:
             cmd_parts.extend(
                 [
@@ -1253,34 +1184,35 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
 
                 # Train context
                 with gr.Accordion("4. Train", open=False):
-                    train_model = gr.Dropdown(
-                        label="Model",
+                    train_preset = gr.Dropdown(
+                        label="Preset",
                         choices=[
-                            "neus",
+                            ("auto (object on masked data, unmasked without masks)", "auto"),
+                            *_preset_names(),
+                        ],
+                        value="auto",
+                        info="Settings by use case; run.sh --list-presets shows the evidence",
+                    )
+                    train_steps = gr.Number(
+                        label="Steps",
+                        value=None,
+                        precision=0,
+                        info="Training steps; the preset's schedule ends scale with them",
+                    )
+                    train_model = gr.Dropdown(
+                        label="Model without preset",
+                        choices=[
+                            ("none (use the preset)", "preset"),
+                            "neus-grid",
                             "neus-facto",
+                            "neus",
                             "nerfacto",
+                            "splatfacto-mcmc",
                             "splatfacto",
                             "splatfacto-w-light",
                         ],
-                        value="neus-facto",
-                        info="Training model type",
-                    )
-                    train_config = gr.Dropdown(
-                        label="Config",
-                        choices=[
-                            ("auto (neus-facto-fast with PBR, else neus-facto-short)", "auto"),
-                            "neus-facto-short",
-                            "neus-facto-fast",
-                            "neus-facto",
-                            "neus-grid-short",
-                            "nerfacto-short",
-                            "nerfacto",
-                            "nerfacto-big",
-                            "nerfacto-huge",
-                            "splatfacto-w-light",
-                        ],
-                        value="auto",
-                        info="Training configuration",
+                        value="preset",
+                        info="Train this method with its own settings; replaces the preset",
                     )
                     train_name = gr.Textbox(
                         label="Experiment Name",
@@ -1344,49 +1276,6 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                             info="Override --pipeline.datamanager.eval-num-rays-per-batch.",
                         )
                     with gr.Accordion("Advanced model options", open=False):
-                        train_camera_optimizer_mode = gr.Textbox(
-                            label="Camera optimizer mode",
-                            placeholder="SO3xR3",
-                            info="Sets --pipeline.datamanager.camera-optimizer.mode.",
-                        )
-                        train_use_reflections = gr.Checkbox(
-                            label="Enable reflections (SDF)",
-                            info="Sets Ref-NeRF-style reflection flags for SDF models.",
-                        )
-                        train_use_diffuse_specular = gr.Checkbox(
-                            label="Enable diffuse/specular split (SDF)",
-                            info=(
-                                "Separates diffuse color from view-dependent effects for SDF "
-                                "models."
-                            ),
-                        )
-                        train_use_specular_tint = gr.Checkbox(
-                            label="Enable colored specular tint (metals)",
-                            info=(
-                                "Metallic/colored specular only; leave off for plastic, ceramics, "
-                                "and matte objects."
-                            ),
-                        )
-                        train_enable_pred_roughness = gr.Checkbox(
-                            label="Enable predicted roughness (PBR)",
-                            info=(
-                                "Predict roughness [0,1]; export needs diffuse/specular split "
-                                "enabled."
-                            ),
-                        )
-                        train_pbr = gr.Dropdown(
-                            label="PBR colour model (neus-facto)",
-                            choices=[
-                                ("auto (on for neus-facto with a background mask)", "auto"),
-                                ("on (--pbr)", "on"),
-                                ("off (--no-pbr)", "off"),
-                            ],
-                            value="auto",
-                            info=(
-                                "Base colour, roughness and metallic with ray-traced occlusion; "
-                                "the export writes PBR textures."
-                            ),
-                        )
                         train_normal_prior = gr.Dropdown(
                             label="Normal prior (SDF models, masked data)",
                             choices=[
@@ -1400,16 +1289,6 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                                 "Predicts a normal map per frame and pulls the surface towards it "
                                 "early in training; MoGe-3 raised F@0.1 mm by 0.003 to 0.015."
                             ),
-                        )
-                        train_orientation_loss_mult = gr.Number(
-                            label="Orientation loss multiplier",
-                            value=None,
-                            info="Ref-NeRF orientation loss (normals face camera). Default: 0.0.",
-                        )
-                        train_distortion_loss_mult = gr.Number(
-                            label="Distortion loss multiplier",
-                            value=None,
-                            info="Mip-NeRF 360 distortion loss (reduce double walls). Default 0.0.",
                         )
                         train_disable_appearance_embedding = gr.Checkbox(
                             label="Disable appearance embedding",
@@ -1644,7 +1523,8 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             process_skip_val,
             process_overwrite_val,
             train_model_val,
-            train_config_val,
+            train_preset_val,
+            train_steps_val,
             train_name_val,
             train_vis_val,
             train_downscale_factor_val,
@@ -1656,15 +1536,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             train_eval_num_rays_per_chunk_val,
             train_train_num_rays_per_batch_val,
             train_eval_num_rays_per_batch_val,
-            train_camera_optimizer_mode_val,
-            train_use_reflections_val,
-            train_use_diffuse_specular_val,
-            train_use_specular_tint_val,
-            train_enable_pred_roughness_val,
-            train_pbr_val,
             train_normal_prior_val,
-            train_orientation_loss_mult_val,
-            train_distortion_loss_mult_val,
             train_disable_appearance_embedding_val,
             train_viewer_quit_on_completion_val,
             train_resume_val,
@@ -1743,8 +1615,6 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             train_eval_num_rays_per_chunk_val = _norm_num(train_eval_num_rays_per_chunk_val)
             train_train_num_rays_per_batch_val = _norm_num(train_train_num_rays_per_batch_val)
             train_eval_num_rays_per_batch_val = _norm_num(train_eval_num_rays_per_batch_val)
-            train_orientation_loss_mult_val = _norm_num(train_orientation_loss_mult_val)
-            train_distortion_loss_mult_val = _norm_num(train_distortion_loss_mult_val)
             train_resume_step_val = _norm_num(train_resume_step_val)
             export_resolution_val = _norm_num(export_resolution_val)
             export_marching_cube_threshold_val = _norm_num(export_marching_cube_threshold_val)
@@ -1766,12 +1636,13 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                 sfm_matcher_val = None
             if sfm_camera_model_val == "OPENCV":
                 sfm_camera_model_val = None
-            if train_model_val == "neus-facto":
+            train_steps_val = _norm_num(train_steps_val)
+            if train_model_val == "preset":
                 train_model_val = None
-            if train_config_val == "auto":
-                train_config_val = None
-            if train_pbr_val == "auto":
-                train_pbr_val = None
+            if train_preset_val == "auto" or train_model_val:
+                train_preset_val = None
+            if train_model_val:
+                train_steps_val = None
             if train_normal_prior_val == "none":
                 train_normal_prior_val = None
             if train_vis_val == "tensorboard":
@@ -1835,7 +1706,8 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             train_enable = any(
                 [
                     train_model_val,
-                    train_config_val,
+                    train_preset_val,
+                    train_steps_val,
                     train_name_val,
                     train_vis_val,
                     train_downscale_factor_val,
@@ -1847,15 +1719,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                     train_eval_num_rays_per_chunk_val,
                     train_train_num_rays_per_batch_val,
                     train_eval_num_rays_per_batch_val,
-                    train_camera_optimizer_mode_val,
-                    train_use_reflections_val,
-                    train_use_diffuse_specular_val,
-                    train_use_specular_tint_val,
-                    train_enable_pred_roughness_val,
-                    train_pbr_val,
                     train_normal_prior_val,
-                    train_orientation_loss_mult_val,
-                    train_distortion_loss_mult_val,
                     train_disable_appearance_embedding_val,
                     train_viewer_quit_on_completion_val,
                     train_resume_val,
@@ -1938,7 +1802,8 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                 process_overwrite=process_overwrite_val,
                 train_enable=train_enable,
                 train_model=train_model_val or None,
-                train_config=train_config_val or None,
+                train_preset=train_preset_val or None,
+                train_steps=int(train_steps_val) if train_steps_val is not None else None,
                 train_name=train_name_val if train_name_val else None,
                 train_vis=train_vis_val or None,
                 train_downscale_factor=int(train_downscale_factor_val)
@@ -1962,19 +1827,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                 train_eval_num_rays_per_batch=int(train_eval_num_rays_per_batch_val)
                 if train_eval_num_rays_per_batch_val is not None
                 else None,
-                train_camera_optimizer_mode=train_camera_optimizer_mode_val or None,
-                train_use_reflections=bool(train_use_reflections_val),
-                train_use_diffuse_specular=bool(train_use_diffuse_specular_val),
-                train_use_specular_tint=bool(train_use_specular_tint_val),
-                train_enable_pred_roughness=bool(train_enable_pred_roughness_val),
-                train_pbr=train_pbr_val,
                 train_normal_prior=train_normal_prior_val,
-                train_orientation_loss_mult=float(train_orientation_loss_mult_val)
-                if train_orientation_loss_mult_val is not None
-                else None,
-                train_distortion_loss_mult=float(train_distortion_loss_mult_val)
-                if train_distortion_loss_mult_val is not None
-                else None,
                 train_disable_appearance_embedding=bool(train_disable_appearance_embedding_val),
                 train_viewer_quit_on_completion=bool(train_viewer_quit_on_completion_val),
                 train_resume=bool(train_resume_val),
@@ -2151,7 +2004,8 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             process_skip,
             process_overwrite,
             train_model,
-            train_config,
+            train_preset,
+            train_steps,
             train_name,
             train_vis,
             train_downscale_factor,
@@ -2163,15 +2017,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             train_eval_num_rays_per_chunk,
             train_train_num_rays_per_batch,
             train_eval_num_rays_per_batch,
-            train_camera_optimizer_mode,
-            train_use_reflections,
-            train_use_diffuse_specular,
-            train_use_specular_tint,
-            train_enable_pred_roughness,
-            train_pbr,
             train_normal_prior,
-            train_orientation_loss_mult,
-            train_distortion_loss_mult,
             train_disable_appearance_embedding,
             train_viewer_quit_on_completion,
             train_resume,
