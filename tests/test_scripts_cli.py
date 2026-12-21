@@ -1300,49 +1300,12 @@ class TestTrainScript:
         assert "sdf-train neus-facto" in log
         assert "--pipeline.model.use-average-appearance-embedding True" in log
         assert "--pipeline.model.auto-near-far-plane True" in log
-        assert "--pipeline.model.overwrite-near-far-plane False" in log
-        assert log.rfind("--pipeline.model.overwrite-near-far-plane False") > log.rfind(
-            "--pipeline.model.overwrite-near-far-plane True"
-        )
+        assert "--pipeline.model.overwrite-near-far-plane" not in log
+        assert "--trainer.max-num-iterations" not in log
         assert "--output-dir" in log
         assert str(data_dir / "train") in log
         assert "nerfstudio-data" in log
         assert f"--data {data_dir}" in log
-
-    def test_train_bakedangelo_preserves_fixed_wide_bounds(self, tmp_path: Path) -> None:
-        """BakedAngelo should opt back into its explicit large-scene bounds."""
-        repo_root = Path(__file__).resolve().parents[1]
-        data_dir = tmp_path / "data"
-        data_dir.mkdir(parents=True, exist_ok=True)
-
-        log_path = tmp_path / "stub_train_bakedangelo.log"
-        bin_dir = tmp_path / "bin"
-        self._make_train_stubs(bin_dir, log_path)
-
-        env_overrides = {
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
-        }
-
-        result = _run_script(
-            repo_root,
-            "scripts/train.sh",
-            [
-                "bakedangelo",
-                "my_exp",
-                str(data_dir),
-            ],
-            env_overrides,
-        )
-        assert result.returncode == 0, result.stderr
-
-        log = log_path.read_text(encoding="utf-8")
-        assert "sdf-train bakedangelo" in log
-        assert "--pipeline.model.auto-near-far-plane True" in log
-        assert "--pipeline.model.near-plane 0.01" in log
-        assert "--pipeline.model.far-plane 1000.0" in log
-        assert log.rfind("--pipeline.model.overwrite-near-far-plane True") > log.rfind(
-            "--pipeline.model.overwrite-near-far-plane False"
-        )
 
     def test_train_cli_near_far_enables_explicit_override(self, tmp_path: Path) -> None:
         """User-supplied near/far planes should override automatic defaults."""
@@ -1365,7 +1328,6 @@ class TestTrainScript:
                 "neus-facto",
                 "my_exp",
                 str(data_dir),
-                "neus-facto",
                 "--pipeline.model.near-plane",
                 "0.2",
                 "--pipeline.model.far-plane",
@@ -1378,9 +1340,7 @@ class TestTrainScript:
         log = log_path.read_text(encoding="utf-8")
         assert "--pipeline.model.near-plane 0.2" in log
         assert "--pipeline.model.far-plane 2.0" in log
-        assert log.rfind("--pipeline.model.overwrite-near-far-plane True") > log.rfind(
-            "--pipeline.model.overwrite-near-far-plane False"
-        )
+        assert "--pipeline.model.overwrite-near-far-plane True" in log
 
     def test_train_sdf_exposes_python_startup_hooks(self, tmp_path: Path) -> None:
         """sdf-train should inherit the Python startup hook path from env.sh."""
@@ -1445,6 +1405,8 @@ class TestTrainScript:
                 "nerfacto",
                 "my_exp",
                 str(data_dir),
+                "--preset",
+                "nerf",
             ],
             env_overrides,
         )
@@ -1452,50 +1414,16 @@ class TestTrainScript:
 
         log = log_path.read_text(encoding="utf-8")
         assert "ns-train nerfacto" in log
+        assert "--max-num-iterations 30000" in log
+        assert "--optimizers.fields.scheduler.max-steps 30000" in log
         assert "--pipeline.model.use-average-appearance-embedding True" in log
         assert "--output-dir" in log
         assert str(data_dir / "train") in log
         assert "nerfstudio-data" in log
         assert f"--data {data_dir}" in log
 
-    def test_train_auto_downscales_4k_images_when_unspecified(self, tmp_path: Path) -> None:
-        """4K inputs should default to 2x training downscale unless config/CLI override it."""
-        from PIL import Image
-
-        repo_root = Path(__file__).resolve().parents[1]
-        data_dir = tmp_path / "data"
-        images_dir = data_dir / "images"
-        images_dir.mkdir(parents=True, exist_ok=True)
-        Image.new("RGB", (3840, 2160), color="white").save(images_dir / "0001.jpg")
-
-        log_path = tmp_path / "stub_train_4k.log"
-        bin_dir = tmp_path / "bin"
-        self._make_train_stubs(bin_dir, log_path)
-
-        env_overrides = {
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
-        }
-
-        result = _run_script(
-            repo_root,
-            "scripts/train.sh",
-            [
-                "splatfacto-mcmc",
-                "my_exp",
-                str(data_dir),
-                "splatfacto-mcmc-short",
-            ],
-            env_overrides,
-        )
-        assert result.returncode == 0, result.stderr
-
-        log = log_path.read_text(encoding="utf-8")
-        assert "--downscale-factor 2" in log
-        assert log.count("--downscale-factor") == 1
-        assert "Auto-selected --downscale-factor 2 for 4K input images" in result.stdout
-
-    def test_train_keeps_explicit_downscale_for_4k_images(self, tmp_path: Path) -> None:
-        """Explicit downscale settings should win over the 4K default."""
+    def test_train_routes_downscale_to_dataparser(self, tmp_path: Path) -> None:
+        """Data arguments after the preset reach the dataparser, at full resolution by default."""
         from PIL import Image
 
         repo_root = Path(__file__).resolve().parents[1]
@@ -1519,133 +1447,122 @@ class TestTrainScript:
                 "splatfacto-mcmc",
                 "my_exp",
                 str(data_dir),
-                "splatfacto-mcmc-short",
+                "--preset",
+                "splat",
                 "--downscale-factor",
-                "1",
+                "2",
             ],
             env_overrides,
         )
         assert result.returncode == 0, result.stderr
 
         log = log_path.read_text(encoding="utf-8")
-        assert "--downscale-factor 1" in log
-        assert "--downscale-factor 2" not in log
+        # The user's value comes after the full-resolution default, so it wins.
+        assert log.rindex("--downscale-factor 2") > log.rindex("--downscale-factor 1")
+        assert log.index("--downscale-factor 2") > log.index("nerfstudio-data")
 
-    def test_train_consumes_missing_implicit_model_config(self, tmp_path: Path) -> None:
-        """If the default model-name config is absent, it should not become a CLI arg."""
+    def _train(
+        self, tmp_path: Path, args: list[str], cwd: Path | None = None
+    ) -> tuple[subprocess.CompletedProcess[str], str]:
         repo_root = Path(__file__).resolve().parents[1]
         data_dir = tmp_path / "data"
         data_dir.mkdir(parents=True, exist_ok=True)
-
-        log_path = tmp_path / "stub_train_missing_implicit.log"
-        bin_dir = tmp_path / "bin"
-        self._make_train_stubs(bin_dir, log_path)
-
-        env_overrides = {
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
-        }
-
+        log_path = tmp_path / "stub_train.log"
+        self._make_train_stubs(tmp_path / "bin", log_path)
         result = _run_script(
             repo_root,
             "scripts/train.sh",
-            [
-                "future-splat-model",
-                "my_exp",
-                str(data_dir),
-                "future-splat-model",
-                "--vis",
-                "viewer",
-            ],
-            env_overrides,
+            [args[0], "my_exp", str(data_dir), *args[1:]],
+            {"PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"},
+            cwd=cwd,
         )
+        log = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
+        return result, log
+
+    def test_train_preset_sets_steps_and_schedule_ends(self, tmp_path: Path) -> None:
+        result, log = self._train(tmp_path, ["neus-grid", "--preset", "object"])
         assert result.returncode == 0, result.stderr
+        assert "--trainer.max-num-iterations 10000" in log
+        assert "--pipeline.model.anneal-end 5000" in log
+        assert "--optimizers.fields.scheduler.max-steps 10000" in log
+        assert "--pipeline.model.background photo" in log
+        # The preset comes before the user's arguments, which therefore win.
+        assert log.index("--trainer.max-num-iterations") < log.index("nerfstudio-data")
 
-        log = log_path.read_text(encoding="utf-8")
-        assert "ns-train future-splat-model" in log
-        assert log.count("future-splat-model") == 1
-        assert "--vis viewer" in log
+    @pytest.mark.parametrize(
+        ("model", "preset", "steps", "expected"),
+        [
+            ("neus-grid", "object", "3000", ["--pipeline.model.anneal-end 1500"]),
+            ("neus-facto", "unmasked", "4000", ["--pipeline.model.anneal-end 3000"]),
+            (
+                "splatfacto-mcmc",
+                "splat",
+                "12000",
+                ["--max-num-iterations 12000", "--pipeline.model.stop-split-at 10000"],
+            ),
+        ],
+    )
+    def test_train_steps_scale_every_schedule_end(
+        self, tmp_path: Path, model: str, preset: str, steps: str, expected: list[str]
+    ) -> None:
+        result, log = self._train(tmp_path, [model, "--preset", preset, "--steps", steps])
+        assert result.returncode == 0, result.stderr
+        for arg in expected:
+            assert arg in log
+        assert f"max-steps {steps}" in log
+        assert log.count("max-num-iterations") == 1
 
-    def test_train_errors_on_missing_explicit_config(self, tmp_path: Path) -> None:
-        """Unknown config names should fail before reaching the trainer CLI."""
-        repo_root = Path(__file__).resolve().parents[1]
-        data_dir = tmp_path / "data"
-        data_dir.mkdir(parents=True, exist_ok=True)
-
-        log_path = tmp_path / "stub_train_bad_config.log"
-        bin_dir = tmp_path / "bin"
-        self._make_train_stubs(bin_dir, log_path)
-
-        env_overrides = {
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
-        }
-
-        result = _run_script(
-            repo_root,
-            "scripts/train.sh",
-            [
-                "splatfacto",
-                "my_exp",
-                str(data_dir),
-                "does-not-exist",
-                "--vis",
-                "viewer",
-            ],
-            env_overrides,
-        )
+    @pytest.mark.parametrize(
+        ("args", "message"),
+        [
+            (["neus-grid", "--preset", "does-not-exist"], "Preset 'does-not-exist' not found"),
+            (
+                ["neus-facto", "--preset", "object"],
+                "Preset object trains neus-grid, not neus-facto",
+            ),
+            (["neus-grid", "--steps", "1000"], "--steps needs a preset"),
+            (
+                ["neus-grid", "--preset", "object", "--steps", "0"],
+                "--steps needs a positive integer",
+            ),
+        ],
+    )
+    def test_train_rejects_bad_preset_use(
+        self, tmp_path: Path, args: list[str], message: str
+    ) -> None:
+        result, log = self._train(tmp_path, args)
         assert result.returncode != 0
-        assert "Config 'does-not-exist' not found" in result.stderr
+        assert message in result.stderr
+        assert "-train" not in log
 
-        log = log_path.read_text(encoding="utf-8")
-        assert "ns-train" not in log
+    def test_train_bare_preset_name_never_sources_working_dir_file(self, tmp_path: Path) -> None:
+        """A bare name must load the bundled preset, not a same-named file in the working dir.
 
-    def test_train_bare_config_name_never_sources_working_dir_file(self, tmp_path: Path) -> None:
-        """A bare name must load the bundled config, not a same-named file in the working dir.
-
-        In Docker the working dir is the user's data mount, and configs are sourced as shell.
+        In Docker the working dir is the user's data mount, and presets are sourced as shell.
         """
-        repo_root = Path(__file__).resolve().parents[1]
-        data_dir = tmp_path / "data"
-        data_dir.mkdir(parents=True, exist_ok=True)
         marker = tmp_path / "sourced"
-        (data_dir / "neus-facto-short").write_text(f'touch "{marker}"\n', encoding="utf-8")
-
-        log_path = tmp_path / "stub_train_cwd_config.log"
-        bin_dir = tmp_path / "bin"
-        self._make_train_stubs(bin_dir, log_path)
-
-        result = _run_script(
-            repo_root,
-            "scripts/train.sh",
-            ["neus-facto", "my_exp", str(data_dir), "neus-facto-short"],
-            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
-            cwd=data_dir,
-        )
+        cwd = tmp_path / "cwd"
+        cwd.mkdir()
+        for name in ("object", "object.sh"):
+            (cwd / name).write_text(f'touch "{marker}"\n', encoding="utf-8")
+        result, log = self._train(tmp_path, ["neus-grid", "--preset", "object"], cwd=cwd)
         assert result.returncode == 0, result.stderr
         assert not marker.exists()
-        assert f"neus-facto-short.sh from {repo_root / 'config'}" in result.stdout
-        assert "sdf-train neus-facto" in log_path.read_text(encoding="utf-8")
+        assert "sdf-train neus-grid" in log
 
-    def test_train_config_path_with_slash_loads_custom_file(self, tmp_path: Path) -> None:
-        repo_root = Path(__file__).resolve().parents[1]
-        data_dir = tmp_path / "data"
-        data_dir.mkdir(parents=True, exist_ok=True)
-        (data_dir / "custom.sh").write_text(
-            "CONFIG=(--pipeline.model.near-plane 0.3)\n", encoding="utf-8"
+    def test_train_preset_path_with_slash_loads_custom_file(self, tmp_path: Path) -> None:
+        cwd = tmp_path / "cwd"
+        cwd.mkdir()
+        (cwd / "custom.sh").write_text(
+            "MODEL=neus-grid\nSTEPS=800\nSCHEDULE=(--pipeline.model.anneal-end 1/4)\n"
+            "CONFIG=(--pipeline.model.near-plane 0.3)\n",
+            encoding="utf-8",
         )
-
-        log_path = tmp_path / "stub_train_custom_config.log"
-        bin_dir = tmp_path / "bin"
-        self._make_train_stubs(bin_dir, log_path)
-
-        result = _run_script(
-            repo_root,
-            "scripts/train.sh",
-            ["neus-facto", "my_exp", str(data_dir), "./custom.sh"],
-            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
-            cwd=data_dir,
-        )
+        result, log = self._train(tmp_path, ["neus-grid", "--preset", "./custom.sh"], cwd=cwd)
         assert result.returncode == 0, result.stderr
-        assert "--pipeline.model.near-plane 0.3" in log_path.read_text(encoding="utf-8")
+        assert "--trainer.max-num-iterations 800" in log
+        assert "--pipeline.model.anneal-end 200" in log
+        assert "--pipeline.model.near-plane 0.3" in log
 
     def test_train_rejects_full_splatfacto_w(self, tmp_path: Path) -> None:
         """Full splatfacto-w needs a data layout mini-mesh does not produce."""
@@ -1668,7 +1585,6 @@ class TestTrainScript:
                 "splatfacto-w",
                 "my_exp",
                 str(data_dir),
-                "splatfacto-w",
             ],
             env_overrides,
         )
@@ -1678,47 +1594,6 @@ class TestTrainScript:
 
         log = log_path.read_text(encoding="utf-8")
         assert "ns-train" not in log
-
-    def test_train_splatfacto_w_light_uses_config(self, tmp_path: Path) -> None:
-        """The supported W variant should use its checked-in mini-mesh config."""
-        repo_root = Path(__file__).resolve().parents[1]
-        data_dir = tmp_path / "data"
-        data_dir.mkdir(parents=True, exist_ok=True)
-
-        log_path = tmp_path / "stub_train_splatfactow_light.log"
-        bin_dir = tmp_path / "bin"
-        self._make_train_stubs(bin_dir, log_path)
-
-        env_overrides = {
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
-        }
-
-        result = _run_script(
-            repo_root,
-            "scripts/train.sh",
-            [
-                "splatfacto-w-light",
-                "my_exp",
-                str(data_dir),
-                "splatfacto-w-light",
-                "--vis",
-                "viewer",
-            ],
-            env_overrides,
-        )
-        assert result.returncode == 0, result.stderr
-
-        log = log_path.read_text(encoding="utf-8")
-        assert "ns-train splatfacto-w-light" in log
-        assert "--pipeline.model.use-avg-appearance True" in log
-        assert "--pipeline.model.rasterize-mode classic" in log
-        assert "--pipeline.model.cull-alpha-thresh 0.005" in log
-        assert "--pipeline.model.densify-grad-thresh 0.0005" in log
-        assert "--pipeline.model.stop-split-at 25000" in log
-        assert "--max-num-iterations 30001" in log
-        assert "--steps-per-save 2000" in log
-        assert "--vis viewer" in log
-        assert "--viewer.quit-on-train-completion True" in log
 
     def test_train_viewer_disables_torch_compile_for_nerfstudio(self, tmp_path: Path) -> None:
         """Viewer mode should avoid TorchDynamo render-thread failures in Nerfstudio."""
@@ -1753,7 +1628,8 @@ class TestTrainScript:
                 "splatfacto-mcmc",
                 "my_exp",
                 str(data_dir),
-                "splatfacto-mcmc-short",
+                "--preset",
+                "splat",
                 "--vis",
                 "viewer",
             ],
@@ -1788,7 +1664,8 @@ class TestTrainScript:
                 "splatfacto-mcmc",
                 "my_exp",
                 str(data_dir),
-                "splatfacto-mcmc-short",
+                "--preset",
+                "splat",
                 "--vis",
                 "viewer",
                 "--viewer.quit-on-train-completion",
@@ -1835,7 +1712,8 @@ class TestTrainScript:
                 "splatfacto-mcmc",
                 "my_exp",
                 str(data_dir),
-                "splatfacto-mcmc-short",
+                "--preset",
+                "splat",
             ],
             env_overrides,
         )
@@ -2086,49 +1964,17 @@ class TestRunScript:
         assert "colmap mapper" in log
         assert "glomap mapper" not in log
 
-    def test_run_script_uses_recommended_sdf_defaults(self, tmp_path: Path) -> None:
-        """Bare train runs should use the documented mini-mesh mesh defaults."""
-        repo_root = Path(__file__).resolve().parents[1]
-        scene_dir = tmp_path / "scene"
-        images_dir = scene_dir / "images"
-        images_dir.mkdir(parents=True, exist_ok=True)
-        (images_dir / "0001.jpg").write_text("dummy", encoding="utf-8")
-
-        log_path = tmp_path / "stub_run_defaults.log"
-        bin_dir = tmp_path / "bin"
-        self._make_pipeline_stubs(bin_dir, log_path)
-
-        env_overrides = {
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
-        }
-
-        result = _run_script(
-            repo_root,
-            "scripts/run.sh",
-            [
-                str(images_dir),
-                "sfm",
-                "--skip",
-                "process",
-                "--skip",
-                "train",
-                "export",
-                "--skip",
-            ],
-            env_overrides,
-        )
+    def test_run_script_unmasked_default_is_the_unmasked_preset(self, tmp_path: Path) -> None:
+        result, log = self._run_train(tmp_path, ["process", "--skip", "train"])
         assert result.returncode == 0, result.stderr
-
-        log = log_path.read_text(encoding="utf-8")
         assert "sdf-train neus-facto" in log
-        assert "--trainer.max-num-iterations 20001" in log
+        assert "--trainer.max-num-iterations 20000" in log
         assert "--pipeline.model.anneal-end 15000" in log
         assert "--pipeline.model.auto-near-far-plane True" in log
-        assert "--pipeline.model.overwrite-near-far-plane False" in log
-        assert log.rfind("--pipeline.model.overwrite-near-far-plane False") > log.rfind(
-            "--pipeline.model.overwrite-near-far-plane True"
+        assert (
+            "[INFO]: Preset unmasked (default without masks): neus-facto for 20000 steps"
+            in result.stdout
         )
-        assert "sdf-train neus " not in log
 
     def _run_train(
         self, tmp_path: Path, extra: list[str], env: dict[str, str] | None = None
@@ -2241,81 +2087,147 @@ class TestRunScript:
         """Masked SDF runs train with the configured background model and mixed precision."""
         result, log = self._run_train(tmp_path, ["process", "--skip", "--mask", "true", "train"])
         assert result.returncode == 0, result.stderr
-        train = [line for line in log.splitlines() if "sdf-train neus-facto" in line]
+        train = [line for line in log.splitlines() if "sdf-train neus-grid" in line]
         assert len(train) == 1
         assert "--pipeline.model.background-model none" not in train[0]
         assert "--trainer.mixed-precision False" not in train[0]
 
     @pytest.mark.parametrize(
-        ("occlusion_flags", "occlusion"),
-        [([], "True"), (["--pipeline.model.pbr-occlusion", "False"], "False")],
-    )
-    def test_run_script_pbr_selects_pbr_colour_model_with_occlusion(
-        self, tmp_path: Path, occlusion_flags: list[str], occlusion: str
-    ) -> None:
-        """--pbr turns occlusion on unless the train args set it themselves."""
-        result, log = self._run_train(
-            tmp_path, ["process", "--skip", "train", "--pbr", *occlusion_flags]
-        )
-        assert result.returncode == 0, result.stderr
-        train = [line for line in log.splitlines() if "sdf-train neus-facto" in line]
-        assert len(train) == 1
-        assert "--pipeline.model.sdf-field.color-model pbr" in train[0]
-        flags = train[0].split()
-        values = [
-            flags[i + 1] for i, f in enumerate(flags) if f == "--pipeline.model.pbr-occlusion"
-        ]
-        assert values == [occlusion], "one occlusion flag, the requested value"
-        assert "--pbr " not in train[0] + " "
-
-    def test_run_script_rejects_pbr_without_neus_facto(self, tmp_path: Path) -> None:
-        result, log = self._run_train(
-            tmp_path, ["process", "--skip", "train", "--model", "neus", "--pbr"]
-        )
-        assert result.returncode != 0
-        assert "--pbr requires a neus-facto model" in result.stderr
-        assert "sdf-train" not in log
-
-    @pytest.mark.parametrize(
-        ("masked", "train_flags", "expect_pbr", "expect_config"),
+        ("masked", "train_flags", "model", "source", "steps", "args"),
         [
-            (True, [], True, "neus-facto-fast"),
-            (True, ["--no-pbr"], False, "neus-facto-short"),
-            (True, ["--pbr"], True, "neus-facto-fast"),
-            (False, [], False, "neus-facto-short"),
-            (False, ["--pbr"], True, "neus-facto-fast"),
-            (False, ["--no-pbr"], False, "neus-facto-short"),
-            (True, ["--model", "neus"], False, "neus"),
-            (False, ["--model", "neus"], False, "neus"),
-            (True, ["--model", "neus", "--no-pbr"], False, "neus"),
-            (True, ["--config", "neus-facto-short"], True, "neus-facto-short"),
-            (True, ["--no-pbr", "--config", "neus-facto-fast"], False, "neus-facto-fast"),
-            (False, ["--config", "neus-facto-fast"], False, "neus-facto-fast"),
-            (False, ["--pbr", "--config", "neus-facto-short"], True, "neus-facto-short"),
-            (True, ["--model", "neus", "--config", "neus-short"], False, "neus-short"),
+            (
+                True,
+                [],
+                "neus-grid",
+                "Preset object (default on masked data)",
+                "10000",
+                ["--pipeline.model.background photo"],
+            ),
+            (False, [], "neus-facto", "Preset unmasked (default without masks)", "20000", []),
+            (
+                True,
+                ["--preset", "preview"],
+                "neus-grid",
+                "Preset preview (train --preset)",
+                "5000",
+                [],
+            ),
+            (
+                True,
+                ["--preset", "object", "--steps", "4000"],
+                "neus-grid",
+                "Preset object (train --preset)",
+                "4000",
+                ["--pipeline.model.anneal-end 2000"],
+            ),
+            (
+                True,
+                ["--preset", "asset-pbr"],
+                "neus-grid",
+                "Preset asset-pbr (train --preset)",
+                "10000",
+                [
+                    "--pipeline.model.sdf-field.appearance pbr",
+                    "--pipeline.model.pbr-occlusion True",
+                ],
+            ),
+            (
+                False,
+                ["--preset", "splat"],
+                "splatfacto-mcmc",
+                "Preset splat (train --preset)",
+                "30000",
+                [],
+            ),
+            (True, ["--model", "neus"], "neus", "Model neus with its own settings", None, []),
+            (
+                False,
+                ["--model", "neus-grid"],
+                "neus-grid",
+                "Model neus-grid with its own settings",
+                None,
+                [],
+            ),
         ],
     )
-    def test_run_script_resolves_pbr_and_config_defaults(
+    def test_run_script_resolves_the_preset(
         self,
         tmp_path: Path,
         masked: bool,
         train_flags: list[str],
-        expect_pbr: bool,
-        expect_config: str,
+        model: str,
+        source: str,
+        steps: str | None,
+        args: list[str],
     ) -> None:
-        """PBR defaults on for neus-facto on masked data, and the default config follows it."""
+        """Without --preset or --model the mask state picks the preset; --model trains bare."""
         mask = ["--mask", "true"] if masked else []
         result, log = self._run_train(tmp_path, ["process", "--skip", *mask, "train", *train_flags])
         assert result.returncode == 0, result.stderr
-        train = [line for line in log.splitlines() if "sdf-train " in line]
+        train = [line for line in log.splitlines() if "-train " in line]
         assert len(train) == 1
-        assert ("--pipeline.model.sdf-field.color-model pbr" in train[0]) == expect_pbr
-        assert ("--pipeline.model.pbr-occlusion True" in train[0]) == expect_pbr
-        assert f"Using config file {expect_config}.sh from" in result.stdout
-        colour = "PBR" if expect_pbr else "radiance"
-        assert f"[INFO]: Colour model {colour} (" in result.stdout
-        assert f", config {expect_config} (" in result.stdout
-        assert "[WARN" not in result.stdout + result.stderr
+        assert f"-train {model} " in train[0]
+        assert source in result.stdout
+        if steps is None:
+            assert "max-num-iterations" not in train[0]
+        else:
+            assert f"max-num-iterations {steps} " in train[0]
+        for arg in args:
+            assert arg in train[0]
+        assert "--preset" not in train[0] and "--steps" not in train[0]
+
+    @pytest.mark.parametrize(
+        ("masked", "train_flags", "error"),
+        [
+            (
+                True,
+                ["--preset", "object", "--model", "neus-grid"],
+                "--preset and --model exclude each other",
+            ),
+            (False, ["--preset", "object"], "Preset object needs masked data"),
+            (True, ["--model", "neus-grid", "--steps", "1000"], "--steps needs a preset"),
+            (True, ["--steps", "ten"], "--steps requires a positive integer"),
+            (True, ["--preset", "neus-facto-short"], "Preset 'neus-facto-short' not found"),
+        ],
+    )
+    def test_run_script_rejects_bad_preset_use(
+        self, tmp_path: Path, masked: bool, train_flags: list[str], error: str
+    ) -> None:
+        mask = ["--mask", "true"] if masked else []
+        result, log = self._run_train(tmp_path, ["process", "--skip", *mask, "train", *train_flags])
+        assert result.returncode != 0
+        assert error in result.stdout + result.stderr
+        assert "-train " not in log
+
+    def test_run_script_lists_the_presets_as_json(self, tmp_path: Path) -> None:
+        repo_root = Path(__file__).resolve().parents[1]
+        result = _run_script(repo_root, "scripts/run.sh", ["--list-presets", "--json"], {})
+        assert result.returncode == 0, result.stderr
+        presets = {p["name"]: p for p in json.loads(result.stdout)}
+        assert sorted(presets) == sorted(
+            [
+                "object",
+                "object-best",
+                "preview",
+                "asset-pbr",
+                "glossy",
+                "unmasked",
+                "splat",
+                "splat-web",
+                "nerf",
+            ]
+        )
+        assert all(p["purpose"] and p["evidence"] and p["model"] for p in presets.values())
+        assert presets["object"]["default_for"] == "masked"
+        assert presets["unmasked"]["default_for"] == "unmasked"
+        object_overrides = {
+            f"{o['context']}.{o['name']}": o for o in presets["object"]["overrides"]
+        }
+        assert "none" not in object_overrides["process.mask"]["choices"]
+        assert "train.normal_prior" in object_overrides
+        splat_overrides = {f"{o['context']}.{o['name']}" for o in presets["splat"]["overrides"]}
+        assert "export.sog" in splat_overrides and "export.resolution" not in splat_overrides
+        assert "train.normal_prior" not in splat_overrides
 
     def test_run_script_sdf_pipeline_from_images(self, tmp_path: Path) -> None:
         """run.sh should orchestrate process/train/export for SDF models."""
@@ -2343,8 +2255,6 @@ class TestRunScript:
                 "train",
                 "--model",
                 "neus-facto",
-                "--config",
-                "neus-facto-short",
                 "export",
                 "--mesh-only",
             ],
@@ -2596,8 +2506,6 @@ class TestRunScript:
                 "neus-facto",
                 "--name",
                 "be_prepared",
-                "--config",
-                "neus-facto-short",
                 "export",
                 "--skip",
             ],
@@ -2652,8 +2560,6 @@ class TestRunScript:
                 "neus-facto",
                 "--name",
                 "be_prepared",
-                "--config",
-                "neus-facto-short",
                 "export",
                 "--mesh-only",
             ],
@@ -2718,8 +2624,6 @@ class TestRunScript:
                 "neus-facto",
                 "--name",
                 "be_prepared",
-                "--config",
-                "neus-facto-short",
                 "export",
                 "--skip",
             ],
@@ -2768,8 +2672,6 @@ class TestRunScript:
                 "neus-facto",
                 "--name",
                 "be_prepared",
-                "--config",
-                "neus-facto-short",
                 "--resume",
                 "export",
                 "--skip",
@@ -2822,8 +2724,6 @@ class TestRunScript:
                 "nerfacto",
                 "--name",
                 "sf",
-                "--config",
-                "nerfacto-short",
                 "--resume-step",
                 "3000",
                 "export",
@@ -2873,8 +2773,6 @@ class TestRunScript:
                 "neus-facto",
                 "--name",
                 "be_prepared",
-                "--config",
-                "neus-facto-short",
                 "--resume",
                 "export",
                 "--skip",
@@ -2961,8 +2859,6 @@ class TestRunScript:
                 "splatfacto-mcmc",
                 "--name",
                 "firebrigade",
-                "--config",
-                "splatfacto-mcmc-short",
                 "export",
             ],
             env_overrides,
@@ -3013,8 +2909,6 @@ class TestRunScript:
                 "splatfacto-mcmc",
                 "--name",
                 "firebrigade",
-                "--config",
-                "splatfacto-mcmc-short",
                 "export",
             ],
             env_overrides,

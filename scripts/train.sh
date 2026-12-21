@@ -4,10 +4,12 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/env.sh
 source "$SCRIPT_DIR/env.sh"
+# shellcheck source=scripts/preset.sh
+source "$SCRIPT_DIR/preset.sh"
 
 if [ $# -lt 3 ]; then
   echo "ERROR: Missing required arguments"
-  echo "Usage: $0 MODEL_NAME EXP_NAME DATA_DIR [CONFIG] [additional args...]"
+  echo "Usage: $0 MODEL_NAME EXP_NAME DATA_DIR [--preset NAME|PATH] [--steps N] [trainer args...]"
   exit 1
 fi
 
@@ -28,19 +30,31 @@ else
   exit 1
 fi
 
-CONFIG_DIR="$(dirname "$SCRIPT_DIR")/config"
 MODEL_NAME="$1"
 EXP_NAME="$2"
 DATA_DIR="$3"
+shift 3
 
-source_required_config() {
-  local config_path="$1"
-  # shellcheck disable=SC1090
-  if ! source "$config_path"; then
-    echo "[ERROR] Failed to source config file: $config_path" >&2
-    exit 1
-  fi
-}
+# --preset and --steps are train.sh's own; every other argument goes to the trainer or dataparser.
+PRESET=""
+STEPS_OVERRIDE=""
+TRAIN_ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --preset)
+      PRESET="$2"
+      shift 2
+      ;;
+    --steps)
+      STEPS_OVERRIDE="$2"
+      shift 2
+      ;;
+    *)
+      TRAIN_ARGS+=("$1")
+      shift
+      ;;
+  esac
+done
 
 if [ "$MODEL_NAME" = splatfacto-w ]; then
   echo "[ERROR] splatfacto-w requires the plugin's splatfactow_dataparser and Phototourism/Nerf-W data layout." >&2
@@ -48,41 +62,40 @@ if [ "$MODEL_NAME" = splatfacto-w ]; then
   exit 1
 fi
 
-# CONFIG is a path to a custom config file when it contains a `/`, else the name of a bundled
-# config in CONFIG_DIR. Config files are sourced as shell, so a bare name never resolves against
-# the working directory (the user's data mount in Docker).
+# The preset's trainer arguments, led by its length and its schedule ends scaled to that length.
+# Without a preset the method trains with its own configuration and defaults.sh.
 CONFIG=()
-CONFIG_NAME="${4:-}"
-if [[ "$CONFIG_NAME" == */* ]] && [ -f "$CONFIG_NAME" ]; then
-  echo "[INFO] Using config file: $CONFIG_NAME"
-  source_required_config "$CONFIG_NAME"
-  shift 4
-elif [ -n "$CONFIG_NAME" ] && [[ "$CONFIG_NAME" != */* ]] && [ -f "$CONFIG_DIR/$CONFIG_NAME.sh" ]; then
-  echo "[INFO] Using config file $CONFIG_NAME.sh from $CONFIG_DIR"
-  source_required_config "$CONFIG_DIR/$CONFIG_NAME.sh"
-  shift 4
-else
-  if [ -n "$CONFIG_NAME" ] && [ "$CONFIG_NAME" != "$MODEL_NAME" ]; then
-      echo "[ERROR] Config '$CONFIG_NAME' not found. Expected $CONFIG_DIR/$CONFIG_NAME.sh, or a file path containing '/'" >&2
-      exit 1
-  elif [ -f "$CONFIG_DIR/$MODEL_NAME.sh" ]; then
-      echo "[INFO] Using config file $MODEL_NAME.sh"
-      source_required_config "$CONFIG_DIR/$MODEL_NAME.sh"
-      if [ -n "$CONFIG_NAME" ]; then
-        shift 4
-      else
-        shift 3
-      fi
-  else
-      echo "[INFO] No config file found for $MODEL_NAME; using defaults only"
-      if [ -n "$CONFIG_NAME" ]; then
-        shift 4
-      else
-        shift 3
-      fi
+if [ -n "$PRESET" ]; then
+  preset_file="$(preset_path "$PRESET")" || exit 1
+  load_preset "$preset_file" || exit 1
+  if [ "$MODEL" != "$MODEL_NAME" ]; then
+    echo "[ERROR] Preset $PRESET trains $MODEL, not $MODEL_NAME" >&2
+    exit 1
   fi
+  steps="${STEPS_OVERRIDE:-$STEPS}"
+  if ! [[ "$steps" =~ ^[1-9][0-9]*$ ]]; then
+    echo "[ERROR] --steps needs a positive integer, not '$steps'" >&2
+    exit 1
+  fi
+  # Both trainers run steps 0 to max-num-iterations - 1 and save the last one.
+  length_option=--trainer.max-num-iterations
+  if uses_nerfstudio_trainer "$MODEL_NAME"; then
+    length_option=--max-num-iterations
+  fi
+  mapfile -t schedule < <(scaled_schedule "$steps" "${SCHEDULE[@]}")
+  CONFIG=("$length_option" "$steps" "${schedule[@]}" "${CONFIG[@]}")
+  echo "[INFO] Preset $PRESET ($preset_file): $MODEL_NAME for $steps steps"
+elif [ -n "$STEPS_OVERRIDE" ]; then
+  echo "[ERROR] --steps needs a preset: it scales the preset's schedule ends" >&2
+  exit 1
+else
+  echo "[INFO] No preset; $MODEL_NAME trains with its own configuration and defaults.sh"
 fi
-source_required_config "$CONFIG_DIR/defaults.sh"  # Defines DEFAULTS and DATA_DEFAULTS arrays
+# shellcheck source=config/defaults.sh
+if ! source "$preset_dir/defaults.sh"; then  # Defines DEFAULTS and DATA_DEFAULTS arrays
+  echo "[ERROR] Failed to source $preset_dir/defaults.sh" >&2
+  exit 1
+fi
 
 # Route arguments to trainer (ARGS/CONFIG_ARGS) or dataparser (DATA_ARGS/DATA_CONFIG_ARGS)
 route_args() {
@@ -142,21 +155,6 @@ find_array_option_value() {
   printf '%s\n' "$value"
 }
 
-set_array_option_value() {
-  local -n array_ref="$1"
-  local option="$2"
-  local new_value="$3"
-  local i=0
-  while [[ $i -lt ${#array_ref[@]} ]]; do
-    if [[ "${array_ref[$i]}" = "$option" && $((i + 1)) -lt ${#array_ref[@]} ]]; then
-      array_ref[i + 1]="$new_value"
-      return
-    fi
-    i=$((i + 1))
-  done
-  array_ref+=("$option" "$new_value")
-}
-
 enable_explicit_near_far_override_if_requested() {
   if [[ -n "$(find_array_option_value --pipeline.model.overwrite-near-far-plane "${CONFIG_ARGS[@]}" "${ARGS[@]}")" ]]; then
     return
@@ -167,61 +165,15 @@ enable_explicit_near_far_override_if_requested() {
   fi
 }
 
-find_training_image() {
-  local candidate_dir
-  for candidate_dir in "$DATA_DIR/images_orig" "$DATA_DIR/images"; do
-    if [[ -d "$candidate_dir" ]]; then
-      find "$candidate_dir" -maxdepth 1 -type f \
-        \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) \
-        | sort \
-        | head -n 1
-      return
-    fi
-  done
-}
-
-image_max_dimension() {
-  python - "$1" <<'PY'
-from pathlib import Path
-import sys
-
-from PIL import Image
-
-with Image.open(Path(sys.argv[1])) as image:
-    print(max(image.size))
-PY
-}
-
-add_large_image_downscale_default() {
-  if [[ -n "$(find_array_option_value --downscale-factor "${DATA_CONFIG_ARGS[@]}" "${DATA_ARGS[@]}")" ]]; then
-    return
-  fi
-
-  local image_path
-  local image_max_dimension
-  image_path="$(find_training_image)"
-  if [[ -z "$image_path" ]]; then
-    return
-  fi
-  if image_max_dimension="$(image_max_dimension "$image_path" 2>/dev/null)" \
-    && [[ "$image_max_dimension" =~ ^[0-9]+$ ]] \
-    && [[ "$image_max_dimension" -ge 3840 ]]; then
-    set_array_option_value DATA_DEFAULTS "--downscale-factor" "2"
-    set_array_option_value NS_DATA_DEFAULTS "--downscale-factor" "2"
-    echo "[INFO] Auto-selected --downscale-factor 2 for 4K input images ($image_path, max dimension $image_max_dimension)."
-  fi
-}
-
 ARGS=()
 DATA_ARGS=()
-route_args ARGS DATA_ARGS "$@"
+route_args ARGS DATA_ARGS "${TRAIN_ARGS[@]}"
 
 # Also route CONFIG array (from config file) through the same logic
 CONFIG_ARGS=()
 DATA_CONFIG_ARGS=()
 route_args CONFIG_ARGS DATA_CONFIG_ARGS "${CONFIG[@]}"
 
-add_large_image_downscale_default
 enable_explicit_near_far_override_if_requested
 
 if [[ "$(find_array_option_value --vis "${CONFIG_ARGS[@]}" "${ARGS[@]}")" = viewer ]] \
@@ -233,7 +185,7 @@ fi
 [[ ${#DATA_ARGS[@]} -gt 0 ]] && echo "[DEBUG] Data args (CLI): ${DATA_ARGS[*]}"
 [[ ${#DATA_CONFIG_ARGS[@]} -gt 0 ]] && echo "[DEBUG] Data args (config): ${DATA_CONFIG_ARGS[*]}"
 
-if [[ "$MODEL_NAME" == *nerf* ]] || [[ "$MODEL_NAME" == *splat* ]] || [[ "$MODEL_NAME" == *ngp* ]]; then
+if uses_nerfstudio_trainer "$MODEL_NAME"; then
   if [[ "$MODEL_NAME" == *splat* ]]; then
     NS_DEFAULTS=("${SPLAT_DEFAULTS[@]}")
   else

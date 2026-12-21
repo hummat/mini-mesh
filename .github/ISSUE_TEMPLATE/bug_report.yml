@@ -35,7 +35,7 @@ body:
       description: The exact command you ran (if applicable)
       render: bash
       placeholder: |
-        docker/run.sh /path/to/video.mp4 train --model neus-facto --config neus-facto-short
+        docker/run.sh /path/to/video.mp4 process --mask sam3 train --preset object
 
   - type: dropdown
     id: installation

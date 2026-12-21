@@ -127,8 +127,7 @@ check_pipeline() {
     MINI_MESH_DOCKER_X11=off MINI_MESH_DOCKER_TTY=off MINI_MESH_DOCKER_PORT=none \
     "$docker_dir/run.sh" "$scene/data/images" \
     video --skip sfm --skip process --skip \
-    train --name smoke --pbr --config neus-facto-fast \
-    --trainer.max-num-iterations "$smoke_steps" \
+    train --name smoke --preset asset-pbr --steps "$smoke_steps" \
     --trainer.steps-per-eval-image "$smoke_interval" \
     --trainer.steps-per-eval-batch "$smoke_interval" \
     --trainer.steps-per-eval-all-images $((2 * smoke_interval)) \
@@ -138,7 +137,7 @@ check_pipeline() {
     awk '{line[NR % 60] = $0} END {for (i = NR - 59; i <= NR; i++) if (i > 0) print line[i % 60]}' "$log"
     return 1
   fi
-  run="/qa/scene/data/train/smoke/neus-facto/run"
+  run="/qa/scene/data/train/smoke/neus-grid/run"
   cpu_run -v "$scene:/qa/scene:ro" "$image_id" \
     python /qa/image_checks.py outputs "$run" --steps "$smoke_steps"
 }

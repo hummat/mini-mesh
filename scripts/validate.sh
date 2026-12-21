@@ -26,7 +26,7 @@ Options:
   --score-only      Skip the pipeline and rescore existing meshes
   --help            Show this help and exit
 
-Arguments after -- go to the runner, e.g. -- train --config neus-facto-short
+Arguments after -- go to the runner, e.g. -- train --preset preview
 Scoring needs uv (scripts/benchmark.py installs its own dependencies) and Blender on PATH.
 EOF
 }

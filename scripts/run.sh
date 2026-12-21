@@ -8,6 +8,14 @@ export NUM_THREADS OPENBLAS_NUM_THREADS="$NUM_THREADS" MKL_NUM_THREADS="$NUM_THR
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/env.sh
 source "$script_dir/env.sh"
+# shellcheck source=scripts/preset.sh
+source "$script_dir/preset.sh"
+
+if [ "${1:-}" = --list-presets ]; then
+  shift
+  exec python3 "$script_dir/presets.py" "$@"
+fi
+
 input_dir=""
 name="unknown"
 mail_addr=""
@@ -133,10 +141,6 @@ experiment_model_dir_name() {
   esac
 }
 
-uses_nerfstudio_trainer() {
-  [[ "$1" == *nerf* ]] || [[ "$1" == *splat* ]] || [[ "$1" == *ngp* ]]
-}
-
 training_checkpoint_dir() {
   local model_name="$1"
   local experiment_path="$2"
@@ -202,8 +206,40 @@ append_resume_args() {
   fi
 }
 
-# train --normal-prior: each model's weight, measured with the decay to 0 by step 5000
-# (docs/recon_and_generation.md, item 5). MoGe-3 and Metric3D confidences average 0.78 of Marigold's.
+# Masked data: masks this run's process stage makes (process --mask), else the masks of the
+# transforms.json it reuses.
+data_is_masked() {
+  if [ "$mask_given" = true ]; then
+    [ "$mask" != none ]
+  elif [ "$process_skip" != true ] && { ! [ -f "$input_dir/transforms.json" ] \
+    || [ "$overwrite" = true ] || [ "$process_overwrite" = true ]; }; then
+    false
+  else
+    [ -f "$input_dir/transforms.json" ] && grep -Eq '"fg_mask_from_alpha": *true' "$input_dir/transforms.json"
+  fi
+}
+
+# rembg's cut-outs are black off the object. Put the photo back under their alpha, as SAM 3 writes
+# them: presets that train on the photo's background need its colours there.
+restore_photo_under_masks() {
+  run_cmd python3 - "$1" "$2" <<'EOF'
+import sys
+from pathlib import Path
+
+from PIL import Image
+
+frames, masks = Path(sys.argv[1]), Path(sys.argv[2])
+photos = {p.stem: p for p in frames.iterdir() if p.is_file()}
+for mask_path in sorted(masks.glob("*.png")):
+    with Image.open(mask_path) as cutout, Image.open(photos[mask_path.stem]) as photo:
+        image = photo.convert("RGB")
+        image.putalpha(cutout.getchannel("A"))
+    image.save(mask_path)
+EOF
+}
+
+# train --normal-prior: each model's weight, measured with the decay to 0 halfway through a 10k-step
+# run (docs/recon_and_generation.md, item 5). MoGe-3 and Metric3D confidences average 0.78 of Marigold's.
 normal_prior_weight() {
   case "$1" in
     marigold) echo 0.05 ;;
@@ -254,38 +290,45 @@ function show_help {
   echo "  --verbose       Enable verbose output"
   echo "  --mail <addr>   Send notification email on completion"
   echo "  --help          Show this help message and exit"
+  echo "  --list-presets [--json]"
+  echo "                  List the presets with their evidence (as JSON: with the overrides each allows)"
   echo
   echo "Contexts:"
   echo "  video [...args]    Additional arguments for ffmpeg.sh. Call ffmpeg.sh --help for details."
+  echo "                       --sharpest                             Sharpest frame per 1/fps window; recommended"
+  echo "                                                              for handheld phone video"
   echo "  sfm [...args]      Additional arguments for sfm.sh. Call sfm.sh --help for details."
   echo "                       --method <str>                         SfM method: colmap, glomap, hloc, vggsfm"
   echo "                     default auto: <=150 colmap exhaustive, >150 glomap exhaustive"
   echo "                                   video inputs with >500 frames use glomap sequential"
   echo "                       --undistort                            Turn the frames, your masks/ and the model into"
   echo "                                                              PINHOLE ones after SfM (undistort.sh); by default"
-  echo "                                                              training rays carry the lens distortion"
+  echo "                                                              training rays carry the lens distortion."
+  echo "                                                              Recommended for phone video"
   echo "  process [...args]  Additional arguments for sdf-process-data:"
-  echo "                       --mask <str>                           Mask background: rembg, sam3, true, none (default: none)"
+  echo "                       --mask <str>                           Mask background: sam3, rembg, true (your own in"
+  echo "                                                              masks/), none (default: none)"
   echo "                       --mask-prompt <str>                    Object for --mask sam3 to keep; repeat to add parts it holds (default: 'figurine with base', then 'weapon')"
   echo "                       --min-match-ratio <float>              Acceptable percentage of estimated camera poses"
   echo "                       --crop-factor <top bot left rgt>       Crop ratio for images, or auto: cut each frame to a window"
   echo "                                                              around its mask, all the size of the largest mask"
   echo "                                                              box plus 10% a side (RGBA images)"
   echo "  train [...args]    Additional arguments for train.sh:"
-  echo "                       --model <str>                          Model name (default: neus-facto)"
+  echo "                       --preset <name|path>                   Preset by use case, or a preset file path containing"
+  echo "                                                              '/' (default: $default_masked_preset on masked data,"
+  echo "                                                              $default_unmasked_preset without masks):"
+  local preset_name
+  for preset_name in $(preset_names); do
+    (load_preset "$preset_dir/$preset_name.sh" &&
+      printf '                                                                %-12s %s\n' "$preset_name" "$PURPOSE")
+  done
+  echo "                       --steps <int>                          Training steps; the preset's schedule ends scale with them"
+  echo "                       --model <str>                          Train this method with its own settings instead of a preset"
   echo "                       --name <str>                           Experiment name (default: input directory name)"
-  echo "                       --config <str>                         Bundled config name, or a file path containing '/'"
-  echo "                                                              (default: the --model name if given, else neus-facto-fast"
-  echo "                                                              with PBR and neus-facto-short without)"
-  echo "                       --pbr                                  PBR colour model with ray-traced occlusion; the export"
-  echo "                                                              writes base colour plus metallic, roughness and occlusion"
-  echo "                                                              (neus-facto models only; default on for neus-facto models"
-  echo "                                                              on masked data, i.e. process --mask other than none)"
-  echo "                       --no-pbr                               Radiance colour model even where PBR is the default"
   echo "                       --normal-prior <str>                   Monocular normal prior: moge3, metric3d, marigold"
   echo "                                                              (SDF models on masked data; computes the priors for"
   echo "                                                              the processed frames and trains with the measured"
-  echo "                                                              weight, decayed to 0 by step 5000)"
+  echo "                                                              weight, decayed to 0 halfway through the run)"
   echo "                       --resume                               Resume from existing checkpoint directory"
   echo "                       --resume-step <int>                    Resume from a specific checkpoint step"
   echo "                     Data processing flags (passed to nerfstudio-data):"
@@ -325,9 +368,9 @@ function show_help {
   echo "                       --data <path>                              Override data path (for Docker/local portability)"
   echo
   echo "Examples:"
-  echo "  $0 /path/to/images --show sfm --camera_model SIMPLE_RADIAL --matcher exhaustive"
-  echo "  $0 /path/to/video.mp4 video --fps 1 sfm --method glomap train --model neus-facto --config neus-facto-fast"
-  echo "  $0 /path/to/images sfm --method hloc process --mask rembg train --config neus-grid-short export --resolution 2048"
+  echo "  $0 /path/to/video.mp4 video --sharpest sfm --undistort process --mask sam3"
+  echo "  $0 /path/to/video.mp4 video --sharpest sfm --undistort process --mask sam3 train --preset object-best"
+  echo "  $0 /path/to/images --show sfm --camera_model SIMPLE_RADIAL --matcher exhaustive train --preset splat"
   exit 0
 }
 
@@ -366,13 +409,14 @@ current_context=global
 sfm_method=""
 sfm_undistort=false
 mask=none
+mask_given=false
 mask_prompts=()
-model=neus-facto
-pbr=auto
+model=""
+preset=""
+steps=""
+run_steps=""
 normal_prior=""
 name=$(basename "$input_dir")
-config=""
-config_source=""
 
 video_skip=false
 sfm_skip=false
@@ -450,6 +494,7 @@ while [ $# -gt 0 ]; do
       if [ "$current_context" = "process" ]; then
         if [ "$2" = rembg ] || [ "$2" = sam3 ] || [ "$2" = true ] || [ "$2" = none ]; then
           mask="$2"
+          mask_given=true
           shift 2
         else
           echo "Error: Unsupported mask method '$2'. Supported: rembg, sam3, true, none"
@@ -472,8 +517,6 @@ while [ $# -gt 0 ]; do
     --model)
       if [ "$current_context" = "train" ]; then
         model="$2"
-        config="$2"
-        config_source="train --model"
         shift 2
       else
         echo "Error: --model can only be used with the train context"
@@ -489,31 +532,25 @@ while [ $# -gt 0 ]; do
         exit 1
       fi
       ;;
-    --config)
+    --preset)
       if [ "$current_context" = "train" ]; then
-        config="$2"
-        config_source="train --config"
+        preset="$2"
         shift 2
       else
-        echo "Error: --config can only be used with the train context"
+        echo "Error: --preset can only be used with the train context"
         exit 1
       fi
       ;;
-    --pbr)
+    --steps)
       if [ "$current_context" = "train" ]; then
-        pbr=true
-        shift
+        if [[ $# -lt 2 || ! "$2" =~ ^[1-9][0-9]*$ ]]; then
+          echo "Error: --steps requires a positive integer"
+          exit 1
+        fi
+        steps="$2"
+        shift 2
       else
-        echo "Error: --pbr can only be used with the train context"
-        exit 1
-      fi
-      ;;
-    --no-pbr)
-      if [ "$current_context" = "train" ]; then
-        pbr=false
-        shift
-      else
-        echo "Error: --no-pbr can only be used with the train context"
+        echo "Error: --steps can only be used with the train context"
         exit 1
       fi
       ;;
@@ -614,10 +651,36 @@ if [ "$mask" = true ] && [ "$process_skip" != true ] \
   exit 1
 fi
 
-# The PBR colour model is an SDFField option and its ray-traced occlusion a
-# NeuS-facto one, so only the neus-facto family takes both.
-if [ "$pbr" = true ] && [[ "$model" != neus-facto* ]]; then
-  echo "[ERROR]: train --pbr requires a neus-facto model (neus-facto, neus-facto-angelo, neus-facto-bigmlp), not $model" >&2
+# A preset declares its model, steps, schedule and the arguments of the process, train and export
+# stages; train --model alone trains that method with its own settings.
+if [ -n "$preset" ] && [ -n "$model" ]; then
+  echo "[ERROR]: train --preset and --model exclude each other: a preset declares its model" >&2
+  exit 1
+fi
+if [ -z "$preset" ] && [ -z "$model" ]; then
+  if data_is_masked; then
+    preset=$default_masked_preset
+    preset_source="default on masked data"
+  else
+    preset=$default_unmasked_preset
+    preset_source="default without masks"
+  fi
+else
+  preset_source="train --preset"
+fi
+if [ -n "$preset" ]; then
+  preset_file=$(preset_path "$preset") || exit 1
+  load_preset "$preset_file" || exit 1
+  if [ "$MASKS" = required ] && ! data_is_masked; then
+    echo "[ERROR]: Preset $preset needs masked data: process --mask sam3, rembg or true" >&2
+    exit 1
+  fi
+  model="$MODEL"
+  run_steps="${steps:-$STEPS}"
+  process_args=("${PROCESS[@]}" "${process_args[@]}")
+  export_args=("${EXPORT[@]}" "${export_args[@]}")
+elif [ -n "$steps" ]; then
+  echo "[ERROR]: train --steps needs a preset: it scales the preset's schedule ends" >&2
   exit 1
 fi
 
@@ -625,32 +688,6 @@ fi
 if [ -n "$normal_prior" ] && uses_nerfstudio_trainer "$model"; then
   echo "[ERROR]: train --normal-prior requires an SDF model, not $model" >&2
   exit 1
-fi
-
-# PBR is the default where it was tested: neus-facto models on masked data. There the 10k-step
-# neus-facto-fast matched the 20k-step neus-facto-short in mesh accuracy at half the training
-# time, so PBR runs default to neus-facto-fast.
-case "$pbr" in
-  true) pbr_source="train --pbr" ;;
-  false) pbr_source="train --no-pbr" ;;
-  auto)
-    if [[ "$model" == neus-facto* ]] && [ "$mask" != none ]; then
-      pbr=true
-      pbr_source="default for neus-facto on masked data"
-    else
-      pbr=false
-      pbr_source="default without a neus-facto model on masked data"
-    fi
-    ;;
-esac
-if [ -z "$config" ]; then
-  if [ "$pbr" = true ]; then
-    config=neus-facto-fast
-    config_source="default with PBR"
-  else
-    config=neus-facto-short
-    config_source="default without PBR"
-  fi
 fi
 
 # Set up logging if --mail is specified
@@ -796,6 +833,7 @@ else
       echo "Masking images using $mask"
       if [ "$mask" = rembg ]; then
         run_cmd rembg p "$input_dir/images_orig" "$input_dir/masks"
+        restore_photo_under_masks "$input_dir/images_orig" "$input_dir/masks"
       elif [ "$mask" = sam3 ]; then
         sam3_args=()
         if [ ${#mask_prompts[@]} -gt 0 ]; then
@@ -878,31 +916,33 @@ else
       verbose_echo "Removing: $exp_path"
       rm -rf "$exp_path"
     fi
-    # SDF models keep their background model and mixed precision on masked data:
-    # the mask loss acts on the object's opacity alone (sdfstudio v0.11.0).
-    if [ "$mask" != none ] && [[ "$model" == *nerf* || "$model" == *splat* || "$model" == *ngp* ]]; then
+    # Masked NeRF and splat runs composite the cut-outs on a random colour; SDF models keep their
+    # background model and mixed precision on masked data, since the mask loss acts on the
+    # object's opacity alone (sdfstudio v0.11.0).
+    if uses_nerfstudio_trainer "$model" && data_is_masked; then
       train_args+=("--pipeline.model.background-color" "random")
-    fi
-    if [ "$pbr" = true ]; then
-      colour_model=PBR
-      train_args+=("--pipeline.model.sdf-field.color-model" "pbr")
-      # Occlusion comes with PBR unless the train args set it: a flag appended here would override theirs.
-      [[ " ${train_args[*]}" == *" --pipeline.model.pbr-occlusion"[\ =]* ]] ||
-        train_args+=("--pipeline.model.pbr-occlusion" "True")
-    else
-      colour_model=radiance
     fi
     if [ -n "$normal_prior" ]; then
       compute_normal_priors "$input_dir" "$normal_prior"
-      # Flags appended here would override the train args' own, so theirs stay.
+      # Flags appended here would override the train args' own, so theirs stay. The decay ends
+      # halfway through the run, as measured on 10k steps; without a preset at step 5000.
       [[ " ${train_args[*]}" == *" --pipeline.model.mono-normal-loss-mult"[\ =]* ]] ||
         train_args+=("--pipeline.model.mono-normal-loss-mult" "$(normal_prior_weight "$normal_prior")")
       [[ " ${train_args[*]}" == *" --pipeline.model.mono-normal-decay-end"[\ =]* ]] ||
-        train_args+=("--pipeline.model.mono-normal-decay-end" "5000")
+        train_args+=("--pipeline.model.mono-normal-decay-end" "$(( ${run_steps:-10000} / 2 ))")
       echo "[INFO]: Normal prior $normal_prior; train args set its weight and decay with --pipeline.model.mono-normal-loss-mult and --pipeline.model.mono-normal-decay-end"
     fi
-    echo "[INFO]: Colour model $colour_model ($pbr_source), config $config ($config_source); train --pbr/--no-pbr and --config override these"
-    run_cmd "$script_dir"/train.sh "$model" "$name" "$input_dir" "$config" \
+    preset_args=()
+    if [ -n "$preset" ]; then
+      preset_args=(--preset "$preset")
+      if [ -n "$steps" ]; then
+        preset_args+=(--steps "$steps")
+      fi
+      echo "[INFO]: Preset $preset ($preset_source): $model for $run_steps steps; train --preset, --steps and --model override this"
+    else
+      echo "[INFO]: Model $model with its own settings (train --model), no preset"
+    fi
+    run_cmd "$script_dir"/train.sh "$model" "$name" "$input_dir" "${preset_args[@]}" \
       "${train_args[@]}" --timestamp run
   else
     output_skip "Train" "$exp_path/config.yml"

@@ -24,7 +24,7 @@ Options:
 Example:
   scripts/batch.sh /data/videos -- \\
     video --fps 4 \\
-    train --model splatfacto-mcmc --config splatfacto-mcmc-short --name sfmcmc --vis viewer \\
+    train --preset splat --name splat --vis viewer \\
     export --obb-scale 1.5 1.5 1.0
 EOF
 }
