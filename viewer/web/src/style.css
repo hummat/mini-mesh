@@ -277,7 +277,8 @@ kbd {
   background: var(--muted);
 }
 .status.running::before,
-.status.starting::before {
+.status.starting::before,
+.status.cleaning::before {
   background: var(--accent);
 }
 .status.succeeded::before {

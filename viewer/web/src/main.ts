@@ -128,7 +128,7 @@ async function openWork(
 
   const follow = () => {
     stopEvents();
-    if (!work.live || !work.run) return;
+    if (!work.open || !work.run) return;
     const { state } = work.run;
     stopEvents = api.events(id, state.attempt, state.seq, {
       connected: (on) => workspace?.setConnected(on),
@@ -201,22 +201,22 @@ let stopping = "";
 
 function actions(work: Work, reopen: (attempt?: number) => void): (HTMLElement | false)[] {
   const { run } = work;
-  const may = api.session.launcher;
+  const may = api.session.launcher && !run?.summary.imported;
   return [
     may &&
-      work.live &&
+      work.open &&
       h(
         "button",
         {
           type: "button",
           "data-action": "stop",
           disabled: stopping === work.id,
-          onclick: () => confirmStop(work),
+          onclick: () => confirmStop(work, run!.state.attempt),
         },
         stopping === work.id ? "Stopping…" : "Stop",
       ),
     may &&
-      !work.live &&
+      !work.open &&
       Boolean(run?.summary.resumable) &&
       h(
         "button",
@@ -227,15 +227,21 @@ function actions(work: Work, reopen: (attempt?: number) => void): (HTMLElement |
   ];
 }
 
-function confirmStop(work: Work): void {
+function confirmStop(work: Work, attempt: number): void {
+  const problem = h("p", { class: "problem", role: "alert" });
+  const go = h("button", { type: "button", class: "danger", onclick: () => stop() }, "Stop the run");
   const stop = async () => {
-    box.close();
+    problem.textContent = "";
+    go.disabled = true;
     stopping = work.id;
     workspace?.update();
     try {
-      await api.stop(work.id);
+      await api.stop(work.id, attempt);
+      box.close();
     } catch (error) {
-      tell(error as Error);
+      if (box.open) problem.textContent = (error as Error).message;
+      else tell(error as Error);
+      go.disabled = false;
     }
     stopping = "";
     workspace?.update();
@@ -247,10 +253,11 @@ function confirmStop(work: Work): void {
       null,
       "Finished stages keep their results. Training can go on later from its last checkpoint, if it saved one.",
     ),
+    problem,
     h(
       "div",
       { class: "buttons" },
-      h("button", { type: "button", class: "danger", onclick: stop }, "Stop the run"),
+      go,
       h("button", { type: "button", onclick: () => box.close() }, "Keep it running"),
     ),
   );

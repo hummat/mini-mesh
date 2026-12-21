@@ -14,6 +14,7 @@ import type {
   RunRef,
   RunSpec,
   Session,
+  StopRequest,
   UploadResult,
 } from "../protocol.gen";
 
@@ -60,7 +61,9 @@ export class Api {
   preview = (spec: RunSpec, signal: AbortSignal) =>
     this.post<CommandPreview>("/api/runs/preview", spec, signal);
   start = (spec: RunSpec) => this.post<RunRef>("/api/runs", spec);
-  stop = (id: string) => this.post<RunRef>(`/api/runs/${encodeURIComponent(id)}/stop`, {});
+  /** Stop ATTEMPT; refused when a later one runs by now. */
+  stop = (id: string, attempt: number) =>
+    this.post<RunRef>(`/api/runs/${encodeURIComponent(id)}/stop`, { attempt } satisfies StopRequest);
   resume = (id: string, request: ResumeRequest) =>
     this.post<RunRef>(`/api/runs/${encodeURIComponent(id)}/resume`, request);
   exportPage = (request: ExportRequest) => this.post<ExportResult>("/api/exports", request);

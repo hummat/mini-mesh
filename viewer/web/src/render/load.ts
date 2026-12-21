@@ -56,20 +56,27 @@ export function kindOf(name: string, bytes: ArrayBuffer): FileKind {
   return Number(/element face (\d+)/.exec(header)?.[1] ?? 0) > 0 ? "ply mesh" : "ply points";
 }
 
-/** Resolves the files a glTF or an OBJ refers to through the artifact that lists them. */
-function managerFor(files: Files, artifact: Artifact, primary: string): THREE.LoadingManager {
-  const folder = primary.slice(0, primary.lastIndexOf("/") + 1);
-  const manager = new THREE.LoadingManager();
-  manager.setURLModifier((url) => {
-    if (/^(blob|data|https?):/.test(url)) return url;
-    const name =
-      folder +
-      decodeURIComponent(url)
-        .replaceAll("\\", "/")
-        .replace(/^(\.\/)+/, "");
-    return files.url(artifact, name);
-  });
-  return manager;
+/** Resolves the files a glTF or an OBJ refers to through the artifact that lists them, and refuses
+ * any other address. */
+class ArtifactManager extends THREE.LoadingManager {
+  /** Why a file was refused; some loaders go on without the file instead of failing. */
+  refused: Error | null = null;
+
+  constructor(files: Files, artifact: Artifact, primary: string) {
+    super();
+    const folder = primary.slice(0, primary.lastIndexOf("/") + 1);
+    this.setURLModifier((url) => {
+      if (/^(blob|data):/.test(url)) return url;
+      const name =
+        folder +
+        decodeURIComponent(url)
+          .replaceAll("\\", "/")
+          .replace(/^(\.\/)+/, "");
+      if (artifact.resources.some((r) => r.name === name)) return files.url(artifact, name);
+      this.refused = new Error(`The file refers to ${url}, which is not part of this result.`);
+      throw this.refused;
+    });
+  }
 }
 
 export async function loadFile(
@@ -81,7 +88,7 @@ export async function loadFile(
 ): Promise<Loaded> {
   switch (kind) {
     case "gltf":
-      return loadGltf(bytes, managerFor(files, artifact, name));
+      return loadGltf(bytes, new ArtifactManager(files, artifact, name));
     case "obj":
       return loadObj(files, artifact, name, bytes);
     default:
@@ -89,9 +96,10 @@ export async function loadFile(
   }
 }
 
-async function loadGltf(bytes: ArrayBuffer, manager: THREE.LoadingManager): Promise<Loaded> {
+async function loadGltf(bytes: ArrayBuffer, manager: ArtifactManager): Promise<Loaded> {
   const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
   const gltf = await loader.parseAsync(bytes, "");
+  if (manager.refused) throw manager.refused;
   const bare = !gltf.parser.json.materials?.length;
   gltf.scene.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
@@ -107,7 +115,7 @@ async function loadGltf(bytes: ArrayBuffer, manager: THREE.LoadingManager): Prom
 }
 
 async function loadObj(files: Files, artifact: Artifact, name: string, bytes: ArrayBuffer): Promise<Loaded> {
-  const manager = managerFor(files, artifact, name);
+  const manager = new ArtifactManager(files, artifact, name);
   const text = new TextDecoder().decode(bytes);
   const loader = new OBJLoader(manager);
   const library = /^mtllib\s+(.+?)\s*$/m.exec(text)?.[1];

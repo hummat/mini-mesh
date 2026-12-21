@@ -51,6 +51,8 @@ export const STATUS_LABEL = {
   succeeded: "finished",
   failed: "failed",
   cancelled: "stopped",
+  cleaning: "cleaning up",
+  unfinished: "unfinished",
 };
 const VERB: Record<Stage, string> = {
   video: "Extracting frames",

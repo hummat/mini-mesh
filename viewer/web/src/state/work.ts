@@ -73,6 +73,11 @@ export class Work {
     return status === "running" || status === "starting";
   }
 
+  /** Events may still come: the run goes on, or what is left of it is being cleaned up. */
+  get open(): boolean {
+    return this.live || this.run?.state.status === "cleaning";
+  }
+
   /** The artifacts in view, each at its newest revision. */
   get all(): Artifact[] {
     if (!this.run) return this.dataset?.artifacts ?? [];

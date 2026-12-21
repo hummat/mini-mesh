@@ -109,7 +109,7 @@ export class Workspace {
     );
     gpu.onLost = (message) => this.lost(message);
     this.stopTheme = onThemeChange(() => this.view?.recolour?.());
-    this.clock = window.setInterval(() => work.live && this.update(), 1000);
+    this.clock = window.setInterval(() => work.open && this.update(), 1000);
     this.show(view && this.entries.some((e) => e.view === view) ? view : this.preferred());
     this.render();
   }
@@ -227,6 +227,13 @@ export class Workspace {
       run &&
         status &&
         h("span", { class: `status ${status}`, title: run.state.reason ?? undefined }, STATUS_LABEL[status]),
+      api &&
+        run?.summary.imported &&
+        h(
+          "span",
+          { class: "hint", title: "It can be looked at and exported, but not stopped or resumed from here." },
+          "started elsewhere",
+        ),
       run && h("span", { class: "num elapsed" }, this.time()),
       run &&
         pick &&
@@ -261,7 +268,7 @@ export class Workspace {
     const { run } = this.ctx.work;
     const attempt = run?.attempts.find((a) => a.attempt === run.state.attempt);
     if (!attempt?.started) return "";
-    return duration((attempt.ended ?? (this.ctx.work.live ? Date.now() : attempt.started)) - attempt.started);
+    return duration((attempt.ended ?? (this.ctx.work.open ? Date.now() : attempt.started)) - attempt.started);
   }
 
   private renderRail(): void {
@@ -323,6 +330,7 @@ export class Workspace {
       this.foot,
       api && !this.connected && h("span", { class: "bad" }, "Connection lost, trying again"),
       error && h("span", { class: "bad", title: error.message }, `${error.producer}: ${error.message}`),
+      work.open && !work.live && h("span", null, work.run?.state.reason),
       last &&
         h(
           "span",

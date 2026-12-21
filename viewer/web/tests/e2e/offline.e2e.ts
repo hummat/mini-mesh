@@ -1,5 +1,5 @@
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
-import { pageOf } from "./export";
+import { pageNaming, pageOf } from "./export";
 
 /** A page that fails its test when it logs an error or asks for anything beyond its own file. */
 const test = base.extend({
@@ -78,6 +78,15 @@ test("a comparison draws its panes next to their scores", async ({ page }) => {
   const shown = await panes.count();
   await page.locator(".scores input").last().uncheck();
   await expect(panes).toHaveCount(shown - 1);
+});
+
+// The loader logs the refusal, so this one goes without the check for logged errors.
+base("a mesh that names an outside address is refused without a request to it", async ({ page }) => {
+  const outside: string[] = [];
+  page.on("request", (r) => /outside/.test(new URL(r.url()).host) && outside.push(r.url()));
+  await page.goto(pageNaming("comparison", "http://outside.example/picture.png"));
+  await expect(page.locator(".pane-state", { hasText: "outside.example" }).first()).toBeVisible();
+  expect(outside).toEqual([]);
 });
 
 test("a lost graphics device can be replaced without reloading the page", async ({ page }) => {
