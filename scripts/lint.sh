@@ -17,7 +17,7 @@ fi
 
 echo
 echo "== ruff (Python lint) =="
-uv run ruff check webui.py tests || status=$?
+uv run ruff check . || status=$?
 
 echo
 echo "== pyright (type checking) =="
