@@ -46,6 +46,7 @@ from .protocol import (
     RunRef,
     RunSpec,
     Session,
+    StopRequest,
     UploadResult,
     dump,
 )
@@ -248,9 +249,12 @@ async def run_detail(request: Request) -> Response:
 
 async def run_stop(request: Request) -> Response:
     service: Service = request.app.state.service
-    attempt_dir = await run_in_threadpool(service.attempt_dir, request.path_params["run"], None)
+    asked = await body(request, StopRequest)
+    attempt_dir = await run_in_threadpool(
+        service.attempt_dir, request.path_params["run"], asked.attempt
+    )
     status = await run_in_threadpool(runs.stop_attempt, attempt_dir)
-    if status in ("starting", "running"):
+    if status in ("running", "cleaning"):
         raise Problem(504, "stopping", "the run has not ended yet; it is still being stopped")
     return reply(RunRef(run=request.path_params["run"], attempt=int(attempt_dir.name)))
 
@@ -260,7 +264,7 @@ async def run_resume(request: Request) -> Response:
     asked = await body(request, ResumeRequest)
     run_dir = await run_in_threadpool(service.run_dir, request.path_params["run"])
     attempt = await run_in_threadpool(
-        runs.resume_run, run_dir, service.repo, service.catalogue, asked.step
+        runs.resume_run, run_dir, service.roots, service.repo, service.catalogue, asked.step
     )
     return reply(RunRef(run=run_dir.name, attempt=attempt), 201)
 
@@ -480,15 +484,17 @@ async def refuse(_: Request, error: Exception) -> Response:
         return reply(ApiError(error="invalid", message=str(error), field=error.field), 400)
     if isinstance(error, HTTPException):
         return reply(ApiError(error="http", message=error.detail), error.status_code)
-    code = {runs.Busy: "busy", runs.ResumeError: "resume", export.TooLarge: "too_large"}
-    return reply(ApiError(error=code.get(type(error), "export"), message=str(error)), 409)
+    if isinstance(error, runs.Refused):
+        return reply(ApiError(error=error.code, message=str(error)), 409)
+    code = "too_large" if isinstance(error, export.TooLarge) else "export"
+    return reply(ApiError(error=code, message=str(error)), 409)
 
 
-async def watch_supervisors(roots: Mapping[str, Path]) -> None:
+async def watch_supervisors() -> None:
     """Give attempts whose supervisor died a new one, now and while the service runs."""
     while True:
         try:
-            await run_in_threadpool(runs.ensure_supervisors, roots)
+            await run_in_threadpool(runs.ensure_supervisors)
         except Exception:  # one damaged run must not end the watch over the others
             log.exception("could not check the runs' supervisors")
         await asyncio.sleep(5)
@@ -501,7 +507,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: Starlette) -> AsyncIterator[None]:
-        watch = asyncio.create_task(watch_supervisors(service.roots))
+        watch = asyncio.create_task(watch_supervisors())
         yield
         watch.cancel()
 
@@ -527,7 +533,7 @@ def create_app(
         routes.append(Route("/{path:path}", StaticFiles(directory=STATIC, html=True)))
     problems = (
         Problem, ValidationError, HTTPException,
-        runs.SpecError, runs.Busy, runs.ResumeError, export.ExportError,
+        runs.SpecError, runs.Refused, export.ExportError,
     )  # fmt: skip
     app = Starlette(
         routes=routes, lifespan=lifespan, exception_handlers={kind: refuse for kind in problems}

@@ -97,13 +97,13 @@ class Service:
         if cached is None or cached[0] != size:
             cached = (size, journal.snapshot(attempt_dir.parents[1].name, attempt_dir))
             self.states[attempt_dir] = cached
-        return cached[1]
+        return runs.settle(cached[1], attempt_dir)
 
     def summary(self, run_dir: Path) -> RunSummary:
         record = runs.read_run(run_dir)
         dataset = runs.dataset_of(run_dir)
         numbers = runs.attempts(run_dir)
-        last = run_dir / "attempts" / str(numbers[-1]) if numbers else None
+        last = run_dir / "attempts" / str(numbers[-1])
         root = next(k for k, r in self.roots.items() if dataset.resolve().is_relative_to(r))
         return RunSummary(
             id=run_dir.name,
@@ -112,10 +112,11 @@ class Service:
             dataset_id=dataset_id(dataset),
             root=root,
             path=str(dataset.resolve().relative_to(self.roots[root])),
-            status=self.state(last).status if last else "starting",
+            status=self.state(last).status,
             attempts=len(numbers),
             spec=record.spec,
-            resumable=runs.resumable(run_dir, self.catalogue),
+            imported=runs.imported(run_dir),
+            resumable=runs.resumable(run_dir, self.roots, self.repo, self.catalogue),
         )
 
     def index(self) -> RunIndex:
@@ -197,9 +198,13 @@ class Service:
             for run_dir in runs.find_runs(self.roots):
                 for number in runs.attempts(run_dir):
                     attempt_dir = run_dir / "attempts" / str(number)
-                    for line in journal.read_events(attempt_dir):
-                        if line["type"] == "artifact":
-                            self.registered(attempt_dir, Artifact.model_validate(line["data"]))
+                    try:
+                        for line in journal.read_events(attempt_dir):
+                            if line.get("type") == "artifact":
+                                found = Artifact.model_validate(line.get("data"))
+                                self.registered(attempt_dir, found)
+                    except (OSError, ValueError) as error:  # as in `index`
+                        log.warning("skipping %s: %s", attempt_dir, error)
         if (id, rev) not in self.artifacts:
             for dataset in find_datasets(self.roots):
                 self.dataset_detail(dataset.id)
@@ -213,6 +218,7 @@ class Service:
         if (
             entry.attempt_dir is None
             or artifact.status == "superseded"
+            or runs.imported(entry.attempt_dir.parents[1])
             or journal.ended(entry.attempt_dir) is not None
         ):
             return

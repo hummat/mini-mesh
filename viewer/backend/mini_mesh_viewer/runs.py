@@ -7,8 +7,8 @@ A run is one configuration, an attempt one invocation of run.sh for it:
     <dataset>/.mini-mesh/runs/<run>/attempts/<n>/            attempt.json, journal.jsonl, log.txt,
                                                              producers/, artifacts/
 
-Who may act on an attempt is decided by file locks, which the kernel releases when their holders
-die: `supervisor.lock` in the attempt, and one lock per user for the GPU.
+Those files are for display. What may be supervised, stopped and resumed, and which run holds the
+GPU, is in the private records of registry.py.
 """
 
 from __future__ import annotations
@@ -22,17 +22,19 @@ import secrets
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import get_args
+from typing import cast, get_args
 
-from .journal import ended, now, snapshot, write_atomic
+from . import registry
+from .journal import now, open_plain, write_atomic
 from .protocol import (
     AttemptRecord,
+    AttemptState,
     AttemptStatus,
     Name,
     Override,
@@ -41,11 +43,13 @@ from .protocol import (
     RunSpec,
     dump,
 )
+from .registry import RUNS, Launch
 
-RUNS = Path(".mini-mesh") / "runs"
 CONTEXTS = ("video", "sfm", "process", "train", "export")  # run.sh's, in its order
 IMAGES = {".jpg", ".jpeg", ".png"}
 CHECKPOINT = re.compile(r"step-(\d+)\.ckpt")
+RUN = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{8}")
+ATTEMPT = re.compile(r"[1-9]\d{0,5}")
 NAME = re.compile(get_args(Name)[1].metadata[0].pattern)
 TEXT = re.compile(r"[^-\x00-\x1f\x7f][^\x00-\x1f\x7f]{0,199}")
 
@@ -58,12 +62,37 @@ class SpecError(ValueError):
         self.field = field
 
 
-class Busy(RuntimeError):
+class Refused(RuntimeError):
+    """What the state of a run does not allow; `code` tells the cases apart."""
+
+    code = "refused"
+
+
+class Busy(Refused):
     """Another run holds the GPU."""
 
+    code = "busy"
 
-class ResumeError(ValueError):
+
+class ResumeError(Refused):
     """The run has nothing to continue from."""
+
+    code = "resume"
+
+
+class Imported(Refused):
+    """The run was not started here, or its directory was moved or copied since."""
+
+    code = "imported"
+
+    def __init__(self) -> None:
+        super().__init__("this run was started elsewhere, or moved since: it can only be viewed")
+
+
+class Stale(Refused):
+    """The request is about an attempt that a later one has followed."""
+
+    code = "stale"
 
 
 # ---- RunSpec to argv ----
@@ -196,8 +225,8 @@ def _score_scene(spec: RunSpec, roots: Mapping[str, Path], preset: Preset) -> Pa
     """The directory of the benchmark scene the run is scored on."""
     if spec.benchmark is None:
         return None
-    if preset.trainer == "splat":
-        raise SpecError("benchmark", "a splat has no mesh to score")
+    if preset.trainer != "sdf":  # the comparison shows GLB meshes, which only these export
+        raise SpecError("benchmark", f"preset {preset.name} exports no GLB mesh to score")
     if "export" in spec.skip:
         raise SpecError("benchmark", "scoring needs the export")
     for tool in (os.environ.get("BLENDER", "blender"), "uv"):
@@ -236,28 +265,6 @@ def preview(
     return _check(spec, roots, repo, catalogue)[1]
 
 
-# ---- locks ----
-
-
-def gpu_lock_path() -> Path:
-    base = os.environ.get("XDG_RUNTIME_DIR")
-    if base:
-        return Path(base) / "mini-mesh" / "gpu.lock"
-    return Path(tempfile.gettempdir()) / f"mini-mesh-{os.getuid()}" / "gpu.lock"
-
-
-def try_lock(path: Path) -> int | None:
-    """A descriptor that holds the lock PATH, or None while another process does."""
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        os.close(fd)
-        return None
-    return fd
-
-
 # ---- starting ----
 
 
@@ -267,56 +274,91 @@ def _describe(repo: Path) -> str:
     return found.stdout.strip() or "unknown"
 
 
-def _supervise(attempt_dir: Path, lock: int, gpu: int | None = None) -> None:
-    """Start a supervisor that outlives this process and takes over the locks."""
-    command = [sys.executable, "-m", "mini_mesh_viewer.supervise", str(attempt_dir), str(lock)]
-    held = [lock] if gpu is None else [lock, gpu]
-    with (attempt_dir / "supervisor.log").open("ab") as log:
+@contextmanager
+def _admission() -> Iterator[None]:
+    """Hold the launch lock once no attempt is unfinished. An attempt keeps the GPU until its
+    supervisor has seen its processes and its container gone, whoever has died meanwhile."""
+    with (registry.state_dir() / "launch.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for launch in registry.launches():
+            if launch.outcome is None:
+                where = Path(launch.dataset).name
+                raise Busy(f"another run is using the GPU: {launch.run} in {where}")
+        yield
+
+
+def _supervise(launch: Launch, lock: int) -> None:
+    """Start a supervisor that outlives this process and takes over the LOCK."""
+    command = [sys.executable, "-m", "mini_mesh_viewer.supervise"]
+    with launch.control("log").open("ab") as log:
         subprocess.Popen(
-            [*command, *map(str, held[1:])],
+            [*command, launch.run, str(launch.attempt), str(lock)],
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=log,
             cwd="/",
             start_new_session=True,
-            pass_fds=held,
+            pass_fds=[lock],
         )
 
 
-def _start(run_dir: Path, gpu: int, argv: list[str], spec: RunSpec, repo: Path, **fields) -> int:
-    """Create the run's next attempt and its supervisor, which receives the GPU lock."""
-    number = max(attempts(run_dir), default=0) + 1
-    attempt_dir = run_dir / "attempts" / str(number)
+def _experiment(argv: Sequence[str], preset: Preset) -> str:
+    """Where ARGV trains, as run.sh's experiment_model_dir_name has it, relative to the dataset."""
+    model = "splatfacto" if preset.model == "splatfacto-mcmc" else preset.model
+    return f"train/{argv[argv.index('--name') + 1]}/{model}/run"
+
+
+def _start(launch: Launch) -> None:
+    """Create the attempt LAUNCH and its supervisor. A new directory appears in the dataset under
+    its name only once it is complete; the private record exists before that, so an attempt that
+    was cut off here ends as failed instead of looking like an imported one."""
+    first = launch.attempt == 1
+    target = launch.run_dir if first else launch.attempt_dir
+    staged = target.with_name(f".{target.name}")
+    attempt_dir = staged / "attempts" / "1" if first else staged
     attempt_dir.mkdir(parents=True)
-    lock = try_lock(attempt_dir / "supervisor.lock")
+    if first:
+        record = RunRecord(run=launch.run, created=launch.created, spec=launch.spec)
+        write_atomic(staged / "run.json", dump(record))
+    shown = launch.model_dump(include=set(AttemptRecord.model_fields))
+    write_atomic(attempt_dir / "attempt.json", dump(AttemptRecord.model_validate(shown)))
+    lock = registry.try_lock(launch.control("lock"))
     assert lock is not None
     try:
-        image = os.environ.get("MINI_MESH_IMAGE") or "hummat/mini-mesh:latest"
-        record = AttemptRecord(
-            run=run_dir.name,
-            attempt=number,
-            created=now(),
-            argv=argv,
-            mode=spec.mode,
-            dataset=str(dataset_of(run_dir)),
-            repo=str(repo),
-            mini_mesh=_describe(repo),
-            image=image if spec.mode == "docker" else None,
-            **fields,
-        )
-        # Its presence tells ensure_supervisors that the attempt is complete enough to adopt.
-        write_atomic(attempt_dir / "attempt.json", dump(record))
-        _supervise(attempt_dir, lock, gpu)
+        registry.save(launch)
+        staged.rename(target)
+        _supervise(launch, lock)
     finally:
         os.close(lock)
-    return number
 
 
-def _claim_gpu() -> int:
-    gpu = try_lock(gpu_lock_path())
-    if gpu is None:
-        raise Busy("another run is using the GPU")
-    return gpu
+def _launch(
+    spec: RunSpec,
+    roots: Mapping[str, Path],
+    repo: Path,
+    preset: Preset,
+    argv: list[str],
+    scene: Path | None,
+    **fields,
+) -> Launch:
+    image = os.environ.get("MINI_MESH_IMAGE") or "hummat/mini-mesh:latest"
+    launch = Launch(
+        created=now(),
+        argv=argv,
+        mode=spec.mode,
+        dataset=str(Path(argv[1]).parent),
+        repo=str(repo),
+        mini_mesh=_describe(repo),
+        image=image if spec.mode == "docker" else None,
+        score_scene=str(scene) if scene else None,
+        spec=spec,
+        roots=[str(root.resolve()) for root in roots.values()],
+        experiment=_experiment(argv, preset),
+        token=secrets.token_hex(16),
+        **fields,
+    )
+    _start(launch)
+    return launch
 
 
 def create_run(
@@ -324,16 +366,14 @@ def create_run(
 ) -> tuple[Path, int]:
     """Check SPEC and start it as a new run; its directory and the attempt's number."""
     path, argv, scene = _check(spec, roots, repo, catalogue)
-    gpu = _claim_gpu()
-    try:
+    preset = find_preset(catalogue, spec.preset)
+    runs_dir = path.parent / RUNS
+    if runs_dir.resolve() != runs_dir:
+        raise SpecError("input", f"{RUNS} next to it is a link")
+    with _admission():
         run_id = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(4)}"
-        run_dir = path.parent / RUNS / run_id
-        run_dir.mkdir(parents=True)
-        write_atomic(run_dir / "run.json", dump(RunRecord(run=run_id, created=now(), spec=spec)))
-        score = str(scene) if scene else None
-        return run_dir, _start(run_dir, gpu, argv, spec, repo, score_scene=score)
-    finally:
-        os.close(gpu)
+        launch = _launch(spec, roots, repo, preset, argv, scene, run=run_id, attempt=1)
+    return launch.run_dir, launch.attempt
 
 
 # ---- looking up ----
@@ -343,58 +383,103 @@ def dataset_of(run_dir: Path) -> Path:
     return run_dir.parents[2]
 
 
+def sound(run_dir: Path) -> bool:
+    """Whether RUN_DIR is what a run writes: no part of it is a link that leads elsewhere."""
+    if run_dir.resolve() != run_dir or not RUN.fullmatch(run_dir.name):
+        return False
+    folder = run_dir / "attempts"
+    if folder.is_symlink() or not folder.is_dir() or (run_dir / "run.json").is_symlink():
+        return False
+    names = ("attempt.json", "journal.jsonl", "log.txt", "producers", "artifacts", "stop")
+    return not any(
+        attempt_dir.is_symlink() or any((attempt_dir / name).is_symlink() for name in names)
+        for attempt_dir in folder.iterdir()
+    )
+
+
 def find_runs(roots: Mapping[str, Path]) -> list[Path]:
-    """The run directories under ROOTS, newest first; one that several roots reach comes once."""
-    found = set()
-    for root in roots.values():
+    """The run directories under ROOTS, newest first: those started here wherever they are, and
+    those a scan finds. One that several roots reach comes once, and a copy of a run is left out
+    while the original is there."""
+    resolved = [root.resolve() for root in roots.values()]
+    started = {launch.run_dir for launch in registry.launches()}
+    found = [path for path in started if any(path.is_relative_to(root) for root in resolved)]
+    for root in resolved:
         for folder, folders, _ in os.walk(root):
             if RUNS.parts[0] in folders:
-                runs = (Path(folder) / RUNS).glob("*/run.json")
-                found.update(path.parent.resolve() for path in runs)
+                found += [path.parent for path in (Path(folder) / RUNS).glob("*/run.json")]
             # Stage outputs hold thousands of files and no runs of their own.
             folders[:] = [
                 f
                 for f in folders
                 if not f.startswith((".", "images", "masks", "sparse")) and f != "train"
             ]
-    return sorted(found, key=lambda path: path.name, reverse=True)
+    by_id: dict[str, Path] = {}
+    for path in found:
+        if path.name not in by_id and sound(path) and attempts(path):
+            by_id[path.name] = path
+    return [by_id[id] for id in sorted(by_id, reverse=True)]
 
 
 def attempts(run_dir: Path) -> list[int]:
+    """The numbers of the run's attempts. A directory without attempt.json is what a service that
+    died left behind."""
     folders = (run_dir / "attempts").glob("[0-9]*")
-    return sorted(int(path.name) for path in folders)
+    return sorted(
+        int(path.name)
+        for path in folders
+        if ATTEMPT.fullmatch(path.name) and (path / "attempt.json").is_file()
+    )
+
+
+def _read(path: Path) -> bytes:
+    with open_plain(path) as file:
+        return file.read()
 
 
 def read_run(run_dir: Path) -> RunRecord:
-    return RunRecord.model_validate_json((run_dir / "run.json").read_bytes())
+    if known := registry.launches_of(run_dir):
+        return RunRecord(run=run_dir.name, created=known[0].created, spec=known[0].spec)
+    return RunRecord.model_validate_json(_read(run_dir / "run.json"))
 
 
 def read_attempt(attempt_dir: Path) -> AttemptRecord:
-    return AttemptRecord.model_validate_json((attempt_dir / "attempt.json").read_bytes())
+    launch = registry.find(attempt_dir)
+    return launch or AttemptRecord.model_validate_json(_read(attempt_dir / "attempt.json"))
 
 
-def _open_attempts(run_dir: Path) -> list[Path]:
-    """The attempts without a recorded outcome."""
-    found = []
-    for number in attempts(run_dir):
-        attempt_dir = run_dir / "attempts" / str(number)
-        if (attempt_dir / "attempt.json").exists() and ended(attempt_dir) is None:
-            found.append(attempt_dir)
-    return found
+def imported(run_dir: Path) -> bool:
+    return not registry.launches_of(run_dir)
 
 
-def _ensure_supervisor(attempt_dir: Path) -> None:
-    lock = try_lock(attempt_dir / "supervisor.lock")
+def settle(state: AttemptState, attempt_dir: Path) -> AttemptState:
+    """STATE, which a journal tells, with the status that the private record has, or `unfinished`
+    when there is none and nobody here can tell how the attempt went on."""
+    launch = registry.find(attempt_dir)
+    if launch is None:
+        if state.status in ("starting", "running", "cleaning"):
+            return state.model_copy(update={"status": "unfinished"})
+    elif launch.outcome is not None:
+        done = launch.outcome
+        update = {"status": done.state, "exit_code": done.exit_code, "reason": done.reason}
+        return state.model_copy(update=update)
+    elif launch.problem is not None:
+        return state.model_copy(update={"status": "cleaning", "reason": launch.problem})
+    return state
+
+
+def _ensure_supervisor(launch: Launch) -> None:
+    lock = registry.try_lock(launch.control("lock"))
     if lock is not None:  # its supervisor is dead
-        _supervise(attempt_dir, lock)
+        _supervise(launch, lock)
         os.close(lock)
 
 
-def ensure_supervisors(roots: Mapping[str, Path]) -> None:
-    """Give every unfinished attempt whose supervisor died a new one."""
-    for run_dir in find_runs(roots):
-        for attempt_dir in _open_attempts(run_dir):
-            _ensure_supervisor(attempt_dir)
+def ensure_supervisors() -> None:
+    """Give every unfinished attempt whose supervisor died a new one, in whatever root it is."""
+    for launch in registry.launches():
+        if launch.outcome is None:
+            _ensure_supervisor(launch)
 
 
 # ---- stopping and resuming ----
@@ -402,51 +487,59 @@ def ensure_supervisors(roots: Mapping[str, Path]) -> None:
 
 def stop_attempt(attempt_dir: Path, timeout: float = 90) -> AttemptStatus:
     """Stop an attempt and wait until its processes and container are gone; its final status, or
-    `running` if that took longer than TIMEOUT seconds."""
-    run_dir = attempt_dir.parents[1]
-    deadline = time.monotonic() + timeout
-    if attempt_dir in _open_attempts(run_dir):
+    `running` if that took longer than TIMEOUT seconds, or `cleaning` if it cannot be confirmed.
+    The supervisor goes on with either."""
+    known = registry.launches_of(attempt_dir.parents[1])
+    launch = next((launch for launch in known if launch.attempt_dir == attempt_dir), None)
+    if launch is None:
+        raise Imported
+    if launch is not known[-1]:
+        raise Stale(f"attempt {launch.attempt} was followed by attempt {known[-1].attempt}")
+    if launch.outcome is None:
         # A file, not a message: the request also reaches a supervisor that starts later.
-        (attempt_dir / "stop").touch()
-        while attempt_dir in _open_attempts(run_dir) and time.monotonic() < deadline:
-            _ensure_supervisor(attempt_dir)
-            time.sleep(0.2)
-    return snapshot(run_dir.name, attempt_dir).status
+        launch.control("stop").touch()
+    deadline = time.monotonic() + timeout
+    while launch.outcome is None and launch.problem is None and time.monotonic() < deadline:
+        _ensure_supervisor(launch)
+        time.sleep(0.2)
+        launch = registry.find(attempt_dir) or launch
+    if launch.outcome is not None:
+        return cast(AttemptStatus, launch.outcome.state)
+    return "running" if launch.problem is None else "cleaning"
 
 
-def _find_checkpoint(run_dir: Path, preset: Preset, step: int | None) -> int | None:
+def _find_checkpoint(known: Sequence[Launch], preset: Preset, step: int | None) -> int | None:
     """The step training continues from (STEP, or the last usable checkpoint), or None when it is
-    already done; ResumeError when there is none."""
-    windows = []
-    trained = False
-    for number in attempts(run_dir):
-        attempt_dir = run_dir / "attempts" / str(number)
-        state = snapshot(run_dir.name, attempt_dir)
-        train = next(s for s in state.stages if s.stage == "train")
-        if train.started is not None:
-            windows.append((train.started, train.ended or ended(attempt_dir) or now()))
-            trained = train.state == "done"
-    if not windows:
+    already done; ResumeError when there is none. A checkpoint runs code when it is loaded, so only
+    files that this run's own training wrote count."""
+    reached = [launch for launch in known if launch.train is not None]
+    if not reached:
         raise ResumeError("this run did not reach training; start a new run instead")
-    argv = read_attempt(run_dir / "attempts" / str(attempts(run_dir)[-1])).argv
-    name = argv[argv.index("--name") + 1]
-    # run.sh's experiment_model_dir_name and training_checkpoint_dir
-    model = "splatfacto" if preset.model == "splatfacto-mcmc" else preset.model
-    experiment = dataset_of(run_dir) / "train" / name / model / "run"
-    try:
-        written = (experiment / "config.yml").stat().st_mtime_ns / 1e6
-    except FileNotFoundError:
-        raise ResumeError("this run's training left no configuration") from None
-    if not any(start <= written <= end + 1000 for start, end in windows):
-        raise ResumeError(f"train/{name}/{model} belongs to a later run")
-    if trained and step is None:
+    trained = {name: seen for launch in reached for name, seen in launch.trained.items()}
+    dataset, experiment = Path(known[0].dataset), known[0].experiment
+
+    def own(name: str) -> bool:
+        path = dataset / name
+        return path.is_file() and trained.get(name) == registry.identity(path)
+
+    config = f"{experiment}/config.yml"
+    if not (dataset / config).exists():
+        raise ResumeError("this run's training left no configuration")
+    if (dataset / experiment).resolve() != dataset / experiment or not own(config):
+        raise ResumeError(f"{experiment} belongs to a later run or was changed")
+    if reached[-1].train == "done" and step is None:
         return None
     kind = "sdfstudio_models" if preset.trainer == "sdf" else "nerfstudio_models"
-    found = {}
-    for path in (experiment / kind).glob("step-*.ckpt"):
+    found = set()
+    for name in trained:
         # A checkpoint is a zip archive whose directory is written last: a cut-off one has none.
-        if (match := CHECKPOINT.fullmatch(path.name)) and zipfile.is_zipfile(path):
-            found[int(match[1])] = path
+        if (
+            Path(name).parent == Path(experiment) / kind
+            and (match := CHECKPOINT.fullmatch(Path(name).name))
+            and own(name)
+            and zipfile.is_zipfile(dataset / name)
+        ):
+            found.add(int(match[1]))
     if not found:
         raise ResumeError("training was stopped before its first checkpoint")
     if step is not None and step not in found:
@@ -454,42 +547,66 @@ def _find_checkpoint(run_dir: Path, preset: Preset, step: int | None) -> int | N
     return max(found) if step is None else step
 
 
-def resumable(run_dir: Path, catalogue: Sequence[Preset]) -> bool:
+def _plan_resume(
+    run_dir: Path,
+    roots: Mapping[str, Path],
+    repo: Path,
+    catalogue: Sequence[Preset],
+    step: int | None,
+) -> tuple[Launch, Path | None, int | None]:
+    """The last attempt, the scene to score on and the step to continue from."""
+    known = registry.launches_of(run_dir)
+    if not known:
+        raise Imported
+    last = known[-1]
+    if last.outcome is None:
+        raise ResumeError("the run is still running")
+    if last.outcome.state == "succeeded":
+        raise ResumeError("the run is complete")
+    if not sound(run_dir):
+        raise ResumeError("the run's directory was replaced")
+    found = _find_checkpoint(known, find_preset(catalogue, last.spec.preset), step)
+    # The roots may be others now, or be called otherwise, so the spec is checked again.
+    source = Path(last.argv[1])
+    for label, root in roots.items():
+        if source.is_relative_to(root.resolve()):
+            input = str(source.relative_to(root.resolve()))
+            spec = last.spec.model_copy(update={"root": label, "input": input})
+            path, _, scene = _check(spec, roots, repo, catalogue)
+            if path != source:
+                raise ResumeError("the input is now a link to another one")
+            return last, scene, found
+    raise ResumeError("the input lies in none of the roots")
+
+
+def resumable(
+    run_dir: Path, roots: Mapping[str, Path], repo: Path, catalogue: Sequence[Preset]
+) -> bool:
     """Whether resume_run would find a stopped or failed run and something to continue from."""
     try:
-        _plan_resume(run_dir, catalogue, None)
-    except (ResumeError, SpecError):
+        _plan_resume(run_dir, roots, repo, catalogue, None)
+    except (Refused, SpecError):
         return False
     return True
 
 
-def _plan_resume(
-    run_dir: Path, catalogue: Sequence[Preset], step: int | None
-) -> tuple[AttemptRecord, RunSpec, int | None]:
-    if _open_attempts(run_dir):
-        raise ResumeError("the run is still running")
-    last = run_dir / "attempts" / str(attempts(run_dir)[-1])
-    if snapshot(run_dir.name, last).status == "succeeded":
-        raise ResumeError("the run is complete")
-    spec = read_run(run_dir).spec
-    found = _find_checkpoint(run_dir, find_preset(catalogue, spec.preset), step)
-    return read_attempt(last), spec, found
-
-
 def resume_run(
-    run_dir: Path, repo: Path, catalogue: Sequence[Preset], step: int | None = None
+    run_dir: Path,
+    roots: Mapping[str, Path],
+    repo: Path,
+    catalogue: Sequence[Preset],
+    step: int | None = None,
 ) -> int:
     """Continue a stopped or failed run from its last checkpoint, or that of STEP, as a new
     attempt; the attempt's number."""
-    gpu = _claim_gpu()
-    try:
-        last, spec, found = _plan_resume(run_dir, catalogue, step)
-        argv = build_argv(spec, catalogue, repo, Path(last.argv[1]), found, resume=True)
-        return _start(
-            run_dir, gpu, argv, spec, repo,
-            score_scene=last.score_scene,
+    with _admission():
+        last, scene, found = _plan_resume(run_dir, roots, repo, catalogue, step)
+        argv = build_argv(last.spec, catalogue, repo, Path(last.argv[1]), found, resume=True)
+        preset = find_preset(catalogue, last.spec.preset)
+        return _launch(
+            last.spec, roots, repo, preset, argv, scene,
+            run=last.run,
+            attempt=max(last.attempt, *attempts(run_dir)) + 1,
             parent_attempt=last.attempt,
             resumed_from_step=found,
-        )  # fmt: skip
-    finally:
-        os.close(gpu)
+        ).attempt  # fmt: skip

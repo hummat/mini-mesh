@@ -940,7 +940,7 @@ EOF
     if ! run_cmd "${prep_cmd[@]}"; then
       echo "[WARN]: data preview failed; processing goes on without it"
     elif [ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]; then
-      offer prep "$prep_dir"/{prep.json,*}
+      offer prep "$prep_dir"/{prep.json,*,thumbs/*}
     fi
     stage_event "done"
   else

@@ -11,11 +11,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import time
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any, BinaryIO, get_args
 
 from .artifacts import artifact_id, offer_key, register
 from .protocol import (
@@ -34,6 +36,7 @@ from .protocol import (
     Source,
     Stage,
     StageEvent,
+    StageRecord,
     StageStatus,
     SupersededEvent,
     VersionsEvent,
@@ -54,6 +57,17 @@ def now() -> int:
     return time.time_ns() // 1_000_000
 
 
+def open_plain(path: Path, append: bool = False) -> BinaryIO:
+    """Open a file of an attempt to read, or also to APPEND. The dataset may come from elsewhere, so
+    a link or a pipe in the file's place is refused with an OSError."""
+    flags = os.O_RDWR | os.O_CREAT | os.O_APPEND if append else os.O_RDONLY
+    fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o666)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OSError(f"{path} is not a plain file")
+    return os.fdopen(fd, "a+b" if append else "rb", buffering=0 if append else -1)
+
+
 # ---- reading ----
 
 
@@ -68,14 +82,17 @@ class Tail:
     def read(self) -> list[dict[str, Any]]:
         """The events committed since the last call."""
         try:
-            with self.path.open("rb") as file:
+            with open_plain(self.path) as file:
                 file.seek(self.offset)
                 data = file.read()
         except FileNotFoundError:
             return []
         whole = data[: data.rfind(b"\n") + 1]  # the last record may still be on its way
         self.offset += len(whole)
-        events = [e for e in map(json.loads, whole.splitlines()) if e["seq"] > self.seq]
+        events = [json.loads(line) for line in whole.splitlines()]
+        if not all(isinstance(e, dict) and isinstance(e.get("seq"), int) for e in events):
+            raise ValueError(f"{self.path} is no journal")
+        events = [e for e in events if e["seq"] > self.seq]
         if events:
             self.seq = events[-1]["seq"]
         return events
@@ -88,7 +105,7 @@ def read_events(attempt_dir: Path, since: int = 0) -> list[dict[str, Any]]:
 def ended(attempt_dir: Path) -> int | None:
     """When the attempt's outcome was committed, or None while there is none."""
     try:
-        with (attempt_dir / "journal.jsonl").open("rb") as file:
+        with open_plain(attempt_dir / "journal.jsonl") as file:
             # The outcome is the last event, and a short one.
             file.seek(max(0, file.seek(0, os.SEEK_END) - 4096))
             lines = file.read().split(b"\n")
@@ -96,14 +113,16 @@ def ended(attempt_dir: Path) -> int | None:
         return None
     if len(lines) < 2 or b'"type":"attempt"' not in lines[-2]:
         return None
-    event = json.loads(lines[-2])
-    return None if event["data"]["state"] == "started" else event["t"]
+    event = parse_event(lines[-2])
+    if not isinstance(event, AttemptEvent) or event.data.state in ("started", "cleaning"):
+        return None
+    return event.t
 
 
 def read_log(attempt_dir: Path, start: int = 0, limit: int = 65536) -> tuple[str, int]:
     """Whole lines of the log from byte START on, without terminal codes, and the next START."""
     try:
-        with (attempt_dir / "log.txt").open("rb") as file:
+        with open_plain(attempt_dir / "log.txt") as file:
             file.seek(start)
             data = file.read(limit)
     except FileNotFoundError:
@@ -173,23 +192,38 @@ class _Producer:
     waiting: deque[tuple[int, Source, ProducerRecord | ErrorData]] = field(default_factory=deque)
 
 
+def _order(producer: _Producer) -> tuple[int, int, str]:
+    """Which waiting record comes first: the oldest. Clocks count milliseconds; within one, a stage
+    begins before anything its processes report, and ends after it."""
+    t, src, record = producer.waiting[0]
+    if isinstance(record, StageRecord) and record.data.state == "running":
+        rank = 0
+    else:
+        rank = 2 if isinstance(record, StageRecord | ExitRecord) else 1
+    return t, rank, src.file
+
+
 class Sequencer:
     """The writer of an attempt's journal; its supervisor's lock makes it the only one."""
 
-    def __init__(self, attempt_dir: Path, run_id: str, dataset: Path) -> None:
+    def __init__(
+        self, attempt_dir: Path, run_id: str, dataset: Path, roots: Sequence[Path] = ()
+    ) -> None:
         self.attempt_dir = attempt_dir
         self.run_id = run_id
         self.attempt = int(attempt_dir.name)
         self.dataset = dataset
+        self.roots = roots  # what a comparison may also refer to
         self.seq = 0
         self.exit_codes: dict[str, int] = {}  # what a script reported as its last act
         self.ended = False  # the attempt's outcome is committed
         self.started = False
         self.producers: dict[str, _Producer] = {}
+        self.refused: set[str] = set()  # producer files that cannot be read
         self.artifacts: dict[str, Artifact] = {}
-        path = attempt_dir / "journal.jsonl"
-        self.journal = path.open("ab", buffering=0)
-        data = path.read_bytes()
+        self.journal = open_plain(attempt_dir / "journal.jsonl", append=True)
+        self.journal.seek(0)
+        data = self.journal.read()
         whole = data[: data.rfind(b"\n") + 1]
         if len(whole) < len(data):  # the last supervisor died while writing
             self.journal.truncate(len(whole))
@@ -202,7 +236,7 @@ class Sequencer:
                 self.artifacts[event.data.id] = event.data
             elif isinstance(event, AttemptEvent):
                 self.started = True
-                self.ended = event.data.state != "started"
+                self.ended = event.data.state not in ("started", "cleaning")
 
     def close(self) -> None:
         self.journal.close()
@@ -220,7 +254,7 @@ class Sequencer:
     def commit_attempt(self, data: AttemptData) -> None:
         self.commit(AttemptEvent, "supervisor", data, now())
         self.started = True
-        self.ended = data.state != "started"
+        self.ended = data.state not in ("started", "cleaning")
 
     def poll(self, final: bool = False) -> None:
         """Commit what the producers wrote. With FINAL, when they are gone, nothing is held back."""
@@ -229,10 +263,16 @@ class Sequencer:
         # run.sh first: whatever a stage's processes wrote before run.sh reports its end is then
         # there when their files are read.
         for path in sorted(files, key=lambda p: (not p.name.startswith("run.sh."), p.name)):
-            self._read(path)
+            if path.name not in self.refused:
+                try:
+                    self._read(path)
+                except OSError as error:
+                    self.refused.add(path.name)
+                    problem = ErrorData(producer=path.name, message=str(error)[:500])
+                    self.commit(ErrorEvent, "supervisor", problem, read_from)
         waiting = [p for p in self.producers.values() if p.waiting]
         while waiting:
-            producer = min(waiting, key=lambda p: p.waiting[0][0])
+            producer = min(waiting, key=_order)
             t, src, record = producer.waiting[0]
             if not final and read_from < t <= read_from + MAX_WAIT:
                 break
@@ -242,7 +282,7 @@ class Sequencer:
 
     def _read(self, path: Path) -> None:
         producer = self.producers.setdefault(path.name, _Producer())
-        with path.open("rb") as file:
+        with open_plain(path) as file:
             file.seek(producer.end)
             data = file.read()
         for line in data[: data.rfind(b"\n") + 1].splitlines(keepends=True):
@@ -276,6 +316,7 @@ class Sequencer:
                 self.run_id,
                 self.attempt,
                 self.artifacts.get(id),
+                self.roots,
             )
             self.artifacts[id] = artifact
             self.commit(ArtifactEvent, record.producer, artifact, record.t, src)

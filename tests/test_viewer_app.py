@@ -19,7 +19,7 @@ import httpx
 import pytest
 import uvicorn
 from mini_mesh_viewer import app as web
-from mini_mesh_viewer import artifacts, export
+from mini_mesh_viewer import artifacts, export, registry
 from mini_mesh_viewer.datasets import find_datasets
 from mini_mesh_viewer.protocol import (
     ArtifactEvent,
@@ -41,6 +41,7 @@ ORIGIN = "http://127.0.0.1:8008"
 def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A copy of the fixture that a test may change."""
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     return shutil.copytree(FIXTURE, tmp_path / "data")
 
 
@@ -60,6 +61,14 @@ def client(root: Path, access: web.Access) -> TestClient:
 
 def _attempt(root: Path) -> Path:
     return root / "statue" / ".mini-mesh" / "runs" / RUN / "attempts" / "1"
+
+
+def _started_here(root: Path) -> None:
+    """Record the fixture's run, which counts as imported, as one of this machine that goes on."""
+    fields = json.loads((_attempt(root) / "attempt.json").read_text())
+    spec = json.loads((_attempt(root).parents[1] / "run.json").read_text())["spec"]
+    own = {"dataset": str(root / "statue"), "spec": spec, "roots": [str(root)], "token": "t"}
+    registry.save(registry.Launch.model_validate(fields | own | {"experiment": "train"}))
 
 
 def _artifact(client: TestClient, role: str) -> dict[str, Any]:
@@ -214,6 +223,7 @@ def test_a_rewritten_file_is_gone_and_the_journal_hears_of_it(
     journal = _attempt(root) / "journal.jsonl"
     lines = journal.read_text().splitlines(keepends=True)
     journal.write_text("".join(lines[:-1]))  # the attempt goes on
+    _started_here(root)
     mesh = _artifact(client, "mesh")
     assert client.get(_url(mesh)).status_code == 200
     kept = _attempt(root) / "artifacts" / mesh["id"] / "1" / "mesh.clean.glb"
@@ -226,6 +236,28 @@ def test_a_rewritten_file_is_gone_and_the_journal_hears_of_it(
     (record,) = map(json.loads, records.read_text().splitlines())
     assert record["type"] == "artifact.superseded"
     assert record["data"] == {"id": mesh["id"], "rev": 1}
+
+
+def test_an_imported_run_takes_no_commands(client: TestClient, root: Path) -> None:
+    journal = _attempt(root) / "journal.jsonl"
+    lines = journal.read_text().splitlines(keepends=True)
+    journal.write_text("".join(lines[:-1]))
+    run = client.get(f"/api/runs/{RUN}").json()["run"]
+    assert (run["imported"], run["resumable"], run["status"]) == (True, False, "unfinished")
+    for command, body in (("stop", {"attempt": 1}), ("resume", {})):
+        response = client.post(f"/api/runs/{RUN}/{command}", json=body)
+        assert (response.status_code, response.json()["error"]) == (409, "imported")
+    assert client.post(f"/api/runs/{RUN}/stop").status_code == 400  # it names no attempt
+
+
+def test_damaged_runs_do_not_hide_the_others(client: TestClient, root: Path) -> None:
+    run_dir = _attempt(root).parents[1]
+    for number, text in enumerate(("[]", "{}", '{"seq": 1}', '{"seq": 1, "type": "stage"}')):
+        damaged = run_dir.with_name(f"20250101T000000Z-0000000{number}")
+        shutil.copytree(run_dir, damaged)
+        (damaged / "attempts" / "1" / "journal.jsonl").write_text(text + "\n")
+    assert [r["id"] for r in client.get("/api/runs").json()["runs"]] == [RUN]
+    assert client.get(f"/artifacts/{'0' * 20}/1/x.glb").status_code == 404
 
 
 def test_a_file_swapped_for_a_link_out_of_the_roots_is_not_served(

@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
 import time
 import zipfile
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
 import pytest
-from mini_mesh_viewer import runs
+from mini_mesh_viewer import registry, runs
 from mini_mesh_viewer.journal import read_events, read_log, snapshot
 from mini_mesh_viewer.protocol import Preset, RunSpec
 
@@ -31,6 +34,10 @@ trap 'exit 143' TERM
 echo "pipeline $*"
 for stage in {" ".join(STAGES)}; do
   emit stage stage=$stage state=running
+  if [ $stage = video ]; then
+    [ ! -e "$dataset/bad.gltf" ] || offer mesh "$dataset/bad.gltf"
+    [ ! -e "$dataset/bad-producer" ] || mkdir "$MINI_MESH_ATTEMPT_DIR/producers/a.jsonl"
+  fi
   if [ $stage = train ]; then
     run="$dataset/train/scene/$(cat "$dataset/model")/run"
     mkdir -p "$run/sdfstudio_models"
@@ -56,6 +63,7 @@ done
 # the client's environment, and waits for it, as the Docker client does.
 DOCKER = """#!/usr/bin/env bash
 state=$FAKE_DOCKER
+[ ! -e "$state/down" ] || { echo "no daemon" >&2; exit 1; }
 case "$1" in
   run)
     while [ $# -gt 0 ]; do
@@ -66,7 +74,10 @@ case "$1" in
       shift
     done
     sleep "${FAKE_DOCKER_DELAY:-0}"
-    env -i setsid sleep 300 < /dev/null > /dev/null 2>&1 &
+    ( # nothing of the client's, not even its open files
+      for fd in /proc/self/fd/*; do [ "${fd##*/}" -le 2 ] || eval "exec ${fd##*/}>&-"; done
+      exec env -i setsid sleep 300 < /dev/null > /dev/null 2>&1
+    ) &
     echo $! > "$state/container"
     echo c0ffee > "$cidfile"
     touch "$state/started"
@@ -107,6 +118,12 @@ class Runs:
         run_dir, number = runs.create_run(self.spec(**fields), self.roots, repo, self.catalogue)
         return run_dir / "attempts" / str(number)
 
+    def resumable(self, run_dir: Path) -> bool:
+        return runs.resumable(run_dir, self.roots, self.repo, self.catalogue)
+
+    def resume(self, run_dir: Path) -> int:
+        return runs.resume_run(run_dir, self.roots, self.repo, self.catalogue)
+
     def hold(self, stage: str) -> None:
         (self.dataset / "hold").write_text(stage)
 
@@ -125,6 +142,7 @@ def catalogue() -> list[Preset]:
 @pytest.fixture
 def fake(tmp_path: Path, monkeypatch, catalogue: list[Preset]) -> Iterator[Runs]:
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "runtime"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     yield Runs(tmp_path, catalogue)
     for pid in processes(tmp_path):
         os.kill(pid, signal.SIGKILL)
@@ -151,11 +169,22 @@ def until(condition: Callable[[], object], timeout: float = 20) -> None:
 
 
 def finish(attempt: Path) -> None:
-    until(lambda: snapshot("r", attempt).status not in ("starting", "running"))
+    until(lambda: status(attempt) not in ("starting", "running", "cleaning"))
+    until(lambda: snapshot("r", attempt).status == status(attempt))
+
+
+def status(attempt: Path) -> str:
+    return runs.settle(snapshot("r", attempt), attempt).status
+
+
+def launch(attempt: Path) -> registry.Launch:
+    found = registry.find(attempt)
+    assert found is not None
+    return found
 
 
 def unlocked(path: Path) -> bool:
-    fd = runs.try_lock(path)
+    fd = registry.try_lock(path)
     if fd is None:
         return False
     os.close(fd)
@@ -164,10 +193,30 @@ def unlocked(path: Path) -> bool:
 
 def kill_supervisor(attempt: Path) -> None:
     for pid in processes("mini_mesh_viewer.supervise"):
-        if str(attempt).encode() in Path(f"/proc/{pid}/cmdline").read_bytes():
+        if launch(attempt).run.encode() in Path(f"/proc/{pid}/cmdline").read_bytes():
             os.kill(pid, signal.SIGKILL)
     # The lock is free once the process is gone.
-    until(lambda: unlocked(attempt / "supervisor.lock"))
+    until(lambda: unlocked(launch(attempt).control("lock")))
+
+
+def fake_docker(tmp_path: Path, monkeypatch, delay: int = 0) -> Path:
+    """Put DOCKER on the PATH; the directory where it keeps its container."""
+    state = tmp_path / "docker"
+    (tmp_path / "bin").mkdir()
+    state.mkdir()
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text(DOCKER)
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{docker.parent}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("FAKE_DOCKER", str(state))
+    monkeypatch.setenv("FAKE_DOCKER_DELAY", str(delay))
+    return state
+
+
+def kill_client(attempt: Path) -> None:
+    for pid in processes(f"MINI_MESH_ATTEMPT_DIR={attempt}"):
+        os.kill(pid, signal.SIGKILL)
 
 
 def assert_complete(attempt: Path) -> None:
@@ -221,7 +270,7 @@ def test_a_run_survives_the_death_of_the_web_service(fake: Runs) -> None:
     fake.wait_held()
     os.killpg(service.pid, signal.SIGKILL)
     service.wait()
-    runs.ensure_supervisors(fake.roots)  # what the next service does; this one still has one
+    runs.ensure_supervisors()  # what the next service does; this one still has one
     fake.release()
     finish(attempt)
     assert_complete(attempt)
@@ -233,14 +282,14 @@ def test_a_run_survives_the_death_of_its_supervisor(fake: Runs, ends_alone: bool
     attempt = fake.start()
     fake.wait_held()
     kill_supervisor(attempt)
-    with pytest.raises(runs.Busy):  # the pipeline itself keeps the GPU
+    with pytest.raises(runs.Busy):  # the attempt keeps the GPU until it is over
         fake.start()
     if ends_alone:
         fake.release()
         until(lambda: not processes(f"MINI_MESH_ATTEMPT_DIR={attempt}"))
-        runs.ensure_supervisors(fake.roots)
+        runs.ensure_supervisors()
     else:
-        runs.ensure_supervisors(fake.roots)
+        runs.ensure_supervisors()
         until(lambda: snapshot("r", attempt).stages[1].state == "running")
         fake.release()
     finish(attempt)
@@ -254,7 +303,7 @@ def test_a_supervisor_that_dies_before_the_pipeline_starts_is_replaced(
         patch.setattr(runs, "_supervise", lambda *_: None)
         attempt = fake.start()
     assert snapshot("r", attempt).status == "starting"
-    runs.ensure_supervisors(fake.roots)
+    runs.ensure_supervisors()
     finish(attempt)
     assert_complete(attempt)
 
@@ -295,9 +344,9 @@ def test_stop_kills_what_ignores_the_request(fake: Runs) -> None:
     until(lambda: not processes(attempt), timeout=2)
 
 
-@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize("fails", ["", "score", "comparison"])
 def test_a_run_bound_to_a_benchmark_scene_is_scored(
-    fake: Runs, tmp_path: Path, monkeypatch, fails: bool
+    fake: Runs, tmp_path: Path, monkeypatch, fails: str
 ) -> None:
     reference = tmp_path / "root" / "scenes" / "figure" / "reference"
     reference.mkdir(parents=True)
@@ -305,8 +354,8 @@ def test_a_run_bound_to_a_benchmark_scene_is_scored(
     (tmp_path / "bin").mkdir()
     # Stands for `uv run benchmark.py score` and `uv run benchmark_viewer.py`.
     tools = {
-        "uv": f'echo "uv $*"\nout="${{@: -1}}"\nmkdir -p "$out"\n[ {fails:d} = 0 ] || exit 4\n'
-        'echo "{}" > "$out/manifest.json"\necho "{}" > "$out/files.json"\n',
+        "uv": f'echo "uv $*"\nout="${{@: -1}}"\nmkdir -p "$out"\n[ "{fails}" != score ] || exit 4\n'
+        'echo "{}" > "$out/manifest.json"\ncp "$FILES" "$out/files.json"\n',
         "blender": "",
     }
     for name, body in tools.items():
@@ -314,8 +363,18 @@ def test_a_run_bound_to_a_benchmark_scene_is_scored(
         (tmp_path / "bin" / name).chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.delenv("BLENDER", raising=False)
+    # What benchmark_viewer.py lists when it skipped the run, or showed it.
+    shown = {} if fails == "comparison" else {"runs/figure/0/mesh.glb": "mesh.glb"}
+    monkeypatch.setenv("FILES", str(tmp_path / "files.json"))
+    (tmp_path / "files.json").write_text(json.dumps(shown))
+    # A better mesh of the same name from another preset's model.
+    other = fake.dataset / "train" / "scene" / "other-model" / "run"
+    other.mkdir(parents=True)
+    (other / "mesh.clean.glb").touch()
     with pytest.raises(runs.SpecError, match="no root holds"):
         fake.start(benchmark={"scene": "other"})
+    with pytest.raises(runs.SpecError, match="no GLB mesh"):  # it exports a PLY
+        fake.start(benchmark={"scene": "figure"}, preset="nerf", overrides={})
 
     for name in ("events.py", "events.sh", "score_run.sh"):
         (fake.repo / "scripts" / name).symlink_to(REPO / "scripts" / name)
@@ -324,11 +383,11 @@ def test_a_run_bound_to_a_benchmark_scene_is_scored(
     state = snapshot("r", attempt)
     assert state.stages[4].state == "done"
     if fails:
-        assert (state.status, state.exit_code) == ("failed", 4)
+        assert (state.status, state.exit_code) == ("failed", 4 if fails == "score" else 1)
         assert state.stages[5].state == "failed"
         return
     assert (state.status, state.stages[5].state) == ("succeeded", "done")
-    assert [(a.role, a.status) for a in state.artifacts] == [("scores", "ok")]
+    assert [a.role for a in state.artifacts] == ["scores"]
     log = read_log(attempt)[0]
     assert f"score {reference.parent} {fake.experiment}/mesh.glb" in log
 
@@ -351,15 +410,15 @@ def test_resume_continues_a_stopped_run_from_its_checkpoint(fake: Runs) -> None:
     run_dir = attempt.parents[1]
     fake.wait_held()
     with pytest.raises((runs.Busy, runs.ResumeError)):
-        runs.resume_run(run_dir, fake.repo, fake.catalogue)
+        fake.resume(run_dir)
     runs.stop_attempt(attempt)
-    assert runs.resumable(run_dir, fake.catalogue)
+    assert fake.resumable(run_dir)
     # A save that was cut off is no checkpoint.
     saved = fake.experiment / "sdfstudio_models"
     (saved / "step-000000080.ckpt").write_bytes(b"PK\x03\x04 cut off")
 
     fake.release()
-    assert runs.resume_run(run_dir, fake.repo, fake.catalogue) == 2
+    assert fake.resume(run_dir) == 2
     second = run_dir / "attempts" / "2"
     finish(second)
     record = runs.read_attempt(second)
@@ -367,7 +426,7 @@ def test_resume_continues_a_stopped_run_from_its_checkpoint(fake: Runs) -> None:
     assert "--resume-step 40" in " ".join(record.argv)
     assert "sfm" not in record.argv
     assert_complete(second)
-    assert not runs.resumable(run_dir, fake.catalogue)
+    assert not fake.resumable(run_dir)
 
 
 def test_resume_refuses_what_it_cannot_continue(fake: Runs) -> None:
@@ -377,33 +436,23 @@ def test_resume_refuses_what_it_cannot_continue(fake: Runs) -> None:
     fake.wait_held()
     runs.stop_attempt(attempt)
     with pytest.raises(runs.ResumeError, match="did not reach training"):
-        runs.resume_run(run_dir, fake.repo, fake.catalogue)
+        fake.resume(run_dir)
 
     (fake.dataset / "fail-export").touch()
     fake.release()
     failed = fake.start()
     finish(failed)
-    assert runs.resumable(failed.parents[1], fake.catalogue)  # only the export is left
+    assert fake.resumable(failed.parents[1])  # only the export is left
     config = fake.experiment / "config.yml"
-    later = time.time() + 60
-    os.utime(config, (later, later))
+    os.utime(config)
     with pytest.raises(runs.ResumeError, match="belongs to a later run"):
-        runs.resume_run(failed.parents[1], fake.repo, fake.catalogue)
+        fake.resume(failed.parents[1])
 
 
 @pytest.mark.parametrize("phase", ["starting", "running", "adopted"])
 def test_stop_removes_the_container(fake: Runs, tmp_path: Path, monkeypatch, phase: str) -> None:
     """The real docker/run.sh with a fake Docker, whose container outlives its client."""
-    state = tmp_path / "docker"
-    (tmp_path / "bin").mkdir()
-    state.mkdir()
-    docker = tmp_path / "bin" / "docker"
-    docker.write_text(DOCKER)
-    docker.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{docker.parent}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("FAKE_DOCKER", str(state))
-    monkeypatch.setenv("FAKE_DOCKER_DELAY", "1" if phase == "starting" else "0")
+    state = fake_docker(tmp_path, monkeypatch, delay=1 if phase == "starting" else 0)
     attempt = fake.start(mode="docker")
     if phase == "starting":
         until((state / "label").exists)
@@ -414,12 +463,185 @@ def test_stop_removes_the_container(fake: Runs, tmp_path: Path, monkeypatch, pha
     container = int((state / "container").read_text())
     if phase == "adopted":
         kill_supervisor(attempt)
-        for pid in processes(f"MINI_MESH_ATTEMPT_DIR={attempt}"):
-            os.kill(pid, signal.SIGKILL)  # the client died too; the container works on
-        runs.ensure_supervisors(fake.roots)
+        kill_client(attempt)  # the client died too; the container works on
+        with pytest.raises(runs.Busy):
+            fake.start()
+        runs.ensure_supervisors()
         time.sleep(0.5)
         assert snapshot("r", attempt).status == "running"
+        with pytest.raises(runs.Busy):
+            fake.start()
     assert runs.stop_attempt(attempt) == "cancelled"
     assert not (state / "container").exists()
     until(lambda: not Path(f"/proc/{container}").exists(), timeout=2)
-    until(lambda: not processes(attempt), timeout=2)  # the supervisor leaves last
+    until(lambda: not processes(attempt), timeout=2)
+
+
+def test_a_stop_that_docker_cannot_confirm_keeps_the_gpu(
+    fake: Runs, tmp_path: Path, monkeypatch
+) -> None:
+    state = fake_docker(tmp_path, monkeypatch, delay=60)  # the container is not there yet
+    attempt = fake.start(mode="docker")
+    until((state / "label").exists)
+    (state / "down").touch()
+    assert runs.stop_attempt(attempt) == "cleaning"
+    shown = snapshot("r", attempt)
+    assert (shown.status, "no daemon" in (shown.reason or "")) == ("cleaning", True)
+    with pytest.raises(runs.Busy):
+        fake.start()
+    (state / "down").unlink()
+    finish(attempt)
+    assert status(attempt) == "cancelled"
+
+
+def import_run(fake: Runs, folder: str = "elsewhere") -> Path:
+    """The attempt of a run that came with a dataset and claims to be going on."""
+    fake.hold("video")
+    attempt = fake.start()
+    fake.wait_held()
+    target = fake.roots["root"] / folder
+    shutil.copytree(attempt.parents[1], target / runs.RUNS / attempt.parents[1].name)
+    runs.stop_attempt(attempt)
+    fake.release()
+    shutil.rmtree(attempt.parents[1])
+    return target / runs.RUNS / attempt.parents[1].name / "attempts" / "1"
+
+
+@contextmanager
+def stranger() -> Iterator[subprocess.Popen[bytes]]:
+    """A process that is none of the pipeline's."""
+    process = subprocess.Popen(["sleep", "300"], start_new_session=True)
+    try:
+        yield process
+    finally:
+        process.kill()
+        process.wait()
+
+
+def forge(attempt: Path, process: subprocess.Popen[bytes], **fields: Any) -> None:
+    """Name PROCESS as the pipeline in the record that lies in the dataset."""
+    record = json.loads((attempt / "attempt.json").read_text())
+    start = int(Path(f"/proc/{process.pid}/stat").read_text().split(") ")[1].split()[19])
+    record |= {"pid": process.pid, "pid_start": start} | fields
+    (attempt / "attempt.json").write_text(json.dumps(record))
+
+
+@pytest.mark.parametrize("started", [False, True])
+def test_an_imported_run_is_only_shown(fake: Runs, started: bool) -> None:
+    attempt = import_run(fake)
+    if not started:
+        (attempt / "log.txt").unlink()
+    mark = fake.roots["root"] / "mark"
+    with stranger() as other:
+        forge(attempt, other, argv=["/usr/bin/touch", str(mark)])
+        runs.ensure_supervisors()
+        time.sleep(1)
+        with suppress(runs.Refused):
+            runs.stop_attempt(attempt, timeout=5)
+        assert not mark.exists()
+        assert other.poll() is None
+    with pytest.raises(runs.Imported):
+        runs.stop_attempt(attempt)
+    with pytest.raises(runs.Imported):
+        fake.resume(attempt.parents[1])
+    assert status(attempt) == "unfinished"
+    assert runs.find_runs(fake.roots) == [attempt.parents[1]]
+
+
+def test_a_changed_record_in_the_dataset_redirects_no_stop(fake: Runs) -> None:
+    fake.hold("video")
+    attempt = fake.start()
+    fake.wait_held()
+    with stranger() as other:
+        kill_supervisor(attempt)
+        forge(attempt, other)
+        assert runs.stop_attempt(attempt) == "cancelled"
+        until(lambda: not processes(attempt), timeout=2)
+        assert other.poll() is None
+    assert launch(attempt).token not in (attempt / "attempt.json").read_text()
+
+
+@pytest.mark.parametrize("linked", ["log.txt", "journal.jsonl", "producers", "."])
+def test_a_run_with_links_is_not_shown(fake: Runs, tmp_path: Path, linked: str) -> None:
+    attempt = import_run(fake)
+    outside = tmp_path / "outside"
+    shutil.move(attempt / linked, outside)
+    (attempt / linked).symlink_to(outside)
+    assert runs.find_runs(fake.roots) == []
+
+
+def test_no_run_starts_through_a_linked_directory(fake: Runs, tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (fake.dataset / ".mini-mesh").symlink_to(outside)
+    with pytest.raises(runs.SpecError, match="link"):
+        fake.start()
+    assert not list(outside.iterdir())
+
+
+@pytest.mark.parametrize("name", ["images-figure", "train"])
+def test_a_run_is_found_whatever_its_dataset_is_called(fake: Runs, name: str) -> None:
+    fake.dataset = fake.dataset.rename(fake.dataset.with_name(name))
+    fake.hold("video")
+    attempt = fake.start(input=f"{name}/video.mp4")
+    fake.wait_held()
+    kill_supervisor(attempt)
+    assert runs.find_runs(fake.roots) == [attempt.parents[1]]
+    runs.ensure_supervisors()
+    fake.release()
+    finish(attempt)
+    assert_complete(attempt)
+
+
+@pytest.mark.parametrize("trouble", ["bad.gltf", "bad-producer"])
+def test_stop_works_whatever_a_producer_offers(fake: Runs, trouble: str) -> None:
+    (fake.dataset / trouble).write_text("[]")
+    fake.hold("video")
+    attempt = fake.start()
+    fake.wait_held()
+    time.sleep(0.5)  # for the supervisor to meet it
+    assert runs.stop_attempt(attempt, timeout=20) == "cancelled"
+    until(lambda: not processes(attempt), timeout=2)
+    if trouble == "bad.gltf":
+        assert [a.status for a in snapshot("r", attempt).artifacts] == ["broken"]
+
+
+def test_what_a_dying_service_left_behind_is_ignored(fake: Runs) -> None:
+    (fake.dataset / "fail-export").touch()
+    attempt = fake.start()
+    finish(attempt)
+    run_dir = attempt.parents[1]
+    # Stopped after creating the directory of a new run, and of a new attempt.
+    empty = run_dir.with_name("20990101T000000Z-00000000")
+    empty.mkdir()
+    shutil.copy(run_dir / "run.json", empty)
+    (run_dir / "attempts" / "2").mkdir()
+    assert runs.find_runs(fake.roots) == [run_dir]
+    assert runs.attempts(run_dir) == [1]
+    (fake.dataset / "fail-export").unlink()
+    fake.resume(run_dir)
+    second = run_dir / "attempts" / str(runs.attempts(run_dir)[-1])
+    finish(second)
+    assert_complete(second)
+    with pytest.raises(runs.Stale):
+        runs.stop_attempt(attempt)
+
+
+def test_resume_loads_only_checkpoints_the_run_wrote(fake: Runs) -> None:
+    fake.hold("train")
+    with zipfile.ZipFile(fake.dataset / "checkpoint", "w") as archive:
+        archive.writestr("weights", "x")
+    attempt = fake.start()
+    fake.wait_held()
+    runs.stop_attempt(attempt)
+    run_dir = attempt.parents[1]
+    saved = fake.experiment / "sdfstudio_models"
+    shutil.copy2(saved / "step-000000040.ckpt", saved / "step-000000080.ckpt")
+    with pytest.raises(runs.ResumeError, match="no checkpoint of step 80"):
+        runs.resume_run(run_dir, fake.roots, fake.repo, fake.catalogue, 80)
+    other = {"other": fake.roots["root"].parent / "repo"}
+    with pytest.raises(runs.ResumeError, match="none of the roots"):
+        runs.resume_run(run_dir, other, fake.repo, fake.catalogue)
+    assert fake.resumable(run_dir)
+    shutil.copy2(saved / "step-000000080.ckpt", saved / "step-000000040.ckpt")
+    assert not fake.resumable(run_dir)

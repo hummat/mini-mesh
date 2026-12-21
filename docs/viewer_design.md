@@ -44,13 +44,13 @@ browser (TS app; three.js WebGPURenderer w/ WebGL2 fallback; Spark on its own We
   │ HTTP (commands, uploads, artifacts)   SSE (durable events, log deltas)   WS /live (binary frames + cameras)
   ▼
 web service  (Python, host, no torch; Starlette + uvicorn)        restartable; owns no pipeline state
-  │ stop file per attempt            reads journal.jsonl / log.txt (tail)      live.sock per run (relay)
+  │ private records (1.7)           reads journal.jsonl / log.txt (tail)      live.sock per run (relay)
   ▼
 run supervisor  (Python, host, one per attempt, detached: setsid, survives web restarts)
   ├── spawns scripts/run.sh | docker/run.sh   (argv, no shell; stdout+stderr → log.txt directly)
   ├── sequencer: ingests producers/*.jsonl → journal.jsonl (sole writer, explicit seq)
-  ├── cancellation: process group + Docker container by --cidfile/label, verified stop
-  └── holds the GPU lock for the attempt
+  ├── cancellation: processes and Docker container by a random token, verified stop
+  └── records the outcome, which frees the GPU
 pipeline producers (run.sh, stage scripts, live hook): each writes its own producer journal
 training live hook (sdfstudio / nerfstudio fork): live.sock (Unix socket, private dir), durable records → producer journal
 native renderer (P4, optional, C++): started by the web service on demand; WebRTC media direct to browser
@@ -59,50 +59,73 @@ native renderer (P4, optional, C++): started by the web service on demand; WebRT
 - **Web service**: one Python process on the host, as `webui.py` was. Dependencies: `starlette` (BSD-3),
   `uvicorn` (BSD-3), `pydantic` v2 (MIT), `watchfiles` (MIT; notifications are wake-ups only, never proof of
   completeness), `numpy`, `pillow` (frame thumbnails; already an optional core dependency, pinned for issue #52). It
-  can be killed and restarted at any time: it rediscovers attempts from their directories, and reads their journals.
-- **Run supervisor** (`python -m mini_mesh_viewer.supervise <attempt_dir>`): started detached (`setsid`, stdio to
+  can be killed and restarted at any time: it rediscovers attempts from the private records and from their directories,
+  and reads their journals.
+- **Run supervisor** (`python -m mini_mesh_viewer.supervise <run> <attempt>`): started detached (`setsid`, stdio to
   files) by the web service. It owns the pipeline process, writes its stdout/stderr straight into `log.txt` (so the
   pipeline does not die of SIGPIPE if the supervisor dies), records the exit status, performs cancellation, and is the
   one writer of `journal.jsonl`. It exits after the pipeline ends and the
-  journal is drained. A stop request is the file `stop` in the attempt directory, which the supervisor polls and which
-  therefore survives its death. The supervisor holds `supervisor.lock`; when the web service can take that lock while
-  the attempt is unfinished, the supervisor is dead and a new one adopts the attempt: it finds the pipeline by its
-  `MINI_MESH_ATTEMPT_DIR` environment, the recorded PID and start time, and the container label, continues each
-  producer after the last `pseq` in the journal, and takes the outcome from `run.sh`'s own exit record.
+  journal is drained. A stop request is the file `<n>.stop` in the state directory, which the supervisor polls and
+  which therefore survives its death. The supervisor holds `<n>.lock`; when the web service can take that lock while
+  the attempt is unfinished, the supervisor is dead and a new one adopts the attempt: it finds the pipeline by the
+  record's token in the environment and by the recorded PID and start time, the container by the same token in its
+  label, continues each producer after the last `pseq` in the journal, and takes the outcome from `run.sh`'s own exit
+  record.
+- **State directory** (`registry.py`): `$XDG_STATE_HOME/mini-mesh`, mode 0700, outside every dataset. It holds the
+  authoritative record of each attempt started here, written atomically when the attempt is created: run and attempt,
+  dataset, argv, spec, roots, repository, scene to score on, the token, and later the PID, the outcome and what the
+  training wrote. Supervising, adopting, stopping, resuming and cleaning up read these records and nothing from the
+  dataset (1.7).
 - **Pipeline producers**: `scripts/run.sh` and everything below it, unchanged in contract. When `MINI_MESH_ATTEMPT_DIR`
   is set they append records to their own producer journal; when it is unset they behave as now, so CLI use,
   `batch.sh` and `scene.sh` are unaffected.
 - **Training live hook**: fork-side, off by default (`--live.enabled True`), serves `live.sock` (1.6).
 - **Native renderer** (P4): separate C++ process, section 2.3.
-- **GPU lock**: `flock` on `$XDG_RUNTIME_DIR/mini-mesh/gpu.lock`, held by the supervisor for the attempt. A second web
-  service, a restarted one, or a CLI run started through the viewer cannot start a second reconstruction silently.
+- **One run at a time**: a run is admitted under `launch.lock` in the state directory, and only when every recorded
+  attempt has an outcome. An attempt gets its outcome once its processes and its container are confirmed gone, so the
+  death of a web service, a supervisor or a Docker client frees nothing. A second web service or a restarted one reads
+  the same records. Runs from the command line are not seen.
 
 ### 1.2 Runs, attempts, on-disk layout
 
 A **run** is one reconstruction the user started (one RunSpec). An **attempt** is one invocation of `run.sh` for it.
 Resume creates a new attempt of the same run with `parent_attempt` and `resumed_from_step`; a new configuration is a
-new run. IDs: `run_id = <UTC yyyymmddThhmmssZ>-<8 hex from os.urandom>`, created with exclusive `mkdir`; attempts are
-`1, 2, …`. Each attempt has its own sequence namespace.
+new run. IDs: `run_id = <UTC yyyymmddThhmmssZ>-<8 hex from os.urandom>`, and the directory appears under its name only once it is complete; attempts
+are `1, 2, …`. Each attempt has its own sequence namespace.
 
 ```
 <dataset_root>/.mini-mesh/runs/<run_id>/
   run.json                  RunSpec as submitted, immutable
   attempts/<n>/
-    attempt.json            argv as executed, mode, versions (mini-mesh, forks, COLMAP), parent/resume info, PIDs, container id
+    attempt.json            argv as executed, mode, versions (mini-mesh, forks, COLMAP), parent/resume info; for display
     journal.jsonl           committed events, explicit seq, single writer (supervisor)
     producers/<name>.<pid>.jsonl   one file per producer process, one writer each
     log.txt                 merged stdout/stderr
-    supervisor.lock         held by the attempt's supervisor
-    stop                    exists once a stop was requested
-    cidfile                 Docker container ID (docker mode)
+    stop                    tells the scripts that they were stopped and did not fail
     artifacts/              immutable copies: previews, thumbnails, prep data, sharpness, metrics, SfM snapshots,
                             mesh/splat snapshots, eval images
+```
+
+```
+$XDG_STATE_HOME/mini-mesh/          (~/.local/state/mini-mesh)
+  launch.lock               held while a run is admitted
+  runs/<run_id>/<n>.json    the authoritative record of the attempt
+  runs/<run_id>/<n>.lock    held by the attempt's supervisor
+  runs/<run_id>/<n>.stop    exists once a stop was requested
+  runs/<run_id>/<n>.cid     Docker container ID (docker mode)
+  runs/<run_id>/<n>.log     what the supervisor prints
 ```
 
 `dataset_root` is the directory `run.sh` writes into: `dirname "$input_path"` for both file and directory inputs
 (`run.sh:305–307`). The web service validates that this directory, not just the selected input, lies inside a
 configured `--root` (realpath, no symlink escape; `paths.py` holds the one check). Discovery scans
-`--root` for `.mini-mesh/runs/*/run.json`, including roots that are datasets themselves; nested roots are deduplicated by realpath.
+`--root` for `.mini-mesh/runs/*/run.json`, including roots that are datasets themselves; nested roots are deduplicated by realpath. The scan skips
+stage outputs (`images*`, `masks*`, `sparse*`, `train`), so runs started here are listed from their records, whatever
+their dataset is called. A run directory that holds a symlink where a run writes none is not listed.
+
+**Imported runs.** A run directory without a record, or in another place than its record says, was imported: copied
+from another machine, moved, or shipped with a dataset. It is shown read-only. It is never supervised, stopped or
+resumed, and without an outcome its status is `unfinished`. A copy is not listed while the original is.
 
 **Dataset mode.** Datasets processed from the CLI (no run directory) open read-only. The web service infers which
 artifacts are **available** (frames, SfM model, `transforms.json`, prep data, experiment configs and checkpoints,
@@ -204,8 +227,8 @@ shipped, so old run directories stay readable, and rejects live peers with anoth
    | `GET /api/session` | Exchanges the start-up token for the session cookie (1.7). |
    | `GET /api/presets` | Preset and override catalogue from `run.sh --list-presets --json` (#53). |
    | `GET /api/runs`, `GET /api/runs/{run}` | Run index; one run with attempts and a state snapshot at watermark `seq`. |
-   | `POST /api/runs` | RunSpec → validate → new run, attempt 1, supervisor started; `409 busy` if the GPU lock is held. |
-   | `POST /api/runs/{run}/stop` | Forwards to the supervisor; returns once termination is verified (1.7). |
+   | `POST /api/runs` | RunSpec → validate → new run, attempt 1, supervisor started; `409 busy` while an attempt has no outcome. |
+   | `POST /api/runs/{run}/stop` | Body `{"attempt": n}`, the attempt that was shown; `409 stale` if a later one followed. Returns once termination is verified, or `504 stopping` while it is not (1.7). |
    | `POST /api/runs/{run}/resume` | New attempt (1.7). |
    | `POST /api/uploads` (chunked, size-capped) | Video upload into a new dataset directory under a root. |
    | `GET /api/browse?root=&path=` | Directory listing inside roots for the input picker. |
@@ -270,6 +293,21 @@ does not), so each has its own adapter.
 
 ### 1.7 Run control and security
 
+**Threat model.** The contents of a dataset are untrusted, however they got there: a dataset may be a download, and a
+`.mini-mesh` directory may come with it. So is any web page that the browser has open. Neither may start a command,
+signal a process, remove a container, load a checkpoint, or read or write a file outside the configured roots. Another
+process of the same user that runs at the same time is not defended against: it could do all of that without the viewer.
+There is therefore no protection against links that are swapped between a check and its use.
+
+What follows for run control:
+
+- Commands, PIDs, container labels and checkpoints are taken from the state directory (1.1), never from the dataset.
+- Processes are signalled through a pidfd after the token in their environment, or their session with the recorded PID
+  and start time, has been checked. A container is removed only if its label carries the token.
+- Files of an attempt are opened without following links, and directories that are links are refused.
+- What a producer writes can break what is shown, not the supervisor: a bad offer becomes a `broken` artifact, and
+  stopping does not depend on the journal.
+
 **RunSpec** (designed against #53):
 
 ```json
@@ -287,16 +325,20 @@ does not), so each has its own adapter.
   options (`train --preset ./file.sh` sources a shell file). Unrestricted arguments remain a CLI feature.
 - **Names**: `name` must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`, because `run.sh:792,814–816` builds and removes
   directories from it.
-- **One active run**, enforced by the GPU lock (1.1).
+- **One active run**, enforced when a run is admitted (1.1).
 - **Stop**: supervisor sends SIGTERM to every process of the attempt; in Docker mode `docker/run.sh` is started with
-  `--cidfile <attempt>/cidfile` and `--label mini-mesh.run=<run_id>.<attempt>` (new env passthrough
-  `MINI_MESH_DOCKER_CIDFILE`, `MINI_MESH_DOCKER_LABEL`), and the supervisor runs `docker stop -t 10 <cid>`, then
-  `docker rm -f`, and looks the label up again until no container is left, before it kills what remains of the client
-  and releases the lock ([`--cidfile`](https://docs.docker.com/reference/cli/docker/container/run/#capture-container-id---cidfile)).
-  A stop during start-up waits for the cidfile or the label lookup. `attempt{state:"cancelled"}` follows verification.
+  `--cidfile` and `--label mini-mesh.run=<run_id>.<attempt>.<token>` (new env passthrough
+  `MINI_MESH_DOCKER_CIDFILE`, `MINI_MESH_DOCKER_LABEL`), and the supervisor looks the label up, runs `docker stop -t 10`,
+  then `docker rm -f`, kills what remains of the client, and looks the label up again until no container is left ([`--cidfile`](https://docs.docker.com/reference/cli/docker/container/run/#capture-container-id---cidfile)).
+  `attempt{state:"cancelled"}` follows verification. While Docker does not answer or the container does not end, the
+  state is `cleaning` with the reason, the GPU stays reserved, and the supervisor tries again every second. The one
+  case that needs no answer from Docker is a client that ended by itself with status 125 and without a container ID: it
+  creates and starts a container in two requests, so it started nothing.
 - **Resume**: new attempt from the run's spec with every `overwrite` cleared, skips that `run.sh:535–545` would reject
-  removed, and `train --resume[-step]`; the service checks first that the checkpoint still exists (only the latest is
-  kept by default) and that the experiment's `config.yml` was written during this run's training. The exports are
+  removed, and `train --resume[-step]`; the spec is checked against the current roots again, and the checkpoint and the
+  experiment's `config.yml` must be the files that this run's training wrote: their inode, size, modification and change
+  time are in the private record from the end of the attempt, because loading a checkpoint can run code. A checkpoint
+  that was restored from a backup is therefore refused. The exports are
   written again. Resume is offered only for runs the
   viewer created; it never loads configs or checkpoints from uploaded or foreign datasets.
 - **Security, even on loopback** ([OWASP WebSocket cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html#origin-header-validation)):
@@ -576,7 +618,8 @@ viewer/
     app.py           HTTP, SSE, live WS, auth (Host/Origin/session/CSRF)
     protocol.py      pydantic models (schema source)
     runs.py          RunSpec, overrides catalogue, RunSpec→argv, validation, discovery, dataset mode
-    supervise.py     detached supervisor: process, log, sequencer, cancellation, GPU lock, adopt mode
+    supervise.py     detached supervisor: process, log, sequencer, cancellation, adopt mode
+    registry.py      private records of the attempts started here
     journal.py       journal reader/writer, recovery, SSE replay
     artifacts.py     registration, identity, reflink/copy, serving
     colmap_model.py  shared COLMAP binary reader (moved from clean_mesh.py, extended)
@@ -621,7 +664,7 @@ Default run (CPU, seconds each):
 - **Supervisor lifecycle** (fake pipeline script that spawns a child and writes producer records): web service killed
   and restarted mid-run reattaches with no lost or doubled events; supervisor killed mid-run is adopted and the
   outcome comes from the exit record; stop during spawn, during the run and during a pause lease leaves no process
-  behind. Docker cancellation by cidfile is tested against a fake `docker` on `PATH`.
+  behind. Docker cancellation is tested against a fake `docker` on `PATH`.
 - **Journal**: replay while producers append, an interrupted final line, a duplicated producer line, a reconnect with
   a large backlog.
 - **Artifacts**: a rewritten file returns 410 and a superseded event; a snapshot directory read before it is complete

@@ -61,8 +61,9 @@ The `run.sh` script orchestrates a 5-stage pipeline:
 `mini-mesh-viewer` (`viewer/backend/mini_mesh_viewer`) serves the TypeScript app in `viewer/web`.
 `runs.py` builds the `run.sh` argv from a preset and the overrides `run.sh --list-presets --json`
 allows, and rejects everything else. A detached supervisor per attempt (`supervise.py`) starts the
-pipeline, holds the GPU lock, turns the producers' records (`scripts/events.py`) into one numbered
-journal, and stops the processes and the container. The web service only reads these files, so it
+pipeline, turns the producers' records (`scripts/events.py`) into one numbered
+journal, and stops the processes and the container. What it acts on comes from private records in
+`$XDG_STATE_HOME/mini-mesh` (`registry.py`); run directories in datasets are untrusted and only shown. The web service only reads these files, so it
 can be restarted at any time. Keep pipeline semantics in `scripts/run.sh`. The design and its
 reasons are in [`viewer_design.md`](../viewer_design.md).
 

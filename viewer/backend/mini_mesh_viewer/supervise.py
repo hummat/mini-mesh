@@ -1,13 +1,17 @@
-"""The supervisor of one attempt: `python -m mini_mesh_viewer.supervise ATTEMPT LOCK_FD [GPU_FD]`.
+"""The supervisor of one attempt: `python -m mini_mesh_viewer.supervise RUN ATTEMPT LOCK_FD`.
 
 runs.py starts it detached, so the pipeline and its journal do not depend on the web service. It
-starts the pipeline, commits what the producers write to the journal, stops the pipeline when the
-file `stop` appears in the attempt, and commits the outcome last.
+starts the pipeline, commits what the producers write to the journal, stops the pipeline when a
+stop is requested, and records the outcome last.
 
-When a supervisor dies, the pipeline goes on: its output goes straight to log.txt, and its
-processes inherited the GPU lock. The supervisor that runs.py starts next adopts the attempt. It
-knows the pipeline's processes by MINI_MESH_ATTEMPT_DIR in their environment and by their session,
-the container by its ID file and label, and the outcome by the record run.sh writes at its end.
+What it runs, signals and removes comes from the attempt's private record alone (registry.py). It
+knows the pipeline's processes by the record's random token in their environment and by their
+session, and the container by the same token in its label. The journal and the producers' files lie
+in the dataset: they tell what to show, and trouble with them does not keep a stop from working.
+
+When a supervisor dies, the pipeline goes on, since its output goes straight to log.txt. The
+supervisor that runs.py starts next adopts the attempt and learns the outcome from the record
+run.sh writes at its end.
 """
 
 from __future__ import annotations
@@ -18,16 +22,21 @@ import signal
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
-from .journal import Sequencer, write_atomic
-from .protocol import AttemptData, dump
-from .runs import gpu_lock_path, read_attempt, try_lock
+from . import registry
+from .journal import Sequencer, now, open_plain, snapshot
+from .protocol import AttemptData, ErrorData, ErrorEvent
+from .registry import Launch
+from .runs import sound
 
 POLL = 0.2  # seconds
 GRACE = 5.0  # seconds processes get to end by themselves
 DOCKER_GRACE = 10  # seconds a container gets
-GIVE_UP = 60.0  # seconds without an answer from the Docker daemon
+SETTLE = 2.0  # seconds without a container before it counts as gone
+PATIENCE = 5.0  # seconds before a clean-up that does not get on is reported
+DOCKER_FAILED = 125  # exit status of a Docker client that started nothing
 
 
 class DockerError(RuntimeError):
@@ -45,44 +54,92 @@ def _stat(pid: int) -> tuple[str, int, int] | None:
 
 
 class Supervisor:
-    def __init__(self, attempt_dir: Path, gpu: int | None) -> None:
-        self.dir = attempt_dir
-        self.gpu = gpu
-        self.record = read_attempt(attempt_dir)
-        self.sequencer = Sequencer(attempt_dir, self.record.run, Path(self.record.dataset))
+    def __init__(self, launch: Launch) -> None:
+        self.launch = launch
+        self.dir = launch.attempt_dir
         self.child: subprocess.Popen[bytes] | None = None
-        self.label = f"mini-mesh.run={self.record.run}.{self.record.attempt}"
         self.ended_since: float | None = None
-        self.docker_failed_since: float | None = None
+        self.trouble = ""
+        self.sequencer: Sequencer | None = None  # None: the journal cannot be written
+        try:
+            if not sound(launch.run_dir) or not self.dir.is_dir():
+                raise ValueError(f"{self.dir} is gone or was replaced")
+            dataset, roots = Path(launch.dataset), [Path(root) for root in launch.roots]
+            self.sequencer = Sequencer(self.dir, launch.run, dataset, roots)
+        except Exception:
+            traceback.print_exc()
+
+    def save(self, **update: object) -> None:
+        self.launch = self.launch.model_copy(update=update)
+        registry.save(self.launch)
+
+    # ---- the journal ----
+
+    def poll(self, final: bool = False) -> None:
+        """Commit what the producers wrote. Whatever they wrote, supervising goes on."""
+        if self.sequencer is None:
+            return
+        try:
+            self.sequencer.poll(final)
+        except Exception as error:
+            if repr(error) != self.trouble:
+                self.trouble = repr(error)
+                traceback.print_exc()
+                problem = ErrorData(producer="supervisor", message=repr(error)[:500])
+                try:
+                    self.sequencer.commit(ErrorEvent, "supervisor", problem, now())
+                except OSError:  # a full disk, most likely
+                    traceback.print_exc()
+
+    def tell(self, data: AttemptData) -> None:
+        """Commit the state of the attempt; the private record is what counts."""
+        try:
+            if self.sequencer is not None:
+                self.sequencer.commit_attempt(data)
+        except OSError:
+            traceback.print_exc()
 
     # ---- the pipeline's processes and container ----
 
+    def leader(self) -> int | None:
+        """The pipeline's session, while the process that opened it lives."""
+        pid = self.launch.pid
+        stat = None if pid is None else _stat(pid)
+        return pid if stat is not None and stat[2] == self.launch.pid_start else None
+
+    def owns(self, pid: int, leader: int | None) -> bool:
+        """Whether PID is a live process of the pipeline."""
+        stat = _stat(pid)
+        if stat is None or stat[0] == "Z":
+            return False
+        if leader is not None and stat[1] == leader:
+            return True
+        try:
+            environment = Path(f"/proc/{pid}/environ").read_bytes()
+        except OSError:  # another user's process, or gone
+            return False
+        return f"MINI_MESH_RUN_TOKEN={self.launch.token}".encode() in environment.split(b"\0")
+
     def processes(self) -> list[int]:
         """The live processes of the pipeline on the host."""
-        marker = f"MINI_MESH_ATTEMPT_DIR={self.dir}".encode()
-        leader = self.record.pid
-        if leader is not None:
-            stat = _stat(leader)
-            if stat is not None and stat[2] != self.record.pid_start:
-                leader = None  # the ID was given to another process, so the session is gone
-        found = []
-        for entry in os.scandir("/proc"):
-            if not entry.name.isdigit():
-                continue
-            pid = int(entry.name)
-            stat = _stat(pid)
-            if stat is None or stat[0] == "Z":
-                continue
-            if stat[1] == leader:
-                found.append(pid)
-                continue
-            try:
-                environment = Path(f"/proc/{pid}/environ").read_bytes()
-            except OSError:  # another user's process, or gone
-                continue
-            if marker in environment.split(b"\0"):
-                found.append(pid)
-        return found
+        leader = self.leader()
+        pids = [int(entry.name) for entry in os.scandir("/proc") if entry.name.isdigit()]
+        return [pid for pid in pids if self.owns(pid, leader)]
+
+    def signal(self, pid: int, number: int) -> None:
+        """Signal PID if it is still the pipeline's: the descriptor pins the process that is
+        checked, so a reused ID cannot get between."""
+        try:
+            fd = os.pidfd_open(pid)
+        except ProcessLookupError:
+            return
+        try:
+            if self.owns(pid, self.leader()):
+                signal.pidfd_send_signal(fd, number)
+        except ProcessLookupError:
+            pass
+        finally:
+            os.close(fd)
 
     def _docker(self, *args: str) -> str:
         try:
@@ -97,61 +154,53 @@ class Supervisor:
 
     def containers(self) -> list[str]:
         """The attempt's container, running or not yet removed."""
-        if self.record.mode != "docker":
+        if self.launch.mode != "docker" or not self.launch.spawned:
             return []
-        found = set(
-            self._docker(
-                "ps", "--all", "--quiet", "--no-trunc", "--filter", f"label={self.label}"
-            ).split()
-        )
-        return sorted(found)
+        label = f"label={self.launch.label}"
+        return self._docker("ps", "--all", "--quiet", "--no-trunc", "--filter", label).split()
 
     # ---- start, watch, stop ----
 
     def spawn(self) -> None:
-        record = self.record
-        command = list(record.argv)
-        if record.score_scene is not None:
-            name = record.argv[record.argv.index("--name") + 1]
-            score = str(Path(record.repo) / "scripts" / "score_run.sh")
-            experiments = str(Path(record.dataset) / "train" / name)
-            command = [score, record.score_scene, experiments, "--", *command]
+        launch = self.launch
+        command = list(launch.argv)
+        if launch.score_scene is not None:
+            score = str(Path(launch.repo) / "scripts" / "score_run.sh")
+            experiment = str(Path(launch.dataset) / launch.experiment)
+            command = [score, launch.score_scene, experiment, "--", *command]
         if stdbuf := shutil.which("stdbuf"):  # log lines as they come, not in blocks
             command = [stdbuf, "-oL", "-eL", *command]
         environment = os.environ | {
             "MINI_MESH_ATTEMPT_DIR": str(self.dir),
+            "MINI_MESH_RUN_TOKEN": launch.token,
             "PYTHONUNBUFFERED": "1",
         }
-        if record.mode == "docker":
+        if launch.mode == "docker":
             environment |= {
-                "MINI_MESH_DOCKER_CIDFILE": str(self.dir / "cidfile"),
-                "MINI_MESH_DOCKER_LABEL": self.label,
+                "MINI_MESH_DOCKER_CIDFILE": str(launch.control("cid")),
+                "MINI_MESH_DOCKER_LABEL": launch.label,
                 "MINI_MESH_DOCKER_TTY": "off",
                 # Nothing here opens the training viewer, and a taken port would fail the run.
                 "MINI_MESH_DOCKER_PORT": os.environ.get("MINI_MESH_DOCKER_PORT", "none"),
             }
-        # From here on the log exists, which tells an adopting supervisor not to start again.
         with (self.dir / "log.txt").open("xb") as log:
+            self.save(spawned=True)  # an adopting supervisor will not start it again
             self.child = subprocess.Popen(
                 command,
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=subprocess.STDOUT,
-                cwd=record.repo,
+                cwd=launch.repo,
                 env=environment,
                 start_new_session=True,
-                pass_fds=() if self.gpu is None else (self.gpu,),
             )
         stat = _stat(self.child.pid)
-        self.record = record.model_copy(
-            update={"pid": self.child.pid, "pid_start": stat[2] if stat else None}
-        )
-        write_atomic(self.dir / "attempt.json", dump(self.record))
+        self.save(pid=self.child.pid, pid_start=stat[2] if stat else None)
 
     def exit_code(self) -> int | None:
         """What the pipeline reported as its last act."""
-        script = "run.sh" if self.record.score_scene is None else "score_run.sh"
-        return self.sequencer.exit_codes.get(script)
+        script = "run.sh" if self.launch.score_scene is None else "score_run.sh"
+        return self.sequencer.exit_codes.get(script) if self.sequencer else None
 
     def finished(self) -> bool:
         if self.child is not None:
@@ -162,13 +211,12 @@ class Supervisor:
                 return False
             self.ended_since = self.ended_since or time.monotonic()
             return time.monotonic() - self.ended_since > GRACE
+        if self.exit_code() is not None:
+            return True
         try:
-            running = bool(self.containers())
-            self.docker_failed_since = None
-            return not running
-        except DockerError:
-            self.docker_failed_since = self.docker_failed_since or time.monotonic()
-            return time.monotonic() - self.docker_failed_since > GIVE_UP
+            return not self.containers()
+        except DockerError:  # the container may well go on, so the run does until Docker answers
+            return False
 
     def remove_containers(self) -> None:
         for id in self.containers():
@@ -188,80 +236,93 @@ class Supervisor:
             for pid in pids:
                 if late or pid not in asked:
                     asked.add(pid)
-                    try:
-                        os.kill(pid, signal.SIGKILL if late else signal.SIGTERM)
-                    except ProcessLookupError:
-                        pass
+                    self.signal(pid, signal.SIGKILL if late else signal.SIGTERM)
             if self.child is not None:
                 self.child.poll()
             time.sleep(0.05)
 
-    def clean_up(self) -> str | None:
-        """Leave no process and no container behind; what is wrong if that cannot be verified."""
-        deadline = time.monotonic() + GIVE_UP
+    def never_created(self) -> bool:
+        """Whether the Docker client ended by itself without having created a container."""
+        cid = self.launch.control("cid")
+        return (
+            self.child is not None
+            and self.child.returncode == DOCKER_FAILED
+            and not (cid.exists() and cid.stat().st_size)
+        )
+
+    def clean_up(self) -> None:
+        """Leave no process and no container behind. Returns only once that is confirmed: until
+        then the attempt has no outcome, so it keeps the GPU, and its state says what is wrong."""
+        began = time.monotonic()
         quiet_since = None
         while True:
+            problem = None
             try:
                 # The container first: it does not end with the client that started it.
                 self.remove_containers()
                 self.kill_processes()
                 if self.containers():
-                    quiet_since = None
-                elif self.record.mode != "docker":
-                    return None
+                    quiet_since, problem = None, "the container does not end"
                 else:
-                    # The client may have asked for the container just before it was killed.
+                    # The client creates a container and starts it in two requests. With the client
+                    # dead, nothing starts what a late creation leaves; the wait is to remove it.
                     quiet_since = quiet_since or time.monotonic()
-                    if time.monotonic() - quiet_since > 2:
-                        return None
+                    waited = time.monotonic() - quiet_since
+                    if self.launch.mode != "docker" or not self.launch.spawned or waited > SETTLE:
+                        return
             except DockerError as error:
                 self.kill_processes()
-                if not (self.dir / "cidfile").exists():
-                    return None  # no container was ever created
-                if time.monotonic() > deadline:
-                    return f"the container may still run: {error}"
-            if time.monotonic() > deadline and quiet_since is None:
-                return "the container cannot be removed"
-            time.sleep(POLL)
+                if self.never_created():
+                    return
+                quiet_since = None
+                problem = f"Docker does not confirm that the container is gone: {error}"[:500]
+            if problem and problem != self.launch.problem and time.monotonic() - began > PATIENCE:
+                self.save(problem=problem)
+                self.tell(AttemptData(state="cleaning", reason=problem))
+            time.sleep(POLL if self.launch.problem is None else 1)
 
     # ---- the whole attempt ----
 
+    def stopping(self) -> bool:
+        return self.launch.control("stop").exists()
+
     def run(self) -> None:
-        if self.sequencer.ended:
+        if self.launch.outcome is not None:
             return
-        stop = self.dir / "stop"
-        if not self.sequencer.started:
-            self.sequencer.commit_attempt(AttemptData(state="started"))
-        if not (self.dir / "log.txt").exists() and not stop.exists():
-            if self.gpu is None:  # the supervisor that held the lock died before it got here
-                self.gpu = try_lock(gpu_lock_path())
-            if self.gpu is None:
-                self.finish(AttemptData(state="failed", reason="another run is using the GPU"))
+        if self.sequencer is not None and not self.sequencer.started:
+            self.tell(AttemptData(state="started"))
+        if not self.launch.spawned and not self.stopping():
+            if self.sequencer is None:
+                reason = "the run's directory is gone or damaged"
+                self.finish(AttemptData(state="failed", reason=reason))
                 return
             try:
                 self.spawn()
             except OSError as error:
                 self.finish(AttemptData(state="failed", reason=str(error)))
                 return
-        while True:
-            self.sequencer.poll()
-            if stop.exists() or self.finished():
+        while not self.stopping():
+            self.poll()
+            if self.finished():
                 break
             time.sleep(POLL)
+        stopped = self.stopping()
+        if stopped and self.sequencer is not None:
+            try:
+                (self.dir / "stop").touch()  # tells the scripts that they did not fail
+            except OSError:
+                traceback.print_exc()
         # `docker run` waits for its container and removes it, so after a good end there is
         # nothing to look for but strays.
-        problem = None
         if self.child is not None and self.child.returncode == 0:
             self.kill_processes()
         else:
-            problem = self.clean_up()
-        self.sequencer.poll(final=True)
-        self.finish(self.outcome(stop.exists(), problem))
+            self.clean_up()
+        self.poll(final=True)
+        self.finish(self.outcome(stopped))
 
-    def outcome(self, stopped: bool, problem: str | None) -> AttemptData:
+    def outcome(self, stopped: bool) -> AttemptData:
         code = self.exit_code()
-        if problem is not None:
-            return AttemptData(state="failed", exit_code=code, reason=problem)
         if code == 0:
             return AttemptData(state="succeeded", exit_code=0)
         if stopped:
@@ -275,21 +336,48 @@ class Supervisor:
             return AttemptData(state="failed", exit_code=status)
         return AttemptData(state="failed", reason="the pipeline ended without a result")
 
+    def end_log(self) -> None:
+        """End log.txt with a whole line, which is what readers take."""
+        path = self.dir / "log.txt"
+        if path.exists():
+            with open_plain(path, append=True) as log:
+                if log.seek(0, os.SEEK_END):
+                    log.seek(-1, os.SEEK_END)
+                    if log.read(1) != b"\n":
+                        log.write(b"\n")
+
+    def training(self) -> tuple[str | None, dict[str, list[int]]]:
+        """The state of the training stage, and the files that training wrote: those changed since
+        it began, for a resume to know them by."""
+        state = snapshot(self.launch.run, self.dir)
+        train = next(s for s in state.stages if s.stage == "train")
+        if train.started is None:
+            return None, {}
+        dataset = Path(self.launch.dataset)
+        found = {}
+        for pattern in ("config.yml", "*_models/step-*.ckpt"):
+            for path in (dataset / self.launch.experiment).glob(pattern):
+                seen = registry.identity(path)
+                if path.is_file() and not path.is_symlink() and seen[-1] >= train.started * 10**6:
+                    found[str(path.relative_to(dataset))] = seen
+        return train.state, found
+
     def finish(self, data: AttemptData) -> None:
-        log = self.dir / "log.txt"
-        if log.exists() and (text := log.read_bytes()[-1:]) and text != b"\n":
-            with log.open("ab") as file:  # readers take whole lines
-                file.write(b"\n")
-        if self.gpu is not None:  # whoever sees the outcome may start the next run
-            os.close(self.gpu)
-        self.sequencer.commit_attempt(data)
-        self.sequencer.close()
+        train, trained = None, {}
+        if self.sequencer is not None:
+            try:
+                self.end_log()
+                train, trained = self.training()
+            except (OSError, ValueError):
+                traceback.print_exc()
+        # This frees the GPU: whoever sees the outcome in the journal may start the next run.
+        self.save(outcome=data, problem=None, train=train, trained=trained)
+        self.tell(data)
 
 
 def main(argv: list[str]) -> None:
-    # The descriptors after the directory hold the attempt's and the GPU's lock until this exits.
-    gpu = int(argv[2]) if len(argv) > 2 else None
-    Supervisor(Path(argv[0]), gpu).run()
+    # The descriptor argv[2] holds the attempt's lock until this process exits.
+    Supervisor(registry.load(argv[0], int(argv[1]))).run()
 
 
 if __name__ == "__main__":

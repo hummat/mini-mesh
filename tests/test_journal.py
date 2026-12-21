@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from mini_mesh_viewer.journal import Sequencer, Tail, ended, now, read_events, read_log, snapshot
 from mini_mesh_viewer.protocol import AttemptData, Resource
 
@@ -43,6 +44,40 @@ def test_a_stage_ends_after_what_its_processes_reported(tmp_path: Path) -> None:
     events = read_events(attempt)
     assert [e["t"] for e in events] == [10, 20, 30, 40]
     assert [e["seq"] for e in events] == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_within_a_millisecond_a_stage_still_encloses_its_records(
+    tmp_path: Path, stopped: bool
+) -> None:
+    attempt = _attempt(tmp_path)
+    _write(attempt, "run.sh", _stage(10, "sfm", "running"))
+    if stopped:  # the sequencer that goes on knows run.sh's file before the other one
+        _sequencer(attempt, tmp_path).poll()
+    _write(attempt, "run.sh", _stage(20, "sfm", "done"), first=2)
+    _write(attempt, "events", _progress(10, 1), _progress(20, 2))
+    _sequencer(attempt, tmp_path).poll()
+    told = [e["data"].get("state") or e["data"]["done"] for e in read_events(attempt)]
+    assert told == ["running", 1, 2, "done"]
+
+
+@pytest.mark.parametrize("name", ["journal.jsonl", "log.txt", "producers/events.1.jsonl"])
+def test_linked_files_are_neither_read_nor_changed(tmp_path: Path, name: str) -> None:
+    attempt = _attempt(tmp_path)
+    outside = tmp_path / "outside"
+    outside.write_text('{"seq": 1, "no": "event"}\nprivate')
+    (attempt / name).symlink_to(outside)
+    readers = {"journal.jsonl": read_events, "log.txt": read_log}
+    if name in readers:
+        with pytest.raises(OSError, match="symbolic link"):
+            readers[name](attempt)
+    if name == "journal.jsonl":
+        with pytest.raises(OSError, match="symbolic link"):
+            _sequencer(attempt, tmp_path)
+    else:
+        _sequencer(attempt, tmp_path).poll()
+        assert "private" not in (attempt / "journal.jsonl").read_text()
+    assert outside.read_text().endswith("private")
 
 
 def test_a_record_newer_than_the_reading_waits_for_the_next_poll(tmp_path: Path) -> None:

@@ -2,9 +2,9 @@
 # Run the pipeline and score its mesh against a benchmark scene (docs/benchmark.md). The viewer's
 # supervisor calls this for a run that is bound to a scene:
 #
-#   MINI_MESH_ATTEMPT_DIR=... scripts/score_run.sh SCENE EXPERIMENTS -- COMMAND...
+#   MINI_MESH_ATTEMPT_DIR=... scripts/score_run.sh SCENE EXPERIMENT -- COMMAND...
 #
-# EXPERIMENTS is <dataset>/train/<name>, where COMMAND writes the experiment. Needs uv and Blender.
+# EXPERIMENT is <dataset>/train/<name>/<model>/run, where COMMAND trains. Needs uv and Blender.
 set -e
 
 script_dir="$(cd "$(dirname "$0")" && pwd)"
@@ -12,7 +12,7 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 source "$script_dir/events.sh"
 
 scene="$1"
-experiments="$2"
+experiment="$2"
 shift 3
 
 finish_script() {
@@ -30,21 +30,27 @@ trap 'exit 143' TERM  # else the EXIT trap would see the last command's status
 
 scoring=true
 emit stage stage=score state=running
-mesh=""
-for candidate in mesh.clean.glb mesh.glb mesh.ply tsdf_mesh.ply poisson_mesh.ply; do
-  mesh=$(compgen -G "$experiments/*/run/$candidate" | xargs -r -d '\n' ls -t | sed -n 1p)
-  [ -z "$mesh" ] || break
-done
-if [ -z "$mesh" ]; then
-  echo "[ERROR]: No mesh to score in $experiments" >&2
+# The cleaned mesh, unless it is of an earlier export. The comparison loads GLB only.
+mesh="$experiment/mesh.glb"
+if [ -f "$experiment/mesh.clean.glb" ] && ! [ "$mesh" -nt "$experiment/mesh.clean.glb" ]; then
+  mesh="$experiment/mesh.clean.glb"
+fi
+if ! [ -f "$mesh" ]; then
+  echo "[ERROR]: No GLB mesh to score in $experiment" >&2
   exit 1
 fi
 out="$MINI_MESH_ATTEMPT_DIR/artifacts/scores"
 mkdir -p "$out"
-printf '{"name": "%s"}\n' "$(basename "$experiments")" > "$out/meta.json"
+printf '{"name": "%s"}\n' "$(basename "${experiment%/*/run}")" > "$out/meta.json"
 echo "[INFO]: Scoring $mesh on $(basename "$scene")"
 uv run "$script_dir/benchmark.py" score "$scene" "$mesh" --meta "$out/meta.json" --out "$out/score"
 uv run "$script_dir/benchmark_viewer.py" "$out/score/metrics.json" \
   --scenes "$(dirname "$scene")" --out "$out"
+if ! python3 -c 'import json, sys
+sys.exit(not any(name.startswith("runs/") for name in json.load(open(sys.argv[1]))))' \
+  "$out/files.json"; then
+  echo "[ERROR]: The comparison does not show the scored mesh" >&2
+  exit 1
+fi
 offer scores "$out/manifest.json" "$out/files.json"
 emit stage stage=score state=done

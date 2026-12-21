@@ -522,9 +522,6 @@ class AttemptRecord(Model):
     parent_attempt: int | None = None
     resumed_from_step: int | None = None
     score_scene: str | None = None
-    supervisor_pid: int | None = None
-    pid: int | None = None
-    pid_start: int | None = None  # start time in clock ticks, which tells a reused PID apart
 
 
 class AttemptSummary(Model):
