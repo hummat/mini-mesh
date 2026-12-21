@@ -375,10 +375,9 @@ authors [ask for commercial inquiries](https://github.com/YvanYin/Metric3D#licen
 RAIL++-M, which allows commercial use under its use restrictions; use `marigold` where the others' terms rule a
 use out.
 
-The option needs the sdfstudio fork from commit `37c4b20` on (hummat/sdfstudio `main`), newer than the
-`v0.11.3` the image installs; until a fork release carries it, point `MINI_MESH_SDFSTUDIO_SRC` at a checkout of
-that commit or later. In Docker the full image runs the script in its own environment (`/opt/priors`, 3.7 GB,
-locked by `docker/priors/uv.lock`), since MoGe-3 needs torch 2.6 and numpy 2; the slim image does not have it.
+The option needs the sdfstudio fork at `v0.12.0` or later, the version mini-mesh pins. In Docker the full image runs
+the script in its own environment (`/opt/priors`, 3.7 GB, locked by `docker/priors/uv.lock`), since MoGe-3 needs
+torch 2.6 and numpy 2; the slim image does not have it.
 A local install runs the script with `uv run --script`, which builds that environment from the script's inline
 metadata.
 

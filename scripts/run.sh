@@ -261,7 +261,7 @@ compute_normal_priors() {
   prior_script=$(python3 -c 'import pathlib, sdfstudio
 print(pathlib.Path(sdfstudio.__file__).parents[1] / "scripts/datasets/mono_priors.py")') || exit 1
   if [ ! -f "$prior_script" ]; then
-    echo "[ERROR]: train --normal-prior needs the sdfstudio fork from commit 37c4b20 on, with" \
+    echo "[ERROR]: train --normal-prior needs the sdfstudio fork at v0.12.0 or later, with" \
       "scripts/datasets/mono_priors.py; in Docker, MINI_MESH_SDFSTUDIO_SRC can mount such a checkout" >&2
     exit 1
   fi

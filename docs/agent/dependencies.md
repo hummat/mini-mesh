@@ -36,7 +36,7 @@ mini-mesh (scripts/*.sh, webui.py)
 | | |
 |---|---|
 | **Upstream** | [autonomousvision/sdfstudio](https://github.com/autonomousvision/sdfstudio) (last commit 2023, effectively abandoned) |
-| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@v0.11.3` |
+| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@v0.12.0` |
 | **Role** | NeuS/VolSDF/BakedSDF surface reconstruction, mesh extraction, texture baking |
 | **Divergence** | ~40 commits, 320 files changed |
 
@@ -53,10 +53,11 @@ Key fork changes:
 - v0.11.1: BakedSDF and BakedAngelo apply the mask loss and the monocular priors
 - v0.11.2: trains with matplotlib 3.11, which removed `cm.get_cmap`
 - v0.11.3: fixes resuming a run and declares its matplotlib dependency
-- main after v0.11.3, unreleased: the normal prior's weight decays linearly over a step range
+- v0.12.0: the normal prior's weight decays linearly over a step range
   (`--pipeline.model.mono-normal-decay-end`), and `scripts/datasets/mono_priors.py` predicts MoGe-3, Metric3D v2
-  and Marigold normal priors. `train --normal-prior` needs `37c4b20` or later; the pin stays at v0.11.3 until a
-  release carries it
+  and Marigold normal priors, which `train --normal-prior` needs. One choice per concern replaces the per-idea
+  training flags (`appearance`, `background`, `iid-priors`), the `neus-grid` method is added, and configs saved by
+  0.11 load through a migration
 - CPU/CUDA variant selection via pip extras
 - CI, docs, and release infrastructure
 
