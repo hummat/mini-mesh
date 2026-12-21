@@ -52,6 +52,8 @@ export class ResultView implements View {
   private showCameras = false;
   private up = "+Y";
   private opened = "";
+  /** The user chose the open file, so a better one that arrives later does not replace it. */
+  private picked = false;
   private listed = "";
   private abort = new AbortController();
 
@@ -87,12 +89,13 @@ export class ResultView implements View {
     this.listed = listed;
     if (!this.body.isConnected) fill(this.el, this.body);
     this.renderList();
-    if (files.some((a) => id(a) === this.opened)) return;
+    if (this.picked && files.some((a) => id(a) === this.opened)) return;
     const first =
       files.find((a) => meta(a).preferred && a.status === "ok") ??
       files.findLast((a) => a.status === "ok") ??
       files[0];
-    void this.open(first);
+    this.picked = false;
+    if (id(first) !== this.opened) void this.open(first);
   }
 
   private renderList(): void {
@@ -113,9 +116,12 @@ export class ResultView implements View {
               {
                 type: "button",
                 "aria-current": id(a) === this.opened ? "true" : undefined,
-                onclick: () => this.open(a),
+                onclick: () => {
+                  this.picked = true;
+                  void this.open(a);
+                },
               },
-              h("span", null, name ?? a.resources[0]?.name ?? a.id),
+              h("span", null, name ?? a.resources[0]?.name ?? a.role.replace("_", " ")),
               h("span", { class: "num" }, a.status === "ok" ? bytes(size) : a.status),
               experiment && h("small", null, [experiment, model].filter(Boolean).join(" / ")),
             );
