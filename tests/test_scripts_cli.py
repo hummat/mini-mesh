@@ -2126,10 +2126,7 @@ class TestRunScript:
                 "neus-grid",
                 "Preset asset-pbr (train --preset)",
                 "10000",
-                [
-                    "--pipeline.model.sdf-field.appearance pbr",
-                    "--pipeline.model.pbr-occlusion True",
-                ],
+                ["--pipeline.model.pbr-occlusion True"],
             ),
             (
                 False,
