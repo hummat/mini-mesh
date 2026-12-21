@@ -1691,6 +1691,11 @@ version = "0.7.0"
 source = { editable = "." }
 dependencies = [
     { name = "gradio" },
+    { name = "numpy" },
+    { name = "pillow" },
+    { name = "pydantic" },
+    { name = "starlette" },
+    { name = "uvicorn" },
 ]
 
 [package.optional-dependencies]
@@ -1746,6 +1751,7 @@ vggsfm = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "httpx" },
     { name = "pyright" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -1763,24 +1769,30 @@ requires-dist = [
     { name = "mini-mesh", extras = ["nerf"], marker = "extra == 'splat'" },
     { name = "nerfstudio", marker = "extra == 'nerf'", git = "https://github.com/hummat/nerfstudio.git?rev=55a1f83025bb28cbf792760c9b79f9eb22c3a2e4" },
     { name = "ninja", marker = "extra == 'core'", specifier = "==1.13.0" },
+    { name = "numpy", specifier = ">=1.26" },
     { name = "numpy", marker = "extra == 'core'", specifier = "<2" },
     { name = "onnxruntime-gpu", marker = "extra == 'rembg'", specifier = "==1.20.2" },
+    { name = "pillow", specifier = ">=10" },
     { name = "pillow", marker = "extra == 'core'", specifier = "==12.1.0" },
     { name = "pybind11", marker = "extra == 'core'", specifier = ">=2.6" },
+    { name = "pydantic", specifier = ">=2.11" },
     { name = "rembg", extras = ["gpu", "cli"], marker = "extra == 'rembg'", specifier = "==2.0.69" },
     { name = "scikit-build-core", marker = "extra == 'core'", specifier = ">=0.11" },
     { name = "scipy", marker = "extra == 'sam3'", specifier = ">=1.11" },
     { name = "sdfstudio", extras = ["cuda", "export"], marker = "extra == 'core'", git = "https://github.com/hummat/sdfstudio.git?rev=v0.12.0" },
     { name = "splatfacto-w", marker = "extra == 'splat'", git = "https://github.com/KevinXu02/splatfacto-w.git?rev=119a3bfb3aa03669278e174ff11c4dfdcbcf97d7" },
+    { name = "starlette", specifier = ">=0.45" },
     { name = "torch", marker = "extra == 'core'", specifier = "==2.5.1", index = "https://download.pytorch.org/whl/cu124" },
     { name = "torchvision", marker = "extra == 'core'", specifier = "==0.20.1", index = "https://download.pytorch.org/whl/cu124" },
     { name = "transformers", marker = "extra == 'sam3'", specifier = "==5.17.0" },
+    { name = "uvicorn", specifier = ">=0.34" },
     { name = "vggsfm", marker = "extra == 'vggsfm'", git = "https://github.com/hummat/vggsfm.git?rev=d597df629a312a662544006ac3bdbc2782b82834" },
 ]
 provides-extras = ["core", "rembg", "nerf", "splat", "sam3", "vggsfm", "hloc", "local"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "httpx", specifier = ">=0.28" },
     { name = "pyright", specifier = ">=1.1.0" },
     { name = "pytest", specifier = ">=9.0.0" },
     { name = "pytest-cov", specifier = ">=7.0.0" },

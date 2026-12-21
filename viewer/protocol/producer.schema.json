@@ -1,0 +1,511 @@
+{
+ "$defs": {
+  "ArtifactOffer": {
+   "description": "What a producer says about its output; the sequencer hashes, copies and registers it.",
+   "properties": {
+    "files": {
+     "items": {
+      "type": "string"
+     },
+     "minItems": 1,
+     "type": "array"
+    },
+    "key": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "main": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "meta": {
+     "additionalProperties": true,
+     "default": {},
+     "type": "object"
+    },
+    "role": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "role",
+    "files"
+   ],
+   "type": "object"
+  },
+  "ArtifactRecord": {
+   "properties": {
+    "data": {
+     "$ref": "#/$defs/ArtifactOffer"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "pseq": {
+     "type": "integer"
+    },
+    "pv": {
+     "const": 1,
+     "type": "integer"
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "artifact",
+     "type": "string"
+    }
+   },
+   "required": [
+    "pv",
+    "producer",
+    "pseq",
+    "t",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "ExitData": {
+   "properties": {
+    "code": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "code"
+   ],
+   "type": "object"
+  },
+  "ExitRecord": {
+   "description": "run.sh's last line. The sequencer takes the outcome from it; it is not committed.",
+   "properties": {
+    "data": {
+     "$ref": "#/$defs/ExitData"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "pseq": {
+     "type": "integer"
+    },
+    "pv": {
+     "const": 1,
+     "type": "integer"
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "exit",
+     "type": "string"
+    }
+   },
+   "required": [
+    "pv",
+    "producer",
+    "pseq",
+    "t",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "ProgressData": {
+   "properties": {
+    "done": {
+     "type": "number"
+    },
+    "stage": {
+     "enum": [
+      "video",
+      "sfm",
+      "process",
+      "train",
+      "export",
+      "score"
+     ],
+     "type": "string"
+    },
+    "task": {
+     "type": "string"
+    },
+    "total": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "unit": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "required": [
+    "stage",
+    "task",
+    "done"
+   ],
+   "type": "object"
+  },
+  "ProgressRecord": {
+   "properties": {
+    "data": {
+     "$ref": "#/$defs/ProgressData"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "pseq": {
+     "type": "integer"
+    },
+    "pv": {
+     "const": 1,
+     "type": "integer"
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "progress",
+     "type": "string"
+    }
+   },
+   "required": [
+    "pv",
+    "producer",
+    "pseq",
+    "t",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "StageData": {
+   "properties": {
+    "reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "stage": {
+     "anyOf": [
+      {
+       "enum": [
+        "video",
+        "sfm",
+        "process",
+        "train",
+        "export",
+        "score"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "state": {
+     "enum": [
+      "running",
+      "skipped",
+      "done",
+      "failed"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "stage",
+    "state"
+   ],
+   "type": "object"
+  },
+  "StageRecord": {
+   "properties": {
+    "data": {
+     "$ref": "#/$defs/StageData"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "pseq": {
+     "type": "integer"
+    },
+    "pv": {
+     "const": 1,
+     "type": "integer"
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "stage",
+     "type": "string"
+    }
+   },
+   "required": [
+    "pv",
+    "producer",
+    "pseq",
+    "t",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "SupersededData": {
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "rev": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "id",
+    "rev"
+   ],
+   "type": "object"
+  },
+  "SupersededRecord": {
+   "properties": {
+    "data": {
+     "$ref": "#/$defs/SupersededData"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "pseq": {
+     "type": "integer"
+    },
+    "pv": {
+     "const": 1,
+     "type": "integer"
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "artifact.superseded",
+     "type": "string"
+    }
+   },
+   "required": [
+    "pv",
+    "producer",
+    "pseq",
+    "t",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "VersionsRecord": {
+   "properties": {
+    "data": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "type": "object"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "pseq": {
+     "type": "integer"
+    },
+    "pv": {
+     "const": 1,
+     "type": "integer"
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "versions",
+     "type": "string"
+    }
+   },
+   "required": [
+    "pv",
+    "producer",
+    "pseq",
+    "t",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "VideoProbe": {
+   "properties": {
+    "duration": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "fps": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "frames": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "height": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "width": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "type": "object"
+  },
+  "VideoProbeRecord": {
+   "properties": {
+    "data": {
+     "$ref": "#/$defs/VideoProbe"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "pseq": {
+     "type": "integer"
+    },
+    "pv": {
+     "const": 1,
+     "type": "integer"
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "video.probe",
+     "type": "string"
+    }
+   },
+   "required": [
+    "pv",
+    "producer",
+    "pseq",
+    "t",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  }
+ },
+ "properties": {
+  "record": {
+   "discriminator": {
+    "mapping": {
+     "artifact": "#/$defs/ArtifactRecord",
+     "artifact.superseded": "#/$defs/SupersededRecord",
+     "exit": "#/$defs/ExitRecord",
+     "progress": "#/$defs/ProgressRecord",
+     "stage": "#/$defs/StageRecord",
+     "versions": "#/$defs/VersionsRecord",
+     "video.probe": "#/$defs/VideoProbeRecord"
+    },
+    "propertyName": "type"
+   },
+   "oneOf": [
+    {
+     "$ref": "#/$defs/StageRecord"
+    },
+    {
+     "$ref": "#/$defs/ProgressRecord"
+    },
+    {
+     "$ref": "#/$defs/VideoProbeRecord"
+    },
+    {
+     "$ref": "#/$defs/ArtifactRecord"
+    },
+    {
+     "$ref": "#/$defs/SupersededRecord"
+    },
+    {
+     "$ref": "#/$defs/VersionsRecord"
+    },
+    {
+     "$ref": "#/$defs/ExitRecord"
+    }
+   ]
+  }
+ },
+ "required": [
+  "record"
+ ],
+ "type": "object"
+}

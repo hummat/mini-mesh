@@ -1,5 +1,7 @@
 {
-  "include": ["webui.py"],
+  "include": ["webui.py", "viewer/backend"],
+  "exclude": ["**/node_modules"],
+  "extraPaths": ["viewer/backend"],
   "pythonVersion": "3.11",
   "reportMissingImports": "warning",
   "reportMissingTypeStubs": "warning"

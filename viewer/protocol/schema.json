@@ -1,0 +1,3064 @@
+{
+ "$defs": {
+  "ApiError": {
+   "description": "The body of every response with a status of 400 or more.",
+   "properties": {
+    "error": {
+     "type": "string"
+    },
+    "field": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "message": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "error",
+    "message",
+    "field"
+   ],
+   "type": "object"
+  },
+  "ArrayRef": {
+   "description": "A little-endian binary array in a resource of the same artifact.",
+   "properties": {
+    "dtype": {
+     "enum": [
+      "f32",
+      "u8"
+     ],
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "shape": {
+     "items": {
+      "type": "integer"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "name",
+    "dtype",
+    "shape"
+   ],
+   "type": "object"
+  },
+  "Artifact": {
+   "description": "A registered result. Roles: frames, sharpness, sfm_model, masks, object_bound, transforms,\nprep, mesh, point_cloud, splat, orbit_frames, mesh_frame, scores, export, eval_image,\nmesh_snapshot, splat_snapshot; readers skip the roles they do not know.",
+   "properties": {
+    "attempt": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "edges": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/FrameEdge"
+     },
+     "type": "array"
+    },
+    "frame": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "id": {
+     "type": "string"
+    },
+    "meta": {
+     "additionalProperties": true,
+     "default": {},
+     "type": "object"
+    },
+    "problem": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "resources": {
+     "items": {
+      "$ref": "#/$defs/Resource"
+     },
+     "type": "array"
+    },
+    "rev": {
+     "default": 1,
+     "type": "integer"
+    },
+    "role": {
+     "type": "string"
+    },
+    "status": {
+     "default": "ok",
+     "enum": [
+      "ok",
+      "broken",
+      "superseded"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "rev",
+    "role",
+    "attempt",
+    "frame",
+    "status",
+    "problem",
+    "resources",
+    "edges",
+    "meta"
+   ],
+   "type": "object"
+  },
+  "ArtifactEvent": {
+   "properties": {
+    "attempt": {
+     "type": "integer"
+    },
+    "data": {
+     "$ref": "#/$defs/Artifact"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "run": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "artifact",
+     "default": "artifact",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "run",
+    "attempt",
+    "seq",
+    "t",
+    "producer",
+    "src",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "ArtifactMeta": {
+   "description": "Keys of `Artifact.meta` the viewer reads; all optional, by role.",
+   "properties": {
+    "experiment": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "final": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "label": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "maps": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "model": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "preferred": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "preview": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "radiance": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "registered": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "stage": {
+     "anyOf": [
+      {
+       "enum": [
+        "video",
+        "sfm",
+        "process",
+        "train",
+        "export",
+        "score"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "total": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "label",
+    "stage",
+    "experiment",
+    "model",
+    "maps",
+    "radiance",
+    "preferred",
+    "preview",
+    "final",
+    "registered",
+    "total"
+   ],
+   "type": "object"
+  },
+  "AttemptData": {
+   "properties": {
+    "exit_code": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "state": {
+     "enum": [
+      "started",
+      "succeeded",
+      "failed",
+      "cancelled"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "state",
+    "exit_code",
+    "reason"
+   ],
+   "type": "object"
+  },
+  "AttemptEvent": {
+   "properties": {
+    "attempt": {
+     "type": "integer"
+    },
+    "data": {
+     "$ref": "#/$defs/AttemptData"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "run": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "attempt",
+     "default": "attempt",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "run",
+    "attempt",
+    "seq",
+    "t",
+    "producer",
+    "src",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "AttemptState": {
+   "description": "An attempt's events up to `seq`, reduced. Continue it with the events after `seq`.",
+   "properties": {
+    "artifacts": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/Artifact"
+     },
+     "type": "array"
+    },
+    "attempt": {
+     "type": "integer"
+    },
+    "errors": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/ErrorData"
+     },
+     "type": "array"
+    },
+    "exit_code": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "probe": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/VideoProbe"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "progress": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/ProgressEvent"
+     },
+     "type": "array"
+    },
+    "reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "run": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    },
+    "stages": {
+     "items": {
+      "$ref": "#/$defs/StageStatus"
+     },
+     "type": "array"
+    },
+    "status": {
+     "enum": [
+      "starting",
+      "running",
+      "succeeded",
+      "failed",
+      "cancelled"
+     ],
+     "type": "string"
+    },
+    "versions": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "default": {},
+     "type": "object"
+    }
+   },
+   "required": [
+    "run",
+    "attempt",
+    "seq",
+    "status",
+    "exit_code",
+    "reason",
+    "stages",
+    "progress",
+    "probe",
+    "artifacts",
+    "versions",
+    "errors"
+   ],
+   "type": "object"
+  },
+  "AttemptSummary": {
+   "properties": {
+    "attempt": {
+     "type": "integer"
+    },
+    "command": {
+     "type": "string"
+    },
+    "ended": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "exit_code": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "mode": {
+     "enum": [
+      "local",
+      "docker"
+     ],
+     "type": "string"
+    },
+    "parent_attempt": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "resumed_from_step": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "started": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "status": {
+     "enum": [
+      "starting",
+      "running",
+      "succeeded",
+      "failed",
+      "cancelled"
+     ],
+     "type": "string"
+    },
+    "versions": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "type": "object"
+    }
+   },
+   "required": [
+    "attempt",
+    "status",
+    "started",
+    "ended",
+    "exit_code",
+    "command",
+    "mode",
+    "versions",
+    "parent_attempt",
+    "resumed_from_step"
+   ],
+   "type": "object"
+  },
+  "BenchmarkTarget": {
+   "additionalProperties": false,
+   "properties": {
+    "scene": {
+     "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+     "type": "string"
+    }
+   },
+   "required": [
+    "scene"
+   ],
+   "type": "object"
+  },
+  "Bound": {
+   "properties": {
+    "center": {
+     "items": {
+      "type": "number"
+     },
+     "maxItems": 3,
+     "minItems": 3,
+     "type": "array"
+    },
+    "half_extents": {
+     "items": {
+      "type": "number"
+     },
+     "maxItems": 3,
+     "minItems": 3,
+     "type": "array"
+    },
+    "radius": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "center",
+    "half_extents",
+    "radius"
+   ],
+   "type": "object"
+  },
+  "BrowseEntry": {
+   "properties": {
+    "count": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "kind": {
+     "enum": [
+      "directory",
+      "images",
+      "video"
+     ],
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "path": {
+     "type": "string"
+    },
+    "size": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "name",
+    "path",
+    "kind",
+    "size",
+    "count"
+   ],
+   "type": "object"
+  },
+  "BrowseListing": {
+   "description": "GET /api/browse",
+   "properties": {
+    "entries": {
+     "items": {
+      "$ref": "#/$defs/BrowseEntry"
+     },
+     "type": "array"
+    },
+    "path": {
+     "type": "string"
+    },
+    "root": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "root",
+    "path",
+    "entries"
+   ],
+   "type": "object"
+  },
+  "Camera": {
+   "description": "A pinhole camera, OpenCV axes (x right, y down, looking along +z).",
+   "properties": {
+    "c2w": {
+     "items": {
+      "type": "number"
+     },
+     "type": "array"
+    },
+    "convention": {
+     "const": "opencv",
+     "default": "opencv",
+     "type": "string"
+    },
+    "crop": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "cx": {
+     "type": "number"
+    },
+    "cy": {
+     "type": "number"
+    },
+    "distortion": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Distortion"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "fx": {
+     "type": "number"
+    },
+    "fy": {
+     "type": "number"
+    },
+    "height": {
+     "type": "number"
+    },
+    "name": {
+     "type": "string"
+    },
+    "width": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "name",
+    "width",
+    "height",
+    "fx",
+    "fy",
+    "cx",
+    "cy",
+    "distortion",
+    "crop",
+    "convention",
+    "c2w"
+   ],
+   "type": "object"
+  },
+  "CommandPreview": {
+   "description": "POST /api/runs/preview: what a RunSpec would execute; starts nothing.",
+   "properties": {
+    "argv": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "command": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "command",
+    "argv"
+   ],
+   "type": "object"
+  },
+  "CompareManifest": {
+   "description": "manifest.json, the primary file of a `scores` artifact.",
+   "properties": {
+    "assets": {
+     "items": {
+      "$ref": "#/$defs/CompareScene"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "assets"
+   ],
+   "type": "object"
+  },
+  "ComparePane": {
+   "properties": {
+    "gt": {
+     "type": "boolean"
+    },
+    "maps": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "matrix": {
+     "items": {
+      "type": "number"
+     },
+     "type": "array"
+    },
+    "mb": {
+     "type": "number"
+    },
+    "mesh": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "scores": {
+     "additionalProperties": {
+      "type": "number"
+     },
+     "type": "object"
+    }
+   },
+   "required": [
+    "name",
+    "mesh",
+    "gt",
+    "matrix",
+    "mb",
+    "maps",
+    "scores"
+   ],
+   "type": "object"
+  },
+  "CompareScene": {
+   "properties": {
+    "center": {
+     "items": {
+      "type": "number"
+     },
+     "maxItems": 3,
+     "minItems": 3,
+     "type": "array"
+    },
+    "eye": {
+     "items": {
+      "type": "number"
+     },
+     "maxItems": 3,
+     "minItems": 3,
+     "type": "array"
+    },
+    "panes": {
+     "items": {
+      "$ref": "#/$defs/ComparePane"
+     },
+     "type": "array"
+    },
+    "radius": {
+     "type": "number"
+    },
+    "scene": {
+     "type": "string"
+    },
+    "views": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "scene",
+    "center",
+    "radius",
+    "eye",
+    "views",
+    "panes"
+   ],
+   "type": "object"
+  },
+  "DatasetDetail": {
+   "description": "A dataset processed from the command line, or a benchmark comparison. Lists what is\navailable; it does not say that a stage succeeded.",
+   "properties": {
+    "artifacts": {
+     "items": {
+      "$ref": "#/$defs/Artifact"
+     },
+     "type": "array"
+    },
+    "dataset": {
+     "$ref": "#/$defs/DatasetSummary"
+    },
+    "experiments": {
+     "items": {
+      "$ref": "#/$defs/Experiment"
+     },
+     "type": "array"
+    },
+    "kind": {
+     "const": "dataset",
+     "default": "dataset",
+     "type": "string"
+    },
+    "prep": {
+     "enum": [
+      "ready",
+      "building",
+      "missing",
+      "failed",
+      "unavailable"
+     ],
+     "type": "string"
+    },
+    "prep_problem": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "kind",
+    "dataset",
+    "artifacts",
+    "experiments",
+    "prep",
+    "prep_problem"
+   ],
+   "type": "object"
+  },
+  "DatasetSummary": {
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "kind": {
+     "enum": [
+      "dataset",
+      "benchmark"
+     ],
+     "type": "string"
+    },
+    "modified": {
+     "type": "integer"
+    },
+    "path": {
+     "type": "string"
+    },
+    "root": {
+     "type": "string"
+    },
+    "title": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "title",
+    "kind",
+    "root",
+    "path",
+    "modified"
+   ],
+   "type": "object"
+  },
+  "Distortion": {
+   "properties": {
+    "model": {
+     "type": "string"
+    },
+    "params": {
+     "items": {
+      "type": "number"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "model",
+    "params"
+   ],
+   "type": "object"
+  },
+  "ErrorData": {
+   "properties": {
+    "message": {
+     "type": "string"
+    },
+    "producer": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "producer",
+    "message"
+   ],
+   "type": "object"
+  },
+  "ErrorEvent": {
+   "properties": {
+    "attempt": {
+     "type": "integer"
+    },
+    "data": {
+     "$ref": "#/$defs/ErrorData"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "run": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "producer.error",
+     "default": "producer.error",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "run",
+    "attempt",
+    "seq",
+    "t",
+    "producer",
+    "src",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "Experiment": {
+   "properties": {
+    "complete": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "last_checkpoint": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "model": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "steps": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "name",
+    "model",
+    "steps",
+    "last_checkpoint",
+    "complete"
+   ],
+   "type": "object"
+  },
+  "ExportRequest": {
+   "additionalProperties": false,
+   "properties": {
+    "attempt": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "max_mb": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0,
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "mode": {
+     "default": "fidelity",
+     "enum": [
+      "fidelity",
+      "preview"
+     ],
+     "type": "string"
+    },
+    "source": {
+     "type": "string"
+    },
+    "with_gt": {
+     "default": false,
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "source",
+    "attempt",
+    "mode",
+    "with_gt",
+    "max_mb"
+   ],
+   "type": "object"
+  },
+  "ExportResult": {
+   "properties": {
+    "artifact": {
+     "$ref": "#/$defs/Artifact"
+    },
+    "bytes": {
+     "type": "integer"
+    },
+    "sections": {
+     "items": {
+      "$ref": "#/$defs/ExportSection"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "artifact",
+    "bytes",
+    "sections"
+   ],
+   "type": "object"
+  },
+  "ExportSection": {
+   "properties": {
+    "bytes": {
+     "type": "integer"
+    },
+    "name": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "name",
+    "bytes"
+   ],
+   "type": "object"
+  },
+  "FrameEdge": {
+   "description": "The transform from frame `from` to frame `to`: x_to = matrix @ x_from.\n\nFrames: `sfm/<n>` and `sfm/final` (a COLMAP model revision), `data` (transforms.json),\n`train/<experiment>/<model>` (the field, its meshes and splats), `display` (+Y up).",
+   "properties": {
+    "from": {
+     "type": "string"
+    },
+    "matrix": {
+     "items": {
+      "type": "number"
+     },
+     "type": "array"
+    },
+    "provisional": {
+     "default": false,
+     "type": "boolean"
+    },
+    "scale": {
+     "default": 1.0,
+     "type": "number"
+    },
+    "to": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "from",
+    "to",
+    "matrix",
+    "scale",
+    "provisional"
+   ],
+   "type": "object"
+  },
+  "LogDelta": {
+   "description": "SSE data of /api/runs/{run}/log; its id is `to`.",
+   "properties": {
+    "from": {
+     "type": "integer"
+    },
+    "text": {
+     "type": "string"
+    },
+    "to": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "from",
+    "to",
+    "text"
+   ],
+   "type": "object"
+  },
+  "Override": {
+   "description": "A flag the catalogue allows (`run.sh --list-presets --json`).",
+   "properties": {
+    "choices": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "context": {
+     "enum": [
+      "video",
+      "sfm",
+      "process",
+      "train",
+      "export"
+     ],
+     "type": "string"
+    },
+    "default": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "excludes": {
+     "default": [],
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "flag": {
+     "type": "string"
+    },
+    "help": {
+     "default": "",
+     "type": "string"
+    },
+    "max": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "min": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "name": {
+     "type": "string"
+    },
+    "requires": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "default": {},
+     "type": "object"
+    },
+    "type": {
+     "enum": [
+      "bool",
+      "int",
+      "float",
+      "choice",
+      "string_list"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "context",
+    "name",
+    "flag",
+    "type",
+    "help",
+    "default",
+    "min",
+    "max",
+    "choices",
+    "excludes",
+    "requires"
+   ],
+   "type": "object"
+  },
+  "PrepFrame": {
+   "properties": {
+    "border": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "camera": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Camera"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "crop": {
+     "anyOf": [
+      {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "extra": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "flags": {
+     "items": {
+      "enum": [
+       "empty",
+       "hull",
+       "border",
+       "unposed"
+      ],
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "iou": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "lost": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "mask": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "name": {
+     "type": "string"
+    },
+    "source": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "thumb": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "name",
+    "source",
+    "flags",
+    "mask",
+    "border",
+    "iou",
+    "extra",
+    "lost",
+    "thumb",
+    "crop",
+    "camera"
+   ],
+   "type": "object"
+  },
+  "PrepScene": {
+   "description": "prep.json, the primary file of a `prep` artifact, in the `data` frame.",
+   "properties": {
+    "bound": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Bound"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "centre": {
+     "items": {
+      "type": "number"
+     },
+     "maxItems": 3,
+     "minItems": 3,
+     "type": "array"
+    },
+    "colours": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/ArrayRef"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "distance": {
+     "type": "number"
+    },
+    "frames": {
+     "items": {
+      "$ref": "#/$defs/PrepFrame"
+     },
+     "type": "array"
+    },
+    "frustum_depth": {
+     "type": "number"
+    },
+    "points": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/ArrayRef"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "sphere": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "step": {
+     "type": "number"
+    },
+    "summary": {
+     "$ref": "#/$defs/PrepSummary"
+    },
+    "thresholds": {
+     "$ref": "#/$defs/PrepThresholds"
+    },
+    "up": {
+     "items": {
+      "type": "number"
+     },
+     "maxItems": 3,
+     "minItems": 3,
+     "type": "array"
+    },
+    "voxels": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/ArrayRef"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "warnings": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "summary",
+    "warnings",
+    "frames",
+    "up",
+    "centre",
+    "distance",
+    "frustum_depth",
+    "points",
+    "colours",
+    "voxels",
+    "step",
+    "bound",
+    "sphere",
+    "thresholds"
+   ],
+   "type": "object"
+  },
+  "PrepSummary": {
+   "properties": {
+    "inputs": {
+     "type": "integer"
+    },
+    "masked": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "posed": {
+     "type": "integer"
+    },
+    "radius": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "voxels": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "inputs",
+    "posed",
+    "masked",
+    "voxels",
+    "radius"
+   ],
+   "type": "object"
+  },
+  "PrepThresholds": {
+   "properties": {
+    "border": {
+     "type": "number"
+    },
+    "extra": {
+     "type": "number"
+    },
+    "iou": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "iou",
+    "extra",
+    "border"
+   ],
+   "type": "object"
+  },
+  "Preset": {
+   "properties": {
+    "default_for": {
+     "anyOf": [
+      {
+       "enum": [
+        "masked",
+        "unmasked"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "evidence": {
+     "type": "string"
+    },
+    "model": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "needs_masks": {
+     "type": "boolean"
+    },
+    "overrides": {
+     "items": {
+      "$ref": "#/$defs/Override"
+     },
+     "type": "array"
+    },
+    "purpose": {
+     "type": "string"
+    },
+    "steps": {
+     "type": "integer"
+    },
+    "trainer": {
+     "enum": [
+      "sdf",
+      "splat",
+      "nerf"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "name",
+    "purpose",
+    "evidence",
+    "model",
+    "trainer",
+    "steps",
+    "needs_masks",
+    "default_for",
+    "overrides"
+   ],
+   "type": "object"
+  },
+  "ProgressData": {
+   "properties": {
+    "done": {
+     "type": "number"
+    },
+    "stage": {
+     "enum": [
+      "video",
+      "sfm",
+      "process",
+      "train",
+      "export",
+      "score"
+     ],
+     "type": "string"
+    },
+    "task": {
+     "type": "string"
+    },
+    "total": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "unit": {
+     "default": "",
+     "type": "string"
+    }
+   },
+   "required": [
+    "stage",
+    "task",
+    "done",
+    "total",
+    "unit"
+   ],
+   "type": "object"
+  },
+  "ProgressEvent": {
+   "properties": {
+    "attempt": {
+     "type": "integer"
+    },
+    "data": {
+     "$ref": "#/$defs/ProgressData"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "run": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "progress",
+     "default": "progress",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "run",
+    "attempt",
+    "seq",
+    "t",
+    "producer",
+    "src",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "Resource": {
+   "description": "One file of an artifact, served at /artifacts/<id>/<rev>/<name>.",
+   "properties": {
+    "identity": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "relpath": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "size": {
+     "type": "integer"
+    },
+    "stat": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "name",
+    "size",
+    "identity",
+    "relpath",
+    "stat"
+   ],
+   "type": "object"
+  },
+  "ResumeRequest": {
+   "additionalProperties": false,
+   "properties": {
+    "step": {
+     "anyOf": [
+      {
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "step"
+   ],
+   "type": "object"
+  },
+  "Root": {
+   "properties": {
+    "label": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "label",
+    "name"
+   ],
+   "type": "object"
+  },
+  "RunDetail": {
+   "properties": {
+    "attempts": {
+     "items": {
+      "$ref": "#/$defs/AttemptSummary"
+     },
+     "type": "array"
+    },
+    "kind": {
+     "const": "run",
+     "default": "run",
+     "type": "string"
+    },
+    "run": {
+     "$ref": "#/$defs/RunSummary"
+    },
+    "state": {
+     "$ref": "#/$defs/AttemptState"
+    }
+   },
+   "required": [
+    "kind",
+    "run",
+    "attempts",
+    "state"
+   ],
+   "type": "object"
+  },
+  "RunIndex": {
+   "description": "GET /api/runs",
+   "properties": {
+    "datasets": {
+     "items": {
+      "$ref": "#/$defs/DatasetSummary"
+     },
+     "type": "array"
+    },
+    "runs": {
+     "items": {
+      "$ref": "#/$defs/RunSummary"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "runs",
+    "datasets"
+   ],
+   "type": "object"
+  },
+  "RunRef": {
+   "description": "The response to starting, resuming or stopping a run.",
+   "properties": {
+    "attempt": {
+     "type": "integer"
+    },
+    "run": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "run",
+    "attempt"
+   ],
+   "type": "object"
+  },
+  "RunSpec": {
+   "additionalProperties": false,
+   "description": "A run as the browser asks for it. Unknown fields are refused: nothing may slip past.",
+   "properties": {
+    "benchmark": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/BenchmarkTarget"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "input": {
+     "type": "string"
+    },
+    "mode": {
+     "enum": [
+      "local",
+      "docker"
+     ],
+     "type": "string"
+    },
+    "name": {
+     "anyOf": [
+      {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "overrides": {
+     "additionalProperties": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "integer"
+        },
+        {
+         "type": "number"
+        },
+        {
+         "type": "string"
+        },
+        {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        }
+       ]
+      },
+      "type": "object"
+     },
+     "default": {},
+     "type": "object"
+    },
+    "overwrite": {
+     "default": [],
+     "items": {
+      "enum": [
+       "video",
+       "sfm",
+       "process",
+       "train",
+       "export",
+       "score"
+      ],
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "preset": {
+     "type": "string"
+    },
+    "root": {
+     "type": "string"
+    },
+    "skip": {
+     "default": [],
+     "items": {
+      "enum": [
+       "video",
+       "sfm",
+       "process",
+       "train",
+       "export",
+       "score"
+      ],
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "steps": {
+     "anyOf": [
+      {
+       "maximum": 1000000,
+       "minimum": 1,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "root",
+    "input",
+    "mode",
+    "preset",
+    "steps",
+    "name",
+    "overrides",
+    "overwrite",
+    "skip",
+    "benchmark"
+   ],
+   "type": "object"
+  },
+  "RunSummary": {
+   "properties": {
+    "attempts": {
+     "type": "integer"
+    },
+    "created": {
+     "type": "integer"
+    },
+    "dataset_id": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "path": {
+     "type": "string"
+    },
+    "resumable": {
+     "type": "boolean"
+    },
+    "root": {
+     "type": "string"
+    },
+    "spec": {
+     "$ref": "#/$defs/RunSpec"
+    },
+    "status": {
+     "enum": [
+      "starting",
+      "running",
+      "succeeded",
+      "failed",
+      "cancelled"
+     ],
+     "type": "string"
+    },
+    "title": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "title",
+    "created",
+    "dataset_id",
+    "root",
+    "path",
+    "status",
+    "attempts",
+    "spec",
+    "resumable"
+   ],
+   "type": "object"
+  },
+  "Session": {
+   "description": "GET /api/session",
+   "properties": {
+    "csrf": {
+     "type": "string"
+    },
+    "launcher": {
+     "type": "boolean"
+    },
+    "preview_export": {
+     "type": "boolean"
+    },
+    "roots": {
+     "items": {
+      "$ref": "#/$defs/Root"
+     },
+     "type": "array"
+    },
+    "upload_limit": {
+     "type": "integer"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    },
+    "version": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "v",
+    "csrf",
+    "version",
+    "roots",
+    "launcher",
+    "preview_export",
+    "upload_limit"
+   ],
+   "type": "object"
+  },
+  "SfmScene": {
+   "description": "sfm.json, the primary file of an `sfm_model` artifact.",
+   "properties": {
+    "cameras": {
+     "items": {
+      "$ref": "#/$defs/Camera"
+     },
+     "type": "array"
+    },
+    "centre": {
+     "items": {
+      "type": "number"
+     },
+     "maxItems": 3,
+     "minItems": 3,
+     "type": "array"
+    },
+    "colours": {
+     "$ref": "#/$defs/ArrayRef"
+    },
+    "distance": {
+     "type": "number"
+    },
+    "points": {
+     "$ref": "#/$defs/ArrayRef"
+    },
+    "points_total": {
+     "type": "integer"
+    },
+    "registered": {
+     "type": "integer"
+    },
+    "total": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "up": {
+     "items": {
+      "type": "number"
+     },
+     "maxItems": 3,
+     "minItems": 3,
+     "type": "array"
+    }
+   },
+   "required": [
+    "cameras",
+    "registered",
+    "total",
+    "up",
+    "centre",
+    "distance",
+    "points",
+    "colours",
+    "points_total"
+   ],
+   "type": "object"
+  },
+  "Sharpness": {
+   "description": "The file of a `sharpness` artifact.",
+   "properties": {
+    "fps": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "picks": {
+     "items": {
+      "type": "integer"
+     },
+     "type": "array"
+    },
+    "scores": {
+     "items": {
+      "type": "number"
+     },
+     "type": "array"
+    },
+    "windows": {
+     "items": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "fps",
+    "scores",
+    "windows",
+    "picks"
+   ],
+   "type": "object"
+  },
+  "Source": {
+   "description": "Where an event came from, so that it commits together with the reader's position.",
+   "properties": {
+    "end": {
+     "type": "integer"
+    },
+    "file": {
+     "type": "string"
+    },
+    "pseq": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "file",
+    "end",
+    "pseq"
+   ],
+   "type": "object"
+  },
+  "StageData": {
+   "properties": {
+    "reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "stage": {
+     "anyOf": [
+      {
+       "enum": [
+        "video",
+        "sfm",
+        "process",
+        "train",
+        "export",
+        "score"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "state": {
+     "enum": [
+      "running",
+      "skipped",
+      "done",
+      "failed"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "stage",
+    "state",
+    "reason"
+   ],
+   "type": "object"
+  },
+  "StageEvent": {
+   "properties": {
+    "attempt": {
+     "type": "integer"
+    },
+    "data": {
+     "$ref": "#/$defs/StageData"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "run": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "stage",
+     "default": "stage",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "run",
+    "attempt",
+    "seq",
+    "t",
+    "producer",
+    "src",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "StageStatus": {
+   "properties": {
+    "ended": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "reason": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "stage": {
+     "enum": [
+      "video",
+      "sfm",
+      "process",
+      "train",
+      "export",
+      "score"
+     ],
+     "type": "string"
+    },
+    "started": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "state": {
+     "enum": [
+      "pending",
+      "running",
+      "skipped",
+      "done",
+      "failed"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "stage",
+    "state",
+    "reason",
+    "started",
+    "ended"
+   ],
+   "type": "object"
+  },
+  "StaticManifest": {
+   "description": "The data of a one-file export, in the page's #mm-manifest.",
+   "properties": {
+    "created": {
+     "type": "integer"
+    },
+    "dataset_artifacts": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/Artifact"
+     },
+     "type": "array"
+    },
+    "detail": {
+     "discriminator": {
+      "mapping": {
+       "dataset": "#/$defs/DatasetDetail",
+       "run": "#/$defs/RunDetail"
+      },
+      "propertyName": "kind"
+     },
+     "oneOf": [
+      {
+       "$ref": "#/$defs/RunDetail"
+      },
+      {
+       "$ref": "#/$defs/DatasetDetail"
+      }
+     ]
+    },
+    "mode": {
+     "enum": [
+      "fidelity",
+      "preview"
+     ],
+     "type": "string"
+    },
+    "sections": {
+     "items": {
+      "$ref": "#/$defs/ExportSection"
+     },
+     "type": "array"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    },
+    "version": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "v",
+    "created",
+    "version",
+    "mode",
+    "detail",
+    "dataset_artifacts",
+    "sections"
+   ],
+   "type": "object"
+  },
+  "SupersededData": {
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "rev": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "id",
+    "rev"
+   ],
+   "type": "object"
+  },
+  "SupersededEvent": {
+   "properties": {
+    "attempt": {
+     "type": "integer"
+    },
+    "data": {
+     "$ref": "#/$defs/SupersededData"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "run": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "artifact.superseded",
+     "default": "artifact.superseded",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "run",
+    "attempt",
+    "seq",
+    "t",
+    "producer",
+    "src",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "UploadResult": {
+   "properties": {
+    "input": {
+     "type": "string"
+    },
+    "root": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "root",
+    "input"
+   ],
+   "type": "object"
+  },
+  "VersionsEvent": {
+   "properties": {
+    "attempt": {
+     "type": "integer"
+    },
+    "data": {
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "type": "object"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "run": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "versions",
+     "default": "versions",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "run",
+    "attempt",
+    "seq",
+    "t",
+    "producer",
+    "src",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
+  "VideoProbe": {
+   "properties": {
+    "duration": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "fps": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "frames": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "height": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "width": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "duration",
+    "fps",
+    "width",
+    "height",
+    "frames"
+   ],
+   "type": "object"
+  },
+  "VideoProbeEvent": {
+   "properties": {
+    "attempt": {
+     "type": "integer"
+    },
+    "data": {
+     "$ref": "#/$defs/VideoProbe"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "run": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "video.probe",
+     "default": "video.probe",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "run",
+    "attempt",
+    "seq",
+    "t",
+    "producer",
+    "src",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  }
+ },
+ "description": "Everything the browser reads or writes; exists only to root the schema.",
+ "properties": {
+  "api_error": {
+   "$ref": "#/$defs/ApiError"
+  },
+  "artifact_meta": {
+   "$ref": "#/$defs/ArtifactMeta"
+  },
+  "browse": {
+   "$ref": "#/$defs/BrowseListing"
+  },
+  "command_preview": {
+   "$ref": "#/$defs/CommandPreview"
+  },
+  "compare": {
+   "$ref": "#/$defs/CompareManifest"
+  },
+  "dataset_detail": {
+   "$ref": "#/$defs/DatasetDetail"
+  },
+  "event": {
+   "discriminator": {
+    "mapping": {
+     "artifact": "#/$defs/ArtifactEvent",
+     "artifact.superseded": "#/$defs/SupersededEvent",
+     "attempt": "#/$defs/AttemptEvent",
+     "producer.error": "#/$defs/ErrorEvent",
+     "progress": "#/$defs/ProgressEvent",
+     "stage": "#/$defs/StageEvent",
+     "versions": "#/$defs/VersionsEvent",
+     "video.probe": "#/$defs/VideoProbeEvent"
+    },
+    "propertyName": "type"
+   },
+   "oneOf": [
+    {
+     "$ref": "#/$defs/StageEvent"
+    },
+    {
+     "$ref": "#/$defs/ProgressEvent"
+    },
+    {
+     "$ref": "#/$defs/VideoProbeEvent"
+    },
+    {
+     "$ref": "#/$defs/ArtifactEvent"
+    },
+    {
+     "$ref": "#/$defs/SupersededEvent"
+    },
+    {
+     "$ref": "#/$defs/AttemptEvent"
+    },
+    {
+     "$ref": "#/$defs/VersionsEvent"
+    },
+    {
+     "$ref": "#/$defs/ErrorEvent"
+    }
+   ],
+   "title": "Event"
+  },
+  "export_request": {
+   "$ref": "#/$defs/ExportRequest"
+  },
+  "export_result": {
+   "$ref": "#/$defs/ExportResult"
+  },
+  "log": {
+   "$ref": "#/$defs/LogDelta"
+  },
+  "prep": {
+   "$ref": "#/$defs/PrepScene"
+  },
+  "presets": {
+   "items": {
+    "$ref": "#/$defs/Preset"
+   },
+   "type": "array"
+  },
+  "resume": {
+   "$ref": "#/$defs/ResumeRequest"
+  },
+  "run_detail": {
+   "$ref": "#/$defs/RunDetail"
+  },
+  "run_index": {
+   "$ref": "#/$defs/RunIndex"
+  },
+  "run_ref": {
+   "$ref": "#/$defs/RunRef"
+  },
+  "session": {
+   "$ref": "#/$defs/Session"
+  },
+  "sfm": {
+   "$ref": "#/$defs/SfmScene"
+  },
+  "sharpness": {
+   "$ref": "#/$defs/Sharpness"
+  },
+  "static_manifest": {
+   "$ref": "#/$defs/StaticManifest"
+  },
+  "upload": {
+   "$ref": "#/$defs/UploadResult"
+  }
+ },
+ "required": [
+  "event",
+  "artifact_meta",
+  "sfm",
+  "prep",
+  "compare",
+  "sharpness",
+  "presets",
+  "run_index",
+  "run_detail",
+  "dataset_detail",
+  "session",
+  "run_ref",
+  "command_preview",
+  "resume",
+  "browse",
+  "upload",
+  "log",
+  "export_request",
+  "export_result",
+  "static_manifest",
+  "api_error"
+ ],
+ "title": "Viewer",
+ "type": "object"
+}
