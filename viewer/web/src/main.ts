@@ -170,6 +170,7 @@ async function openWork(
     gpu,
     api,
     view,
+    still: () => import("./render/still"),
     pickAttempt: reopen,
     opened: (name) => history.replaceState(null, "", `#/${kind}/${encodeURIComponent(id)}/${name}`),
     buildPrep: () => {

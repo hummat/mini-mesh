@@ -13,6 +13,7 @@ import { meta } from "../state/work";
 import { css, fill, h } from "../ui/dom";
 import { bytes, count } from "../ui/format";
 import { Look } from "./look";
+import { StillPanel } from "./still";
 import { notice, problemOf, stageNotice, type View, type ViewContext } from "./view";
 
 const GROUPS = [
@@ -39,6 +40,7 @@ export class ResultView implements View {
   readonly el = h("div", { class: "view-body" });
   private readonly ctx: ViewContext;
   private readonly look: Look;
+  private readonly still: StillPanel;
   private readonly stage = h("div", { class: "viewport", role: "region", "aria-label": "Result" });
   private readonly bar = h("div", { class: "viewbar" });
   private readonly list = h("nav", { class: "files", "aria-label": "Exported files" });
@@ -61,6 +63,7 @@ export class ResultView implements View {
     this.ctx = ctx;
     this.look = new Look(ctx.api !== null);
     this.stage.append(this.overlay);
+    this.still = new StillPanel(ctx, this.look, this.stage);
     this.body = h(
       "div",
       { class: "split" },
@@ -71,6 +74,7 @@ export class ResultView implements View {
         this.list,
         this.details,
         this.look.light,
+        this.still.el,
       ),
     );
     this.update();
@@ -207,6 +211,7 @@ export class ResultView implements View {
     const positions = loaded.positions && transformed(loaded.positions, group.matrix);
     const { centre, radius } = positions ? extent(positions) : extentOf(group);
     this.frame(viewport, centre, radius);
+    if (kind === "mesh") this.still.show(viewport, this.scene, artifact.resources[0].name);
     return { view: viewport, radius, facts: meshFacts(loaded) };
   }
 
@@ -333,6 +338,7 @@ export class ResultView implements View {
   }
 
   private clear(): void {
+    this.still.show(null, null, "");
     this.cameras?.removeFromParent();
     if (this.cameras) disposeTree(this.cameras);
     this.cameras = null;
@@ -354,6 +360,7 @@ export class ResultView implements View {
   dispose(): void {
     this.abort.abort();
     this.clear();
+    this.still.dispose();
     this.viewport?.setPanes([]);
     this.viewport?.unmount();
     this.splats?.dispose();

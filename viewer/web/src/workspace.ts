@@ -67,6 +67,7 @@ interface Options {
   opened?: (view: ViewName) => void;
   pickAttempt?: (attempt: number) => void;
   buildPrep?: () => void;
+  still?: ViewContext["still"];
 }
 
 /** One run or dataset: its stages on the left, the open stage's view in the rest of the window. */
@@ -98,6 +99,7 @@ export class Workspace {
       selection: { frame: null },
       open: (name) => this.choose(name),
       buildPrep: options.buildPrep,
+      still: options.still,
     };
     this.el = h(
       "div",
@@ -378,7 +380,7 @@ export class Workspace {
       (v): v is [string, string] => v[1] !== null,
     );
     const abilities = h("div", null, h("p", { class: "hint" }, "Checking…"));
-    void this.ctx.gpu.capabilities().then((rows) => {
+    void this.ctx.gpu.capabilities(this.ctx.still !== undefined).then((rows) => {
       fill(abilities, table(rows.map((r) => [r.feature, r.state === "off" ? `off: ${r.detail}` : r.detail])));
     });
     dialog(

@@ -531,6 +531,21 @@ kbd {
 .overlay:empty {
   display: none;
 }
+.picture {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--view);
+}
+.viewport .picture canvas {
+  object-fit: contain;
+}
+.still .actions {
+  margin-left: 0;
+}
+.still progress {
+  width: 100%;
+}
 
 .facts {
   padding: 7px 12px;
