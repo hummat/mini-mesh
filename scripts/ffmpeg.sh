@@ -16,7 +16,7 @@ FRAMES_TARGET=""
 MAX_FRAMES=""
 TIME_SLICE=""
 HDR=false
-UNIFORM=false
+SHARPEST=false
 OVERWRITE=false
 
 function show_help {
@@ -29,13 +29,11 @@ function show_help {
   echo "  --max-frames <int>         Cap extracted frames by lowering FPS only when needed"
   echo "  --time_slice <start,end>   Extract images between <start> and <end> seconds (e.g. --time_slice 10,20)"
   echo "  --hdr                      Convert HDR video to SDR"
-  echo "  --uniform                  Take the frame at each fixed time step instead of the sharpest"
-  echo "                             frame within each step"
+  echo "  --sharpest                 Keep the sharpest frame within each 1/FPS window instead of the"
+  echo "                             frame at each fixed time step; the video is decoded once more"
+  echo "                             to score every frame (scripts/sharp_frames.py)"
   echo "  --overwrite                Overwrite existing images directory without confirmation"
   echo "  --help                     Show this help message and exit"
-  echo
-  echo "By default the video is decoded once more to score every frame's sharpness, and the"
-  echo "sharpest frame of each 1/FPS window is kept (scripts/sharp_frames.py)."
   exit 0
 }
 
@@ -108,8 +106,8 @@ while [[ $# -gt 0 ]]; do
       HDR=true
       shift
     ;;
-    --uniform)
-      UNIFORM=true
+    --sharpest)
+      SHARPEST=true
       shift
     ;;
     --overwrite)
@@ -146,7 +144,7 @@ else
   mkdir -p "$IMAGES"
 fi
 
-if [[ -n "$FRAMES_TARGET" || -n "$MAX_FRAMES" || "$UNIFORM" = false ]]; then
+if [[ -n "$FRAMES_TARGET" || -n "$MAX_FRAMES" || "$SHARPEST" = true ]]; then
   duration=""
   if [[ -n "$TIME_SLICE" ]]; then
     duration="$(awk -v start="$start" -v end="$end" 'BEGIN { printf "%.6f", end - start }')"
@@ -183,23 +181,23 @@ echo "FPS:            $FPS"
 [[ -n "$MAX_FRAMES" ]] && echo "Max frames:     $MAX_FRAMES"
 [[ -n "$TIME_SLICE" ]] && echo "Time slice:     $TIME_SLICE"
 $HDR && echo "HDR to SDR:     Enabled"
-if [[ "$UNIFORM" = true ]]; then
-  echo "Frame choice:   uniform (one per 1/FPS step)"
-else
+if [[ "$SHARPEST" = true ]]; then
   echo "Frame choice:   sharpest within each 1/FPS window"
+else
+  echo "Frame choice:   uniform (one per 1/FPS step)"
 fi
 echo "Images dir:     $IMAGES"
 echo "Overwrite dir:  $OVERWRITE"
 echo "-----------------------------"
 
-if [[ "$UNIFORM" = true ]]; then
+if [[ "$SHARPEST" != true ]]; then
   frame_filter="fps=$FPS"
   if [[ -n "$TIME_SLICE" ]]; then
     frame_filter+=",select='between(t,$start,$end)'"
   fi
 else
   if ! python3 -c "import numpy" 2>/dev/null; then
-    echo "[ERROR] Sharp frame selection needs python3 with numpy; install numpy or pass --uniform" >&2
+    echo "[ERROR] --sharpest needs python3 with numpy" >&2
     exit 1
   fi
   windows="$(awk -v fps="$FPS" -v duration="$duration" 'BEGIN { n = int(fps * duration + 0.5); print (n < 1 ? 1 : n) }')"

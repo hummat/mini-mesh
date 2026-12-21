@@ -58,7 +58,7 @@ class TestFfmpegScript:
     """Tests for scripts/ffmpeg.sh."""
 
     def test_ffmpeg_invocation_and_args(self, tmp_path: Path) -> None:
-        """ffmpeg.sh --uniform should call ffmpeg with expected filters and create images dir."""
+        """ffmpeg.sh should call ffmpeg with expected filters and create images dir."""
         repo_root = Path(__file__).resolve().parents[1]
         video_path = tmp_path / "video.mp4"
         video_path.write_bytes(b"dummy")
@@ -81,7 +81,6 @@ class TestFfmpegScript:
                 "--time_slice",
                 "1,2",
                 "--hdr",
-                "--uniform",
                 "--overwrite",
             ],
             env_overrides,
@@ -99,8 +98,8 @@ class TestFfmpegScript:
         assert "between(t,1,2)" in log
 
     def test_ffmpeg_extracts_the_frames_sharp_frames_picks(self, tmp_path: Path) -> None:
-        """By default one window per output frame is scored and exactly the picked frames of the
-        time slice are extracted."""
+        """--sharpest scores one window per output frame and extracts exactly the picked frames
+        of the time slice."""
         repo_root = Path(__file__).resolve().parents[1]
         video_path = tmp_path / "video.mp4"
         video_path.write_bytes(b"dummy")
@@ -119,7 +118,7 @@ class TestFfmpegScript:
         result = _run_script(
             repo_root,
             "scripts/ffmpeg.sh",
-            [str(video_path), "--fps", "1.5", "--time_slice", "1,3", "--overwrite"],
+            [str(video_path), "--fps", "1.5", "--time_slice", "1,3", "--sharpest", "--overwrite"],
             {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
         )
         assert result.returncode == 0, result.stderr
@@ -149,7 +148,7 @@ class TestFfmpegScript:
         result = _run_script(
             repo_root,
             "scripts/ffmpeg.sh",
-            [str(video_path), "--frames", "30", "--uniform", "--overwrite"],
+            [str(video_path), "--frames", "30", "--overwrite"],
             env_overrides,
         )
         assert result.returncode == 0, result.stderr
@@ -200,7 +199,7 @@ class TestFfmpegScript:
         result = _run_script(
             repo_root,
             "scripts/ffmpeg.sh",
-            [str(video_path), "--fps", "10", "--max-frames", "30", "--uniform", "--overwrite"],
+            [str(video_path), "--fps", "10", "--max-frames", "30", "--overwrite"],
             env_overrides,
         )
         assert result.returncode == 0, result.stderr
@@ -808,7 +807,6 @@ class TestSceneScript:
                 "video",
                 "--fps",
                 "4",
-                "--uniform",
                 "sfm",
                 "--method",
                 "glomap",
@@ -837,7 +835,6 @@ class TestSceneScript:
         runner_invocation = runner_log.read_text(encoding="utf-8")
         assert f"{work_dir / 'images'} sfm --method glomap train --skip" in runner_invocation
         assert "video --fps 4" not in runner_invocation
-        assert "--uniform" not in runner_invocation
 
     def test_scene_skips_existing_images_without_overwrite(self, tmp_path: Path) -> None:
         """Existing assembled images should be reused unless --overwrite is set."""
@@ -906,8 +903,6 @@ class TestSceneScript:
                 str(work_dir),
                 str(video),
                 "--",
-                "video",
-                "--uniform",
                 "sfm",
                 "--skip",
             ],
@@ -2292,7 +2287,7 @@ class TestRunScript:
     def test_run_script_undistorts_sfm_frames_before_processing(self, tmp_path: Path) -> None:
         """After SfM with a distorted camera model, processing reads the frames and masks
         resampled into the PINHOLE model; the originals stay beside them."""
-        scene_dir, log = self._run_sfm_and_process(tmp_path, [], "OPENCV")
+        scene_dir, log = self._run_sfm_and_process(tmp_path, ["--undistort"], "OPENCV")
 
         assert "colmap image_undistorter" in log
         assert f"sdf-process-data images --data {scene_dir / 'masks'}" in log
@@ -2308,13 +2303,13 @@ class TestRunScript:
 
     @pytest.mark.parametrize(
         ("sfm_args", "camera_model"),
-        [(["--no-undistort"], "OPENCV"), ([], "PINHOLE")],
-        ids=["opt-out", "pinhole-already"],
+        [([], "OPENCV"), (["--undistort"], "PINHOLE")],
+        ids=["default", "pinhole-already"],
     )
     def test_run_script_keeps_frames_without_undistortion(
         self, tmp_path: Path, sfm_args: list[str], camera_model: str
     ) -> None:
-        """--no-undistort and pinhole SfM cameras leave the frames as they are."""
+        """Without sfm --undistort, or with pinhole SfM cameras, the frames stay as they are."""
         scene_dir, log = self._run_sfm_and_process(tmp_path, sfm_args, camera_model)
 
         assert "image_undistorter" not in log

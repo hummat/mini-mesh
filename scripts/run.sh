@@ -224,9 +224,9 @@ function show_help {
   echo "                       --method <str>                         SfM method: colmap, glomap, hloc, vggsfm"
   echo "                     default auto: <=150 colmap exhaustive, >150 glomap exhaustive"
   echo "                                   video inputs with >500 frames use glomap sequential"
-  echo "                       --no-undistort                         Keep the original frames; training rays carry the"
-  echo "                                                              lens distortion (default: undistort.sh turns frames"
-  echo "                                                              and model, and your masks/, to PINHOLE after SfM)"
+  echo "                       --undistort                            Turn the frames, your masks/ and the model into"
+  echo "                                                              PINHOLE ones after SfM (undistort.sh); by default"
+  echo "                                                              training rays carry the lens distortion"
   echo "  process [...args]  Additional arguments for sdf-process-data:"
   echo "                       --mask <str>                           Mask background: rembg, sam3, true, none (default: none)"
   echo "                       --mask-prompt <str>                    Object for --mask sam3 to keep; repeat to add parts it holds (default: 'figurine with base', then 'weapon')"
@@ -323,7 +323,7 @@ verbose=false
 overwrite=false
 current_context=global
 sfm_method=""
-sfm_undistort=true
+sfm_undistort=false
 mask=none
 mask_prompts=()
 model=neus-facto
@@ -395,12 +395,12 @@ while [ $# -gt 0 ]; do
         exit 1
       fi
       ;;
-    --no-undistort)
+    --undistort)
       if [ "$current_context" = "sfm" ]; then
-        sfm_undistort=false
+        sfm_undistort=true
         shift
       else
-        echo "Error: --no-undistort can only be used with the sfm context"
+        echo "Error: --undistort can only be used with the sfm context"
         exit 1
       fi
       ;;
@@ -685,8 +685,6 @@ else
     # transforms.json, training rays and the texture bake.
     if [ "$sfm_undistort" = true ]; then
       run_cmd "$script_dir"/undistort.sh "$input_dir"
-    else
-      echo "[INFO]: Frames keep their lens distortion (sfm --no-undistort); training rays carry it"
     fi
   else
     output_skip "SfM" "$input_dir/sparse"

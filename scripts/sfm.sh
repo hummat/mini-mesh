@@ -153,7 +153,7 @@ function show_help {
   echo "3. Sparse mapping (3D reconstruction)"
   echo "4. Bundle adjustment"
   echo
-  echo "scripts/run.sh then undistorts the frames to pinhole cameras (scripts/undistort.sh)."
+  echo "With sfm --undistort, scripts/run.sh then undistorts the frames to pinhole cameras."
   echo
   echo "If GPU support is detected (via nvidia-smi), feature extraction and matching will use the GPU."
   exit 0

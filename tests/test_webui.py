@@ -125,7 +125,7 @@ class TestVideoContextValidation:
             "scripts/run.sh /path/to/video.mp4 video --max-frames 300",
             "scripts/run.sh /path/to/video.mp4 video --time_slice 0:10",
             "scripts/run.sh /path/to/video.mp4 video --hdr",
-            "scripts/run.sh /path/to/video.mp4 video --uniform",
+            "scripts/run.sh /path/to/video.mp4 video --sharpest",
             "scripts/run.sh /path/to/video.mp4 video --skip",
             "scripts/run.sh /path/to/video.mp4 video --overwrite",
             "scripts/run.sh /path/to/video.mp4 video --fps 2 --hdr --time_slice 0:10",
@@ -192,7 +192,7 @@ class TestSfmContextValidation:
             "scripts/run.sh /path/to/video.mp4 sfm --method glomap",
             "scripts/run.sh /path/to/video.mp4 sfm --matcher superglue",
             "scripts/run.sh /path/to/video.mp4 sfm --camera_model OPENCV",
-            "scripts/run.sh /path/to/video.mp4 sfm --no-undistort",
+            "scripts/run.sh /path/to/video.mp4 sfm --undistort",
             "scripts/run.sh /path/to/video.mp4 sfm --extra",
             "scripts/run.sh /path/to/video.mp4 sfm --refine_principal_point True",
             "scripts/run.sh /path/to/video.mp4 sfm --vggsfm_max_points 16384",
@@ -640,10 +640,10 @@ class TestRunPipelineVideoContext:
             video_enable=True,
             video_fps=2,
             video_hdr=True,
-            video_uniform=True,
+            video_sharpest=True,
             video_skip=True,
         )
-        assert cmd == "scripts/run.sh /path/to/video.mp4 video --fps 2 --hdr --uniform --skip"
+        assert cmd == "scripts/run.sh /path/to/video.mp4 video --fps 2 --hdr --sharpest --skip"
 
 
 class TestRunPipelineSfmContext:
@@ -1549,9 +1549,9 @@ class TestRunPipelineEdgeCases:
             input_path="/test.mp4",
             sfm_enable=True,
             sfm_camera_model="PINHOLE",
-            sfm_no_undistort=True,
+            sfm_undistort=True,
         )
-        assert "--camera_model PINHOLE --no-undistort" in cmd
+        assert "--camera_model PINHOLE --undistort" in cmd
 
     def test_sfm_extra_flag(self):
         """Test sfm with extra flag."""

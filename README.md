@@ -198,32 +198,36 @@ Use `video --frames <N>` instead of `--fps` when you want a fixed frame budget
 sampled across the whole video or `--time_slice`. Use `video --max-frames <N>`
 to keep the requested FPS unless it would exceed that frame budget.
 
-The frame budget sets how many frames you get, not which ones. The video is cut
-into as many equal windows as frames, and `scripts/sharp_frames.py` keeps the
-sharpest frame of each: the mean of the strongest 10% of gradients in the
-central 60% of the frame, which follows the object's edges rather than a
+The frame budget sets how many frames you get, not which ones. By default each
+frame is the one a fixed time step lands on. `video --sharpest` cuts the video
+into as many equal windows as frames instead, and `scripts/sharp_frames.py`
+keeps the sharpest frame of each: the mean of the strongest 10% of gradients in
+the central 60% of the frame, which follows the object's edges rather than a
 defocused background. Within one window all frames show nearly the same view,
-so coverage stays as it was. Handheld captures need this: on six videos with
-reference geometry, the frame a fixed time step lands on reached a median 0.83
-to 0.94 of its window's best score, and on four of them 36 to 42% of these
-frames fell below 0.8, about what 1 to 2 px of motion blur costs. Scoring decodes
-the video once more at up to 1600 px, 7 to 25 s for a 30 to 60 s video on the
-CPU. `video --uniform` takes the frame at each time step instead.
+so coverage stays as it was. The motivation is handheld motion blur: on six
+videos with reference geometry, the frame a fixed time step lands on reached a
+median 0.83 to 0.94 of its window's best score, and on four of them 36 to 42% of
+these frames fell below 0.8, about what 1 to 2 px of motion blur costs. Scoring
+decodes the video once more at up to 1600 px, 7 to 25 s for a 30 to 60 s video
+on the CPU. Whether the sharper frames change the reconstructed geometry has not
+been measured yet, so the option is off by default.
 
-After SfM, `scripts/undistort.sh` turns the frames into pinhole frames, so masks,
-the object bound, crops, `transforms.json`, training and the texture bake all
-see one camera model. COLMAP's `image_undistorter` picks each pinhole camera
-(the largest view without blank borders, one size for all frames of a camera)
-and writes the PINHOLE model; fisheye models become PINHOLE too, which crops the
-periphery. COLMAP's own resampling is a bilinear lookup followed by a rescale to
-the new size, which kept 40 to 57% of the edge measure above on 4K frames and
-71% on 1080p frames, so `scripts/undistort.py` redraws the frames bicubically
-from the originals instead (89 to 98%). Masked images in `masks/` (for
+`sfm --undistort` turns the frames into pinhole frames after SfM
+(`scripts/undistort.sh`), so masks, the object bound, crops, `transforms.json`,
+training and the texture bake all see one camera model. Without it, the
+distortion coefficients go to `transforms.json` and the training rays carry
+them, while the frames stay distorted. COLMAP's `image_undistorter` picks each
+pinhole camera (the largest view without blank borders, one size for all frames
+of a camera) and writes the PINHOLE model; fisheye models become PINHOLE too,
+which crops the periphery and leaves every later step one camera model to
+handle. COLMAP's own resampling is a bilinear lookup followed by a rescale to the
+new size, which kept 40 to 57% of the edge measure above on 4K frames and 71% on
+1080p frames, so `scripts/undistort.py` redraws the frames bicubically from the
+originals instead (89 to 98%). Masked images in `masks/` (for
 `process --mask true`) are undistorted with them. The originals stay in
-`images_distorted/`, `sparse_distorted/` and `masks_distorted/`. Pass
-`sfm --no-undistort` to keep the original frames; training then carries the
-distortion in its rays. Datasets whose cameras are pinhole already are left as
-they are.
+`images_distorted/`, `sparse_distorted/` and `masks_distorted/`. Datasets whose
+cameras are pinhole already are left as they are. Its effect on geometry has not
+been measured yet, so it is off by default.
 
 The final mesh appears next to your input. Steps already completed are skipped
 (use `--overwrite` to re-run).
