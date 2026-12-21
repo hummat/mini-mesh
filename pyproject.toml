@@ -150,7 +150,15 @@ markers = ["unit: Unit tests", "integration: Integration tests"]
 
 [tool.coverage.run]
 source = ["."]
-omit = ["tests/*", "*/test_*", ".venv/*", "venv/*"]
+omit = [
+    "tests/*",
+    "*/test_*",
+    ".venv/*",
+    "venv/*",
+    # Run in processes of their own: test_supervise.py and scripts/check_wheel.sh.
+    "*/mini_mesh_viewer/supervise.py",
+    "*/mini_mesh_viewer/__main__.py",
+]
 
 [tool.coverage.report]
 fail_under = 80
