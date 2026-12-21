@@ -928,15 +928,19 @@ EOF
       run_cmd python3 "$script_dir/object_bound.py" "$input_dir/transforms.json"
     fi
     offer transforms "$input_dir/transforms.json"
-    # One HTML file with the poses, SfM points, masks and their hull, to check before training.
-    prep_args=()
+    # The poses, SfM points, masks and their hull, to check before training: for the viewer that
+    # started this run, or as one HTML file.
     if [ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]; then
-      prep_args=(--out-dir "$MINI_MESH_ATTEMPT_DIR/artifacts/prep")
+      prep_dir="$MINI_MESH_ATTEMPT_DIR/artifacts/prep"
+      prep_cmd=(python3 "$script_dir/prep_viewer.py" "$input_dir/transforms.json" --out-dir "$prep_dir")
+    else
+      prep_cmd=(env "PYTHONPATH=$script_dir/../viewer/backend${PYTHONPATH:+:$PYTHONPATH}"
+        python3 -m mini_mesh_viewer export "$input_dir" -o "$input_dir/prep.html" --inputs-only)
     fi
-    if ! run_cmd python3 "$script_dir/prep_viewer.py" "$input_dir/transforms.json" "${prep_args[@]}"; then
+    if ! run_cmd "${prep_cmd[@]}"; then
       echo "[WARN]: data preview failed; processing goes on without it"
     elif [ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]; then
-      offer prep "$MINI_MESH_ATTEMPT_DIR"/artifacts/prep/{prep.json,*}
+      offer prep "$prep_dir"/{prep.json,*}
     fi
     stage_event "done"
   else
