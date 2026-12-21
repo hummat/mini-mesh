@@ -99,3 +99,8 @@ See `docs/agent/releases.md` for full details.
    runs, not that it reconstructs better. Benchmark the change on the scenes `docs/benchmark.md`
    ("Choosing scenes") picks for it, fixed before the runs, and on every scene before it becomes a
    default
+6. **Finished options ship opt-in**: a reconstruction option with a stated motivation (a paper, or a
+   measured failure it targets), unit tests and a benchmark screen merges even when the screen showed
+   no gain. It defaults off, and the docs next to the flag give the motivation and the measured result
+   (scenes, steps, change). Defaults change only through item 5; half-built or unmotivated code does
+   not merge.
