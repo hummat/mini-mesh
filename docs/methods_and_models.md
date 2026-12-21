@@ -12,54 +12,15 @@ you can dig into the details.
 
 ## 0. How mini-mesh maps to SDFStudio and Nerfstudio
 
-- `scripts/train.sh … --model <NAME> --config <CFG>`
-  - SDF-style config → `sdf-train <NAME>` (SDFStudio)
-  - NS-style config → `ns-train <NAME>` (Nerfstudio)
-
-The `<NAME>` values are exactly the model identifiers referenced below.
-
----
-
-### Quick model selection (mini-mesh TL;DR)
-
-- If you want a **clean, watertight mesh** from a typical handheld capture:
-  Prefer SDFStudio **NeuS-style** models. Start with `--model neus-facto` and a standard config such as
-  `neus-facto-short` (the mini-mesh default without masks), `neus-facto-fast` (half the steps; the default with
-  masks, where mini-mesh also turns on `--pbr`) or `neus-facto`. If you can afford
-  more time and VRAM, step up to `neus-facto-angelo` or `neus2` with their default or `-short` configs.
-
-- If you care more about **novel-view rendering / videos** than meshes:  
-  Use Nerfstudio **Nerfacto-style** models: `--model nerfacto` with `nerfacto-short` for development, or
-  `nerfacto-big` / `nerfacto-huge` for higher quality. Avoid classic `vanilla-nerf` unless you’re reproducing
-  baselines.
-
-- If you need **real-time-ish inspection** or want to embed splats on the web:
-  Use `--model splatfacto-mcmc` with the default 30 000-iteration config (or `splatfacto-short` for development). See
-  section 6 for variant deltas, MCMC sizing, and the rendering-mode portability trade-off before exporting.
-
-- If your scene is **large-scale outdoors / architecture** and you want maximum surface detail:
-  Try `--model neuralangelo` or `neus-facto-angelo` with their default or `-small` configs. These are slower and
-  more finicky, but give best detail when SfM + masks are solid.
-
-- If your views are **sparse or indoor** and you have good depth/normal predictions:  
-  MonoSDF-style variants (`monosdf`, `mono-neus`, `mono-unisurf`) are the right research family, but mini-mesh's
-  processed data path does not generate the monocular depth they also use. `train --normal-prior` adds
-  monocular normals to any SDF model on masked data.
-
-- If you need **material maps** (base colour, roughness, metallic) for a viewer or game engine:
-  Train with `--pbr` (neus-facto with a metallic-roughness colour model and occlusion, on masked data). For a base
-  colour without the room's light, add the export's `--delight idarb` bake, except on dark or mirror-like metal,
-  where it does worse. The measurements are in [`brdf_and_shading_effects.md`](brdf_and_shading_effects.md) and
-  [`recon_and_generation.md`](recon_and_generation.md#what-to-use-when).
-
-- If the scene is **dynamic** over time:  
-  Only then consider `dnerf`; otherwise avoid it and stay with static-scene models.
+`scripts/train.sh` hands an SDF method (`neus`, `neus-facto`, `neus-grid`, `neuralangelo`, ...) to `sdf-train`
+from SDFStudio and a NeRF or splat method (`nerfacto`, `splatfacto-mcmc`, ...) to `ns-train` from Nerfstudio. A
+preset picks the method and its settings for one use case; `train --model NAME` runs a method with its own
+settings. This document is background on how the methods work. Which preset to use, and the measurements behind
+it, are in [choosing_settings.md](choosing_settings.md).
 
 SDF exports clean the mesh by default: they drop small components the training masks do not support, cut the mesh at
 the table plane fitted to the SfM points under the object and cap the cut, and bake the normal map from finite
 differences of the SDF instead of its analytic gradient, which carries a fine ripple.
-
-The rest of the document explains **how these families build on vanilla NeRF** and why they behave differently.
 
 ---
 
@@ -139,7 +100,7 @@ sampling, and supervision.
 In mini-mesh, use these when you want **good NeRF-style view synthesis** and interactive tools rather than pure
 surface quality. Roughly:
 
-- default NeRF-ish choice: `nerfacto` / `nerfacto-big` with `nerfacto-short`-like configs;  
+- default NeRF-ish choice: `nerfacto` (the `nerf` preset), or `nerfacto-big` with more VRAM;  
 - depth sensors / dense depth priors: `depth-nerfacto`;  
 - “quick & dirty” previews: `instant-ngp` / `instant-ngp-bounded`;  
 - generative text-to-3D: `generfacto`.
@@ -278,7 +239,7 @@ they differ across methods**.
 - `bias` (offset of the geometric initialization)  
   With geometric initialization enabled, the SDF MLP starts near `|x| - bias`, the distance to a sphere of radius
   `bias`, plus a positive offset: its Softplus(β=100) hidden activations are positive at zero. With the two 256-wide
-  layers of the `neus-facto` configs the offset is about 0.22 at the centre. mini-mesh's default `bias` 0.1 therefore
+  layers of `neus-facto` the offset is about 0.22 at the centre. mini-mesh's default `bias` 0.1 therefore
   starts with no surface at all, only a soft opacity around the scene centre, and the masks and images grow the first
   surface where the object is. Larger values start from an opaque sphere (radius about 0.2 at `bias` 0.3, 0.45 at 0.5)
   that training has to carve back to the object. Without a mask loss that can go wrong: on two of three dark objects
@@ -331,8 +292,7 @@ radiance field** behind the unit sphere. This is controlled by `--pipeline.model
   room clutter. This is mini-mesh’s default via `config/defaults.sh`, with or without masks, and is generally
   safest for **unmasked real captures**.
 - `grid` – uses a hash-grid `nerfacto`-style background field. This is heavier but more expressive and is primarily
-  used by large-scale SDFStudio configs. Mini-mesh's BakedAngelo configs explicitly keep this mode and their upstream
-  wide near/far/bias defaults so they do not inherit the object-centric default SDF envelope.
+  used by large-scale SDFStudio methods such as `bakedangelo`.
 
 `scripts/run.sh` wires this up to masking:
 
@@ -378,12 +338,12 @@ How to choose in practice:
 - For **MLP-only SDFs** (`use-grid-feature False`): keep positional encoding **enabled**. This is the VolSDF / NeuS
   baseline described in `sdfstudio/docs/sdfstudio-methods.md` and gives the MLP the high-frequency capacity it needs.
 - For **hash-grid SDFs**:
-  - `neus-grid-*` in mini-mesh run with **PE + hash grid** (`use-position-encoding=True`). This is fine for small
+  - `neus-grid` runs with **PE + hash grid** (`use-position-encoding=True`). This is fine for small
     object-centric scenes and, in practice, avoids some floating-geometry artefacts that appear when you turn PE off
     without using progressive hash.
   - Neuralangelo / NeuS2 / BakedAngelo configs in SDFStudio explicitly set `use_position_encoding=False`, relying on
     the hash grid (plus progressive masks) as the positional encoding. Base `neus-facto` and `bakedsdf` keep PE
-    enabled; for those we rely on configs (like `neus-facto-angelo-*`) to decide whether to run “hash only” or
+    enabled; methods built on them (like `neus-facto-angelo`) decide whether to run “hash only” or
     “hash + PE”. There is no single correct choice; disabling PE mainly trades a bit of expressiveness for simpler,
     often stabler optimization on large scenes.
 
@@ -392,14 +352,13 @@ Interaction with progressive hash:
 - When `enable_progressive_hash_encoding=True`, only coarse grid levels are active early in training. If PE is also
   enabled, the network still sees full high-frequency PE features from step 0, which partly defeats the coarse-to-fine
   behavior and makes it easier to overfit noise.
-- With PE disabled, capacity really grows as new hash levels are activated, which is why configs like
-  `neuralangelo-small-short` often reach slightly higher `s_val` and finer detail than a comparable `neus-grid-short`
-  run, even with similar hash capacity.
+- With PE disabled, capacity really grows as new hash levels are activated. On the miniatures, though, coarse-to-fine
+  levels lost to a grid with every level active from the start; see [choosing_settings.md](choosing_settings.md).
 
 Rule of thumb for mini-mesh:
 
 - stick with **`use-position-encoding=True`** for simple MLP/VolSDF-style experiments;  
-- for **hash-grid-heavy methods** where configs already disable PE (Neuralangelo / NeuS2, BakedAngelo, `neus-facto-angelo-*`),
+- for **hash-grid-heavy methods** that already disable PE (Neuralangelo / NeuS2, BakedAngelo, `neus-facto-angelo`),
   it is usually best to keep it off and rely on the hash grid as the positional encoding unless you have a very
   specific reason to change it.
 
@@ -487,8 +446,8 @@ Sizing guide for `max-gs-num`:
 - 1M–3M: large indoor scenes, outdoor close-range.
 - > 3M: only worth it with scene partitioning and LoD viewers; otherwise viewer perf and file size dominate.
 
-For mini-mesh you can pass `--pipeline.model.max-gs-num <N>` on the CLI, or wrap a preset in
-`config/splatfacto-mcmc-<size>.sh` if you’re running the same budget repeatedly.
+For mini-mesh you can pass `--pipeline.model.max-gs-num <N>` after `train --preset splat`, or copy the preset to a
+file of your own if you run the same budget repeatedly. `splat` keeps the 1M default and `splat-web` caps at 250k.
 
 ### 6.3 `rasterize_mode` and viewer compatibility
 
@@ -553,27 +512,19 @@ the deliverable, so the portability considerations in 6.3 apply directly.
 
 `splatfacto-w-light` uses `scripts/export_splatfactow.py` for export. The exporter runs the W-light appearance MLP
 once and writes a standard SH PLY, so web viewers do not need Splatfacto-W support. By default it bakes the mean
-appearance embedding, matching the light config's inference behavior. To freeze a specific training-image appearance,
-use `export --appearance-mode index --appearance-idx <N>`.
+appearance embedding. To freeze a specific training-image appearance, use
+`export --appearance-mode index --appearance-idx <N>`.
 
-Mini-mesh's W-light preset intentionally overrides several upstream W-light defaults: it trains with classic
-rasterization for portable PLY viewing, lowers `cull_alpha_thresh` to `0.005`, lowers `densify_grad_thresh` to
-`0.0005`, and extends `stop_split_at` to `25000`. This makes it closer to `splatfacto-big` / `splatfacto-mcmc` density
-behavior instead of W-light's smaller, more aggressively culled default splats.
-
-The same "mean rather than image 0" default is set in mini-mesh's supported NeuS/SDF and Nerfacto-style configs when
-the upstream method exposes an average-appearance flag. It is not set for regular splatfacto, splatfacto-mcmc, or
-instant-ngp, where that control is absent.
+mini-mesh's SDF defaults and the `nerf` preset also render with the mean appearance embedding rather than image 0's.
+Regular splatfacto, splatfacto-mcmc and instant-ngp have no such control.
 
 ### 6.6 Blog and web embedding recipe
 
 For splats embedded in a webpage where you control the renderer (Spark, Brush, PlayCanvas with `antiAlias=true`),
-target the AA-aware path:
+the `splat-web` preset trains antialiased and also writes SOG:
 
 ```bash
-docker/run.sh /path/to/input \
-  train --model splatfacto-mcmc --config splatfacto-mcmc-web --name blog-export \
-  export
+docker/run.sh /path/to/input train --preset splat-web --name blog-export
 ```
 
 `scripts/export.sh` auto-routes splat models through `ns-export gaussian-splat`, so do not pass
@@ -593,9 +544,9 @@ compensation the AA-trained PLY expects. After export, compress `splat.ply` via 
 or SOGS/SPZ depending on viewer support; aim for 5–20 MB. Don’t ship uncompressed PLY — even 400k Gaussians is over
 100 MB raw.
 
-For “download and view in any viewer” deliverables, train with `--pipeline.model.rasterize-mode classic` (override
-`splatfacto-mcmc-web` on the CLI, or use a separate config) and accept slightly softer rendering at non-training
-resolutions. In Spark, classic-trained PLY needs `blurAmount=0.0, preBlurAmount=0.3`.
+For “download and view in any viewer” deliverables, use the `splat` preset, which trains with classic
+rasterization, and accept slightly softer rendering at non-training resolutions. In Spark, classic-trained PLY
+needs `blurAmount=0.0, preBlurAmount=0.3`.
 
 **Conservative cleanup before manual editing.** Preserve the raw PLY and make every spatial crop explicit.
 `export.sh` writes cleanup results to `splat.clean.ply` rather than overwriting `splat.ply`; when an export
@@ -670,185 +621,3 @@ Pruning 38% of the Gaussians is a factor of 1.6 on whichever container you chose
   full pruning ladder where the photo-referenced distribution metrics invert. JPEG at quality 95 inflated the smallest
   rung seventeen times, and the contamination grows with the rung instead of sitting under everything as a constant.
   Use `--orbit-image-format png` whenever orbit frames feed a comparison.
-
----
-
-## 7. Practical mini-mesh guidance
-
-- For **default "good mesh" from a real capture (static object / room)**:
-  Use the bare runner defaults. Without masks they amount to `--model neus-facto --config neus-facto-short`; with
-  masks they add `--pbr` and switch to `neus-facto-fast`, which matched the 20 000-step PBR runs in F-score
-  (within 0.03 at 0.25 mm on four masked scenes) at half the training time. If you need more
-  detail and can spend more time, move to `neus-facto`, `neus2` with its default config, or `neus-facto-bigmlp`.
-
-- For **large outdoor scenes / facades / cultural heritage**:
-  Use `neuralangelo` or `neus-facto-angelo` with the corresponding default or `-small` configs, and make sure your SfM,
-  masks, and exposure are clean. If you have heritage-style COLMAP point clouds and occupancy masks, `neusW` is the
-  most faithful replication of the NeuralRecon-W setting.
-
-- For **challenging indoor / sparse-view scenes with priors**:  
-  `monosdf`, `mono-neus`, and `mono-unisurf` are only useful if the training data actually includes strong monocular
-  depth + normals. Add `geo-*` variants only with the source-view pairs / patch-warp inputs expected by SDFStudio.
-  The default mini-mesh `process` -> `train` path does not supply those inputs yet.
-
-- For **NeRF-style view synthesis or turning videos into flythroughs**:  
-  Use `nerfacto` with `nerfacto-short` as your main workhorse. Scale up to `nerfacto-big` / `nerfacto-huge` when GPU
-  memory allows. Fall back to `instant-ngp` if you mainly care about fast previews.
-
-- For **fast experimentation / smoke tests**:  
-  Downscale data and use lighter configs such as `neus-grid-short` / `neus2-short` for SDF or `nerfacto-short` for NeRF. Aim
-  for a few thousand iterations to check masks, SfM, and basic scene framing before committing to long runs.
-
-  - For **splat-based outputs, real-time-ish inspection, or web embedding**:
-    Use `splatfacto-mcmc` as the default; drop to `splatfacto` for faster iteration on weak hardware, and
-    `splatfacto-big` if you have ~12 GB VRAM and want denser splats. See section 6.3 before picking `rasterize-mode`
-    when the splats are going to a specific web viewer. The export path writes `splat.ply` only; mesh extraction is
-    a separate step. Section 6.7 collects what the tuning experiments actually measured, including the seeding win and
-    the real cost of opacity pruning.
-
-  As always, mini-mesh's `config/*.sh` files map friendly config names (e.g. `neus-facto`, `neus2`,
-  `neuralangelo`, `nerfacto-short`, `splatfacto`) onto these model identifiers. This document is meant as a
-  **conceptual and practical map** so you can quickly decide **which model to run and why** given your data and goals.
-
-### 7.1 SDF tuning workflow (object-centric scenes)
-
-This is a concrete “what to try first” workflow for SDF models, assuming a typical tabletop / room capture with
-reasonable SfM and no ground-truth masks.
-
-1. **Default mini-mesh run with `neus-facto-short`**
-
-   - Start with the default object-centric mesh path:
-
-     ```bash
-     scripts/run.sh your_scene.mp4 \
-       video --fps 1 \
-       sfm --method glomap \
-       process \
-       train --model neus-facto --config neus-facto-short \
-       export --resolution 1024
-     ```
-
-   - Let it run for at least ~5–10k steps and inspect:
-     - dataparser logs (`Estimated object scale`, `Near plane`, `Far plane`);
-     - normals / depth in the viewer or quick exports.
-   - If geometry is already decent here, first tighten global SDF bounds/sharpness before jumping to heavier
-     Neuralangelo/BakedSDF-style schedules.
-
-2. **Tune global NeuS sharpness and bounds**
-
-   Tweak only these first (see `README.md` for suggested ranges):
-
-   - `--pipeline.model.near-plane`, `--pipeline.model.far-plane`  
-     - Base them on dataparser logs: set near slightly below the reported Near and far slightly above the reported Far
-       (e.g. `Near*0.8`, `Far*1.2`), not `[0.01, 1000]`.  
-     - mini-mesh SDF defaults enable SDFStudio's `--pipeline.model.auto-near-far-plane True` and disable the explicit
-       bound override, which applies those dataparser-derived margins automatically.
-     - Passing `--pipeline.model.near-plane` or `--pipeline.model.far-plane` to `train` opts back into the explicit
-       override automatically.
-     - If you see background slabs in normals, shrink `far-plane` before touching anything else.
-   - `--pipeline.model.sdf-field.bias`  
-     - Keep mini-mesh's `0.1`, which starts without a surface and lets the masks place the first one (section 4.1).  
-     - Larger values start from an opaque sphere. Without a mask loss, dark objects on black backgrounds can erase it
-       and end with an empty field; if everything collapses to a large shell that clearly includes the background,
-       reduce `bias` or tighten `far-plane`.
-   - `--pipeline.model.sdf-field.beta-init`  
-     - For NeuS-style models higher starts sharper (`s_val = exp(10 · beta-init)`, 20 at mini-mesh's `0.3`); for
-       VolSDF-style models lower starts sharper.  
-     - A very sharp start leaves the field almost no opacity to learn from; a very soft one spreads opacity through
-       empty space.
-
-   Once `neus-facto-short` looks good under these knobs, you have a solid reference: method switches should *improve* on it,
-   not rescue bad data.
-
-3. **Add regularizers and BRDF flags**
-
-   Still on `neus-facto-short`, add light regularization if needed:
-
-   - Orientation loss: `--pipeline.model.orientation-loss-mult 1e-4` for wobbly or flipped normals.  
-   - Distortion loss: `--pipeline.model.distortion-loss-mult 0.001–0.003` if you see double walls / smeared depth.  
-   - Ref-NeRF-style flags (`use-diffuse-color`, `use-n-dot-v`, `use-reflections`) only after geometry is mostly
-     correct, so you can tell what they change. On glossy objects they can improve geometry (chamfer 0.96 to 0.73 mm
-     on a glossy mokka pot), while the exported base-color map usually gets darker because the specular branch takes
-     the brightness (about 3x too dark on LEGO C-3PO); `specular-exclude-geo-features` limits that. Measurements are
-     in `troubleshooting.md`. Use `use-specular-tint` only for colored highlights (metals and metallic-pigment plastics
-     such as gold or pearl LEGO), not as a generic glossy-object setting.
-
-4. **When to switch methods**
-
-   - If `neus-facto-short` converges but you need **more detail / smoother curvature** at similar scene scale:
-     move to `neus2` with `neus2-short` / `neus2`, keeping the same near/far/bias/beta-init as your working NeuS
-     setup.
-   - If the scene is **large-scale / outdoor / architectural** and NeuS2 still leaves facades noisy:
-     switch to `neuralangelo` or `neus-facto-angelo` (default configs), but only after you trust your bounds and
-     masks—these models are less forgiving.
-   - If proposal nets are unstable and you need a simpler debugging reference:
-     drop to plain `neus` with `neus-grid-short`, keeping the same near/far/bias/beta-init.
-
-5. **Method-specific tweaks (proposal-based models)**
-
-   For `neus-facto`, BakedSDF, and Neuralangelo-style configs:
-
-   - Keep `near-plane` / `far-plane` **tight**. Proposal nets hate huge empty intervals; background slabs almost always
-     mean bounds are too wide rather than that `beta-init` is “wrong”.  
-   - Start with the same `bias` and `beta-init` that worked for `neus-facto-short`. Only then:
-     - Adjust `beta-init` modestly (e.g. `0.1 → 0.2–0.3`) if surfaces remain overly thick or noisy even with good
-       bounds.
-     - Increase `--pipeline.model.interlevel-loss-mult` (e.g. `1.0 → 1.5–2.0`) if proposal depth maps never focus on
-       the object or keep wandering.
-     - Enable / tune `--pipeline.model.distortion-loss-mult` for unbounded scenes with streaky geometry.
-   - For heavy schedules (Neuralangelo / BakedSDF), prefer staying close to the upstream defaults in
-     `sdfstudio/configs/method_configs.py` and only change one thing at a time (bounds → bias/beta → losses).
-
-   Method-specific knobs that are sometimes worth touching, but **only after** the above:
-
-   - **`neus-facto` / `neus-facto-angelo`**
-     - `--pipeline.model.interlevel-loss-mult` – already mentioned above; this is the main stabilizer for proposal
-       networks. Increase slightly if proposals never concentrate near the object; decrease if they are stable but
-       you see over-regularization.
-     - `--pipeline.model.distortion-loss-mult` – off by default for base `neus-facto`. Values around `0.001–0.003`
-       help suppress double walls in cluttered / unbounded scenes but add some compute.
-     - `--pipeline.model.enable_progressive_hash_encoding` / `steps-per-level` – in `neus-facto-angelo` you can delay
-       higher hash levels by increasing `steps-per-level` if you see early overfitting on noise; disabling progressive
-       hash entirely is usually a last resort for debugging, not a default.
-     - `--pipeline.model.use-anneal-beta` / `beta-anneal-*` – `neus-facto-angelo` exposes beta-anneal settings and now
-       leaves the upstream annealing behavior enabled. Enabling it on base `neus-facto` can make training more
-       forgiving on long runs, but it also hides whether bad geometry comes from beta vs bounds. Treat this as an
-       advanced tweak.
-
-   - **`neus2`**
-     - Inherits the Neuralangelo schedules but has no curvature loss by default (`curvature-loss-multi=0`). If you see
-       very wavy surfaces that plain NeuS does not have, you can turn on a small curvature penalty, e.g.
-
-       ```bash
-       --pipeline.model.curvature-loss-multi 1e-4
-       ```
-
-       This uses analytic (double-backward) curvature; keep the value small to avoid over-smoothing.
-
-   - **`neuralangelo`**
-     - `--pipeline.model.curvature-loss-multi` – default `≈5e-4` with a warmup/schedule. Reduce to `1e-4` or even
-       disable (`0.0`) if small objects get over-smoothed; increase slightly on huge outdoor scenes with very wiggly
-       facades.
-     - `--pipeline.model.enable_progressive_hash_encoding` / `steps-per-level` – progressive hash is usually helpful.
-       If you hit memory or see early aliasing, slowing down progression (larger `steps-per-level`) can help; turning
-       it off usually costs detail.
-     - `--pipeline.model.enable_numerical_gradients_schedule` – controls the finite-difference step for curvature and
-       some diagnostics. Leave it on unless you are explicitly benchmarking analytic vs numerical gradients.
-
-   - **`bakedsdf` / `bakedsdf-mlp` / `bakedangelo`**
-     - `--pipeline.model.use-anneal-beta` / `beta-anneal-*` – the beta schedule is core to BakedSDF; only tweak it if
-       you know you want a different sharpness schedule (e.g. shorter runs with a faster decay).
-     - `--pipeline.model.use_spatial_varying_eikonal_loss` – lets far-away regions carry stronger eikonal weight.
-       Helpful when large scenes are noisy far from the cameras; unnecessary for small object-centric captures.
-     - `bakedangelo` keeps `background-model grid`, `near-plane 0.01`, `far-plane 1000.0`,
-       `overwrite-near-far-plane True`, `bias 1.5`, and `beta-init 0.1` by config. Treat it as a large-scene preset,
-       not as the mini-mesh default object pipeline.
-
-6. **Background handling**
-
-   - For **unmasked captures** (what this workflow assumes), keep `background-model mlp` (mini-mesh default). Turning it
-     off forces the SDF to model every wall as geometry.  
-   - Masks from `process --mask rembg|sam3` change nothing here: SDF models keep `background-model mlp` and mixed
-     precision, because the foreground-mask loss acts on the object's opacity alone and the background model cannot
-     satisfy it (sdfstudio v0.11.0). Tune `bias`/`beta-init`/bounds rather than the background. Dark surfaces need
-     the foreground-mask loss (section 4.2) so they do not vanish into the black background.

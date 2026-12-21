@@ -1,154 +1,105 @@
-# mini-mesh Examples
+# mini-mesh examples
 
-Concrete end-to-end commands for common workflows. All examples use `scripts/run.sh` as the single entry point.
+Commands for common captures, each built on a preset. `INPUT` is a video or a folder of images; `docker/run.sh`
+takes the same arguments as `scripts/run.sh`. [Choosing settings](choosing_settings.md) explains the choices.
 
-Assumptions:
+## An object from a phone video
 
-- `INPUT` is a video or image folder.
-- You have Docker / local toolchain set up as per `README.md`.
-- Methods / configs referenced here exist under `config/*.sh` and in the SDFStudio / Nerfstudio repos.
-
----
-
-## 1. SDF surface mesh from a video (NeuS-facto)
-
-Static scene, reasonably well-lit, with a handheld video.
+Film the object all round, then mask it and train the `object` preset:
 
 ```bash
-scripts/run.sh /path/to/scene.mp4 \
-  video --fps 2 \
-  sfm --method glomap \
-  process --mask rembg \
-  train --model neus-facto --config neus-facto \
-  export --resolution 2048
+scripts/run.sh /path/to/object.mp4 video --sharpest sfm --undistort process --mask sam3
 ```
 
-Notes:
+`process --mask sam3` keeps what `--mask-prompt` names (default "figurine with base", plus "weapon" for whatever a
+miniature holds). Name your object, e.g. `--mask-prompt "coffee pot"`. The textured mesh ends up in
+`train/<name>/neus-grid/run/`.
 
-- Uses SDFStudio `sdf-train neus-facto` with a fast config.
-- Outputs mesh + textures under `train/<exp>/neus-facto/`.
+## Check first, then the final mesh
 
----
-
-## 2. High-quality SDF mesh (Neuralangelo-style)
-
-More aggressive, Neuralangelo-influenced reconstruction on a clean, well-covered capture.
+`preview` trains half as long as `object`. Look at its mesh and at `prep.html`, then train `object-best` into a new
+experiment:
 
 ```bash
-scripts/run.sh /path/to/scene.mp4 \
-  video --fps 2 \
-  sfm --method glomap \
-  process --mask rembg \
-  train --model neuralangelo --config neuralangelo-small \
-  export --resolution 4096
+scripts/run.sh /path/to/object.mp4 video --sharpest sfm --undistort process --mask sam3 \
+  train --preset preview --name preview
+scripts/run.sh /path/to/object.mp4 train --preset object-best --name final
 ```
 
-Notes:
+The second run reuses the frames, poses and masks of the first.
 
-- Hits SDFStudio `sdf-train neuralangelo` with `config/neuralangelo-small.sh`.
-- Use when you care more about quality than speed.
-
----
-
-## 3. Fast NeRF-style reconstruction (Nerfacto-short)
-
-For quick NeRF-style view synthesis from an image set (no heavy SDF surface).
+## A game or render asset with material maps
 
 ```bash
-scripts/run.sh /path/to/images \
-  sfm --method glomap \
-  process --mask none \
-  train --model nerfacto --config nerfacto-short \
-  export --method poisson --resolution 1024
+scripts/run.sh /path/to/object.mp4 video --sharpest sfm --undistort process --mask sam3 \
+  train --preset asset-pbr \
+  export --target-num-faces 100000 --num-pixels-per-side 4096
 ```
 
-Notes:
+The export writes a base colour texture and an ORM texture (ambient occlusion, roughness, metallic). For a matte or
+plastic object, add `export --delight idarb` for a base colour free of the capture's light.
 
-- Routes to `ns-train nerfacto` using `NERF_DEFAULTS` and `config/nerfacto-short.sh`.
-- `export --method poisson` calls `ns-export` to produce a mesh from the NeRF.
+## A glossy object
 
----
+```bash
+scripts/run.sh /path/to/object.mp4 video --sharpest sfm --undistort process --mask sam3 train --preset glossy
+```
 
-## 4. One scene from multiple videos
+## Your own masks
 
-Use this when several clips cover the same object or room and should be matched
-by one SfM run. The scene wrapper assembles the videos into one shared image
-folder, then calls the normal pipeline once.
+Put RGBA frames in `INPUT/masks/`, with the photo in RGB and the object in alpha, then:
+
+```bash
+scripts/run.sh /path/to/images process --mask true
+```
+
+## A scene without masks
+
+```bash
+scripts/run.sh /path/to/room.mp4 video --fps 2
+```
+
+Without `process --mask`, the run trains `unmasked`: `neus-facto` reconstructs the object together with its
+surroundings.
+
+## Splats for a viewer or a web page
+
+```bash
+scripts/run.sh /path/to/scene.mp4 video --fps 2 train --preset splat
+scripts/run.sh /path/to/scene.mp4 train --preset splat-web --name web
+```
+
+`splat` writes a PLY that any splat viewer renders. `splat-web` caps the count at 250k Gaussians, trains
+antialiased and also writes a much smaller SOG file.
+
+## A NeRF flythrough
+
+```bash
+scripts/run.sh /path/to/scene.mp4 video --fps 2 train --preset nerf export --method poisson,orbit-frames
+```
+
+## One scene from several videos
+
+When several clips show the same object or room, `scripts/scene.sh` puts their frames into one image folder and runs
+the pipeline once:
 
 ```bash
 scripts/scene.sh --work-dir /path/to/work/scene \
   /path/to/clip_a.mp4 /path/to/clip_b.mp4 -- \
   video --fps 4 \
-  sfm --method glomap \
-  process --mask rembg \
-  train --model splatfacto-mcmc --config splatfacto-mcmc-short --name sfmcmc \
-  export --obb-scale 1.5 1.5 1.0
+  process --mask sam3 \
+  train --preset object
 ```
 
-Notes:
+Frames are written as `0001_clip_a_0001.jpg`, `0002_clip_b_0001.jpg` and so on, and
+`.mini-mesh/frame_sources.tsv` records which video each came from. The `video` context controls extraction only.
 
-- Frames are written as `0001_clip_a_0001.jpg`, `0002_clip_b_0001.jpg`, etc.
-- `.mini-mesh/frame_sources.tsv` records which video produced each assembled frame.
-- The `video` context controls extraction only; `run.sh` receives the shared `images/` directory and starts at SfM.
-
----
-
-## 5. Nerfacto-big with multi-GPU training
-
-Same as above but with a larger Nerfacto variant and explicit multi-GPU flags.
+## Another length or another method
 
 ```bash
-export CUDA_VISIBLE_DEVICES=0,1
-
-scripts/run.sh /path/to/images \
-  sfm --method glomap \
-  process \
-  train --model nerfacto-big --config nerfacto-big \
-        --machine.num-devices 2 \
-        --pipeline.datamanager.train-num-rays-per-batch 4096 \
-  export --method poisson --resolution 2048
+scripts/run.sh INPUT train --preset object --steps 15000
+scripts/run.sh INPUT train --model neuralangelo
 ```
 
-Notes:
-
-- Uses Nerfstudio’s `nerfacto-big` method, which benefits from more VRAM.
-- `--machine.num-devices` and `train-num-rays-per-batch` are passed straight through to `ns-train`.
-
----
-
-## 6. Gaussian splatting with Splatfacto
-
-Quick reconstruction and rendering using Gaussian splats.
-
-```bash
-scripts/run.sh /path/to/scene.mp4 \
-  video --fps 2 \
-  sfm --method glomap \
-  process \
-  train --model splatfacto --config splatfacto \
-  export --method pointcloud --resolution 1024
-```
-
-Notes:
-
-- Calls `ns-train splatfacto` via the Nerfstudio backend.
-- `export --method pointcloud` produces a point-like output; for splat exports, use `ns-export gaussian-splat` directly if you need raw `.ply` splats.
-
----
-
-## 7. Minimal SDF smoke test (Neus-grid-short)
-
-Very small setup to check the pipeline end-to-end on a tiny example.
-
-```bash
-scripts/run.sh /path/to/small_dataset \
-  sfm \
-  process \
-  train --model neus --config neus-grid-short \
-  export --resolution 512
-```
-
-Notes:
-
-- Uses `config/neus-grid-short.sh`, which is tuned for quick tests rather than ultimate quality.
-- Good for verifying your environment and SfM/toolchain before running heavier configs.
+`--steps` moves the preset's schedules with the length. `--model` trains a method with its own settings and no
+preset.
