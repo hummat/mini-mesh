@@ -165,9 +165,12 @@ class Library:
         problem: str | None = None,
     ) -> Served:
         allowed = [*self.roots, cache_dir().resolve()]
-        outside = next((name for name, path in files.items() if not inside(path, allowed)), None)
-        if outside is not None:
-            problem = f"{outside} lies outside the configured roots"
+        if outside := {n: p.resolve() for n, p in files.items() if not inside(p, allowed)}:
+            folder = os.path.commonpath([path.parent for path in outside.values()])
+            problem = (
+                f"{next(iter(outside))} lies outside the configured roots; to see it, start the "
+                f"viewer with --root {folder} as well"
+            )
         resources = [] if problem else [resource(p, n, False) for n, p in files.items()]
         id = hashlib.sha256(f"{dataset.id}/{role}/{key}".encode()).hexdigest()[:20]
         state = "|".join(f"{r.name}:{r.identity}" for r in resources)

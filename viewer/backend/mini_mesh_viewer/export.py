@@ -88,12 +88,18 @@ def _preview(served: Served, repo: Path, work: Path) -> dict[str, Path]:
     name = served.artifact.resources[0].name
     main, suffix = served.paths[name], Path(name).suffix.lower()
     out = work / served.artifact.id
+    optimize = ["--compress", "meshopt", "--texture-compress", "webp"]
+    optimize += ["--texture-size", str(TEXTURE_SIZE)]
+    if served.artifact.role == "scores":
+        files = dict(served.paths)
+        for i, (name, path) in enumerate(served.paths.items()):
+            if path.suffix.lower() == ".glb":
+                files[name] = out.with_name(f"{out.name}-{i}.glb")
+                _compress([found[0], "optimize", path, files[name], *optimize])
+        return files
     if served.artifact.role == "mesh" and suffix in (".glb", ".gltf"):
         out = out.with_suffix(".glb")
-        _compress(
-            [found[0], "optimize", main, out, "--compress", "meshopt"]
-            + ["--texture-compress", "webp", "--texture-size", str(TEXTURE_SIZE)]
-        )
+        _compress([found[0], "optimize", main, out, *optimize])
     elif served.artifact.role == "splat" and suffix == ".ply":
         out = out.with_suffix(".sog")
         _compress([found[1], main, out])
@@ -185,7 +191,7 @@ def write_page(
                 files = {}  # mesh_frame.json lists the training images' absolute paths
             elif artifact.role == "sfm_model":
                 files = _fewer_points(served, work)
-            elif artifact.role in GEOMETRY and request.mode == "preview":
+            elif artifact.role in (*GEOMETRY, "scores") and request.mode == "preview":
                 files = _preview(served, service.repo, work)
                 if files is not served.paths:
                     artifact.meta["preview"] = True
