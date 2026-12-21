@@ -223,6 +223,7 @@ export class ResultView implements View {
     } catch (error) {
       noGraphics(error);
     }
+    this.splats.onLost = (message) => this.ctx.gpu.onLost?.(message);
     this.viewport?.setPanes([]);
     this.viewport?.unmount();
     this.viewport = null;

@@ -79,3 +79,15 @@ test("a comparison draws its panes next to their scores", async ({ page }) => {
   await page.locator(".scores input").last().uncheck();
   await expect(panes).toHaveCount(shown - 1);
 });
+
+test("a lost graphics device can be replaced without reloading the page", async ({ page }) => {
+  await page.goto(`${pageOf("run")}?webgl`);
+  await page.click("[data-view=result]");
+  await expectDrawn(page, page.locator(".viewport"));
+  await page.locator(".viewport canvas").evaluate((canvas: HTMLCanvasElement) => {
+    canvas.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext();
+  });
+  await page.getByRole("button", { name: "Load the view again" }).click();
+  await expect(page.locator(".viewport .notice")).toHaveCount(0);
+  await expectDrawn(page, page.locator(".viewport"));
+});

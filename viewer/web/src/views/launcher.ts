@@ -11,6 +11,10 @@ const TRAINERS: Record<Preset["trainer"], string> = {
   splat: "Gaussian splats",
   nerf: "Radiance field",
 };
+/** Within a trainer, most often wanted first; presets not listed here follow. */
+const ORDER = ["object", "unmasked", "preview", "object-best", "glossy", "asset-pbr", "splat", "splat-web"];
+const rank = (name: string) => (ORDER.includes(name) ? ORDER.indexOf(name) : ORDER.length);
+const byLikelyUse = (a: Preset, b: Preset) => rank(a.name) - rank(b.name);
 const CONTEXTS: Record<Override["context"], string> = {
   video: "Capture",
   sfm: "SfM",
@@ -277,7 +281,7 @@ export class LauncherView {
       "div",
       { class: "presets" },
       Object.entries(TRAINERS).map(([trainer, label]) => {
-        const presets = this.presets.filter((p) => p.trainer === trainer);
+        const presets = this.presets.filter((p) => p.trainer === trainer).sort(byLikelyUse);
         if (!presets.length) return null;
         return h(
           "div",

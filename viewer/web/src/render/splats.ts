@@ -11,6 +11,7 @@ export interface SplatLayer {
   /** Replace the splats; MATRIX places them in the display frame. */
   load(name: string, bytes: ArrayBuffer, matrix: THREE.Matrix4): Promise<SplatInfo>;
   setBackground(css: string): void;
+  onLost: ((message: string) => void) | null;
   dispose(): void;
 }
 
@@ -38,12 +39,15 @@ export class SparkLayer extends OrbitView implements SplatLayer {
   private readonly scene = new THREE.Scene();
   private readonly spark: SparkRenderer;
   private splats: SplatMesh | null = null;
+  onLost: ((message: string) => void) | null = null;
+  private readonly lost = () => this.onLost?.("The browser lost its connection to the graphics card.");
 
   constructor() {
     super(40);
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false });
     this.spark = new SparkRenderer({ renderer: this.renderer, onDirty: this.invalidate });
     this.scene.add(this.spark, this.overlays);
+    this.canvas.addEventListener("webglcontextlost", this.lost);
   }
 
   async load(name: string, bytes: ArrayBuffer, matrix: THREE.Matrix4): Promise<SplatInfo> {
@@ -76,6 +80,7 @@ export class SparkLayer extends OrbitView implements SplatLayer {
     this.spark.dispose();
     this.controls.dispose();
     this.renderer.dispose();
+    this.canvas.removeEventListener("webglcontextlost", this.lost);
     this.renderer.forceContextLoss(); // browsers allow only a few live contexts
   }
 

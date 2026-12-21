@@ -154,6 +154,7 @@ export class CompareView implements View {
         done++;
         tell();
         this.renderLabel(pane);
+        viewport.setPanes(this.panes); // the label's height may have changed
         await this.look.use(this.panes.map((p) => p.scene));
       }),
     );
@@ -245,23 +246,24 @@ export class CompareView implements View {
     );
   }
 
-  /** A grid whose panes come out as square as the space allows. */
+  /** A grid whose panes come out as square as the space allows, each below a strip for its label. */
   private layout(width: number, height: number): void {
     const visible = this.panes.filter((p) => p.shown);
     const n = visible.length;
     const columns = Math.min(n, Math.max(1, Math.round(Math.sqrt((n * width) / height))));
-    const rows = Math.ceil(n / columns);
+    const [w, h] = [Math.floor(width / columns), Math.floor(height / Math.ceil(n / columns))];
     for (const pane of this.panes) {
       const i = visible.indexOf(pane);
       pane.label.hidden = i < 0;
-      if (i < 0) {
-        pane.rect = null;
-        continue;
-      }
-      const [w, h] = [Math.floor(width / columns), Math.floor(height / rows)];
-      pane.rect = { x: (i % columns) * w, y: Math.floor(i / columns) * h, width: w - 1, height: h - 1 };
-      pane.label.style.cssText = `left:${pane.rect.x}px;top:${pane.rect.y}px;width:${w}px`;
+      pane.rect = null;
+      if (i >= 0)
+        pane.label.style.cssText = `left:${(i % columns) * w}px;top:${Math.floor(i / columns) * h}px;width:${w}px`;
     }
+    const strip = Math.min(h / 2, Math.max(0, ...visible.map((p) => p.label.offsetHeight)));
+    visible.forEach((pane, i) => {
+      const [x, y] = [(i % columns) * w, Math.floor(i / columns) * h + strip];
+      pane.rect = { x, y, width: w - 1, height: h - 1 - strip };
+    });
   }
 
   private clear(): void {

@@ -12,6 +12,8 @@ export class Gpu {
   private made: Promise<{ viewport: Viewport; lighting: Lighting }> | null = null;
   private ready: Viewport | null = null;
   private readonly forceWebGL: boolean;
+  /** Called when the graphics device is gone and everything drawn with it; `get` then makes a new one. */
+  onLost: ((message: string) => void) | null = null;
 
   constructor(forceWebGL: boolean) {
     this.forceWebGL = forceWebGL;
@@ -20,6 +22,11 @@ export class Gpu {
   get(): Promise<{ viewport: Viewport; lighting: Lighting }> {
     this.made ??= Viewport.create(this.forceWebGL).then((viewport) => {
       this.ready = viewport;
+      viewport.onLost = (message) => {
+        viewport.unmount();
+        this.made = this.ready = null;
+        this.onLost?.(message);
+      };
       return { viewport, lighting: new Lighting(viewport.renderer) };
     });
     return this.made;
@@ -35,7 +42,7 @@ export class Gpu {
         : "gpu" in navigator
           ? "the browser offered no WebGPU device"
           : "this browser or address has no WebGPU";
-      const detail = viewport.backend === "WebGPU" ? "WebGPU" : `WebGL 2 (${why})`;
+      const detail = viewport.adapter ? `WebGPU on ${viewport.adapter}` : `WebGL 2 (${why})`;
       rows.push({ feature: "Meshes, points and cameras", state: "ok", detail });
     } catch (error) {
       const detail = `No WebGPU and no WebGL 2: ${(error as Error).message}`;

@@ -43,14 +43,30 @@ export class Viewport extends OrbitView {
 
   private constructor(forceWebGL: boolean) {
     super(40);
-    this.renderer = new THREE.WebGPURenderer({ canvas: this.canvas, antialias: true, forceWebGL });
+    this.renderer = new THREE.WebGPURenderer({
+      canvas: this.canvas,
+      antialias: true,
+      forceWebGL,
+      powerPreference: "high-performance", // laptops; and Chrome on Linux may offer no other adapter
+    });
     this.renderer.toneMapping = THREE.NoToneMapping;
-    this.renderer.onDeviceLost = (info) => this.onLost?.(info.message || "The graphics device was lost.");
+    this.renderer.onDeviceLost = ({ message }) => {
+      const reason = message && message !== "Unknown reason" ? ` It reported: ${message}` : "";
+      this.onLost?.(`The browser lost its connection to the graphics card.${reason}`);
+    };
     this.timer = new THREE.GPUTimer(this.renderer);
   }
 
   get backend(): Backend {
     return "isWebGPUBackend" in this.renderer.backend ? "WebGPU" : "WebGL2";
+  }
+
+  /** The graphics card as the browser names it; null on WebGL 2. */
+  get adapter(): string | null {
+    if (this.backend !== "WebGPU") return null;
+    const { adapterInfo } = (this.renderer.backend as unknown as { device: GPUDevice }).device;
+    const { description, vendor, architecture } = adapterInfo;
+    return description || [vendor, architecture].filter(Boolean).join(" ") || "an unnamed adapter";
   }
 
   get canTime(): boolean {

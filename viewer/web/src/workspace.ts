@@ -14,7 +14,15 @@ import { PrepView } from "./views/prep";
 import { ResultView } from "./views/result";
 import { SfmView } from "./views/sfm";
 import { TrainView } from "./views/train";
-import { elapsed, STATUS_LABEL, stageState, type View, type ViewContext, type ViewName } from "./views/view";
+import {
+  elapsed,
+  notice,
+  STATUS_LABEL,
+  stageState,
+  type View,
+  type ViewContext,
+  type ViewName,
+} from "./views/view";
 
 const ENTRIES: {
   view: ViewName;
@@ -99,6 +107,7 @@ export class Workspace {
       this.main,
       this.foot,
     );
+    gpu.onLost = (message) => this.lost(message);
     this.stopTheme = onThemeChange(() => this.view?.recolour?.());
     this.clock = window.setInterval(() => work.live && this.update(), 1000);
     this.show(view && this.entries.some((e) => e.view === view) ? view : this.preferred());
@@ -182,6 +191,20 @@ export class Workspace {
     const entry = ENTRIES.find((e) => e.view === name)!;
     this.view = new entry.make(this.ctx);
     fill(this.main, this.view.el);
+  }
+
+  /** The graphics device is gone, and with it whatever the open view had on it. */
+  private lost(message: string): void {
+    const name = this.name!;
+    this.view?.dispose();
+    this.view = null;
+    const again = h("button", { type: "button", onclick: () => this.reopen(name) }, "Load the view again");
+    fill(this.main, notice("failed", "The graphics device stopped", h("p", null, message), again));
+  }
+
+  private reopen(name: ViewName): void {
+    this.name = null;
+    this.show(name);
   }
 
   private render(): void {
