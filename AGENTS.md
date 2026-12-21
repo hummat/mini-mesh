@@ -27,7 +27,8 @@ Pipeline orchestrated by Bash scripts (`scripts/`). Configuration in `config/*.s
 
 - `scripts/run.sh` — canonical pipeline entry point
 - `config/defaults.sh` — base defaults for all model types; the other `config/*.sh` are use-case presets (`scripts/preset.sh` loads them, `scripts/presets.py` lists them); `train --preset` resolves bare names in `config/` only, a custom file needs a path with `/`
-- `webui.py` — Gradio UI wrapping run.sh
+- `viewer/` — browser viewer (`mini-mesh-viewer`): `backend/mini_mesh_viewer/runs.py` turns a preset and its overrides into a run.sh command, `supervise.py` owns the process and writes the journal, `viewer/web/` is the TypeScript client; design in `docs/viewer_design.md`
+- `scripts/events.{py,sh}` — records the pipeline writes for the viewer when `MINI_MESH_ATTEMPT_DIR` is set, nothing otherwise
 - `docker/run.sh` — Docker wrapper for run.sh; `docker/common.sh` holds the shared defaults (X11 off unless `--show`, viewer port on 127.0.0.1, only the model caches mounted, tokens forwarded per feature). Keep them least-privilege
 - `scripts/clean_splat.py` — post-export splat filter (opacity, size, anisotropy, outliers)
 - `scripts/mesh_frame.py` — writes `mesh_frame.json` (training cameras, masks, SfM transform in the SDF mesh frame)
@@ -68,7 +69,7 @@ uv run pytest tests/ -k foo   # run specific test
 
 - Python >= 3.11; lines ≤ 120 chars (see `[tool.ruff]`)
 - Bash: 2-space indent, `set -e`, quote variables
-- Keep `scripts/run.sh` as canonical reference; update `webui.py`, `docker/run.sh`, `README.md` when changing flags
+- Keep `scripts/run.sh` as canonical reference; when changing flags update `docker/run.sh`, `README.md` and, for a flag the browser should offer, the catalogue in `scripts/presets.py`
 
 ## Commit Guidelines
 
@@ -83,7 +84,7 @@ Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `chore`, `ci`
 Examples:
 ```
 feat(export): Add glTF compression option
-fix(webui): Handle missing video file gracefully
+fix(viewer): Handle missing video file gracefully
 docs: Update installation instructions
 ```
 
@@ -94,7 +95,7 @@ See `docs/agent/releases.md` for full details.
 1. **Before editing**: read files first; understand existing code
 2. **After code changes**: `make check` (or `scripts/lint.sh`)
 3. **Doc check**: explicitly verify if docs need updating
-4. **Pipeline changes**: update `README.md`, `webui.py`, Docker wrappers
+4. **Pipeline changes**: update `README.md`, `scripts/presets.py` (what the viewer offers), Docker wrappers
 5. **Reconstruction changes** (defaults, configs, sampling, losses, masks): tests show that the code
    runs, not that it reconstructs better. Benchmark the change on the scenes `docs/benchmark.md`
    ("Choosing scenes") picks for it, fixed before the runs, and on every scene before it becomes a

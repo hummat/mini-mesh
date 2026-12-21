@@ -7,7 +7,7 @@ upstream can absorb.
 ## Dependency Map
 
 ```
-mini-mesh (scripts/*.sh, webui.py)
+mini-mesh (scripts/, viewer/)
 ├── hummat/sdfstudio ........... neural surface reconstruction (sdf-train, sdf-extract-mesh, sdf-texture-mesh)
 │   └── tiny-cuda-nn .......... multi-resolution hash encoding (built from source)
 ├── hummat/nerfstudio .......... NeRF/splat methods (ns-train, ns-export)

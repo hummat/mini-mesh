@@ -15,6 +15,8 @@
 │   ├── ffmpeg.sh             # video frame extraction
 │   ├── sfm.sh                # structure-from-motion (COLMAP/GLOMAP)
 │   ├── dl_sfm.sh             # advanced SfM methods (hloc/vggsfm)
+│   ├── events.py, events.sh  # what the pipeline reports to the viewer
+│   ├── score_run.sh          # run bound to a benchmark scene: pipeline, then benchmark.py score
 │   ├── batch.sh              # sequential batch wrapper around run.sh/docker/run.sh
 │   ├── scene.sh              # multi-video same-scene assembler around run.sh/docker/run.sh
 │   └── lint.sh               # runs all checks (shellcheck/ruff/pyright/pytest)
@@ -25,12 +27,12 @@
 │   ├── Dockerfile            # canonical image build
 │   ├── run.sh                # docker wrapper around scripts/run.sh
 │   └── Dockerfile_bak        # legacy backup (do not edit)
-├── webui.py                  # Gradio UI and local run launcher (wraps scripts/run.sh)
-├── web.py                    # alias to webui.py
+├── viewer/                   # browser viewer
+│   ├── backend/mini_mesh_viewer/  # web service, run supervisor, artifact and frame readers
+│   ├── protocol/             # JSON Schema generated from protocol.py
+│   └── web/                  # TypeScript client
 ├── pyproject.toml           # Python config (hatchling build, dev deps, tooling)
-├── tests/                    # unit tests for webui.py
-│   ├── conftest.py           # shared fixtures
-│   └── test_webui.py         # command construction/validation tests
+├── tests/                    # pytest suite: scripts, Docker wrappers, viewer backend
 └── README.md                 # project documentation
 ```
 
@@ -51,23 +53,24 @@ The `run.sh` script orchestrates a 5-stage pipeline:
 
 ## Single Source of Truth
 - `scripts/run.sh` defines the complete pipeline contract: contexts, flags, skip/overwrite semantics
-- All other entrypoints (`docker/run.sh`, `webui.py`, `scripts/batch.sh`, `scripts/scene.sh`) are thin wrappers around it
+- All other entrypoints (`docker/run.sh`, `viewer/`, `scripts/batch.sh`, `scripts/scene.sh`) are thin wrappers around it
 - Do not duplicate pipeline logic; extend `run.sh` patterns instead
 
-## Web UI
+## Browser viewer
 
-`webui.py` is a local single-user Gradio workbench around `scripts/run.sh` and
-`docker/run.sh`. It builds argv without `shell=True`, starts at most one active
-pipeline run, streams stdout/stderr into the page, exposes a stop action, tracks
-the five `run.sh` stage banners, and previews discovered mesh artifacts through
-Gradio's native 3D model component. Keep pipeline semantics in `scripts/run.sh`;
-the UI should only translate form state into the existing command contract.
+`mini-mesh-viewer` (`viewer/backend/mini_mesh_viewer`) serves the TypeScript app in `viewer/web`.
+`runs.py` builds the `run.sh` argv from a preset and the overrides `run.sh --list-presets --json`
+allows, and rejects everything else. A detached supervisor per attempt (`supervise.py`) starts the
+pipeline, holds the GPU lock, turns the producers' records (`scripts/events.py`) into one numbered
+journal, and stops the processes and the container. The web service only reads these files, so it
+can be restarted at any time. Keep pipeline semantics in `scripts/run.sh`. The design and its
+reasons are in [`viewer_design.md`](../viewer_design.md).
 
 ## Presets
 - Each `config/<name>.sh` other than `defaults.sh` is a use-case preset; the header of `config/object.sh`
   documents its variables (PURPOSE, EVIDENCE, MODEL, MASKS, STEPS, SCHEDULE, PROCESS, CONFIG, EXPORT)
 - `scripts/preset.sh` resolves and loads presets and scales SCHEDULE ends with `--steps`;
-  `scripts/presets.py` prints them (`run.sh --list-presets [--json]`, read by the planned viewer)
+  `scripts/presets.py` prints them (`run.sh --list-presets [--json]`, read by the viewer)
 - `scripts/run.sh` picks the preset (`object` on masked data, `unmasked` otherwise) and adds its PROCESS and
   EXPORT args; `scripts/train.sh` loads it again and dispatches:
   - SDF models → `sdf-train` (SDFStudio)

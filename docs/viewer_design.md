@@ -43,7 +43,7 @@ browser (TS app; three.js WebGPURenderer w/ WebGL2 fallback; Spark on its own We
   │ HTTP (commands, uploads, artifacts)   SSE (durable events, log deltas)   WS /live (binary frames + cameras)
   ▼
 web service  (Python, host, no torch; Starlette + uvicorn)        restartable; owns no pipeline state
-  │ ctl.sock per run (commands)      reads journal.jsonl / log.txt (tail)      live.sock per run (relay)
+  │ stop file per attempt            reads journal.jsonl / log.txt (tail)      live.sock per run (relay)
   ▼
 run supervisor  (Python, host, one per attempt, detached: setsid, survives web restarts)
   ├── spawns scripts/run.sh | docker/run.sh   (argv, no shell; stdout+stderr → log.txt directly)
@@ -58,15 +58,16 @@ native renderer (P4, optional, C++): started by the web service on demand; WebRT
 - **Web service**: one Python process on the host, like `webui.py` today. Dependencies: `starlette` (BSD-3),
   `uvicorn` (BSD-3), `pydantic` v2 (MIT), `watchfiles` (MIT; notifications are wake-ups only, never proof of
   completeness), `numpy`, `pillow` (frame thumbnails; already an optional core dependency, pinned for issue #52). It
-  can be killed and restarted at any time; on start it rediscovers attempts and reconnects to live supervisors through
-  their `ctl.sock`.
+  can be killed and restarted at any time: it rediscovers attempts from their directories, and reads their journals.
 - **Run supervisor** (`python -m mini_mesh_viewer.supervise <attempt_dir>`): started detached (`setsid`, stdio to
   files) by the web service. It owns the pipeline process, writes its stdout/stderr straight into `log.txt` (so the
   pipeline does not die of SIGPIPE if the supervisor dies), records the exit status, performs cancellation, and is the
-  one writer of `journal.jsonl`. It serves `ctl.sock` (status, stop, pause lease forwarding) and exits after the
-  pipeline ends and the journal is drained. If a supervisor dies, the web service starts a new one in adopt mode: it
-  finds the pipeline by the recorded PID/process-group start time and container ID, resumes ingestion from the
-  recorded offsets, and takes the outcome from `run.sh`'s own exit record.
+  one writer of `journal.jsonl`. It exits after the pipeline ends and the
+  journal is drained. A stop request is the file `stop` in the attempt directory, which the supervisor polls and which
+  therefore survives its death. The supervisor holds `supervisor.lock`; when the web service can take that lock while
+  the attempt is unfinished, the supervisor is dead and a new one adopts the attempt: it finds the pipeline by its
+  `MINI_MESH_ATTEMPT_DIR` environment, the recorded PID and start time, and the container label, continues each
+  producer after the last `pseq` in the journal, and takes the outcome from `run.sh`'s own exit record.
 - **Pipeline producers**: `scripts/run.sh` and everything below it, unchanged in contract. When `MINI_MESH_ATTEMPT_DIR`
   is set they append records to their own producer journal; when it is unset they behave as now, so CLI use,
   `batch.sh` and `scene.sh` are unaffected.
@@ -89,9 +90,9 @@ new run. IDs: `run_id = <UTC yyyymmddThhmmssZ>-<8 hex from os.urandom>`, created
     attempt.json            argv as executed, mode, versions (mini-mesh, forks, COLMAP), parent/resume info, PIDs, container id
     journal.jsonl           committed events, explicit seq, single writer (supervisor)
     producers/<name>.<pid>.jsonl   one file per producer process, one writer each
-    ingest.json             per-producer byte offsets already committed (for adopt mode)
     log.txt                 merged stdout/stderr
-    ctl.sock                supervisor control
+    supervisor.lock         held by the attempt's supervisor
+    stop                    exists once a stop was requested
     cidfile                 Docker container ID (docker mode)
     artifacts/              immutable copies: previews, thumbnails, prep data, sharpness, metrics, SfM snapshots,
                             mesh/splat snapshots, eval images
@@ -145,7 +146,7 @@ recorded by the supervisor (`attempt{state:"cancelled"}`), not inferred from a f
 | all | `artifact` | registration (1.4) | Any file a view can show. |
 | all | `attempt` | `state` ∈ started,succeeded,failed,cancelled; `exit_code` | Supervisor. |
 | video | `video.probe` | duration, fps, size, frame count (nullable) | `ffmpeg.sh` probes unconditionally under `MINI_MESH_ATTEMPT_DIR` (today it probes duration only in some branches, `ffmpeg.sh:148–156`). |
-| video | `video.frames` | batch of completed frame names | FFmpeg's image2 muxer publishes each image atomically by rename ([img2enc.c](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/img2enc.c#L386)); `ffmpeg.sh` reports the batch of new complete files once a second from `-progress`. Thumbnails are made lazily by the web service. |
+| video | `artifact` role=`frames` | batch of completed frames | FFmpeg's image2 muxer publishes each image atomically by rename ([img2enc.c](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/img2enc.c#L386)); `ffmpeg.sh` reports the batch of new complete files once a second. Thumbnails are made lazily by the web service. |
 | video | `artifact` role=`sharpness` | per-frame scores, window bounds, picks | `sharp_frames.py --scores <file>`; its stdout (the picked indices consumed at `ffmpeg.sh:210`) stays unchanged. |
 | sfm | `artifact` role=`sfm_model`, revision n | COLMAP binary model | COLMAP's incremental mapper writes snapshots with `--Mapper.snapshot_path` every `--Mapper.snapshot_frames_freq` registered frames; the Docker build's COLMAP has the option ([option_manager.cc at c5f9cefc](https://github.com/colmap/colmap/blob/c5f9cefc/src/colmap/controllers/option_manager.cc#L613-L615)). The mapper creates the directory before writing ([incremental_pipeline.cc](https://github.com/colmap/colmap/blob/c5f9cefc/src/colmap/controllers/incremental_pipeline.cc#L62-L75)), so a watcher in `sfm.sh` publishes a snapshot only once all three files parse, copying it into `artifacts/sfm/<n>/`. The option is probed in the execution environment (inside the container in Docker mode). Each revision **replaces** poses and points: bundle adjustment moves existing cameras and points (`sfm.sh:292–305`). GLOMAP and HLoc/VGGSfM publish the final model only. |
 | sfm | `artifact` role=`sfm_model` final | after canonicalisation, BA and `--undistort` | `sfm.sh`, `undistort.sh`. Read on the host by one numpy COLMAP reader, extracted from `clean_mesh.py:191–206` into a shared module and extended with cameras/images. |
@@ -286,15 +287,16 @@ does not), so each has its own adapter.
 - **Names**: `name` must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`, because `run.sh:792,814–816` builds and removes
   directories from it.
 - **One active run**, enforced by the GPU lock (1.1).
-- **Stop**: supervisor sends SIGTERM to the process group; in Docker mode `docker/run.sh` is started with
+- **Stop**: supervisor sends SIGTERM to every process of the attempt; in Docker mode `docker/run.sh` is started with
   `--cidfile <attempt>/cidfile` and `--label mini-mesh.run=<run_id>.<attempt>` (new env passthrough
   `MINI_MESH_DOCKER_CIDFILE`, `MINI_MESH_DOCKER_LABEL`), and the supervisor runs `docker stop -t 10 <cid>`, then
-  `docker kill`, then checks `docker inspect` until the container is gone, before killing the client process group and
-  releasing the lock ([`--cidfile`](https://docs.docker.com/reference/cli/docker/container/run/#capture-container-id---cidfile)).
+  `docker rm -f`, and looks the label up again until no container is left, before it kills what remains of the client
+  and releases the lock ([`--cidfile`](https://docs.docker.com/reference/cli/docker/container/run/#capture-container-id---cidfile)).
   A stop during start-up waits for the cidfile or the label lookup. `attempt{state:"cancelled"}` follows verification.
 - **Resume**: new attempt from the run's spec with every `overwrite` cleared, skips that `run.sh:535–545` would reject
   removed, and `train --resume[-step]`; the service checks first that the checkpoint still exists (only the latest is
-  kept by default) and that the experiment's `config.yml` belongs to this run. Resume is offered only for runs the
+  kept by default) and that the experiment's `config.yml` was written during this run's training. The exports are
+  written again. Resume is offered only for runs the
   viewer created; it never loads configs or checkpoints from uploaded or foreign datasets.
 - **Security, even on loopback** ([OWASP WebSocket cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html#origin-header-validation)):
   bind 127.0.0.1 by default; reject requests whose `Host` is not the bound name; check `Origin` on every state-changing
@@ -384,7 +386,7 @@ downloads when a newer revision arrives, virtualised thumbnail grids, explicit `
 **Views** (all work live and on finished runs or datasets; linked frame selection across Capture, SfM, Prep and Train;
 the app follows the active stage until the user opens an earlier one):
 
-- **Capture**: frame strip as `video.frames` batches arrive, sharpness curve with windows and picks (uPlot, MIT).
+- **Capture**: frame strip as `frames` batches arrive, sharpness curve with windows and picks (uPlot, MIT).
 - **SfM**: points and frusta per `sfm_model` revision, replacing the previous one; registered/total counts.
 - **Prep** (parity with `prep.html`): hull voxels, box, sphere, frusta coloured by worst flag, frames worst-first with
   filters, mask and hull outline, look through a camera, warnings; SAM tracking progress while masks are pending.
@@ -556,7 +558,7 @@ viewer/
     app.py           HTTP, SSE, live WS, auth (Host/Origin/session/CSRF)
     protocol.py      pydantic models (schema source)
     runs.py          RunSpec, overrides catalogue, RunSpec→argv, validation, discovery, dataset mode
-    supervise.py     detached supervisor: process, log, sequencer, cancellation, GPU lock, ctl.sock, adopt mode
+    supervise.py     detached supervisor: process, log, sequencer, cancellation, GPU lock, adopt mode
     journal.py       journal reader/writer, recovery, SSE replay
     artifacts.py     registration, identity, reflink/copy, serving
     colmap_model.py  shared COLMAP binary reader (moved from clean_mesh.py, extended)

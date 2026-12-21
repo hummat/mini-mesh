@@ -8,11 +8,10 @@
 - Extend existing case/flag patterns in `scripts/run.sh`; don't invent new ones
 - Load presets through `scripts/preset.sh` (`load_preset`), not with a bare `source`
 
-## Python (webui.py, tests/)
+## Python (scripts/, viewer/backend/, tests/)
 - Indentation: 4 spaces
 - Type hints from `typing` module where useful
 - Snake_case names
-- Keep side effects in `run()`/`run_workflow()`
 - Follow Zen of Python
 
 ## Presets (config/*.sh)
@@ -29,7 +28,7 @@
 - Minimal diffs; don't reformat unrelated code
 - Match existing patterns in the file you're editing
 - For multi-file edits: label filenames clearly, keep changes localized
-- When adding/modifying flags: update `README.md`, `AGENTS.md`, `web.py`, and Docker wrappers
+- When adding/modifying flags: update `README.md`, `AGENTS.md`, `scripts/presets.py` (what the viewer offers), and Docker wrappers
 - Keep old spellings/semantics working; add new flags instead of repurposing
 
 ## Principles
