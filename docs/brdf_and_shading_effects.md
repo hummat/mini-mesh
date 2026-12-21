@@ -5,6 +5,11 @@ This document summarizes the main shading / BRDF effects we discussed and how th
 explicitly model some of these effects in neural fields, reports what mini-mesh's PBR mode measured on the lit
 synthetic scenes (section 6), and collects the papers that bear on the questions still open (section 7).
 
+> Superseded on 2026-12-21 by [choosing_settings.md](choosing_settings.md) for which settings to use. This report
+> keeps the measurements as they were taken. The sdfstudio fork has since replaced the Ref-NeRF flags of section 5
+> with `--pipeline.model.sdf-field.appearance {radiance,reflective,pbr}`, where `reflective` is the core set
+> without geometry features in the specular part; the other flags are gone.
+
 ---
 
 ## 1. Core Shading and BRDF Concepts
@@ -242,15 +247,13 @@ learned by an MLP: they add no explicit microfacet BRDF, environment light or ph
 
 ### PBR mode
 
-mini-mesh's `--pbr` replaces the learned colour MLP with an explicit model, on masked data with neus-facto. In the
-fork's terms:
+PBR mode replaces the learned colour MLP with an explicit model. The measurements below ran it on neus-facto with
+masked data; mini-mesh's object presets now train it on `neus-grid`. In the fork's terms:
 
-- `--pipeline.model.sdf-field.color-model pbr` predicts base colour, roughness and metallic, lights them with one
+- `--pipeline.model.sdf-field.appearance pbr` predicts base colour, roughness and metallic, lights them with one
   learned environment shared by all images, and shades them with the split-sum approximation;
 - `--pipeline.model.pbr-occlusion True` traces the SDF to find which light directions the object itself blocks
-  (as in NeRO) and gives those an indirect light;
-- `--pipeline.model.pbr-ndf-specular-loss-mult` adds PBR-NeRF's NDF-weighted specular loss; its energy-conservation
-  loss is zero by construction under split-sum shading. The lit scenes have not tested it.
+  (as in NeRO) and gives those an indirect light (the `asset-pbr` preset).
 
 The export writes a base colour map, a normal map, and roughness and metallic in an ORM map.
 

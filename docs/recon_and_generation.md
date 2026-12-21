@@ -14,6 +14,10 @@ reconstruction can use generative models as priors: monocular normals and depth 
 diffusion model that repairs renders, which then go back into the optimisation. The numbers below
 suggest that each direction suits a different capture budget.
 
+> Superseded on 2026-12-21 by [choosing_settings.md](choosing_settings.md) for which settings to use. This report
+> keeps the experiments as they ran. PBR mode is now the colour head of the object presets (`train --preset
+> object`, with traced occlusion in `asset-pbr`).
+
 ## What to use when
 
 These recommendations sum up the [December 2026 experiments](#the-december-2026-experiments).
@@ -37,7 +41,7 @@ brightness scale per run, since no method can know how bright the light was.
 |---|---|---|
 | base colour of matte, painted or plastic surfaces | the IDArb bake (`--delight idarb`) | vase 23.3 dB on the NeuS mesh, against 17.0 for Pixal3D's texture and 10.8 for PBR mode; plastic thermos 26.3 against 19.3 for Pixal3D's texture |
 | base colour of dark or mirror-like metal | PBR mode or Pixal3D's texture; skip IDArb | IDArb takes the binoculars from 25.3 to 20.3 dB, the lighter from 19.4 to 15.8 and the brass from 16.5 to 15.8; PBR mode reaches 16.8 on the brass |
-| material maps without an extra model | PBR mode (`--pbr`) | base colour 2.7 to 6.0 dB above mini-mesh's photo texture on five of seven objects, lower on the vase and the lighter; adds roughness and metallic maps |
+| material maps without an extra model | PBR mode (the object presets) | base colour 2.7 to 6.0 dB above mini-mesh's photo texture on five of seven objects, lower on the vase and the lighter; adds roughness and metallic maps |
 | metallic | no reliable source | Pixal3D calls the binoculars and the Bunsen burner metal; NeuS and IDArb under-call the steel thermos |
 
 Relit under two environments no run trained on, the IDArb bakes lead on the vase and the plastic
@@ -178,7 +182,7 @@ dB against 16.0 for the camera bake, while c3po's stays 2.0 dB below the baselin
 
 With version 0.11.0 of its sdfstudio fork, mini-mesh adds what the experiments below support.
 Masked runs apply the foreground-mask loss to the object's opacity alone and keep the background
-model and mixed precision (item 3 and [Beyond the plan](#beyond-the-plan)). PBR mode (`--pbr`)
+model and mixed precision (item 3 and [Beyond the plan](#beyond-the-plan)). PBR mode
 trains neus-facto with a metallic-roughness colour model and occlusion and exports base colour,
 roughness and metallic (item 6). SDF exports bake the normal map from finite differences, drop
 small components the masks do not support and cut the mesh at the table plane (item 7), and

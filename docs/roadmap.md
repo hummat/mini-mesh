@@ -45,7 +45,7 @@ Together with version 0.11.0 of the sdfstudio fork:
 
 | Change | Where it is measured |
 |--------|----------------------|
-| PBR mode (`--pbr`): neus-facto with a metallic-roughness colour model and occlusion on masked data, exporting base colour, ORM and normal maps | [brdf_and_shading_effects.md](brdf_and_shading_effects.md#6-pbr-mode-on-the-lit-scenes) |
+| PBR mode (now the object presets' colour head): neus-facto with a metallic-roughness colour model and occlusion on masked data, exporting base colour, ORM and normal maps | [brdf_and_shading_effects.md](brdf_and_shading_effects.md#6-pbr-mode-on-the-lit-scenes) |
 | Masked runs keep the background model and mixed precision; the foreground-mask loss counts the object's opacity alone | [recon_and_generation.md](recon_and_generation.md#speed), item 3 |
 | SDF exports drop small components the masks do not support and cut the mesh at the table plane, by default | [recon_and_generation.md](recon_and_generation.md#miniatures), item 7 |
 | SDF exports bake the normal map from finite differences, by default | same, item 7 |
@@ -106,7 +106,7 @@ Requires Phase 1 completion for key dependencies.
 | Issue | Repo | Summary | Status |
 |-------|------|---------|--------|
 | [sdfstudio#10](https://github.com/hummat/sdfstudio/issues/10) | sdfstudio | Integrate BRDF/PBR into training pipeline | Done: PBR colour model with occlusion (fork v0.11.0) |
-| [#11](https://github.com/hummat/mini-mesh/issues/11) | mini-mesh | **Tracking issue**: PBR texture extraction and BRDF-aware training | Done as PBR mode (`--pbr`) and the `--delight idarb` bake |
+| [#11](https://github.com/hummat/mini-mesh/issues/11) | mini-mesh | **Tracking issue**: PBR texture extraction and BRDF-aware training | Done as PBR mode (the object presets) and the `--delight idarb` bake |
 | [#19](https://github.com/hummat/mini-mesh/issues/19) | mini-mesh | glTF/GLB exporter with PBR channels (basecolor / ORM / normal) | Done: PBR mode exports all three |
 | [#20](https://github.com/hummat/mini-mesh/issues/20) | mini-mesh | UV-space multi-view texel observation builder | Prototyped; the texture-space route is closed (below) |
 | [#23](https://github.com/hummat/mini-mesh/issues/23) | mini-mesh | Differentiable GGX dielectric BRDF + UV-space optimizer | Prototyped; closed |

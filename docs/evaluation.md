@@ -9,6 +9,9 @@ to settle a close call.
 This document collects the evidence, says which of our decisions it invalidates,
 and proposes what to measure instead.
 
+> Superseded on 2026-12-21 by [choosing_settings.md](choosing_settings.md) for which splat settings to use. This
+> report keeps the evidence on how to score splats, which still holds.
+
 ## What the studies found
 
 Each study collected Mean Opinion Scores from human viewers on a set of

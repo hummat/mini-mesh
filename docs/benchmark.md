@@ -7,6 +7,9 @@ exact geometry and appearance ground truth. Real scenes reuse our own captures w
 frame held out. They score how well a method predicts the held-out photos, and its geometry too
 when the object has a ground-truth mesh.
 
+> Superseded on 2026-12-21 by [choosing_settings.md](choosing_settings.md) for which settings to use; the numbers
+> there come from this benchmark. This page still describes how to run it.
+
 Setup: uv, and Blender 4.2 or newer on `PATH` (or in `$BLENDER`; tested with 5.3).
 `uv run scripts/benchmark.py` reads the dependencies from the script header and installs them into
 an environment of their own (CPU PyTorch for LPIPS, Open3D, pycolmap), so the pipeline's CUDA
@@ -298,7 +301,7 @@ cleanup), and rewrites `report.md` over every `metrics.json` under `--runs`, so 
 results of other methods written to the same tree land in the same table:
 
 ```bash
-scripts/validate.sh --runs /data/benchmark/runs /data/benchmark/scenes/* -- train --config neus-facto-short
+scripts/validate.sh --runs /data/benchmark/runs /data/benchmark/scenes/* -- train --preset object
 ```
 
 Its `time_s` is the wall time of the last pipeline call, so a run that resumed after an
