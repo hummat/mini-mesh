@@ -39,6 +39,13 @@ uv run <command>             # run in uv environment
   ML packages such as Torch must import them lazily with `pytest.importorskip`
   inside the specific test or fixture, never at module import time.
 
+## Viewer Test Data
+- `viewer/fixture/data/` is a small rendered dataset with a recorded run and a comparison; `viewer/fixture/make.py`
+  writes it, so change the script and regenerate rather than editing the files
+- `make web-check` tests the web client; `npm run e2e --prefix viewer/web` opens exports of the test data in Chromium
+  and Firefox with the network off
+- `scripts/check_wheel.sh` installs the wheel into an empty environment, serves the test data and exports it
+
 ## What Gets Tested
 - The commands that `run.sh`, the Docker wrappers and the viewer build, up to the start of the real tools
 - The run lifecycle (`tests/test_supervise.py`): a stand-in pipeline whose web service, supervisor or container

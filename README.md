@@ -192,7 +192,16 @@ shows the command it runs. It follows the frames, cameras, masks, log and meshes
 while they appear. One run at a time uses the GPU. A run goes on when you close
 the browser or restart the viewer; you can stop it, and resume it from its last
 training checkpoint. The viewer prints the address to open and reaches nothing
-outside the `--root` directories.
+outside the `--root` directories. For access from another machine, put a reverse
+proxy with TLS in front and pass its address with `--origin`, or forward the port
+over SSH.
+
+Runs use the same environment as the command line, so `MINI_MESH_IMAGE` and
+`MINI_MESH_SDFSTUDIO_SRC` pick the Docker image and the fork checkout. A run that you
+stop before training may leave part of the frames or of the SfM model behind; set
+that stage to run again when you start the next one. A run on a benchmark scene is
+scored at the end, which needs Blender; scenes are found at `ROOT/scenes/NAME` and
+`ROOT/NAME`.
 
 Checkpoints are written every 20000 steps for surface presets and every 2000 for
 splats, and only the last one is kept. Lower **save_every** if you expect to stop
@@ -246,7 +255,20 @@ It shows the camera poses and SfM points and, on masked data, the hull the masks
 carve, with every frame's mask against the hull's outline and the frames that
 disagree first. If the masks drop a thin staff in most frames, you see it there
 instead of in the finished mesh. To write it for an existing dataset, run
-`python3 scripts/prep_viewer.py DATA/transforms.json`.
+`uv run mini-mesh-viewer export DATA -o DATA/prep.html --inputs-only`; the page comes
+from the web app, so build that first with `make web`.
+
+The same command without `--inputs-only` adds the best mesh, splat and point cloud,
+and the result is one HTML file that opens offline in Chromium and Firefox:
+
+```bash
+uv run mini-mesh-viewer export DATA -o result.html                  # the original files
+uv run mini-mesh-viewer export DATA -o small.html --mode preview    # recompressed, with some loss
+```
+
+It also takes a run directory (`DATA/.mini-mesh/runs/RUN`). It prints what takes the
+space, and `--max-mb` makes it fail instead of writing a larger file. Paths, commands
+and logs stay out of the page; scores and ground truth go in only with `--with-gt`.
 
 Training counts as completed once it saved the checkpoint of its last step, so a
 rerun after an interruption trains again from scratch. To resume instead, keeping

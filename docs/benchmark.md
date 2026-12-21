@@ -450,28 +450,34 @@ with the six worst views (red: rendered only, cyan: mask only).
 ## Viewing results
 
 ```bash
-uv run scripts/benchmark_viewer.py runs/*/*/score/metrics.json --scenes /data/benchmark/scenes --out viewer
-python -m http.server --bind 127.0.0.1 -d viewer
+uv run scripts/benchmark_viewer.py runs/*/*/score/metrics.json --scenes /data/benchmark/scenes --out compare
+uv run mini-mesh-viewer --root compare runs /data/benchmark/scenes
 ```
 
 `benchmark_viewer.py` takes the same `metrics.json` files as `report`, plus the directory that
-holds their scenes, and writes `index.html` and `manifest.json` into `--out`. It links each run's
-mesh directory and each scene into `--out` instead of copying them, since meshes run to tens of
-MB; the server follows the links, so keep it on localhost. A real scene's ground truth exists only
-as `gt_mesh.npz`, so the script writes it to `--out/gt/` as a GLB, double-sided with flat normals
+holds their scenes, and writes `manifest.json` and `files.json` into `--out`. Meshes stay where they
+are, since they run to tens of MB, so the viewer needs a `--root` for each of the three places; if
+one is missing, the comparison says which. A real scene's ground truth exists only as
+`gt_mesh.npz`, so the script writes it to `--out/gt/` as a GLB, double-sided with flat normals
 because CAD and hand-modelled meshes often have inconsistent winding. Only `.glb` and `.gltf`
-meshes show up; the script skips runs in other formats and says so. The page loads three.js and
-three CC0 HDRIs from Poly Haven over the network.
+meshes show up; the script skips runs in other formats and says so.
 
-Open http://127.0.0.1:8000 and pick a scene. Each run gets a pane, next to the ground truth where
-the scene has one, named after the method's `name` and `views` in `metrics.json` (runs that share
-both get the differing part of their path appended). Every mesh sits where the alignment of
-`score` put it, and all panes share one camera, so dragging in any pane orbits all of them about
-the cameras' mean up, starting from the front input view. A pane lists its scores (F@0.25,
-F@0.25 vis, F@0.1 vis, Chamfer, `N>30°` as `off>30°`, IoU, PSNR and LPIPS), the texture maps in
-its file and the file size. The buttons along the top, or keys 1 to 8, switch every pane between
-the lit mesh, base colour, metalness, roughness and normal map as stored values (unlit), a grey
-clay render with and without the normal map, and the normals. Lighting is image-based only, from
-two studio HDRIs, an outdoor one or a procedural room; it can turn with the camera or stay put,
-and has a rotation and an exposure slider. `inputs` shows the four input views below the panes,
-and the checkboxes hide panes.
+Open the comparison from the viewer's start page and pick a scene. Each run gets a pane, next to
+the ground truth where the scene has one, named after the method's `name` and `views` in
+`metrics.json` (runs that share both get the differing part of their path appended). Every mesh
+sits where the alignment of `score` put it, and all panes share one camera, so dragging in any pane
+orbits all of them about the cameras' mean up, starting from the front input view. The table lists
+the scores (F@0.25, F@0.25 vis, F@0.1 vis, Chamfer, `N>30°` as `off>30°`, IoU, PSNR and LPIPS), with
+the best of each column in bold; its checkboxes hide panes. Keys 1 to 8 switch every pane between
+the lit mesh, base colour, metalness, roughness and normal map as stored values (unlit), a grey clay
+render with and without the normal map, and the normals.
+
+To share a comparison, write it as one file. The scores and ground truth only go in with
+`--with-gt`, because a ground-truth mesh may come with a licence that forbids passing it on:
+
+```bash
+uv run mini-mesh-viewer export compare --with-gt --mode preview -o compare.html
+```
+
+`--mode preview` recompresses the meshes with some loss, which took one scene with three runs from
+190 to 28 MB; the scores still describe the originals.

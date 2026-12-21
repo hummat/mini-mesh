@@ -1,6 +1,7 @@
 # Viewer design
 
-Status: design only, nothing is built yet (December 2026).
+Status: phases P1a and P1b are built (December 2026); P2 to P4 are design only. "Built differently" at the end of
+section 1 lists where the code departs from the text.
 
 Today you watch a reconstruction through three separate things: the Gradio web UI (`webui.py`) that starts it, the
 `prep.html` page that `process` writes, and the benchmark page that compares finished meshes against ground truth.
@@ -328,6 +329,23 @@ camera round trip (`:1552–1589`) is the template for the projection tests.
 RunSpec may name `benchmark.scene`; after export the supervisor runs `benchmark.py score` for that scene in its own
 uv-script environment (Open3D) and registers the scores, alignment and GT mesh. Existing benchmark results can be
 imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are still shown.
+
+### 1.9 Built differently
+
+- **Identity**: in dataset mode always `(dev, inode, size, mtime_ns)`; in runs `sha256` when all files of an artifact
+  together are at most 256 MB. A mismatch returns 410 always, but only an unfinished attempt gets the
+  `artifact.superseded` event, since the journal of a finished one is closed.
+- **Copies**: without reflinks, small files are copied and large ones hard-linked; where neither works the file is
+  served in place.
+- **Start-up token**: valid until the web service stops, so that a second browser can use it.
+- **SSE streams** stay open after the run has ended. New records are found by polling every 0.2 s.
+- **Uploads** are one streamed `POST /api/uploads?root=&name=` with a cap of 16 GiB, not chunks.
+- **Schemas**: `producer.schema.json` for the emitters and `schema.json` for the rest.
+- **Export** picks the best artifact of each kind instead of taking a selection. Preview mode recompresses GLB and
+  glTF meshes and splat PLYs; OBJ and PLY meshes stay as they are. Neither training scalars nor evaluation images are
+  in it, because nothing records them before P2.
+- **`/live`** does not exist before P2; the handshake checks apply to any WebSocket already.
+- **`benchmark_viewer.py`** writes no links; `files.json` says where each file of the manifest is.
 
 ---
 
