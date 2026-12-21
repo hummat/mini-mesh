@@ -209,8 +209,11 @@ videos with reference geometry, the frame a fixed time step lands on reached a
 median 0.83 to 0.94 of its window's best score, and on four of them 36 to 42% of
 these frames fell below 0.8, about what 1 to 2 px of motion blur costs. Scoring
 decodes the video once more at up to 1600 px, 7 to 25 s for a 30 to 60 s video
-on the CPU. Whether the sharper frames change the reconstructed geometry has not
-been measured yet, so the option is off by default.
+on the CPU. On the geometry it made no difference: on one video capture with a
+reference mesh (244 frames, 214 for training, 10k steps, one seed), the picked
+frames scored F@0.1 mm 0.440 against 0.438 for the uniform ones and F@0.05 mm
+0.241 against 0.244, with normal consistency 0.003 lower, all within the noise
+of a single run. So the option stays off by default.
 
 `sfm --undistort` turns the frames into pinhole frames after SfM
 (`scripts/undistort.sh`), so masks, the object bound, crops, `transforms.json`,
@@ -226,8 +229,13 @@ new size, which kept 40 to 57% of the edge measure above on 4K frames and 71% on
 originals instead (89 to 98%). Masked images in `masks/` (for
 `process --mask true`) are undistorted with them. The originals stay in
 `images_distorted/`, `sparse_distorted/` and `masks_distorted/`. Datasets whose
-cameras are pinhole already are left as they are. Its effect on geometry has not
-been measured yet, so it is off by default.
+cameras are pinhole already are left as they are. On one video capture with a
+reference mesh and mild distortion (about 5 px at the frame corners and 1 px
+near the object), undistorted frames scored F@0.1 mm 0.436 against 0.430 with
+the distortion left in the camera model, and F@0.05 mm 0.243 against 0.236 (10k
+steps, one seed; the seed spread on this scene is about 0.001 at 0.1 mm), with
+equal normal consistency. One scene with small distortion does not show the
+gain holds for wider lenses, so the option stays off by default.
 
 The final mesh appears next to your input. Steps already completed are skipped
 (use `--overwrite` to re-run).

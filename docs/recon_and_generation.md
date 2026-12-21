@@ -526,7 +526,8 @@ bounds what one run per variant can show.
   crops would give it four times as many pixels.
 - Advice before training that names the side or detail a capture missed; a repair has to beat one
   short extra pass in minutes and fidelity. Frame selection (the sharpest frame within each time
-  window) ships as `video --sharpest`; whether it changes the geometry is still to be measured.
+  window) ships as `video --sharpest`; on one capture with a reference mesh it tied uniform frames
+  on geometry (F@0.1 mm +0.002, F@0.05 mm -0.002, 10k steps, one seed).
 - For Gaussian-splat scenes: a viewer that stays inside the region the training cameras covered,
   splats no camera sees and transients marked for deletion in an editor instead of deleted, and
   deblurring with Gaussian Splatting on the Move on blurred captures against frame selection.
