@@ -102,7 +102,7 @@ jobs:
         run: make protocol-check
 
       - name: Lint, type-check and test the web app
-        run: npm run check --prefix viewer/web
+        run: make web-check
 
       - name: Build the web app
         run: make web
