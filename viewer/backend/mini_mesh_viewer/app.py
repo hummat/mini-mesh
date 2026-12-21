@@ -18,7 +18,6 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from http.cookies import CookieError, SimpleCookie
-from importlib.metadata import version
 from pathlib import Path
 from typing import TypeVar
 
@@ -35,7 +34,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import export, journal, runs
 from .artifacts import IMAGES, Gone, thumbnail
-from .service import VIDEOS, Problem, Service
+from .service import VIDEOS, Problem, Service, package_version
 from .protocol import (
     ApiError,
     CommandPreview,
@@ -202,7 +201,7 @@ async def session(request: Request) -> Response:
     response = reply(
         Session(
             csrf=access.csrf,
-            version=version("mini-mesh"),
+            version=package_version(),
             roots=[Root(label=label, name=path.name) for label, path in service.roots.items()],
             launcher=bool(service.catalogue),
             preview_export=export.tools(service.repo) is not None,

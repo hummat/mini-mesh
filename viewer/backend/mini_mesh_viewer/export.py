@@ -18,7 +18,6 @@ import tempfile
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
-from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
@@ -36,7 +35,7 @@ from .protocol import (
     StaticManifest,
     dump,
 )
-from .service import Entry, Problem, Service
+from .service import Entry, Problem, Service, package_version
 
 TEMPLATE = Path(__file__).with_name("static") / "export.html"
 SLOT = "<!--MM-DATA-->"
@@ -215,6 +214,11 @@ def write_page(
         else:
             detail.artifacts, extra = pick(own), []
 
+        if not blobs:
+            raise ExportError(
+                "nothing to embed; a benchmark comparison needs --with-gt (with_gt), since its "
+                "scores and meshes come with ground truth whose licence may forbid sharing"
+            )
         sizes = {"app": len(template.encode())}
         for blob in blobs:
             sizes[blob.section] = sizes.get(blob.section, 0) + 4 * -(-blob.size // 3)
@@ -228,7 +232,7 @@ def write_page(
             )
         manifest = StaticManifest(
             created=time.time_ns() // 1_000_000,
-            version=version("mini-mesh"),
+            version=package_version(),
             mode=request.mode,
             detail=detail,
             dataset_artifacts=extra,

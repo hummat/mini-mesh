@@ -410,6 +410,15 @@ def test_export_refuses_to_exceed_its_size_limit(client: TestClient, template: N
     assert "prep" in response.json()["message"]  # says what takes the room
 
 
+def test_comparison_export_needs_consent_to_ground_truth(
+    client: TestClient, template: None
+) -> None:
+    datasets = client.get("/api/runs").json()["datasets"]
+    comparison = next(d["id"] for d in datasets if d["kind"] == "benchmark")
+    response = client.post("/api/exports", json={"source": comparison})
+    assert response.status_code == 409 and "with_gt" in response.json()["message"]
+
+
 def test_inputs_only_export_leaves_results_out(root: Path, tmp_path: Path, template: None) -> None:
     service = Service({"data": root}, REPO, [])
     _, sections = export.write_page(

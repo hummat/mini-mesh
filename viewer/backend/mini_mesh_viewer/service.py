@@ -9,6 +9,7 @@ import os
 import shlex
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,13 @@ from .protocol import (
 VIDEOS = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm")
 
 log = logging.getLogger("mini_mesh_viewer")
+
+
+def package_version() -> str:
+    try:
+        return version("mini-mesh")
+    except PackageNotFoundError:
+        return "unknown"  # the Docker image has the files without installing the package
 
 
 class Problem(Exception):
