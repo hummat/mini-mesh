@@ -69,8 +69,6 @@ def test_flags_the_bad_frames_first(tmp_path: Path) -> None:
     path.write_text(json.dumps(meta))
 
     data = prep_viewer.build(path)
-    prep_viewer.write(data, tmp_path / "prep.html")
-
     flags = {r["name"]: r["flags"] for r in data["frames"]}
     assert len(flags) == len(views)
     assert flags[f"frame_{UNPOSED:05d}"] == ["unposed"]

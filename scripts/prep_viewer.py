@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Write a one-file HTML preview of a processed dataset, to check it before training.
+"""Check a processed dataset before training: the data of the browser viewer's Prep view.
 
-The page shows the camera poses, the SfM points and, for masked data, the masks' visual hull
+The view shows the camera poses, the SfM points and, for masked data, the masks' visual hull
 (scripts/object_bound.py), the object's box and the sphere the sdfstudio fork scales the object
 into. Every input image appears as a thumbnail, cropped to the object on masked data, with its
 mask and the hull's projected outline, worst first. An image can carry these flags:
@@ -16,16 +16,15 @@ mask and the hull's projected outline, worst first. An image can carry these fla
 - `border`: its mask touches the image border, so the object may be cut off;
 - `unposed`: SfM could not place it, so training leaves it out.
 
-The data, thumbnails included, is embedded, so the file opens from anywhere; three.js comes
-from a CDN. Needs numpy and Pillow.
+Writes prep.json, its arrays and thumbnails into OUT. `mini-mesh-viewer export DATA -o prep.html
+--inputs-only` makes one HTML file of them that opens anywhere. Needs numpy and Pillow.
 
-    python3 scripts/prep_viewer.py DATA/transforms.json [--out DATA/prep.html]
+    python3 scripts/prep_viewer.py DATA/transforms.json --out-dir OUT
 """
 
 from __future__ import annotations
 
 import argparse
-import base64
 import io
 import json
 import os
@@ -41,7 +40,6 @@ from mesh_frame import project
 from object_bound import MIN_VIEWS, View, camera, carve_object, make_view, object_bound
 from PIL import Image
 
-PAGE = Path(__file__).with_name("prep_viewer.html")
 THUMB = 256  # long side of the thumbnails, in pixels
 SUPERSAMPLE = 3  # hull silhouettes are rasterised at this many times the thumbnail size
 CROP_MARGIN = 0.12  # room around the object in a thumbnail, as a share of its long side
@@ -88,15 +86,14 @@ class Scan:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Write a one-file HTML preview of a processed dataset."
+        description="Check a processed dataset for the browser viewer's Prep view."
     )
     parser.add_argument("transforms", type=Path, help="the dataset's transforms.json")
-    parser.add_argument("--out", type=Path, help="HTML file to write (default: DATA/prep.html)")
     parser.add_argument(
         "--out-dir",
         type=Path,
-        help="write prep.json and its arrays and thumbnails for the browser viewer into this "
-        "directory instead of an HTML file",
+        required=True,
+        help="directory for prep.json and the arrays and thumbnails it names",
     )
     return parser.parse_args(argv)
 
@@ -382,18 +379,6 @@ def subsample(count: int, limit: int) -> np.ndarray:
     return np.sort(np.random.default_rng(0).choice(count, limit, replace=False))
 
 
-def frustum(meta: dict, frame: dict, depth: float) -> list[float]:
-    """Camera centre and the image's corners at DEPTH, flattened (5 x 3), world frame."""
-    cam = camera(meta, frame, 1.0, 1.0)  # intrinsics in units of the image size
-    c2w = cam["c2w"]
-    corners = [
-        ((u - cam["cx"]) / cam["fx"], -(v - cam["cy"]) / cam["fy"], -1.0)
-        for u, v in ((0, 0), (1, 0), (1, 1), (0, 1))  # top-left first, clockwise in the image
-    ]
-    points = [c2w[:, 3]] + [c2w[:, :3] @ (depth * np.array(c)) + c2w[:, 3] for c in corners]
-    return np.round(np.concatenate(points), 5).tolist()
-
-
 def pose(meta: dict, item: Input) -> dict:
     """The camera of the posed ITEM as the viewer's protocol describes it (OpenCV axes)."""
     assert item.frame is not None
@@ -462,7 +447,7 @@ def warnings(summary: dict, records: list[dict], has_points: bool) -> list[str]:
 
 
 def build(path: Path) -> dict:
-    """The page's data for the dataset whose transforms.json is PATH."""
+    """The view's data for the dataset whose transforms.json is PATH."""
     meta = json.loads(path.read_text(encoding="utf-8"))
     root = path.parent
     masked = bool(meta.get("fg_mask_from_alpha", False))
@@ -490,12 +475,6 @@ def build(path: Path) -> dict:
     else:
         centre = np.median(centres, 0) if len(centres) else np.zeros(3)
     distance = float(np.median(np.linalg.norm(centres - centre, axis=1))) if len(centres) else 1.0
-    cameras = [
-        {"frame": i, "points": frustum(meta, item.frame, 0.08 * distance)}
-        for i, item in enumerate(items)
-        if item.frame is not None
-    ]
-
     points = colours = None
     ply = meta.get("ply_file_path")
     if ply and (root / ply).is_file():
@@ -514,7 +493,6 @@ def build(path: Path) -> dict:
         "summary": summary,
         "warnings": warnings(summary, records, points is not None),
         "frames": records,
-        "cameras": cameras,
         "up": up(meta),
         "centre": centre.tolist(),
         "distance": distance,
@@ -533,7 +511,7 @@ def write_dir(data: dict, out: Path) -> None:
     """The viewer's form of DATA in the directory OUT: prep.json (`PrepScene` in the viewer's
     protocol.py), the arrays it names and one thumbnail per image."""
     (out / "thumbs").mkdir(parents=True, exist_ok=True)
-    scene = {k: v for k, v in data.items() if k != "cameras"}
+    scene = dict(data)
     for key, name in (
         ("points", "points.f32"),
         ("colours", "colours.u8"),
@@ -553,35 +531,13 @@ def write_dir(data: dict, out: Path) -> None:
     (out / "prep.json").write_text(json.dumps(scene), encoding="utf-8")
 
 
-def write(data: dict, out: Path) -> None:
-    def inline(thumb: bytes | None) -> str | None:
-        return thumb and "data:image/jpeg;base64," + base64.b64encode(thumb).decode()
-
-    data = {
-        **data,
-        "frames": [{**r, "thumb": inline(r["thumb"])} for r in data["frames"]],
-        **{
-            key: None if data[key] is None else np.round(data[key], 4).ravel().tolist()
-            for key in ("points", "colours", "voxels")
-        },
-    }
-    payload = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
-    page = PAGE.read_text(encoding="utf-8").replace("/*DATA*/null", payload, 1)
-    out.write_text(page, encoding="utf-8")
-
-
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     data = build(args.transforms)
-    if args.out_dir:
-        out = args.out_dir
-        write_dir(data, out)
-    else:
-        out = args.out or args.transforms.parent / "prep.html"
-        write(data, out)
+    write_dir(data, args.out_dir)
     flagged = sum(bool(r["flags"]) for r in data["frames"])
     print(
-        f"[INFO]: data preview -> {out} ({flagged} of {len(data['frames'])} input images "
+        f"[INFO]: data preview -> {args.out_dir} ({flagged} of {len(data['frames'])} input images "
         f"flagged, {len(data['warnings'])} warnings)"
     )
 

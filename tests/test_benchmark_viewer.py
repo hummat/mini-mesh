@@ -13,7 +13,6 @@ from pathlib import Path
 from types import ModuleType
 
 import numpy as np
-import pytest
 
 
 def _load_module() -> ModuleType:
@@ -90,21 +89,15 @@ def test_run_is_placed_onto_ground_truth(tmp_path: Path) -> None:
     out = tmp_path / "view"
     viewer.build([run / "score" / "metrics.json"], tmp_path / "scenes", out)
     asset = json.loads((out / "manifest.json").read_text())["assets"][0]
+    files = json.loads((out / "files.json").read_text())
     panes = {p["name"]: p for p in asset["panes"]}
     assert set(panes) == {"GT", "m 4v"}
     placed = {}
     for name, p in panes.items():
         m = np.reshape(p["matrix"], (4, 4))
-        placed[name] = _positions(out / p["url"]) @ m[:3, :3].T + m[:3, 3]
+        placed[name] = _positions(out / files[p["mesh"]]) @ m[:3, :3].T + m[:3, 3]
     np.testing.assert_allclose(placed["m 4v"], placed["GT"], atol=1e-3)
     # the cameras' up, in the GT file's y-up axes, ends up on the viewer's +y
     up = viewer.ZUP_TO_GLTF[:3, :3] @ tilt_x @ [0, 0, 1]
     gt = np.reshape(panes["GT"]["matrix"], (4, 4))
     np.testing.assert_allclose(gt[:3, :3] @ up, [0, 1, 0], atol=1e-9)
-
-    # A rebuild replaces the links without touching what they point to; an --out that holds
-    # real runs/ (here the benchmark root) is refused.
-    viewer.build([run / "score" / "metrics.json"], tmp_path / "scenes", out)
-    with pytest.raises(SystemExit):
-        viewer.build([run / "score" / "metrics.json"], tmp_path / "scenes", tmp_path)
-    assert mesh.exists() and (ref / "gt_mesh.npz").exists()

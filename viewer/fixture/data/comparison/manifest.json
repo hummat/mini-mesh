@@ -14,15 +14,14 @@
     -0.0735318597841597
    ],
    "views": [
-    "scenes/statue/input/images/0000.png",
-    "scenes/statue/input/images/0003.png",
-    "scenes/statue/input/images/0006.png",
-    "scenes/statue/input/images/0009.png"
+    "scenes/statue/0000.png",
+    "scenes/statue/0003.png",
+    "scenes/statue/0006.png",
+    "scenes/statue/0009.png"
    ],
    "panes": [
     {
      "name": "GT",
-     "url": "gt/statue.glb",
      "mesh": "gt/statue.glb",
      "gt": true,
      "matrix": [
@@ -49,7 +48,6 @@
     },
     {
      "name": "mini-mesh",
-     "url": "runs/statue/0/mesh.clean.glb",
      "mesh": "runs/statue/0/mesh.clean.glb",
      "gt": false,
      "matrix": [
@@ -88,7 +86,6 @@
     },
     {
      "name": "another method",
-     "url": "runs/statue/1/rough.glb",
      "mesh": "runs/statue/1/rough.glb",
      "gt": false,
      "matrix": [

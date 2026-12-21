@@ -1,9 +1,9 @@
 {
- "scenes/statue/input/images/0000.png": "scenes/statue/input/images/0000.png",
- "scenes/statue/input/images/0003.png": "scenes/statue/input/images/0003.png",
- "scenes/statue/input/images/0006.png": "scenes/statue/input/images/0006.png",
- "scenes/statue/input/images/0009.png": "scenes/statue/input/images/0009.png",
- "gt/statue.glb": "gt/statue.glb",
  "runs/statue/0/mesh.clean.glb": "runs/statue/0/mesh.clean.glb",
- "runs/statue/1/rough.glb": "runs/statue/1/rough.glb"
+ "runs/statue/1/rough.glb": "runs/statue/1/rough.glb",
+ "gt/statue.glb": "gt/statue.glb",
+ "scenes/statue/0000.png": "scenes/statue/0000.png",
+ "scenes/statue/0003.png": "scenes/statue/0003.png",
+ "scenes/statue/0006.png": "scenes/statue/0006.png",
+ "scenes/statue/0009.png": "scenes/statue/0009.png"
 }
