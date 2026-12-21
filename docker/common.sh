@@ -210,6 +210,21 @@ mini_mesh_add_sdfstudio_src_args() {
   docker_args+=(-v "$src/sdfstudio:$site/sdfstudio:ro" -v "$src/scripts:$site/scripts:ro")
 }
 
+# For the viewer's supervisor (viewer/backend/mini_mesh_viewer/supervise.py): the attempt's
+# directory, which lies in the dataset, as the container sees it, and the ID file and label by which
+# the supervisor finds the container again to stop it.
+mini_mesh_add_attempt_args() {
+  [[ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]] || return 0
+  [[ "$MINI_MESH_ATTEMPT_DIR" = "$mini_mesh_input_mount"/* ]] ||
+    mini_mesh_die "MINI_MESH_ATTEMPT_DIR must lie under $mini_mesh_input_mount"
+  docker_args+=(
+    -e "MINI_MESH_ATTEMPT_DIR=/data${MINI_MESH_ATTEMPT_DIR#"$mini_mesh_input_mount"}"
+    -e PYTHONUNBUFFERED=1
+    --cidfile "$MINI_MESH_DOCKER_CIDFILE"
+    --label "$MINI_MESH_DOCKER_LABEL"
+  )
+}
+
 # Usage: mini_mesh_build_docker_args <tty default> [container command args...]
 # The command args decide X11 (--show) and which tokens to forward.
 mini_mesh_build_docker_args() {
@@ -243,5 +258,6 @@ mini_mesh_build_docker_args() {
   mini_mesh_add_x11_args "$@"
   mini_mesh_add_cache_args
   docker_args+=(-v "$mini_mesh_input_mount:/data")
+  mini_mesh_add_attempt_args
   mini_mesh_add_sdfstudio_src_args
 }

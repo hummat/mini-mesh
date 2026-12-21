@@ -8,6 +8,7 @@
 !docker/priors/uv.lock
 !scripts/
 !config/
+!viewer/backend/mini_mesh_viewer/*.py
 **/__pycache__
 **/*.py[cod]
 **/.pytest_cache

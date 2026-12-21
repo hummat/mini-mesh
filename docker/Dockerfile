@@ -365,6 +365,8 @@ RUN --mount=type=bind,from=requirements,source=/requirements/base-pins.txt,targe
 ENV MAX_JOBS=${MAX_JOBS}
 
 COPY scripts /opt/mini-mesh/scripts
+# The scripts import the viewer's COLMAP and glTF readers.
+COPY viewer/backend/mini_mesh_viewer /opt/mini-mesh/viewer/backend/mini_mesh_viewer
 COPY config /opt/mini-mesh/config
 
 # Last, so a new commit only changes the image metadata.

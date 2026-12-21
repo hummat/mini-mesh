@@ -31,6 +31,8 @@ from scipy import ndimage
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 MODEL_SIZE = 1008
+# Finished cutouts are offered to the viewer in batches of this many.
+MASK_BATCH = 10
 # A piece of a held part counts if it comes within this fraction of the frame's long side of the
 # object's mask.
 REACH = 0.01
@@ -93,6 +95,7 @@ def write_cutout(frame_path: Path, mask: np.ndarray, out_path: Path) -> float:
 
 
 def main(argv: list[str] | None = None) -> int:
+    import events
     import torch
     from transformers import Sam3VideoModel, Sam3VideoProcessor
 
@@ -152,6 +155,7 @@ def main(argv: list[str] | None = None) -> int:
     with torch.inference_mode():
         for output in model.propagate_in_video_iterator(inference_session=session):
             collect(output)
+            events.progress("process", "sam3.track", len(found), len(paths), "frames")
         first = next((i for i in sorted(found) if found[i][0].any()), 0)
         if first > 0:
             print(f"tracking back from {paths[first].name} to the frames before it", flush=True)
@@ -160,13 +164,21 @@ def main(argv: list[str] | None = None) -> int:
             ):
                 if output.frame_idx < first:
                     collect(output)
+                    tracked = first - output.frame_idx
+                    events.progress("process", "sam3.track_back", tracked, first, "frames")
 
     args.output.mkdir(parents=True, exist_ok=True)
     empty: list[str] = []
+    written: list[Path] = []
     for index, path in enumerate(paths):
         obj, parts, scores = found[index]
         mask, held = with_held_parts(obj, parts)
-        coverage = write_cutout(path, mask, args.output / f"{path.stem}.png")
+        written.append(args.output / f"{path.stem}.png")
+        coverage = write_cutout(path, mask, written[-1])
+        events.progress("process", "sam3.write", index + 1, len(paths), "frames")
+        if len(written) == MASK_BATCH or index + 1 == len(paths):
+            events.offer("masks", written, key=f"masks/{index // MASK_BATCH + 1}")
+            written = []
         if coverage == 0:
             empty.append(path.name)
         listed = ", ".join(f"{score:.2f}" for score in scores)
