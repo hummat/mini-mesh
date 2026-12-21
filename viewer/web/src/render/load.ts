@@ -166,20 +166,18 @@ function pointCloud(geometry: THREE.BufferGeometry): Loaded {
   const { radius } = extent(positions);
   // Neighbouring points roughly touch when they lie on a surface of the cloud's size.
   const size = Math.min(0.02, 1.6 / Math.sqrt(positions.length / 3)) * radius;
-  const sprite = spritePoints({ positions, colours: "#b4b4b4", size });
-  if (colour) {
-    const rgb = Uint8Array.from({ length: colour.count * 3 }, (_, i) => {
-      const c = THREE.MathUtils.clamp(colour.array[i], 0, 1);
-      return 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
-    });
-    disposeSprite(sprite);
-    return pointsLoaded(spritePoints({ positions, colours: rgb, size }), positions.length / 3, true);
-  }
-  return pointsLoaded(sprite, positions.length / 3, false);
+  if (!colour)
+    return pointsLoaded(spritePoints({ positions, colours: "#b4b4b4", size }), positions.length / 3, false);
+  const sprite = spritePoints({ positions, colours: srgbBytes(colour), size });
+  return pointsLoaded(sprite, positions.length / 3, true);
 }
 
-function disposeSprite(sprite: THREE.Sprite): void {
-  sprite.material.dispose();
+/** The PLY loader's colours, which are linear, and normalized integers when the file holds integers. */
+export function srgbBytes(colour: THREE.BufferAttribute): Uint8Array {
+  return Uint8Array.from({ length: colour.count * 3 }, (_, i) => {
+    const c = THREE.MathUtils.clamp(colour.getComponent(Math.floor(i / 3), i % 3), 0, 1);
+    return Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055));
+  });
 }
 
 function pointsLoaded(object: THREE.Object3D, vertices: number, coloured: boolean): Loaded {

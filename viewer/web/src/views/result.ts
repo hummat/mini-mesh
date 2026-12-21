@@ -157,7 +157,7 @@ export class ResultView implements View {
       }
       if (!shown) return;
       this.describe(artifact, shown.facts, placed !== null);
-      await this.addCameras(shown.view, shown.radius, signal);
+      if (placed) await this.addCameras(shown.view, shown.radius, signal);
       if (!signal.aborted) fill(this.overlay);
     } catch (error) {
       if (!signal.aborted)
@@ -196,7 +196,8 @@ export class ResultView implements View {
     this.look.light.hidden = kind !== "mesh";
     await this.look.use([this.scene]);
     // Colour that already holds the light of the capture, or points, must not be lit again.
-    this.look.show(kind === "points" || loaded.unlit || meta(artifact).radiance ? "base" : "lit");
+    const captured = meta(artifact).radiance && loaded.colour !== "one colour";
+    this.look.show(kind === "points" || loaded.unlit || captured ? "base" : "lit");
     const positions = loaded.positions && transformed(loaded.positions, group.matrix);
     const { centre, radius } = positions ? extent(positions) : extentOf(group);
     this.frame(viewport, centre, radius);
@@ -275,7 +276,7 @@ export class ResultView implements View {
 
   private describe(artifact: Artifact, facts: [string, string][], placed: boolean): void {
     const { radiance, experiment } = meta(artifact);
-    if (radiance != null)
+    if (radiance != null && !facts.some(([, value]) => value === "one colour"))
       facts.push(["colour holds", radiance ? "light and material together" : "material only"]);
     const rows = facts.map(([k, v]) => h("tr", null, h("th", { scope: "row" }, k), h("td", null, v)));
     fill(
