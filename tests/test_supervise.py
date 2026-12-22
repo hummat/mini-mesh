@@ -8,17 +8,19 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
-from mini_mesh_viewer import registry, runs
+from mini_mesh_viewer import registry, runs, supervise
 from mini_mesh_viewer.journal import read_events, read_log, snapshot
 from mini_mesh_viewer.protocol import Preset, RunSpec
+from mini_mesh_viewer.service import Service
 
 REPO = Path(__file__).resolve().parents[1]
 STAGES = ("video", "sfm", "process", "train", "export")
@@ -44,6 +46,7 @@ for stage in {" ".join(STAGES)}; do
     echo "max_num_iterations: 100" > "$run/config.yml"
     touch "$run/mesh.glb"
     cp "$dataset/checkpoint" "$run/sdfstudio_models/step-000000040.ckpt" 2> /dev/null || true
+    cp "$dataset/cut-off" "$run/sdfstudio_models/step-000000080.ckpt" 2> /dev/null || true
   fi
   if [ "$(cat "$dataset/hold" 2> /dev/null)" = $stage ]; then
     setsid sleep 300 &
@@ -175,6 +178,10 @@ def finish(attempt: Path) -> None:
 
 def status(attempt: Path) -> str:
     return runs.settle(snapshot("r", attempt), attempt).status
+
+
+def stop(attempt: Path, timeout: float = 90) -> str:
+    return runs.stop_run(attempt.parents[1].name, int(attempt.name), timeout)
 
 
 def launch(attempt: Path) -> registry.Launch:
@@ -316,7 +323,7 @@ def test_stop_leaves_no_process_behind(fake: Runs, stage: str, supervised: bool)
     fake.wait_held()
     if not supervised:
         kill_supervisor(attempt)
-    assert runs.stop_attempt(attempt) == "cancelled"
+    assert stop(attempt) == "cancelled"
     until(lambda: not processes(attempt), timeout=2)
     state = snapshot("r", attempt)
     assert state.stages[STAGES.index(stage)].state == "running"  # it neither ended nor failed
@@ -330,7 +337,7 @@ def test_stop_before_the_pipeline_starts_never_starts_it(fake: Runs, monkeypatch
     with monkeypatch.context() as patch:
         patch.setattr(runs, "_supervise", lambda *_: None)
         attempt = fake.start()
-    assert runs.stop_attempt(attempt) == "cancelled"
+    assert stop(attempt) == "cancelled"
     assert not (attempt / "log.txt").exists()
 
 
@@ -340,7 +347,7 @@ def test_stop_kills_what_ignores_the_request(fake: Runs) -> None:
     fake.hold("sfm")
     attempt = fake.start()
     fake.wait_held()
-    assert runs.stop_attempt(attempt) == "cancelled"
+    assert stop(attempt) == "cancelled"
     until(lambda: not processes(attempt), timeout=2)
 
 
@@ -399,24 +406,22 @@ def test_only_one_run_at_a_time(fake: Runs) -> None:
         fake.start()
     assert runs.find_runs(fake.roots | {"again": fake.dataset}) == [attempt.parents[1]]
     fake.wait_held()
-    runs.stop_attempt(attempt)
+    stop(attempt)
 
 
 def test_resume_continues_a_stopped_run_from_its_checkpoint(fake: Runs) -> None:
     fake.hold("train")
     with zipfile.ZipFile(fake.dataset / "checkpoint", "w") as archive:
         archive.writestr("weights", "x")
+    # A save that was cut off is no checkpoint.
+    (fake.dataset / "cut-off").write_bytes(b"PK\x03\x04 cut off")
     attempt = fake.start(overwrite=["sfm"])
     run_dir = attempt.parents[1]
     fake.wait_held()
     with pytest.raises((runs.Busy, runs.ResumeError)):
         fake.resume(run_dir)
-    runs.stop_attempt(attempt)
+    stop(attempt)
     assert fake.resumable(run_dir)
-    # A save that was cut off is no checkpoint.
-    saved = fake.experiment / "sdfstudio_models"
-    (saved / "step-000000080.ckpt").write_bytes(b"PK\x03\x04 cut off")
-
     fake.release()
     assert fake.resume(run_dir) == 2
     second = run_dir / "attempts" / "2"
@@ -434,7 +439,7 @@ def test_resume_refuses_what_it_cannot_continue(fake: Runs) -> None:
     attempt = fake.start()
     run_dir = attempt.parents[1]
     fake.wait_held()
-    runs.stop_attempt(attempt)
+    stop(attempt)
     with pytest.raises(runs.ResumeError, match="did not reach training"):
         fake.resume(run_dir)
 
@@ -456,7 +461,7 @@ def test_stop_removes_the_container(fake: Runs, tmp_path: Path, monkeypatch, pha
     attempt = fake.start(mode="docker")
     if phase == "starting":
         until((state / "label").exists)
-        assert runs.stop_attempt(attempt) == "cancelled"
+        assert stop(attempt) == "cancelled"
         assert not (state / "container").exists()
         return
     until((state / "started").exists)
@@ -471,7 +476,7 @@ def test_stop_removes_the_container(fake: Runs, tmp_path: Path, monkeypatch, pha
         assert snapshot("r", attempt).status == "running"
         with pytest.raises(runs.Busy):
             fake.start()
-    assert runs.stop_attempt(attempt) == "cancelled"
+    assert stop(attempt) == "cancelled"
     assert not (state / "container").exists()
     until(lambda: not Path(f"/proc/{container}").exists(), timeout=2)
     until(lambda: not processes(attempt), timeout=2)
@@ -484,7 +489,7 @@ def test_a_stop_that_docker_cannot_confirm_keeps_the_gpu(
     attempt = fake.start(mode="docker")
     until((state / "label").exists)
     (state / "down").touch()
-    assert runs.stop_attempt(attempt) == "cleaning"
+    assert stop(attempt) == "cleaning"
     shown = snapshot("r", attempt)
     assert (shown.status, "no daemon" in (shown.reason or "")) == ("cleaning", True)
     with pytest.raises(runs.Busy):
@@ -501,7 +506,7 @@ def import_run(fake: Runs, folder: str = "elsewhere") -> Path:
     fake.wait_held()
     target = fake.roots["root"] / folder
     shutil.copytree(attempt.parents[1], target / runs.RUNS / attempt.parents[1].name)
-    runs.stop_attempt(attempt)
+    stop(attempt)
     fake.release()
     shutil.rmtree(attempt.parents[1])
     return target / runs.RUNS / attempt.parents[1].name / "attempts" / "1"
@@ -536,12 +541,11 @@ def test_an_imported_run_is_only_shown(fake: Runs, started: bool) -> None:
         forge(attempt, other, argv=["/usr/bin/touch", str(mark)])
         runs.ensure_supervisors()
         time.sleep(1)
-        with suppress(runs.Refused):
-            runs.stop_attempt(attempt, timeout=5)
+        service = Service(fake.roots, fake.repo, fake.catalogue)
+        with pytest.raises(runs.Imported):
+            service.stop(attempt.parents[1].name, 1)
         assert not mark.exists()
         assert other.poll() is None
-    with pytest.raises(runs.Imported):
-        runs.stop_attempt(attempt)
     with pytest.raises(runs.Imported):
         fake.resume(attempt.parents[1])
     assert status(attempt) == "unfinished"
@@ -555,7 +559,7 @@ def test_a_changed_record_in_the_dataset_redirects_no_stop(fake: Runs) -> None:
     with stranger() as other:
         kill_supervisor(attempt)
         forge(attempt, other)
-        assert runs.stop_attempt(attempt) == "cancelled"
+        assert stop(attempt) == "cancelled"
         until(lambda: not processes(attempt), timeout=2)
         assert other.poll() is None
     assert launch(attempt).token not in (attempt / "attempt.json").read_text()
@@ -600,7 +604,7 @@ def test_stop_works_whatever_a_producer_offers(fake: Runs, trouble: str) -> None
     attempt = fake.start()
     fake.wait_held()
     time.sleep(0.5)  # for the supervisor to meet it
-    assert runs.stop_attempt(attempt, timeout=20) == "cancelled"
+    assert stop(attempt, timeout=20) == "cancelled"
     until(lambda: not processes(attempt), timeout=2)
     if trouble == "bad.gltf":
         assert [a.status for a in snapshot("r", attempt).artifacts] == ["broken"]
@@ -624,7 +628,7 @@ def test_what_a_dying_service_left_behind_is_ignored(fake: Runs) -> None:
     finish(second)
     assert_complete(second)
     with pytest.raises(runs.Stale):
-        runs.stop_attempt(attempt)
+        stop(attempt)
 
 
 def test_resume_loads_only_checkpoints_the_run_wrote(fake: Runs) -> None:
@@ -633,15 +637,194 @@ def test_resume_loads_only_checkpoints_the_run_wrote(fake: Runs) -> None:
         archive.writestr("weights", "x")
     attempt = fake.start()
     fake.wait_held()
-    runs.stop_attempt(attempt)
+    stop(attempt)
     run_dir = attempt.parents[1]
     saved = fake.experiment / "sdfstudio_models"
-    shutil.copy2(saved / "step-000000040.ckpt", saved / "step-000000080.ckpt")
     with pytest.raises(runs.ResumeError, match="no checkpoint of step 80"):
         runs.resume_run(run_dir, fake.roots, fake.repo, fake.catalogue, 80)
     other = {"other": fake.roots["root"].parent / "repo"}
     with pytest.raises(runs.ResumeError, match="none of the roots"):
         runs.resume_run(run_dir, other, fake.repo, fake.catalogue)
     assert fake.resumable(run_dir)
-    shutil.copy2(saved / "step-000000080.ckpt", saved / "step-000000040.ckpt")
+    # The export would load the last one, whichever the training continued from.
+    foreign = saved / "step-000000080.ckpt"
+    shutil.copy2(saved / "step-000000040.ckpt", foreign)
     assert not fake.resumable(run_dir)
+    foreign.unlink()
+    assert fake.resumable(run_dir)
+    shutil.copy2(fake.dataset / "checkpoint", saved / "step-000000040.ckpt")
+    assert not fake.resumable(run_dir)
+
+
+def test_an_export_loads_no_foreign_checkpoint(fake: Runs) -> None:
+    (fake.dataset / "checkpoint").write_bytes(b"PK")
+    (fake.dataset / "fail-export").touch()
+    attempt = fake.start()
+    finish(attempt)
+    run_dir = attempt.parents[1]
+    assert fake.resumable(run_dir)
+    checkpoint = fake.experiment / "sdfstudio_models" / "step-000000040.ckpt"
+    checkpoint.write_bytes(b"foreign")
+    with pytest.raises(runs.ResumeError, match="step-000000040.ckpt was not written by"):
+        fake.resume(run_dir)
+
+
+def test_a_new_run_uses_no_foreign_training(fake: Runs) -> None:
+    finish(fake.start())
+    finish(fake.start())  # a training from here may be used again
+    (fake.experiment / "config.yml").write_text("foreign")
+    with pytest.raises(runs.SpecError, match="choose another name, or overwrite"):
+        fake.start()
+    for fields in ({"skip": ["train", "export"]}, {"name": "other"}, {"overwrite": ["train"]}):
+        finish(fake.start(**fields))
+
+
+@pytest.mark.parametrize("name", ["train", "masks", "masks/0.png"])
+def test_no_run_writes_through_a_link_out_of_the_roots(
+    fake: Runs, tmp_path: Path, name: str
+) -> None:
+    (fake.dataset / "masks").mkdir()
+    link = fake.dataset / name
+    if link.is_dir():
+        link.rmdir()
+    link.symlink_to(tmp_path / "outside")
+    with pytest.raises(runs.SpecError, match="out of the configured roots"):
+        fake.start()
+    link.unlink()
+    (fake.roots["root"] / "elsewhere").mkdir()
+    link.symlink_to(fake.roots["root"] / "elsewhere")
+    runs.preview(fake.spec(), fake.roots, fake.repo, fake.catalogue)  # inside is fine
+
+
+def test_no_scene_from_outside_the_roots_is_scored(fake: Runs, tmp_path: Path) -> None:
+    reference = tmp_path / "outside" / "reference"
+    reference.mkdir(parents=True)
+    (reference / "scene.json").write_text("{}")
+    (fake.roots["root"] / "statue").symlink_to(reference.parent)
+    with pytest.raises(runs.SpecError, match="statue"):
+        fake.start(benchmark={"scene": "statue"})
+
+
+def test_a_run_goes_on_while_its_record_cannot_be_written(fake: Runs, monkeypatch) -> None:
+    with monkeypatch.context() as patch:
+        patch.setattr(runs, "_supervise", lambda *_: None)
+        attempt = fake.start()
+    fake.hold("sfm")
+    write = registry.save
+    refused = []
+
+    def full_disk(record: registry.Launch) -> None:
+        after = "outcome" if record.outcome else "pid" if record.pid else None
+        if after and refused.count(after) < 2:
+            refused.append(after)
+            raise OSError("No space left on device")
+        write(record)
+
+    monkeypatch.setattr(registry, "save", full_disk)
+    supervisor = threading.Thread(target=supervise.Supervisor(launch(attempt)).run)
+    supervisor.start()
+    fake.wait_held()
+    until(lambda: launch(attempt).pid)
+    with pytest.raises(runs.Busy):
+        fake.start()
+    fake.release()
+    supervisor.join(20)
+    assert refused == ["pid", "pid", "outcome", "outcome"]
+    assert status(attempt) == "succeeded"
+    assert_complete(attempt)
+
+
+def test_an_unreadable_record_keeps_the_gpu(fake: Runs) -> None:
+    fake.hold("sfm")
+    attempt = fake.start()
+    fake.wait_held()
+    record = launch(attempt).control("json")
+    kept = record.read_bytes()
+    record.write_bytes(b"{")
+    with pytest.raises(runs.Busy, match=str(record)):
+        fake.start()
+    record.write_bytes(kept)
+    assert stop(attempt) == "cancelled"
+
+
+@pytest.mark.parametrize("damage", ["attempt.json", "journal.jsonl", "attempts", "dataset"])
+def test_stop_works_whatever_became_of_the_run_directory(
+    fake: Runs, tmp_path: Path, damage: str
+) -> None:
+    fake.hold("sfm")
+    attempt = fake.start()
+    fake.wait_held()
+    if damage == "attempt.json":
+        (attempt / damage).unlink()
+    elif damage == "journal.jsonl":
+        (attempt / damage).write_text("{\n{\n")
+    else:
+        moved = fake.dataset if damage == "dataset" else attempt.parent
+        moved.rename(tmp_path / "moved")
+        moved.symlink_to(tmp_path / "moved")
+    service = Service(fake.roots, fake.repo, fake.catalogue)
+    run = attempt.parents[1].name
+    (shown,) = service.index().runs
+    assert (shown.id, shown.status) == (run, "running")
+    assert service.stop(run, 1) == "cancelled"
+    until(lambda: not processes(attempt), timeout=2)
+
+
+def test_an_adopted_cleanup_goes_on(fake: Runs, tmp_path: Path, monkeypatch) -> None:
+    state = fake_docker(tmp_path, monkeypatch)
+    attempt = fake.start(mode="docker")
+    until((state / "started").exists)
+    kill_supervisor(attempt)
+    # As it is once the supervisor began to clean up after a stop and its marker is gone.
+    registry.save(launch(attempt).model_copy(update={"problem": "no daemon"}))
+    runs.ensure_supervisors()
+    finish(attempt)
+    assert not (state / "container").exists()
+
+
+def test_an_adoption_that_fails_can_be_tried_again(fake: Runs, monkeypatch) -> None:
+    fake.hold("sfm")
+    attempt = fake.start()
+    fake.wait_held()
+    kill_supervisor(attempt)
+
+    def fail(*_: object) -> None:
+        raise OSError("no more processes")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runs, "_supervise", fail)
+        with pytest.raises(OSError, match="no more processes"):
+            runs.ensure_supervisors()
+    runs.ensure_supervisors()
+    fake.release()
+    finish(attempt)
+
+
+def test_an_interrupted_start_does_not_block_the_next_resume(fake: Runs, monkeypatch) -> None:
+    (fake.dataset / "fail-export").touch()
+    attempt = fake.start()
+    finish(attempt)
+    run_dir = attempt.parents[1]
+
+    def die(*_: object) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(registry, "save", die)
+        patch.setattr(shutil, "rmtree", lambda *_, **__: None)
+        with pytest.raises(KeyboardInterrupt):
+            fake.resume(run_dir)
+    assert fake.resume(run_dir) == 2
+    finish(run_dir / "attempts" / "2")
+
+
+def test_the_journal_gets_an_outcome_its_supervisor_could_not_tell(fake: Runs) -> None:
+    attempt = fake.start()
+    finish(attempt)
+    until(lambda: unlocked(launch(attempt).control("lock")))
+    journal = attempt / "journal.jsonl"
+    journal.write_text("".join(journal.read_text().splitlines(keepends=True)[:-1]))
+    registry.save(launch(attempt).model_copy(update={"told": False}))
+    runs.ensure_supervisors()
+    until(lambda: snapshot("r", attempt).status == "succeeded")
+    assert_complete(attempt)

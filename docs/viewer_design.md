@@ -1,6 +1,6 @@
 # Viewer design
 
-Status: phases P1a and P1b and, for sdfstudio, P2 are built (December 2026); P2 for nerfstudio, P3 and P4 are design only. "Built differently" at the end of
+Status: phases P1a, P1b, P3 and, for sdfstudio, P2 are built (December 2026); P2 for nerfstudio and P4 are design only. "Built differently" at the end of
 section 1 lists where the code departs from the text.
 
 Today you watch a reconstruction through three separate things: the Gradio web UI (`webui.py`) that starts it, the
@@ -84,7 +84,12 @@ native renderer (P4, optional, C++): started by the web service on demand; WebRT
 - **One run at a time**: a run is admitted under `launch.lock` in the state directory, and only when every recorded
   attempt has an outcome. An attempt gets its outcome once its processes and its container are confirmed gone, so the
   death of a web service, a supervisor or a Docker client frees nothing. A second web service or a restarted one reads
-  the same records. Runs from the command line are not seen.
+  the same records. A record that cannot be read blocks admission with a message that names the file, since its run may
+  still use the GPU. Runs from the command line are not seen.
+- **Failed writes**: if the supervisor cannot write the private record after the pipeline has started, for example on a
+  full disk, it goes on supervising and tries again. The outcome goes into the private record first and then into the
+  journal, and the record notes that too. If the supervisor dies in between, the next one completes the journal, so a
+  connected browser still sees the end.
 
 ### 1.2 Runs, attempts, on-disk layout
 
@@ -120,8 +125,8 @@ $XDG_STATE_HOME/mini-mesh/          (~/.local/state/mini-mesh)
 (`run.sh:305–307`). The web service validates that this directory, not just the selected input, lies inside a
 configured `--root` (realpath, no symlink escape; `paths.py` holds the one check). Discovery scans
 `--root` for `.mini-mesh/runs/*/run.json`, including roots that are datasets themselves; nested roots are deduplicated by realpath. The scan skips
-stage outputs (`images*`, `masks*`, `sparse*`, `train`), so runs started here are listed from their records, whatever
-their dataset is called. A run directory that holds a symlink where a run writes none is not listed.
+stage outputs (`images*`, `masks*`, `sparse*`, `train`), so runs started here and their datasets are listed from the
+records, whatever the dataset is called. A finished run directory that holds a symlink where a run writes none is not listed.
 
 **Imported runs.** A run directory without a record, or in another place than its record says, was imported: copied
 from another machine, moved, or shipped with a dataset. It is shown read-only. It is never supervised, stopped or
@@ -305,8 +310,15 @@ What follows for run control:
 - Processes are signalled through a pidfd after the token in their environment, or their session with the recorded PID
   and start time, has been checked. A container is removed only if its label carries the token.
 - Files of an attempt are opened without following links, and directories that are links are refused.
-- What a producer writes can break what is shown, not the supervisor: a bad offer becomes a `broken` artifact, and
-  stopping does not depend on the journal.
+- What a producer writes can break what is shown, not the supervisor: a bad offer becomes a `broken` artifact.
+- Stopping finds the attempt by its private record, whatever became of the run's directory. An unfinished run stays
+  listed in any case.
+- Before a start or a resume, the dataset and the scene to score on are searched for links that lead out of the roots.
+  One is enough to refuse, because the stages write into these directories and over the files in them.
+- Loading a `config.yml` or a checkpoint can run code. The private records therefore hold inode, size, modification and
+  change time of every such file that a training started here wrote. If the experiment holds any other, a resume is
+  refused, and a new run must take another name or overwrite the training. This also covers trainings from the command
+  line and checkpoints restored from a backup.
 
 **RunSpec** (designed against #53):
 
@@ -335,11 +347,9 @@ What follows for run control:
   case that needs no answer from Docker is a client that ended by itself with status 125 and without a container ID: it
   creates and starts a container in two requests, so it started nothing.
 - **Resume**: new attempt from the run's spec with every `overwrite` cleared, skips that `run.sh:535–545` would reject
-  removed, and `train --resume[-step]`; the spec is checked against the current roots again, and the checkpoint and the
-  experiment's `config.yml` must be the files that this run's training wrote: their inode, size, modification and change
-  time are in the private record from the end of the attempt, because loading a checkpoint can run code. A checkpoint
-  that was restored from a backup is therefore refused. The exports are
-  written again. Resume is offered only for runs the
+  removed, and `train --resume[-step]`. The spec is checked against the current roots again, and the checkpoint and the
+  experiment's `config.yml` must be the files that this run's own training wrote (see the threat model), also when only
+  the export is left. The exports are written again. Resume is offered only for runs the
   viewer created; it never loads configs or checkpoints from uploaded or foreign datasets.
 - **Security, even on loopback** ([OWASP WebSocket cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html#origin-header-validation)):
   bind 127.0.0.1 by default; reject requests whose `Host` is not the bound name; check `Origin` on every state-changing
@@ -383,8 +393,8 @@ imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are stil
 - **SSE streams** stay open after the run has ended. New records are found by polling every 0.2 s.
 - **Uploads** are one streamed `POST /api/uploads?root=&name=` with a cap of 16 GiB, not chunks.
 - **Schemas**: `producer.schema.json` for the emitters and `schema.json` for the rest.
-- **Export** picks the best artifact of each kind instead of taking a selection. Preview mode recompresses GLB and
-  glTF meshes and splat PLYs; OBJ and PLY meshes stay as they are. The training curves and the last evaluation images
+- **Export** picks the best artifact of each kind instead of taking a selection. Preview mode recompresses GLB
+  meshes and splat PLYs; other meshes stay as they are. mini-mesh writes no `.gltf`. The training curves and the last evaluation images
   are always in it, `--with-snapshots` adds the earlier ones and the mesh snapshots.
 - **Live hook**: in `sdfstudio/engine/live.py`, `live_preview.py` and `live_snapshots.py`, next to the trainer that calls
   it. `--live.attempt-dir` turns the reports on and `--live.socket` the preview; there is no separate switch. Nerfstudio
@@ -411,14 +421,15 @@ imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are stil
 r188 imports that backend statically, and the on-demand loading PR is still open
 ([PR #34334](https://github.com/mrdoob/three.js/pull/34334), [r188 source](https://github.com/mrdoob/three.js/blob/r188/src/renderers/webgpu/WebGPURenderer.js#L1-L5)).
 Spark 2.4 (MIT) needs a real `WebGLRenderer` ([SparkRenderer docs](https://sparkjs.dev/docs/spark-renderer/);
-[spark#394](https://github.com/sparkjsdev/spark/issues/394), open). The browser path tracer and `@pmndrs/upscaler` are
+[spark#394](https://github.com/sparkjsdev/spark/issues/394), open). The browser path tracer is
 WebGPU only ([three-gpu-pathtracer README](https://github.com/gkjohnson/three-gpu-pathtracer/blob/main/README.md),
-"not yet stable"; [upscaler README](https://github.com/pmndrs/upscaler), "no WebGL fallback").
+"not yet stable").
 
 **Two viewport kinds, one scene description.**
 
-- **Main viewport** (`WebGPURenderer`): meshes, point clouds, frusta, hull voxels, field layer, mesh snapshots, path
-  tracer, upscaling.
+- **Main viewport** (`WebGPURenderer`): meshes, point clouds, frusta, hull voxels, field layer, mesh snapshots. The path
+  tracer draws on its own canvas and GPU device, so the main viewport stays responsive and closing the picture frees
+  its memory.
 - **Splat viewport** (`WebGLRenderer` + Spark): splats with the same overlays. The views share geometry *descriptions*
   (typed arrays, transforms, styles); each renderer builds its own GPU objects.
 - `SplatLayer` interface (load, camera, dispose, pick) so Radix or a Spark WebGPU backend can replace Spark later.
@@ -436,7 +447,6 @@ row in the status panel:
 |---|---|---|
 | Meshes, points, frusta, field layer, compare | WebGPU or WebGL2 backend | n/a |
 | Splats | a WebGL2 context | message in the splat pane |
-| Temporal upscaling | WebGPU | MSAA at native resolution |
 | Path tracer, OIDN | WebGPU (+ shader-f16 for OIDN speed, unverified) | button disabled with the reason; native mode if available |
 | GPU frame timing | `timestamp-query` ([GPUTimer returns null without it](https://threejs.org/docs/pages/GPUTimer.html)) | rolling CPU frame-time estimate |
 
@@ -445,13 +455,29 @@ WebGPU on Linux: Chrome ships it by default on Intel Gen12+ (144) and NVIDIA wit
 ([gpuweb implementation status](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status)). The reference machine
 (RTX 4070, driver 620.85.02, Wayland) is in the supported set.
 
-**One temporal solution first.** `@pmndrs/upscaler` (MIT, three r186+; FSR1 EASU/RCAS and an FSR 2/3-style temporal
-path) covers both anti-aliasing and upscaling with one history buffer. three's `TRAANode`/`TAAUNode` are not stacked on
-top. History resets on camera cuts, material or channel changes, scene revisions (new snapshot, SfM revision) and
-resizes. The WebGL2 path uses MSAA.
+**MSAA at native resolution, no temporal upscaler.** The plan was `@pmndrs/upscaler` (FSR 2/3-style temporal path) for
+both anti-aliasing and speed. Measured with 0.6.2 on the reference machine, it helps with neither:
 
-**Render on invalidation.** Frames are drawn only when the camera, scene or a loader changes, or while temporal
-accumulation converges; Spark's `onDirty` drives the splat pane ([on-demand rendering](https://sparkjs.dev/docs/on-demand-rendering/)).
+- *Speed.* Native resolution already holds 60 fps. During a drag at 2560×1440, a 12.9M-triangle mesh takes 2 to 6 ms
+  per frame. At 3840×2160 a 50k-triangle GLB takes 3.3 ms (median), a benchmark comparison of four panes 2.1 ms, and
+  four panes with 37M triangles between them 9.8 ms, with 16.8 ms between frames at the 95th percentile, all while
+  another job kept the GPU about 90% busy. In a test scene at 3840×2160, a frame takes 4.3 ms with MSAA, 9.4 ms with
+  the upscaler at native resolution and 6.8 ms from 67%.
+- *Quality.* PSNR in dB at 900×600 against 64 samples per pixel, after 64 still frames and, in brackets, while the
+  camera orbits by 1° per frame:
+
+  | Scene | MSAA ×4 | three's `TRAANode` | upscaler, native | upscaler, from 67% |
+  |---|---|---|---|---|
+  | wires, fine print and a checkerboard | 30.2 (30.1) | 23.8 (19.7) | 26.6 (19.1) | 21.2 (17.5) |
+  | reconstructed toy, GLB | 49.5 (49.4) | 49.8 (43.7) | 46.9 (42.6) | 45.5 (39.8) |
+  | reconstructed goblets, GLB | 40.5 (40.7) | 40.6 (35.7) | 37.3 (33.6) | 35.0 (31.2) |
+
+  In motion the temporal methods smear thin wires and break up edges in front of a bright ground; a still view keeps
+  shimmering slightly, where MSAA is constant. The best still view gains 0.3 dB, which is not visible.
+
+FSR sharpening of stills went with it. Look at this again if a later view is too slow at native resolution.
+
+**Render on invalidation.** Frames are drawn only when the camera, scene or a loader changes; Spark's `onDirty` drives the splat pane ([on-demand rendering](https://sparkjs.dev/docs/on-demand-rendering/)).
 Adaptive device-pixel ratio, a texture memory budget, at most four concurrent downloads, cancellation of stale
 downloads when a newer revision arrives, virtualised thumbnail grids, explicit `dispose()`.
 
@@ -467,13 +493,16 @@ the app follows the active stage until the user opens an earlier one):
 - **Result**: every export artifact (GLB, OBJ, PLY meshes, point clouds, splats), channels 1–8, IBL from the Poly Haven
   HDRIs or `RoomEnvironment`, sizes and maps present.
 - **Compare** (parity with `benchmark_viewer`): GT and runs in panes, shared camera, alignment and scores from the
-  `scores` artifact. GT error view (P3): unsigned prediction-to-GT surface distance in scene units, computed per vertex
-  with `benchmark.py`'s `surface_distance()` (`:897–906`) in the scoring environment and registered as an artifact. It
+  `scores` artifact. GT error channel (key 9): unsigned prediction-to-GT surface distance in scene units, computed per
+  vertex by `benchmark_viewer.py` with `benchmark.py`'s `surface_distance()` and stored next to the manifest as float32,
+  ordered by node, primitive and vertex of the glTF. The colour scale is shared by all panes; by default it ends at
+  the distance three in four vertices stay below, rounded up. Meshes with packed or quantised positions have none. It
   is labelled as a diagnostic: the scored numbers come from area-weighted surface samples (`:975–1000`), not vertices.
-- **Render** (P3): `WebGPUPathTracer` still of the current view, BVH built in a worker, sample budget, cancel/reset,
+- **Render** (in the Result view of the running viewer): `WebGPUPathTracer` still of the current view, BVH built in a worker, sample budget, stop,
   OIDN denoise (`oidn-webgpu`, MIT code, Apache-2.0 OIDN weights, bundled with a pinned weight set and documented colour
-  space), optional FSR upscale ([API](https://github.com/gkjohnson/three-gpu-pathtracer/blob/main/src/webgpu/API.md)),
-  PNG at a chosen size and spp.
+  space; [API](https://github.com/gkjohnson/three-gpu-pathtracer/blob/main/src/webgpu/API.md)), PNG at a chosen size
+  and spp. On the reference machine a 50k-triangle mesh at 972×789 takes 3 s with 64 spp and 4 s with 256; 3840×2160
+  with 64 spp takes 7 s and 1.3 GB of GPU memory; a 12.9M-triangle mesh takes 27 s, 21 of them for the BVH.
 
 ### 2.2 Server-streamed live neural field
 
@@ -580,7 +609,7 @@ Whether NGX loads inside the container is a spike.
 6. A `viewer/native/NOTICE` records the above; P4 does not start before the maintainer signs off on it.
 
 **Fallback**: without an RTX GPU, NVENC, the SDK, or a working spike, native mode reports itself unavailable with the
-reason; the browser path (WebGPU path tracer, upscaler) remains. There is no automatic proprietary fallback.
+reason; the browser path (WebGPU path tracer) remains. There is no automatic proprietary fallback.
 
 ---
 
@@ -610,8 +639,8 @@ offline by double-click in Chromium and Firefox (WebGL2 path; WebGPU used when p
   ≤40k points; training scalars decimated to ≤2k points per series and the final eval images; the chosen result
   artifacts by role and revision (not by filename ranking); scores and GT only with `--with-gt` (GT meshes can be
   licence-restricted); `RoomEnvironment` lighting (HDRIs only when online).
-- **Not included**: logs, checkpoints, full-resolution frames, live field, snapshots (opt-in `--with-snapshots`), OIDN
-  weights.
+- **Not included**: logs, checkpoints, full-resolution frames, live field, snapshots (opt-in `--with-snapshots`), the
+  path tracer and OIDN weights.
 - **Size**: the export reports its size broken down by section, accounting for base64's 4/3 expansion and the ~2–3 MB
   app bundle (estimate); `--max-mb` fails with that breakdown. 30 MB is the target for the fixture run, not a bound.
 - `run.sh`'s end-of-`process` `prep.html` becomes this export with the capture, prep and SfM sections; if the template
@@ -657,7 +686,7 @@ was installed from in editable mode, else `MINI_MESH_HOME`), and refuses to star
   clean venv and starts it against a fixture root.
 - **Web**: npm with a lockfile (Node LTS in `.nvmrc`), Vite 8, TypeScript, Biome, Vitest 5, Playwright 1.66
   (Chromium and Firefox). Exact pins for the GPU stack as one tested set: `three` 0.188, `@sparkjsdev/spark` 2.4.0,
-  `three-gpu-pathtracer` 0.0.31, `three-mesh-bvh` 0.10.1, `@pmndrs/upscaler` 0.6.2, `oidn-webgpu` 0.7.1 plus its weight
+  `three-gpu-pathtracer` 0.0.31, `three-mesh-bvh` 0.10.1, `oidn-webgpu` 0.7.1 plus its weight
   files; versions from the npm registry on 2026-12-21.
 - **Make**: the dev bootstrap (`uv sync …` in the README) gains `npm ci --prefix viewer/web`; `make web` builds
   `static/`; `make protocol` regenerates; `make check` stays non-mutating (protocol diff in a temp dir, `npm run
@@ -774,13 +803,13 @@ Before #53: telemetry relay and Train view against recorded fixtures; the hook m
 
 ### P3: quality
 
-Scope: Render view (path tracer, OIDN, FSR), upscaler in the main viewport, GT error view.
+Scope: Render view (path tracer, OIDN), GT error view. The upscaler was measured and left out (2.1).
 
 Acceptance:
 - Fixed reference scenes with fixed lighting, materials and output settings; a path-traced still at a set spp budget
-  is compared against a 16× spp reference (error threshold set at the first measurement) plus a visual review.
-- Upscaled interaction holds 60 fps at 1440p on a 1M-triangle mesh where native resolution does not; a still camera
-  converges without shimmer; history resets on cuts.
+  is compared against a 16× spp reference plus a visual review. `npm run quality` in `viewer/web` does this for 256
+  spp, lit and clay, on a machine with WebGPU. First measurement: RMSE 0.0066 and 0.0061 raw, 0.0048 and 0.0028
+  denoised, of a display range of 1; the threshold is 0.01.
 - GT error colours match `surface_distance()` on fixture vertices.
 - In a WebGL2-only browser every P1/P2 feature works and P3 controls state why they are off.
 

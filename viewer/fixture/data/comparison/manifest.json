@@ -19,6 +19,7 @@
     "scenes/statue/0006.png",
     "scenes/statue/0009.png"
    ],
+   "units": "mm",
    "panes": [
     {
      "name": "GT",
@@ -82,6 +83,13 @@
       "IoU": 0.9600000000000001,
       "PSNR": 29.1,
       "LPIPS": 0.07249999999999998
+     },
+     "error": {
+      "name": "runs/statue/0/error.f32",
+      "dtype": "f32",
+      "shape": [
+       48
+      ]
      }
     },
     {
@@ -120,6 +128,13 @@
       "IoU": 0.67,
       "PSNR": 26.2,
       "LPIPS": 0.145
+     },
+     "error": {
+      "name": "runs/statue/1/error.f32",
+      "dtype": "f32",
+      "shape": [
+       72
+      ]
      }
     }
    ]

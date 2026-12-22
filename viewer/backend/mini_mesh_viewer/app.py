@@ -33,7 +33,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocket
 
-from . import export, journal, live, runs
+from . import export, journal, live, registry, runs
 from .artifacts import IMAGES, Gone, thumbnail
 from .service import VIDEOS, Problem, Service, package_version
 from .protocol import (
@@ -251,13 +251,10 @@ async def run_detail(request: Request) -> Response:
 async def run_stop(request: Request) -> Response:
     service: Service = request.app.state.service
     asked = await body(request, StopRequest)
-    attempt_dir = await run_in_threadpool(
-        service.attempt_dir, request.path_params["run"], asked.attempt
-    )
-    status = await run_in_threadpool(runs.stop_attempt, attempt_dir)
+    status = await run_in_threadpool(service.stop, request.path_params["run"], asked.attempt)
     if status in ("running", "cleaning"):
         raise Problem(504, "stopping", "the run has not ended yet; it is still being stopped")
-    return reply(RunRef(run=request.path_params["run"], attempt=int(attempt_dir.name)))
+    return reply(RunRef(run=request.path_params["run"], attempt=asked.attempt))
 
 
 async def run_resume(request: Request) -> Response:
@@ -369,8 +366,11 @@ async def run_events(request: Request) -> Response:
     if seen and seen[1] == attempt_dir.name:  # a browser that reconnects by itself
         since = int(seen[2])
     tail = journal.Tail(attempt_dir, since)
+    sound = await run_in_threadpool(runs.sound, attempt_dir.parents[1])
 
     def read() -> list[tuple[str, str]]:
+        if not sound:
+            return []
         return [
             (f"{line['attempt']}:{line['seq']}", service.event(attempt_dir, line))
             for line in tail.read()
@@ -385,9 +385,12 @@ async def run_log(request: Request) -> Response:
     attempt_dir = await run_in_threadpool(service.attempt_dir, request.path_params["run"], asked)
     seen = request.headers.get("last-event-id", "")
     position = int(seen) if re.fullmatch(r"\d{1,18}", seen) else number(request, "from") or 0
+    sound = await run_in_threadpool(runs.sound, attempt_dir.parents[1])
 
     def read() -> list[tuple[str, str]]:
         nonlocal position
+        if not sound:
+            return []
         text, end = journal.read_log(attempt_dir, position)
         if end == position:
             return []
@@ -502,6 +505,8 @@ async def refuse(_: Request, error: Exception) -> Response:
         return reply(ApiError(error="http", message=error.detail), error.status_code)
     if isinstance(error, runs.Refused):
         return reply(ApiError(error=error.code, message=str(error)), 409)
+    if isinstance(error, registry.Unreadable):
+        return reply(ApiError(error="record", message=str(error)), 409)
     code = "too_large" if isinstance(error, export.TooLarge) else "export"
     return reply(ApiError(error=code, message=str(error)), 409)
 
@@ -550,7 +555,7 @@ def create_app(
         routes.append(Route("/{path:path}", StaticFiles(directory=STATIC, html=True)))
     problems = (
         Problem, ValidationError, HTTPException,
-        runs.SpecError, runs.Refused, export.ExportError,
+        runs.SpecError, runs.Refused, registry.Unreadable, export.ExportError,
     )  # fmt: skip
     app = Starlette(
         routes=routes, lifespan=lifespan, exception_handlers={kind: refuse for kind in problems}

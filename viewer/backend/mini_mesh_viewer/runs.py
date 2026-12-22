@@ -32,6 +32,7 @@ from typing import cast, get_args
 
 from . import registry
 from .journal import now, open_plain, write_atomic
+from .paths import inside
 from .protocol import (
     AttemptRecord,
     AttemptState,
@@ -233,9 +234,10 @@ def _score_scene(spec: RunSpec, roots: Mapping[str, Path], preset: Preset) -> Pa
         if shutil.which(tool) is None:
             raise SpecError("benchmark", f"scoring needs {tool} on this machine")
     name = spec.benchmark.scene
+    resolved = [root.resolve() for root in roots.values()]
     for root in roots.values():
         for scene in (root / "scenes" / name, root / name):
-            if (scene / "reference" / "scene.json").is_file():
+            if inside(scene, resolved) and (scene / "reference" / "scene.json").is_file():
                 return scene.resolve()
     raise SpecError("benchmark.scene", f"no root holds the benchmark scene {name}")
 
@@ -265,11 +267,66 @@ def _check(
     return path, argv, _score_scene(spec, roots, preset)
 
 
+def _refuse_links_out(field: str, folder: Path, roots: Mapping[str, Path]) -> None:
+    """No link below FOLDER may lead out of the ROOTS: the stages write into its directories, over
+    its files, and remove them. Links that stay inside are followed. Runs are checked elsewhere."""
+    resolved = [root.resolve() for root in roots.values()]
+    queue, seen = [folder], set()
+    while queue:
+        real = queue.pop().resolve()
+        if real in seen:
+            continue
+        seen.add(real)
+        with os.scandir(real) as entries:
+            for entry in entries:
+                path = Path(entry.path)
+                if entry.is_symlink() and not inside(path, resolved):
+                    raise SpecError(
+                        field,
+                        f"{path.name} in {real.name} is a link out of the configured roots; "
+                        f"replace it, or add --root {path.resolve().parent}",
+                    )
+                if entry.is_dir() and entry.name != RUNS.parts[0]:
+                    queue.append(path)
+
+
+def _foreign(dataset: Path, experiment: str) -> list[str]:
+    """The files of EXPERIMENT that no training started here wrote. Loading a configuration or a
+    checkpoint runs code that it names."""
+    known = {
+        (name, *seen)
+        for launch in registry.launches(skip=True)
+        if launch.dataset == str(dataset)
+        for name, seen in launch.trained.items()
+    }
+    names = registry.training_files(dataset, experiment)
+    return [name for name in names if (name, *registry.identity(dataset / name)) not in known]
+
+
+def _check_new(
+    spec: RunSpec, roots: Mapping[str, Path], repo: Path, catalogue: Sequence[Preset]
+) -> tuple[Path, list[str], Path | None]:
+    """What `_check` gives, if a new run may also use what already lies in the dataset."""
+    path, argv, scene = _check(spec, roots, repo, catalogue)
+    _refuse_links_out("input", path.parent, roots)
+    if scene is not None:
+        _refuse_links_out("benchmark.scene", scene, roots)
+    experiment = _experiment(argv, find_preset(catalogue, spec.preset))
+    loads = not {"train", "export"} <= set(spec.skip)
+    if loads and "train" not in spec.overwrite and _foreign(path.parent, experiment):
+        raise SpecError(
+            "name",
+            f"{experiment} holds a training that was not started from here, and loading it could "
+            "run code; choose another name, or overwrite the training",
+        )
+    return path, argv, scene
+
+
 def preview(
     spec: RunSpec, roots: Mapping[str, Path], repo: Path, catalogue: Sequence[Preset]
 ) -> list[str]:
     """The command SPEC would run, after every check that starting it makes."""
-    return _check(spec, roots, repo, catalogue)[1]
+    return _check_new(spec, roots, repo, catalogue)[1]
 
 
 # ---- the live preview ----
@@ -298,7 +355,11 @@ def _admission() -> Iterator[None]:
     supervisor has seen its processes and its container gone, whoever has died meanwhile."""
     with (registry.state_dir() / "launch.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        for launch in registry.launches():
+        try:
+            known = registry.launches()
+        except registry.Unreadable as error:
+            raise Busy(str(error)) from error
+        for launch in known:
             if launch.outcome is None:
                 where = Path(launch.dataset).name
                 raise Busy(f"another run is using the GPU: {launch.run} in {where}")
@@ -332,7 +393,8 @@ def _start(launch: Launch) -> None:
     was cut off here ends as failed instead of looking like an imported one."""
     first = launch.attempt == 1
     target = launch.run_dir if first else launch.attempt_dir
-    staged = target.with_name(f".{target.name}")
+    # What an interrupted start left behind must not be in the way of the next one.
+    staged = target.with_name(f".{target.name}.{launch.token[:8]}")
     attempt_dir = staged / "attempts" / "1" if first else staged
     attempt_dir.mkdir(parents=True)
     if first:
@@ -383,7 +445,7 @@ def create_run(
     spec: RunSpec, roots: Mapping[str, Path], repo: Path, catalogue: Sequence[Preset]
 ) -> tuple[Path, int]:
     """Check SPEC and start it as a new run; its directory and the attempt's number."""
-    path, argv, scene = _check(spec, roots, repo, catalogue)
+    path, argv, scene = _check_new(spec, roots, repo, catalogue)
     preset = find_preset(catalogue, spec.preset)
     runs_dir = path.parent / RUNS
     if runs_dir.resolve() != runs_dir:
@@ -418,10 +480,12 @@ def sound(run_dir: Path) -> bool:
 def find_runs(roots: Mapping[str, Path]) -> list[Path]:
     """The run directories under ROOTS, newest first: those started here wherever they are, and
     those a scan finds. One that several roots reach comes once, and a copy of a run is left out
-    while the original is there."""
+    while the original is there. An unfinished one stays, whatever became of its directory."""
     resolved = [root.resolve() for root in roots.values()]
-    started = {launch.run_dir for launch in registry.launches()}
+    known = registry.launches(skip=True)
+    started = {launch.run_dir for launch in known}
     found = [path for path in started if any(path.is_relative_to(root) for root in resolved)]
+    active = {launch.run_dir for launch in known if launch.outcome is None}
     for root in resolved:
         for folder, folders, _ in os.walk(root):
             if RUNS.parts[0] in folders:
@@ -434,20 +498,25 @@ def find_runs(roots: Mapping[str, Path]) -> list[Path]:
             ]
     by_id: dict[str, Path] = {}
     for path in found:
-        if path.name not in by_id and sound(path) and attempts(path):
+        if path.name not in by_id and (path in active or (sound(path) and _folders(path))):
             by_id[path.name] = path
     return [by_id[id] for id in sorted(by_id, reverse=True)]
 
 
-def attempts(run_dir: Path) -> list[int]:
-    """The numbers of the run's attempts. A directory without attempt.json is what a service that
-    died left behind."""
-    folders = (run_dir / "attempts").glob("[0-9]*")
-    return sorted(
+def _folders(run_dir: Path) -> set[int]:
+    """The numbers of the attempts in RUN_DIR. A directory without attempt.json is what a service
+    that died left behind."""
+    return {
         int(path.name)
-        for path in folders
+        for path in (run_dir / "attempts").glob("[0-9]*")
         if ATTEMPT.fullmatch(path.name) and (path / "attempt.json").is_file()
-    )
+    }
+
+
+def attempts(run_dir: Path) -> list[int]:
+    """The numbers of the run's attempts."""
+    known = registry.launches_of(run_dir)
+    return [launch.attempt for launch in known] if known else sorted(_folders(run_dir))
 
 
 def _read(path: Path) -> bytes:
@@ -489,26 +558,29 @@ def settle(state: AttemptState, attempt_dir: Path) -> AttemptState:
 def _ensure_supervisor(launch: Launch) -> None:
     lock = registry.try_lock(launch.control("lock"))
     if lock is not None:  # its supervisor is dead
-        _supervise(launch, lock)
-        os.close(lock)
+        try:
+            _supervise(launch, lock)
+        finally:
+            os.close(lock)
 
 
 def ensure_supervisors() -> None:
-    """Give every unfinished attempt whose supervisor died a new one, in whatever root it is."""
-    for launch in registry.launches():
-        if launch.outcome is None:
+    """Give every attempt whose supervisor died too early a new one, in whatever root it is."""
+    for launch in registry.launches(skip=True):
+        if launch.outcome is None or not launch.told:
             _ensure_supervisor(launch)
 
 
 # ---- stopping and resuming ----
 
 
-def stop_attempt(attempt_dir: Path, timeout: float = 90) -> AttemptStatus:
-    """Stop an attempt and wait until its processes and container are gone; its final status, or
-    `running` if that took longer than TIMEOUT seconds, or `cleaning` if it cannot be confirmed.
-    The supervisor goes on with either."""
-    known = registry.launches_of(attempt_dir.parents[1])
-    launch = next((launch for launch in known if launch.attempt_dir == attempt_dir), None)
+def stop_run(id: str, attempt: int, timeout: float = 90) -> AttemptStatus:
+    """Stop the run's ATTEMPT and wait until its processes and container are gone; its final
+    status, or `running` if that took longer than TIMEOUT seconds, or `cleaning` if it cannot be
+    confirmed. The supervisor goes on with either. Only the private records matter here, not what
+    became of the run's directory."""
+    known = registry.launches(id)
+    launch = next((launch for launch in known if launch.attempt == attempt), None)
     if launch is None:
         raise Imported
     if launch is not known[-1]:
@@ -520,7 +592,7 @@ def stop_attempt(attempt_dir: Path, timeout: float = 90) -> AttemptStatus:
     while launch.outcome is None and launch.problem is None and time.monotonic() < deadline:
         _ensure_supervisor(launch)
         time.sleep(0.2)
-        launch = registry.find(attempt_dir) or launch
+        launch = registry.load(id, attempt)
     if launch.outcome is not None:
         return cast(AttemptStatus, launch.outcome.state)
     return "running" if launch.problem is None else "cleaning"
@@ -545,6 +617,8 @@ def _find_checkpoint(known: Sequence[Launch], preset: Preset, step: int | None) 
         raise ResumeError("this run's training left no configuration")
     if (dataset / experiment).resolve() != dataset / experiment or not own(config):
         raise ResumeError(f"{experiment} belongs to a later run or was changed")
+    if foreign := _foreign(dataset, experiment):  # the export loads the last checkpoint there is
+        raise ResumeError(f"{foreign[0]} was not written by a training that was started from here")
     if reached[-1].train == "done" and step is None:
         return None
     kind = "sdfstudio_models" if preset.trainer == "sdf" else "nerfstudio_models"
@@ -619,6 +693,9 @@ def resume_run(
     attempt; the attempt's number."""
     with _admission():
         last, scene, found = _plan_resume(run_dir, roots, repo, catalogue, step)
+        _refuse_links_out("input", Path(last.dataset), roots)
+        if scene is not None:
+            _refuse_links_out("benchmark.scene", scene, roots)
         argv = build_argv(last.spec, catalogue, repo, Path(last.argv[1]), found, resume=True)
         preset = find_preset(catalogue, last.spec.preset)
         return _launch(

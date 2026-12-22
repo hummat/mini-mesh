@@ -61,6 +61,7 @@ class Supervisor:
         self.live = live_dir(launch.run, launch.attempt)
         self.ended_since: float | None = None
         self.trouble = ""
+        self.saved = True  # the private record is as `launch` has it
         self.sequencer: Sequencer | None = None  # None: the journal cannot be written
         try:
             if not sound(launch.run_dir) or not self.dir.is_dir():
@@ -70,9 +71,22 @@ class Supervisor:
         except Exception:
             traceback.print_exc()
 
-    def save(self, **update: object) -> None:
+    def save(self, **update: object) -> bool:
+        """Change the private record. While it cannot be written, supervising goes on with what it
+        should say, and the loops below try again."""
         self.launch = self.launch.model_copy(update=update)
-        registry.save(self.launch)
+        return self.write()
+
+    def write(self) -> bool:
+        try:
+            registry.save(self.launch)
+        except OSError:
+            if self.saved:
+                traceback.print_exc()
+            self.saved = False
+        else:
+            self.saved = True
+        return self.saved
 
     # ---- the journal ----
 
@@ -92,13 +106,16 @@ class Supervisor:
                 except OSError:  # a full disk, most likely
                     traceback.print_exc()
 
-    def tell(self, data: AttemptData) -> None:
-        """Commit the state of the attempt; the private record is what counts."""
+    def tell(self, data: AttemptData) -> bool:
+        """Commit the state of the attempt, which the private record has already. False if that
+        may work later."""
         try:
-            if self.sequencer is not None:
+            if self.sequencer is not None and not self.sequencer.ended:
                 self.sequencer.commit_attempt(data)
         except OSError:
             traceback.print_exc()
+            return False
+        return True
 
     # ---- the pipeline's processes and container ----
 
@@ -187,7 +204,8 @@ class Supervisor:
                 "MINI_MESH_DOCKER_PORT": os.environ.get("MINI_MESH_DOCKER_PORT", "none"),
             }
         with (self.dir / "log.txt").open("xb") as log:
-            self.save(spawned=True)  # an adopting supervisor will not start it again
+            if not self.save(spawned=True):  # so that no other supervisor starts it again
+                raise OSError("the run's private record cannot be written")
             self.child = subprocess.Popen(
                 command,
                 stdin=subprocess.DEVNULL,
@@ -282,6 +300,8 @@ class Supervisor:
             if problem and problem != self.launch.problem and time.monotonic() - began > PATIENCE:
                 self.save(problem=problem)
                 self.tell(AttemptData(state="cleaning", reason=problem))
+            elif not self.saved:
+                self.write()
             time.sleep(POLL if self.launch.problem is None else 1)
 
     # ---- the whole attempt ----
@@ -290,7 +310,9 @@ class Supervisor:
         return self.launch.control("stop").exists()
 
     def run(self) -> None:
-        if self.launch.outcome is not None:
+        if self.launch.outcome is not None:  # the last supervisor died before it could tell
+            if self.tell(self.launch.outcome):
+                self.save(told=True)
             return
         if self.sequencer is not None and not self.sequencer.started:
             self.tell(AttemptData(state="started"))
@@ -304,7 +326,10 @@ class Supervisor:
             except OSError as error:
                 self.finish(AttemptData(state="failed", reason=str(error)))
                 return
-        while not self.stopping():
+        # An adopted attempt with a problem was being cleaned up already.
+        while not self.stopping() and self.launch.problem is None:
+            if not self.saved:
+                self.write()
             self.poll()
             if self.finished():
                 break
@@ -358,11 +383,11 @@ class Supervisor:
             return None, {}
         dataset = Path(self.launch.dataset)
         found = {}
-        for pattern in ("config.yml", "*_models/step-*.ckpt"):
-            for path in (dataset / self.launch.experiment).glob(pattern):
-                seen = registry.identity(path)
-                if path.is_file() and not path.is_symlink() and seen[-1] >= train.started * 10**6:
-                    found[str(path.relative_to(dataset))] = seen
+        for name in registry.training_files(dataset, self.launch.experiment):
+            path = dataset / name
+            seen = registry.identity(path)
+            if path.is_file() and not path.is_symlink() and seen[-1] >= train.started * 10**6:
+                found[name] = seen
         return train.state, found
 
     def finish(self, data: AttemptData) -> None:
@@ -376,7 +401,11 @@ class Supervisor:
         shutil.rmtree(self.live, ignore_errors=True)
         # This frees the GPU: whoever sees the outcome in the journal may start the next run.
         self.save(outcome=data, problem=None, train=train, trained=trained)
-        self.tell(data)
+        while not self.saved:
+            time.sleep(1)
+            self.write()
+        if self.tell(data):
+            self.save(told=True)
 
 
 def main(argv: list[str]) -> None:

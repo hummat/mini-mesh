@@ -1,13 +1,14 @@
 import * as THREE from "three/webgpu";
-import { json } from "../net/files";
+import { floats, json } from "../net/files";
 import type { Artifact, CompareManifest, ComparePane, CompareScene } from "../protocol.gen";
-import { disposeTree } from "../render/channels";
+import { disposeTree, setErrors } from "../render/channels";
 import { kindOf, loadFile } from "../render/load";
 import { homeOf } from "../render/orbit";
 import { matrix4 } from "../render/shapes";
 import type { Rect, Viewport } from "../render/viewport";
 import { css, fill, h } from "../ui/dom";
 import { bytes, score } from "../ui/format";
+import { ErrorLegend } from "./errors";
 import { Look } from "./look";
 import { notice, problemOf, stageNotice, type View, type ViewContext } from "./view";
 
@@ -38,6 +39,7 @@ export class CompareView implements View {
   private readonly table = h("div", { class: "scores" });
   private readonly picker = h("div", { class: "viewbar" });
   private readonly status = h("p", { class: "hint", role: "status" });
+  private readonly errors = new ErrorLegend(() => this.viewport?.invalidate());
   private readonly body: HTMLElement;
   private viewport: Viewport | null = null;
   private panes: Pane[] = [];
@@ -47,7 +49,8 @@ export class CompareView implements View {
 
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
-    this.look = new Look(ctx.api !== null);
+    this.look = new Look(ctx.api !== null, true);
+    this.look.onChannel = () => this.renderErrors();
     this.body = h(
       "div",
       { class: "split wide-side" },
@@ -57,6 +60,7 @@ export class CompareView implements View {
         { class: "side", "aria-label": "Scores and light" },
         this.table,
         this.status,
+        this.errors.el,
         this.look.light,
       ),
     );
@@ -123,6 +127,10 @@ export class CompareView implements View {
     );
     this.photos.hidden = !asset.views.length;
     this.renderTable();
+    const reason = noErrors(artifact, asset);
+    this.look.allowErrors(!reason);
+    this.errors.start(asset.units ?? "", reason);
+    this.renderErrors();
     viewport.camera.fov = FOV;
     const centre = new THREE.Vector3(...asset.center);
     const from = new THREE.Vector3(...asset.eye).sub(centre);
@@ -135,13 +143,18 @@ export class CompareView implements View {
     tell();
     await Promise.all(
       this.panes.map(async (pane) => {
-        const { mesh, matrix } = pane.data;
+        const { mesh, matrix, error } = pane.data;
         try {
           const data = await this.ctx.files.bytes(artifact, mesh);
           const kind = kindOf(mesh, data);
           if (kind === "splat") throw new Error("The comparison shows meshes only.");
-          const { object } = await loadFile(this.ctx.files, artifact, mesh, data, kind);
+          const { object, meshes } = await loadFile(this.ctx.files, artifact, mesh, data, kind);
+          const values = error && !reason ? await floats(this.ctx.files, artifact, error) : null;
           if (request !== this.request) return disposeTree(object);
+          if (values) {
+            setErrors(meshes, values);
+            this.errors.add(values);
+          }
           const group = new THREE.Group().add(object);
           group.matrixAutoUpdate = false;
           group.matrix.copy(matrix4(matrix));
@@ -158,6 +171,11 @@ export class CompareView implements View {
         await this.look.use(this.panes.map((p) => p.scene));
       }),
     );
+  }
+
+  /** The scale shows with its channel; the reason that there is none stays in view. */
+  private renderErrors(): void {
+    this.errors.el.hidden = !this.errors.reason && !this.look.errors;
   }
 
   private photo(artifact: Artifact, name: string): HTMLElement {
@@ -291,4 +309,14 @@ export class CompareView implements View {
     this.viewport.unmount();
     this.viewport.camera.fov = 40;
   }
+}
+
+/** Why the panes of SCENE cannot show their distance to the ground truth, or null. */
+function noErrors(artifact: Artifact, scene: CompareScene): string | null {
+  if (artifact.meta.preview)
+    return "Not in a preview export: compression moves the vertices that were measured. Export at full fidelity for it.";
+  if (!scene.panes.some((p) => p.gt)) return "This scene has no ground-truth mesh to measure against.";
+  if (!scene.panes.some((p) => p.error))
+    return "This comparison was written without distances; scripts/benchmark_viewer.py adds them.";
+  return null;
 }

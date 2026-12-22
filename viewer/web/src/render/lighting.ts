@@ -19,6 +19,12 @@ export const LIGHTS = {
 } as const;
 export type Light = keyof typeof LIGHTS;
 
+/** What LIGHT shines from: an equirectangular image, or a room of lamps to capture. */
+export async function lightSource(light: Light): Promise<THREE.DataTexture | THREE.Scene> {
+  const { url } = LIGHTS[light];
+  return url ? new HDRLoader().loadAsync(url) : new RoomEnvironment();
+}
+
 export class Lighting {
   private readonly pmrem: THREE.PMREMGenerator;
   private readonly cache = new Map<Light, Promise<THREE.Texture>>();
@@ -31,18 +37,18 @@ export class Lighting {
   get(light: Light): Promise<THREE.Texture> {
     let environment = this.cache.get(light);
     if (!environment) {
-      environment = this.load(LIGHTS[light].url);
+      environment = this.load(light);
       environment.catch(() => this.cache.delete(light)); // so choosing it again retries
       this.cache.set(light, environment);
     }
     return environment;
   }
 
-  private async load(url: string | null): Promise<THREE.Texture> {
-    if (!url) return this.pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    const image = await new HDRLoader().loadAsync(url);
-    const { texture } = this.pmrem.fromEquirectangular(image);
-    image.dispose();
+  private async load(light: Light): Promise<THREE.Texture> {
+    const source = await lightSource(light);
+    if (source instanceof THREE.Scene) return this.pmrem.fromScene(source, 0.04).texture;
+    const { texture } = this.pmrem.fromEquirectangular(source);
+    source.dispose();
     return texture;
   }
 }

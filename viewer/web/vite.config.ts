@@ -10,7 +10,9 @@ export default defineConfig(({ mode }) => {
   return {
     base: "./",
     plugins: single ? [viteSingleFile({ removeViteModuleLoader: true })] : [],
+    publicDir: single ? false : "public",
     build: {
+      license: single ? false : { fileName: "licenses.md" },
       target: "es2023",
       outDir: OUT,
       emptyOutDir: !single,

@@ -11,8 +11,13 @@ const STORED = "mm-light";
 export class Look {
   readonly channels: HTMLElement;
   readonly light: HTMLElement;
+  private readonly choices: (typeof CHANNELS)[number][];
   private readonly setChannel: (channel: Channel) => void;
   private readonly status = h("p", { class: "hint", role: "status" });
+  /** Runs when another channel is shown. */
+  onChannel: (() => void) | null = null;
+  /** The channel these scenes cannot show. */
+  private missing: Channel | null = null;
   private viewport: Viewport | null = null;
   private lighting: Lighting | null = null;
   private scenes: THREE.Scene[] = [];
@@ -22,10 +27,12 @@ export class Look {
   private follow = true;
   private exposure = 0;
 
-  constructor(online: boolean) {
+  /** With ERRORS, the GT error channel is among the choices. */
+  constructor(online: boolean, errors = false) {
+    this.choices = CHANNELS.filter((c) => errors || c.key !== "error");
     const { el, set } = segmented(
       "Channel",
-      CHANNELS.map((c, i) => ({ ...c, hint: String(i + 1) })),
+      this.choices.map((c, i) => ({ ...c, hint: String(i + 1) })),
       this.channel,
       (channel) => this.show(channel),
     );
@@ -74,6 +81,16 @@ export class Look {
     );
   }
 
+  /** Whether the channel on show responds to light. */
+  get lit(): boolean {
+    return isLit(this.channel);
+  }
+
+  /** The environment and exposure (a factor) on show, for drawing the same scene by other means. */
+  get setup(): { light: Light; exposure: number } {
+    return { light: this.source, exposure: 2 ** this.exposure };
+  }
+
   async attach(gpu: Gpu): Promise<Viewport> {
     const { viewport, lighting } = await gpu.get();
     this.viewport = viewport;
@@ -92,16 +109,29 @@ export class Look {
     await this.relight();
   }
 
+  /** Whether the GT error channel can be chosen. */
+  allowErrors(on: boolean): void {
+    this.missing = on ? null : "error";
+    const button = this.channels.querySelector<HTMLButtonElement>("[data-key=error]");
+    if (button) button.disabled = !on;
+    if (!on && this.channel === "error") this.show("lit");
+  }
+
+  get errors(): boolean {
+    return this.channel === "error";
+  }
+
   show(channel: Channel): void {
     this.channel = channel;
     this.setChannel(channel);
     for (const scene of this.scenes) applyChannel(scene, channel);
     this.tone();
+    this.onChannel?.();
   }
 
   key(event: KeyboardEvent): boolean {
-    const channel = CHANNELS[Number(event.key) - 1];
-    if (!channel) return false;
+    const channel = this.choices[Number(event.key) - 1];
+    if (!channel || this.missing === channel.key) return false;
     this.show(channel.key);
     return true;
   }

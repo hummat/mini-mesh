@@ -67,6 +67,7 @@ interface Options {
   opened?: (view: ViewName) => void;
   pickAttempt?: (attempt: number) => void;
   buildPrep?: () => void;
+  still?: ViewContext["still"];
 }
 
 /** One run or dataset: its stages on the left, the open stage's view in the rest of the window. */
@@ -98,6 +99,7 @@ export class Workspace {
       selection: { frame: null },
       open: (name) => this.choose(name),
       buildPrep: options.buildPrep,
+      still: options.still,
     };
     this.el = h(
       "div",
@@ -112,6 +114,11 @@ export class Workspace {
     this.clock = window.setInterval(() => work.open && this.update(), 1000);
     this.show(view && this.entries.some((e) => e.view === view) ? view : this.preferred());
     this.render();
+  }
+
+  /** Open the view that someone typed into the address, if this work has it. */
+  visit(name: ViewName): void {
+    if (this.entries.some((e) => e.view === name)) this.choose(name);
   }
 
   /** The run or dataset changed; redraws at most once per frame. */
@@ -348,7 +355,7 @@ export class Workspace {
 
   private shortcuts(): void {
     const rows: [string, string][] = [
-      ["1 … 8", "texture channel (Result, Compare)"],
+      ["1 … 9", "channel (Result, Compare)"],
       ["← →", "previous and next frame (Capture, SfM, Prep)"],
       ["[ ]", "previous and next stage"],
       ["drag", "turn the view; right button or two fingers move it, wheel zooms"],
@@ -378,7 +385,7 @@ export class Workspace {
       (v): v is [string, string] => v[1] !== null,
     );
     const abilities = h("div", null, h("p", { class: "hint" }, "Checking…"));
-    void this.ctx.gpu.capabilities().then((rows) => {
+    void this.ctx.gpu.capabilities(this.ctx.still !== undefined).then((rows) => {
       fill(abilities, table(rows.map((r) => [r.feature, r.state === "off" ? `off: ${r.detail}` : r.detail])));
     });
     dialog(

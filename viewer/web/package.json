@@ -13,11 +13,15 @@
     "check": "biome check . && tsc --noEmit && vitest run",
     "format": "biome check --write .",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "quality": "playwright test -c playwright.quality.config.ts"
   },
   "dependencies": {
     "@sparkjsdev/spark": "2.4.0",
+    "oidn-webgpu": "0.7.1",
     "three": "0.188.0",
+    "three-gpu-pathtracer": "0.0.31",
+    "three-mesh-bvh": "0.10.1",
     "uplot": "1.6.32"
   },
   "devDependencies": {

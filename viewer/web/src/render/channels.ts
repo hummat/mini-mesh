@@ -1,7 +1,7 @@
-import { float, sRGBTransferEOTF, texture, vec3, vec4 } from "three/tsl";
+import { attribute, float, sRGBTransferEOTF, texture, uniform, vec2, vec3, vec4 } from "three/tsl";
 import * as THREE from "three/webgpu";
 
-/** Texture channels show stored values unlit; clay views show geometry only. Keys 1 to 8. */
+/** Texture channels show stored values unlit; clay views show geometry only. Keys 1 to 9. */
 export const CHANNELS = [
   { key: "lit", label: "lit", title: "Lit with the mesh's own materials" },
   { key: "base", label: "base", title: "Base colour, unlit" },
@@ -11,12 +11,72 @@ export const CHANNELS = [
   { key: "clay", label: "clay", title: "Grey clay: geometry only" },
   { key: "claynm", label: "clay + nmap", title: "Grey clay with the normal map" },
   { key: "normals", label: "normals", title: "View-space normals" },
+  { key: "error", label: "GT error", title: "Distance of each vertex to the ground truth" },
 ] as const;
 export type Channel = (typeof CHANNELS)[number]["key"];
 
 /** Channels whose colours respond to light and exposure; the others show stored values. */
 export const isLit = (channel: Channel): boolean =>
   channel === "lit" || channel === "clay" || channel === "claynm";
+
+/** The colours of the GT error channel from no distance to the full scale: viridis, which reads as
+ * dark to bright without colour vision too. */
+export const ERROR_COLOURS = [
+  "#440154",
+  "#472d7b",
+  "#3b528b",
+  "#2c728e",
+  "#21918c",
+  "#28ae80",
+  "#5ec962",
+  "#addc30",
+  "#fde725",
+];
+const ERROR = "gtError";
+/** The distance that gets the last colour. */
+export const errorScale = uniform(1);
+
+/** Give MESHES, in the order of their file, the distance of each vertex. */
+export function setErrors(meshes: THREE.Mesh[], values: Float32Array): void {
+  const total = meshes.reduce((sum, mesh) => sum + mesh.geometry.attributes.position.count, 0);
+  if (total !== values.length) throw new Error("its distances do not fit its vertices");
+  let start = 0;
+  for (const mesh of meshes) {
+    // Nodes that show the same mesh share its geometry, but not the distances.
+    const { index, attributes, groups } = mesh.geometry;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setIndex(index);
+    geometry.groups = groups;
+    for (const [name, value] of Object.entries(attributes)) geometry.setAttribute(name, value);
+    const end = start + attributes.position.count;
+    geometry.setAttribute(ERROR, new THREE.BufferAttribute(values.subarray(start, end), 1));
+    mesh.geometry = geometry;
+    start = end;
+  }
+}
+
+const errorRamp = new THREE.DataTexture(
+  new Uint8Array(
+    ERROR_COLOURS.flatMap((c) => [...[1, 3, 5].map((i) => Number.parseInt(c.slice(i, i + 2), 16)), 255]),
+  ),
+  ERROR_COLOURS.length,
+  1,
+);
+errorRamp.magFilter = errorRamp.minFilter = THREE.LinearFilter;
+errorRamp.needsUpdate = true;
+
+function errorMaterial(): THREE.Material {
+  const material = new THREE.MeshBasicNodeMaterial();
+  const share = attribute<"float">(ERROR, "float").div(errorScale).clamp(0, 1);
+  // From the centre of the first texel to that of the last.
+  const at = share
+    .mul(ERROR_COLOURS.length - 1)
+    .add(0.5)
+    .div(ERROR_COLOURS.length);
+  const colour = texture(errorRamp, vec2(at, 0.5)).rgb;
+  material.colorNode = vec4(sRGBTransferEOTF(colour) as THREE.Node<"vec3">, 1); // the output encodes it again
+  return material;
+}
 
 /** Unlit display of a texture component times a factor: the grey on screen equals the stored value. */
 function raw(map: THREE.Texture | null, pick: "bbb" | "ggg" | "rgb", factor: number, fallback: number[]) {
@@ -57,6 +117,8 @@ function channelMaterial(lit: THREE.MeshStandardMaterial, channel: Channel): THR
       return new THREE.MeshStandardMaterial({ ...clay, ...normal });
     case "normals":
       return new THREE.MeshNormalMaterial(normal);
+    case "error":
+      return errorMaterial();
   }
 }
 
@@ -69,11 +131,13 @@ export function applyChannel(root: THREE.Object3D, channel: Channel): void {
     if (!(object instanceof THREE.Mesh)) return;
     const materials: Materials = cache.get(object) ?? { lit: object.material };
     cache.set(object, materials);
-    let material = materials[channel];
+    // The ground truth itself, and a mesh without distances, stay clay.
+    const shown = channel === "error" && !object.geometry.hasAttribute(ERROR) ? "clay" : channel;
+    let material = materials[shown];
     if (!material) {
-      material = channelMaterial(materials.lit as THREE.MeshStandardMaterial, channel);
+      material = channelMaterial(materials.lit as THREE.MeshStandardMaterial, shown);
       material.side = materials.lit.side;
-      materials[channel] = material;
+      materials[shown] = material;
     }
     object.material = material;
   });
