@@ -691,13 +691,6 @@ kbd {
   color: var(--muted);
   padding: 0 4px;
 }
-/* The trainer's picture lies over the local scene and lets the pointer through to it. */
-.field-layer {
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  opacity: 0;
-}
 /* The picture brings its own ground, light or dark in either theme. */
 [data-ground] .reading,
 [data-ground] .whose,
@@ -715,14 +708,6 @@ kbd {
   --muted: #d8d1c4;
   --edge: #b3ab9d;
   --hover: #fff3;
-}
-.field-layer.shown {
-  opacity: 1;
-  transition: opacity 0.15s;
-}
-/* What is left of the local scene around it would only distract. */
-.workspace:has(.field-layer.shown) .viewport canvas {
-  opacity: 0;
 }
 .picture {
   position: absolute;

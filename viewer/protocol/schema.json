@@ -1684,6 +1684,25 @@
    ],
    "type": "object"
   },
+  "FieldBudgetCommand": {
+   "description": "How much of the time live work may take from now on, until this browser leaves.",
+   "properties": {
+    "share": {
+     "maximum": 0.5,
+     "minimum": 0,
+     "type": "number"
+    },
+    "type": {
+     "const": "field.budget",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "share"
+   ],
+   "type": "object"
+  },
   "FieldBye": {
    "description": "The last message. `replaced`: another window took over; do not reconnect by itself.",
    "properties": {
@@ -1767,7 +1786,7 @@
    "type": "object"
   },
   "FieldCreditCommand": {
-   "description": "The browser has shown a frame, or is ready for the first: one more may come.",
+   "description": "The browser has shown a frame or a shape, or is ready for the first: one more may come.",
    "properties": {
     "type": {
      "const": "credit",
@@ -1800,6 +1819,13 @@
     },
     "h": {
      "type": "integer"
+    },
+    "layers": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/FieldLayer"
+     },
+     "type": "array"
     },
     "passes": {
      "type": "integer"
@@ -1838,6 +1864,7 @@
     "passes",
     "render_ms",
     "color",
+    "layers",
     "depth"
    ],
    "type": "object"
@@ -1848,7 +1875,8 @@
     "format": {
      "enum": [
       "jpeg",
-      "png"
+      "png",
+      "webp"
      ],
      "type": "string"
     },
@@ -1863,6 +1891,53 @@
     "format",
     "offset",
     "length"
+   ],
+   "type": "object"
+  },
+  "FieldLayer": {
+   "description": "Another channel of the same frame, times opacity. `material`: roughness in red, metalness in\ngreen.",
+   "properties": {
+    "format": {
+     "enum": [
+      "jpeg",
+      "png",
+      "webp"
+     ],
+     "type": "string"
+    },
+    "length": {
+     "type": "integer"
+    },
+    "name": {
+     "enum": [
+      "normal",
+      "base_color",
+      "material"
+     ],
+     "type": "string"
+    },
+    "offset": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "format",
+    "offset",
+    "length",
+    "name"
+   ],
+   "type": "object"
+  },
+  "FieldMoveCommand": {
+   "description": "The view moves: no more frames until the next camera.",
+   "properties": {
+    "type": {
+     "const": "field.move",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
    ],
    "type": "object"
   },
@@ -1907,6 +1982,10 @@
     "rev": {
      "type": "integer"
     },
+    "shapes": {
+     "default": false,
+     "type": "boolean"
+    },
     "type": {
      "const": "field.settings",
      "type": "string"
@@ -1916,7 +1995,73 @@
     "type",
     "rev",
     "channel",
-    "depth"
+    "depth",
+    "shapes"
+   ],
+   "type": "object"
+  },
+  "FieldShape": {
+   "description": "The surface of the field as a mesh. The payload is deflated (raw): quads * 4 u32, the corners\ncounter-clockwise; 2 * vertices * 3 u16, first where the vertices are, then where they were on\nthe shape before, both as origin + value / 65535 * size in TrainConfig.frame; and per vertex the\nCHANNELS in their order, one u8 for roughness and metallic, three for the others. All are\nlittle-endian.",
+   "properties": {
+    "channels": {
+     "items": {
+      "enum": [
+       "rgb",
+       "depth",
+       "normal",
+       "accumulation",
+       "base_color",
+       "roughness",
+       "metallic"
+      ],
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "moved": {
+     "type": "number"
+    },
+    "origin": {
+     "items": {
+      "type": "number"
+     },
+     "maxItems": 3,
+     "minItems": 3,
+     "type": "array"
+    },
+    "quads": {
+     "type": "integer"
+    },
+    "size": {
+     "type": "number"
+    },
+    "step": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "field.shape",
+     "default": "field.shape",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    },
+    "vertices": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "type",
+    "step",
+    "vertices",
+    "quads",
+    "origin",
+    "size",
+    "channels",
+    "moved"
    ],
    "type": "object"
   },
@@ -1943,6 +2088,21 @@
      "anyOf": [
       {
        "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "shapes": {
+     "default": false,
+     "type": "boolean"
+    },
+    "share": {
+     "anyOf": [
+      {
+       "type": "number"
       },
       {
        "type": "null"
@@ -1977,7 +2137,9 @@
     "step",
     "state",
     "max_height",
-    "problem"
+    "problem",
+    "shapes",
+    "share"
    ],
    "type": "object"
   },
@@ -4304,7 +4466,9 @@
    "discriminator": {
     "mapping": {
      "credit": "#/$defs/FieldCreditCommand",
+     "field.budget": "#/$defs/FieldBudgetCommand",
      "field.camera": "#/$defs/FieldCameraCommand",
+     "field.move": "#/$defs/FieldMoveCommand",
      "field.pause": "#/$defs/FieldPauseCommand",
      "field.settings": "#/$defs/FieldSettingsCommand",
      "field.snapshot": "#/$defs/FieldSnapshotCommand"
@@ -4317,6 +4481,12 @@
     },
     {
      "$ref": "#/$defs/FieldSettingsCommand"
+    },
+    {
+     "$ref": "#/$defs/FieldMoveCommand"
+    },
+    {
+     "$ref": "#/$defs/FieldBudgetCommand"
     },
     {
      "$ref": "#/$defs/FieldPauseCommand"
@@ -4335,6 +4505,7 @@
     "mapping": {
      "field.bye": "#/$defs/FieldBye",
      "field.frame": "#/$defs/FieldFrame",
+     "field.shape": "#/$defs/FieldShape",
      "field.status": "#/$defs/FieldStatus"
     },
     "propertyName": "type"
@@ -4342,6 +4513,9 @@
    "oneOf": [
     {
      "$ref": "#/$defs/FieldFrame"
+    },
+    {
+     "$ref": "#/$defs/FieldShape"
     },
     {
      "$ref": "#/$defs/FieldStatus"

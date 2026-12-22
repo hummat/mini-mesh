@@ -2,7 +2,7 @@ import type { Api } from "../net/api";
 import type { Files } from "../net/files";
 import type { Artifact, StageStatus } from "../protocol.gen";
 import type { Gpu } from "../render/gpu";
-import type { OrbitView } from "../render/orbit";
+import type { OrbitView, Stand } from "../render/orbit";
 import type { Stage } from "../state/reduce";
 import type { Work } from "../state/work";
 import { h } from "../ui/dom";
@@ -39,6 +39,8 @@ export interface ViewContext {
   changed: () => void;
   /** Loads the path tracer; absent in an export, which leaves it out for its size. */
   still?: () => Promise<typeof import("../render/still")>;
+  /** Where the camera stood in the view before, when a view that takes its place is to go on from there. */
+  stood?: Stand | null;
   /** Have the service build the dataset's preview. */
   buildPrep?: () => void;
 }
@@ -110,8 +112,9 @@ export function progressBars(work: Work, stage: Stage): HTMLElement | null {
     { class: "progress-list" },
     rows.map(({ data: { task, done, total, unit } }) => {
       const share = total ? Math.min(1, done / total) : null;
-      const amount =
-        `${done.toLocaleString("en")}${total ? ` / ${total.toLocaleString("en")}` : ""} ${unit}`.trim();
+      const of = total ? ` / ${total.toLocaleString("en")}` : "";
+      // What has no unit is one piece of work, done or not.
+      const amount = unit ? `${done.toLocaleString("en")}${of} ${unit}` : share === 1 ? "done" : "";
       return h(
         "div",
         { class: "progress-row" },

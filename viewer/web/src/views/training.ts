@@ -1,8 +1,9 @@
 import * as THREE from "three/webgpu";
 import { floats, json, octets } from "../net/files";
-import { type FieldChannel, type FieldState, LiveField } from "../net/live";
-import type { Artifact, FieldFrame, SfmScene, TrainConfig } from "../protocol.gen";
+import { type FieldState, inflate, LiveField } from "../net/live";
+import type { Artifact, FieldFrame, FieldShape, SfmScene, TrainConfig } from "../protocol.gen";
 import { applyChannel, disposeTree } from "../render/channels";
+import { type FieldImages, type FieldLook, FieldModel } from "../render/field";
 import { loadFile } from "../render/load";
 import { type Home, homeOf, noGraphics } from "../render/orbit";
 import { matrix4, spritePoints } from "../render/shapes";
@@ -31,7 +32,7 @@ const MODES: { key: Mode; label: string; title: string }[] = [
   { key: "splats", label: "Splats", title: "The Gaussians from during training, without gloss" },
   { key: "evaluation", label: "Test photo", title: "Renders of a photo that is not trained on" },
 ];
-const CHANNELS: Record<FieldChannel, string> = {
+const LOOKS: Record<FieldLook, string> = {
   rgb: "colour",
   normal: "normals",
   depth: "depth",
@@ -39,7 +40,20 @@ const CHANNELS: Record<FieldChannel, string> = {
   base_color: "base colour",
   roughness: "roughness",
   metallic: "metalness",
+  lit: "own light",
 };
+/** How much of the time live work may take; `balanced` is what the run was started with. */
+type Level = "training" | "balanced" | "picture";
+const LEVELS: { key: Level; label: string; title: string }[] = [
+  { key: "training", label: "Faster training", title: "The view gets 3% of the time" },
+  {
+    key: "balanced",
+    label: "Balanced",
+    title: "The view gets as much as the run was started with, usually 10%",
+  },
+  { key: "picture", label: "Best picture", title: "The view gets 40% of the time while you watch" },
+];
+const LEVEL = "mm-live-level";
 /** The evaluation pictures that the trainer names, in the order of the buttons. */
 const PICTURES: Record<string, string> = {
   img: "colour",
@@ -51,7 +65,8 @@ const PICTURES: Record<string, string> = {
 const SOON_MS = 500; // a picture that comes this fast leaves no time to look at anything else
 const FAINT = 24; // of 255: noise before the model has a shape differs less than this from pixel to pixel
 const PATIENCE_MS = 1000; // how long a picture may take before the reason is given
-const REST_MS = 80; // how long the view must rest before the trainer is asked for it
+const REST_MS = 300; // how long the view must rest before the trainer is asked for a picture
+const HASTY_MS = 80; // the same when there is no surface to look at in the meantime
 const SAME = 1e-3; // of the distance to the centre, and in radians: about a pixel
 /** Training frames have +Z up; for one that nothing connects to the capture. */
 const Z_UP: Matrix = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1];
@@ -76,7 +91,6 @@ export class Training implements View {
   private readonly tabs = h("div");
   private readonly channels = h("div");
   readonly tools = h("div", null, this.tabs, this.channels);
-  private readonly field = h("canvas", { class: "field-layer", "aria-hidden": "true" });
   private readonly stage = h("div", {
     class: "viewport",
     role: "region",
@@ -87,7 +101,7 @@ export class Training implements View {
     role: "region",
     "aria-label": "The splats in training",
   });
-  readonly scene = h("div", null, this.stage, this.cloud, this.field);
+  readonly scene = h("div", null, this.stage, this.cloud);
   private readonly note = h("div");
   private readonly picture = h("figure", { class: "sheet" });
   readonly over = h("div", null, this.picture, this.note);
@@ -112,6 +126,7 @@ export class Training implements View {
   private pictureName = "img";
 
   private readonly world = new THREE.Scene();
+  private readonly model = new FieldModel();
   private viewport: Viewport | null = null;
   private attached = false;
   /** The points and the placement of the training that the view was arranged for. */
@@ -139,7 +154,8 @@ export class Training implements View {
   private begun = false;
   /** The newest picture shows nothing, so the points stay. */
   private empty = false;
-  private channel: FieldChannel = "rgb";
+  private look: FieldLook = "rgb";
+  private level: Level = LEVELS.find((l) => l.key === localStorage.getItem(LEVEL))?.key ?? "balanced";
   /** The last mesh and refusal there were when another was asked for. */
   private awaited: string | null = null;
   private answer = "";
@@ -149,9 +165,12 @@ export class Training implements View {
     this.live =
       ctx.api &&
       new LiveField(ctx.work.id, {
-        frame: (header, picture) => void this.showFrame(header, picture),
+        frame: (header, payload) => void this.showFrame(header, payload),
+        shape: (header, payload) => void this.showShape(header, payload),
         changed: () => this.update(),
       });
+    this.spend();
+    this.world.add(this.model.group);
     document.addEventListener("visibilitychange", this.sync);
     this.update();
   }
@@ -177,6 +196,11 @@ export class Training implements View {
     return this.live !== null && stageState(this.ctx.work, "train") === "running";
   }
 
+  /** Whether the last surface stands in until the run has saved the finished one. */
+  private get saving(): boolean {
+    return !this.running && this.ctx.work.live && this.model.step !== null;
+  }
+
   private having(kind: Snapshots): Artifact[] {
     return this.ctx.work
       .having(ROLE[kind])
@@ -193,7 +217,7 @@ export class Training implements View {
       this.having("evaluation"),
     ];
     const has = {
-      field: this.running,
+      field: this.running || this.saving,
       meshes: meshes.length > 0,
       splats: splats.length > 0,
       evaluation: images.length > 0,
@@ -227,10 +251,7 @@ export class Training implements View {
     if (this.viewport) this.arrange(this.viewport).catch(this.failed);
     if (solid && this.home)
       void this.showMesh(this.choice(meshes, mode === "meshes" ? this.chosen.meshes : null));
-    if (this.points && this.points.visible !== (mode === "field")) {
-      this.points.visible = mode === "field";
-      this.viewport?.invalidate();
-    }
+    this.dress();
     this.showScrub(mode && mode !== "field" ? this.having(mode) : []);
     const made = [...meshes, ...splats].at(-1);
     this.showTools(`${made && id(made)}|${work.run!.state.snapshots_skipped.length}`);
@@ -363,49 +384,70 @@ export class Training implements View {
       this.offer(order, current, PICTURES, (key) => {
         this.pictureName = key;
       });
-    } else if (mode === "field")
-      this.offer(config.channels, this.channel, CHANNELS, (key) => {
-        this.channel = key;
-        live!.show(key);
-        this.await();
+    } else if (mode === "field") {
+      const looks: FieldLook[] = [...config.channels];
+      if (live!.shapes && looks.includes("base_color")) looks.push("lit");
+      this.offer(looks, this.look, LOOKS, (key) => {
+        this.look = key;
+        // A trainer that sends shapes sends all channels with them.
+        this.model.look(live!.shapes ? key : "rgb");
+        if (!live!.shapes && key !== "lit") {
+          live!.show(key);
+          this.await();
+        }
+        this.dress();
       });
-    else redraw(this.channels, "", () => null);
+    } else redraw(this.channels, "", () => null);
     if (!live || !this.running) return redraw(this.orders, "", () => null);
     const usable = live.state === "open" && live.status?.problem == null;
     const focused = (document.activeElement as HTMLElement | null)?.dataset.tool;
-    redraw(this.orders, [mode === "field", live.held, usable, this.awaited].join(), () => [
-      mode === "field" &&
-        h(
-          "button",
-          {
-            type: "button",
-            "data-tool": "hold",
-            "aria-pressed": String(live.held),
-            disabled: !usable,
-            title:
-              "Training waits while the picture gets sharper, for five minutes at most after the last movement",
-            onclick: () => live.hold(!live.held),
-          },
-          icon(live.held ? "play" : "hand"),
-          live.held ? "Go on training" : "Hold for a sharp picture",
-        ),
-      config.snapshots !== "off" &&
-        h(
-          "button",
-          {
-            type: "button",
-            "data-tool": "mesh",
-            disabled: !usable || this.awaited !== null,
-            onclick: () => {
-              this.awaited = this.answer;
-              live.snapshot();
-              this.update();
+    redraw(
+      this.orders,
+      [mode === "field", live.held, live.shapes, this.level, usable, this.awaited].join(),
+      () => [
+        mode === "field" &&
+          live.shapes &&
+          segmented("Time for the view", LEVELS, this.level, (key) => {
+            this.level = key;
+            localStorage.setItem(LEVEL, key);
+            this.spend();
+            this.update();
+            this.orders.querySelector<HTMLElement>(`[data-key=${key}]`)?.focus();
+          }).el,
+        mode === "field" &&
+          !live.shapes &&
+          h(
+            "button",
+            {
+              type: "button",
+              "data-tool": "hold",
+              "aria-pressed": String(live.held),
+              disabled: !usable,
+              title:
+                "Training waits while the picture gets sharper, for five minutes at most after the last movement",
+              onclick: () => live.hold(!live.held),
             },
-          },
-          icon("box"),
-          this.awaited === null ? `Make ${this.gaussians ? "splats" : "a mesh"} now` : "Making it…",
-        ),
-    ]);
+            icon(live.held ? "play" : "hand"),
+            live.held ? "Go on training" : "Hold for a sharp picture",
+          ),
+        config.snapshots !== "off" &&
+          h(
+            "button",
+            {
+              type: "button",
+              "data-tool": "mesh",
+              disabled: !usable || this.awaited !== null,
+              onclick: () => {
+                this.awaited = this.answer;
+                live.snapshot();
+                this.update();
+              },
+            },
+            icon("box"),
+            this.awaited === null ? `Make ${this.gaussians ? "splats" : "a mesh"} now` : "Making it…",
+          ),
+      ],
+    );
     if (focused) this.orders.querySelector<HTMLElement>(`[data-tool=${focused}]`)?.focus();
   }
 
@@ -430,6 +472,11 @@ export class Training implements View {
     });
   }
 
+  private spend(): void {
+    const { train_share } = this.config;
+    this.live?.spend({ training: 0.03, balanced: Math.min(0.5, 1 - train_share), picture: 0.4 }[this.level]);
+  }
+
   // ---- scene ----
 
   private async attach(): Promise<void> {
@@ -437,10 +484,11 @@ export class Training implements View {
     try {
       const { viewport, lighting } = await this.ctx.gpu.get();
       if (this.disposed) return;
-      viewport.beforeDraw = null;
+      viewport.beforeDraw = () => {
+        if (this.model.tick(performance.now(), viewport.camera)) viewport.invalidate();
+      };
       viewport.layout = null;
       viewport.setPanes([{ scene: this.world, rect: null }]);
-      viewport.setToneMapping(true);
       viewport.mount(this.stage, this.ctx.clear);
       this.world.environment = await lighting.get("room");
       if (this.disposed) return;
@@ -475,6 +523,7 @@ export class Training implements View {
     }
     this.points = points;
     if (points) this.world.add(points);
+    this.model.placement = matrix4(this.placement);
     viewport.setHome(home);
     this.asked = null;
     this.meshShown = "";
@@ -488,15 +537,8 @@ export class Training implements View {
     source: Artifact | undefined,
   ): Promise<{ points: THREE.Object3D | null; home: Home }> {
     const { work, files } = this.ctx;
-    const up = new THREE.Vector3(0, 1, 0);
     if (!source || !work.toDisplay(this.config.frame)) {
-      const place = matrix4(this.placement); // training scales the object into a sphere of radius 1
-      const centre = new THREE.Vector3().setFromMatrixPosition(place);
-      const radius = new THREE.Vector3().setFromMatrixScale(place).x;
-      return {
-        points: null,
-        home: homeOf(centre, radius, new THREE.Vector3(0.35, 0.3, 1), up, this.fov),
-      };
+      return { points: null, home: this.homeOfObject(new THREE.Vector3(0.35, 0.3, 1)) };
     }
     const model = await json<SfmScene>(files, source);
     const [positions, colours] = await Promise.all([
@@ -511,9 +553,20 @@ export class Training implements View {
     const from = c2w.length
       ? new THREE.Vector3(c2w[3], c2w[7], c2w[11]).applyMatrix4(place).sub(centre)
       : new THREE.Vector3(0, 0, 1);
+    // The points lie on the room as well as on the object, so their middle can be far from what is trained.
+    if (this.config.channels.includes("normal")) return { points, home: this.homeOfObject(from) };
     const distance = model.distance * new THREE.Vector3().setFromMatrixScale(place).x;
     const eye = from.setLength(distance).add(centre);
+    const up = new THREE.Vector3(0, 1, 0);
     return { points, home: { centre, eye, up, near: distance / 1000, far: distance * 100 } };
+  }
+
+  /** Seen from the side FROM: training of a surface scales its object into a sphere of radius 1. */
+  private homeOfObject(from: THREE.Vector3): Home {
+    const place = matrix4(this.placement);
+    const centre = new THREE.Vector3().setFromMatrixPosition(place);
+    const radius = new THREE.Vector3().setFromMatrixScale(place).x;
+    return homeOf(centre, radius, from, new THREE.Vector3(0, 1, 0), this.fov);
   }
 
   private get fov(): number {
@@ -523,6 +576,25 @@ export class Training implements View {
   /** From the frame of the training to the one on display. */
   private get placement(): Matrix {
     return this.ctx.work.toDisplay(this.config.frame) ?? Z_UP;
+  }
+
+  /** Show what belongs to the open mode, in its light. */
+  private dress(): void {
+    const field = this.mode === "field";
+    const shapes = field && this.live?.shapes === true;
+    this.model.group.visible = field;
+    if (this.points) this.points.visible = field && this.model.step === null;
+    // The last mesh from during training stands in where the trainer sends no surface.
+    if (this.mesh) this.mesh.visible = !shapes && this.model.step === null;
+    // The field's colours hold the light already, like a photo.
+    this.viewport?.setToneMapping(!field || this.look === "lit");
+    this.scene.dataset.shows = !field
+      ? ""
+      : this.model.pictured
+        ? "picture"
+        : this.model.step === null
+          ? "points"
+          : "shape";
   }
 
   private async showMesh(artifact: Artifact | null): Promise<void> {
@@ -543,7 +615,7 @@ export class Training implements View {
       }
       this.mesh = object;
       this.world.add(object);
-      this.viewport.invalidate();
+      this.dress();
     } catch (error) {
       if (this.disposed || this.meshShown !== wanted) return;
       this.meshProblem = `The mesh of step ${count(step(artifact))} did not load: ${(error as Error).message}`;
@@ -601,11 +673,11 @@ export class Training implements View {
   /** Connect only while the field can be seen. */
   private readonly sync = (): void => {
     if (this.disposed || !this.live) return;
-    this.live.want(this.mode === "field" && this.home && !document.hidden);
+    this.live.want(this.running && this.mode === "field" && this.home && !document.hidden);
     this.watch();
   };
 
-  /** Ask for the field once the view rests; until its picture arrives, the points and the last mesh are seen. */
+  /** Ask for a picture of the field once the view rests; until it arrives, the surface or the points are seen. */
   private watch(): void {
     const { viewport } = this;
     if (!viewport || !this.home || this.mode !== "field" || document.hidden) return;
@@ -627,21 +699,25 @@ export class Training implements View {
       a.position.distanceTo(now.position) < SAME * reach &&
       a.turn.angleTo(now.turn) < SAME;
     if (same(this.asked)) return;
-    this.field.classList.remove("shown");
-    this.ground();
+    this.asked = null;
+    this.live?.move();
+    this.leave();
     if (this.resting && same(this.seen)) return;
     this.seen = now;
     clearTimeout(this.resting);
-    this.resting = window.setTimeout(() => {
-      this.resting = 0;
-      if (this.disposed) return;
-      this.asked = now;
-      const world = camera.matrixWorld.clone().transpose().toArray();
-      const [x, y, width, height] = now.free;
-      const middle = { x, y, width, height };
-      this.live?.look(fieldView(this.placement, world, camera.fov, now.width, now.height, middle));
-      this.await();
-    }, REST_MS);
+    this.resting = window.setTimeout(
+      () => {
+        this.resting = 0;
+        if (this.disposed) return;
+        this.asked = now;
+        const world = camera.matrixWorld.clone().transpose().toArray();
+        const [x, y, width, height] = now.free;
+        const middle = { x, y, width, height };
+        this.live?.look(fieldView(this.placement, world, camera.fov, now.width, now.height, middle));
+        this.await();
+      },
+      this.live?.shapes ? REST_MS : HASTY_MS,
+    );
   }
 
   /** A picture was asked for; say so when it takes its time. */
@@ -655,41 +731,67 @@ export class Training implements View {
     }, PATIENCE_MS);
   }
 
-  private async showFrame(header: FieldFrame, picture: Blob): Promise<void> {
-    const { live, field } = this;
+  /** The picture on show is not of this view. */
+  private leave(): void {
+    if (!this.model.pictured) return;
+    this.model.leave();
+    this.viewport?.invalidate();
+    this.dress();
+    this.ground();
+    this.read();
+  }
+
+  private async showShape(header: FieldShape, payload: Uint8Array<ArrayBuffer>): Promise<void> {
     try {
-      const image = await createImageBitmap(picture);
-      const { blank, edge } = summary(image);
-      this.begun ||= !blank;
-      this.empty = blank;
-      if (blank) {
-        field.classList.remove("shown");
-        this.edge = null;
-        this.late = false;
-        clearTimeout(this.waiting);
-        this.read();
-      } else if (live!.current(header) && !this.resting && !this.disposed) {
-        [field.width, field.height] = [header.w, header.h];
-        field.getContext("2d")!.drawImage(image, 0, 0);
-        field.classList.add("shown");
-        this.edge = edge;
-        const fresh =
-          this.frame?.cam_rev !== header.cam_rev || this.frame.settings_rev !== header.settings_rev;
-        if (fresh) this.delay = performance.now() - this.askedAt;
-        this.frame = header;
-        this.late = false;
-        clearTimeout(this.waiting);
-        this.read();
-      }
-      image.close();
+      const data = await inflate(payload);
+      if (this.disposed) return;
+      const first = this.model.step === null;
+      this.model.setShape(header, data);
+      if (first) this.dress();
+      this.viewport?.invalidate();
+      this.read();
     } finally {
-      live!.shown();
+      this.live!.shown();
     }
   }
 
-  /** The window has the colour of the picture on show, and keeps it for the moment until the next. */
+  private async showFrame(header: FieldFrame, payload: Uint8Array<ArrayBuffer>): Promise<void> {
+    const live = this.live!;
+    try {
+      const images = await decode(header, payload);
+      let edge: number[] | null = null;
+      if (!live.shapes) {
+        const { blank, edge: rim } = summary(images.colour);
+        this.empty = blank;
+        this.begun ||= !blank;
+        edge = blank ? null : rim;
+      }
+      this.late = false;
+      clearTimeout(this.waiting);
+      if (this.disposed || this.resting || !live.current(header)) return close(images);
+      if (!live.shapes && this.empty) {
+        this.edge = null;
+        close(images);
+        this.leave();
+        this.ground();
+        return this.read();
+      }
+      this.edge = edge;
+      const fresh = this.frame?.cam_rev !== header.cam_rev || this.frame.settings_rev !== header.settings_rev;
+      if (fresh) this.delay = performance.now() - this.askedAt;
+      this.frame = header;
+      this.model.setPicture(header, images, this.viewport!.camera);
+      this.viewport!.invalidate();
+      this.dress();
+      this.read();
+    } finally {
+      live.shown();
+    }
+  }
+
+  /** The window has the colour of a picture that covers it, and keeps it for the moment until the next. */
   private ground(): void {
-    const on = this.field.classList.contains("shown") || this.delay < SOON_MS;
+    const on = this.model.pictured || this.delay < SOON_MS;
     this.ctx.ground(this.mode === "field" && on ? this.edge : null);
   }
 
@@ -697,7 +799,6 @@ export class Training implements View {
   private read(): void {
     const { live, frame, mode } = this;
     const { work } = this.ctx;
-    this.field.hidden = mode !== "field";
     this.ground();
     this.reading.hidden = mode !== "field";
     this.reading.textContent = "";
@@ -705,19 +806,29 @@ export class Training implements View {
       return redraw(this.message, `mesh|${this.meshProblem}`, () =>
         this.meshProblem ? h("p", null, this.meshProblem) : null,
       );
-    if (frame && this.field.classList.contains("shown")) {
+    const pictured = frame !== null && this.model.pictured;
+    const shown = pictured ? frame.step : this.model.step;
+    if (shown !== null) {
       const latest = Math.max(
         ...work.run!.state.progress.filter((p) => p.data.stage === "train").map((p) => p.data.done),
         ...work.run!.state.scalars.map((s) => s.steps.at(-1) ?? 0),
         0,
       );
-      const behind = latest - frame.step;
+      const behind = latest - shown;
       this.reading.textContent = [
-        `Step ${count(frame.step)}${behind > 0 ? `, ${count(behind)} behind` : ""}`,
-        `${frame.w} × ${frame.h} pixels${frame.passes > 1 ? `, ${frame.passes} passes` : ""}`,
-        `${time(this.delay)} until shown`,
+        `Step ${count(shown)}${behind > 0 ? `, ${count(behind)} behind` : ""}`,
+        ...(pictured
+          ? [
+              `${frame.w} × ${frame.h} pixels${frame.passes > 1 ? `, ${frame.passes} passes` : ""}`,
+              `${time(this.delay)} until shown`,
+            ]
+          : ["coarse surface"]),
       ].join(" · ");
     }
+    if (this.saving)
+      return redraw(this.message, "saving", () =>
+        h("p", null, "Training is over. This is its last shape, until the finished one is saved."),
+      );
     const problem = live.status?.problem;
     const texts: Record<FieldState, string> = {
       off: "",
@@ -726,15 +837,19 @@ export class Training implements View {
         ? `The preview is off, training goes on: ${problem}`
         : live.status?.state === "paused"
           ? "Training waits while the picture gets sharper."
-          : this.late && this.begun
-            ? "The next picture comes when training has had its share of the time."
-            : this.begun && this.empty
-              ? "The model has nothing to show from here yet. You see the points from the photos."
-              : this.begun
-                ? "Small and a little late, because training comes first. Hold it to see more."
-                : live.status
-                  ? `Just started. ${this.points ? "You see the points from the photos" : "The view stays empty"} until the model has a first shape.`
-                  : "",
+          : live.shapes
+            ? this.model.step === null
+              ? "Just started. The first shape comes in a moment."
+              : "The shape as it is now. Turn it as you like; it gets sharper when you stop."
+            : this.late && this.begun
+              ? "The next picture comes when training has had its share of the time."
+              : this.begun && this.empty
+                ? "The model has nothing to show from here yet. You see the points from the photos."
+                : this.begun
+                  ? "Small and a little late, because training comes first. Hold it to see more."
+                  : live.status
+                    ? `Just started. ${this.points ? "You see the points from the photos" : "The view stays empty"} until the model has a first shape.`
+                    : "",
       idle: "The preview rests, because nobody moved the view. Move it to go on.",
       absent: "The trainer does not answer yet. Trying again.",
       lost: "The connection was lost. Trying again.",
@@ -754,6 +869,7 @@ export class Training implements View {
   dispose(): void {
     this.disposed = true; // first, or the change of the connection would open it again
     this.live?.want(false);
+    this.model.dispose();
     clearTimeout(this.resting);
     clearTimeout(this.waiting);
     document.removeEventListener("visibilitychange", this.sync);
@@ -765,6 +881,40 @@ export class Training implements View {
     this.viewport.setPanes([]);
     this.viewport.unmount();
   }
+}
+
+/** The pictures and the depth in a frame's PAYLOAD. */
+async function decode(header: FieldFrame, payload: Uint8Array<ArrayBuffer>): Promise<FieldImages> {
+  const part = ({ offset, length }: { offset: number; length: number }) =>
+    payload.subarray(offset, offset + length);
+  const image = (place: FieldFrame["color"]) =>
+    createImageBitmap(new Blob([part(place)], { type: `image/${place.format}` }), {
+      premultiplyAlpha: "premultiply",
+      colorSpaceConversion: "none",
+    });
+  const layer = async (name: string) => {
+    // Trainers from before the layers leave the list out.
+    const place = header.layers?.find((l) => l.name === name);
+    return place ? image(place) : null;
+  };
+  const depth = async () => {
+    if (!header.depth) return null;
+    const { near, far } = header.depth;
+    const steps = new Uint16Array(await inflate(part(header.depth)));
+    return Float32Array.from(steps, (v) => near + (v / 65534) * (far - near));
+  };
+  const [colour, normal, base_color, material, z] = await Promise.all([
+    image(header.color),
+    layer("normal"),
+    layer("base_color"),
+    layer("material"),
+    depth(),
+  ]);
+  return { colour, normal, base_color, material, depth: z };
+}
+
+function close({ colour, normal, base_color, material }: FieldImages): void {
+  for (const image of [colour, normal, base_color, material]) image?.close();
 }
 
 /** Whether IMAGE has about one colour all over, as before the field has any shape, and the mean colour of its corners. */

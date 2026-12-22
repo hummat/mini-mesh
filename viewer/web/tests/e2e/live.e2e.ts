@@ -73,15 +73,26 @@ async function open(page: Page, service: Service, path: string): Promise<void> {
   await page.goto(`${address.origin}/${path}`);
 }
 
-const field = (page: Page) => page.locator(".field-layer.shown");
+/** The scene while a picture of the field, or the coarse surface, is on show. */
+const field = (page: Page) => page.locator("[data-shows=picture]");
+const surface = (page: Page) => page.locator("[data-shows=shape]");
 
-/** Whether the red and blue sides of the box are in the picture. */
-const showsBox = (page: Page) =>
-  field(page).evaluate((canvas: HTMLCanvasElement) => {
-    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
-    for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i] - data[i + 2]) > 80) return true;
-    return false;
-  });
+/** Whether the coloured box is in the scene. */
+async function showsBox(page: Page): Promise<boolean> {
+  const stage = page.getByRole("region", { name: "The object in training" });
+  const png = (await stage.screenshot()).toString("base64");
+  return page.evaluate(async (data) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    // The middle of the scene, which no panel covers.
+    const [w, h] = [Math.round(image.width / 3), Math.round(image.height / 3)];
+    const pixels = context.getImageData(w, h, w, h).data;
+    let coloured = 0;
+    for (let i = 0; i < pixels.length; i += 4) if (Math.abs(pixels[i] - pixels[i + 2]) > 60) coloured++;
+    return coloured > 1000;
+  }, png);
+}
 
 /** The training step of the picture on show. */
 async function shownStep(page: Page): Promise<number> {
@@ -117,7 +128,8 @@ test("the preview follows the view, with the newest weights", async ({ page, ser
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 90, box.y + box.height / 2, { steps: 4 });
-  await expect(field(page)).toHaveCount(0); // an old picture never lies over a view that moved
+  await expect(surface(page)).toBeVisible(); // an old picture never lies over a view that moved
+  await expect.poll(() => showsBox(page)).toBe(true);
   await page.mouse.up();
   await expect(field(page)).toBeVisible();
   await expect.poll(() => shownStep(page)).toBeGreaterThan(before);
@@ -137,16 +149,37 @@ test("a view at rest keeps its picture and asks for it once", async ({ page, ser
   expect(asked).toBe(before);
 });
 
-test("the preview is held for a full picture, then training goes on", async ({ page, service }) => {
+test("another channel is shown at once, without a word to the trainer", async ({ page, service }) => {
+  let settings = 0;
+  page.on("websocket", (socket) =>
+    socket.on("framesent", ({ payload }) => {
+      if (String(payload).includes('"field.settings"')) settings++;
+    }),
+  );
   await train(page, service);
   await expect(field(page)).toBeVisible();
-  await page.getByRole("button", { name: "Hold for a sharp picture" }).click();
-  await expect(page.getByText(/16 passes/)).toBeVisible();
-  const held = await shownStep(page);
-  await page.waitForTimeout(1500);
-  expect(await shownStep(page)).toBe(held);
-  await page.getByRole("button", { name: "Go on training" }).click();
-  await expect.poll(() => shownStep(page)).toBeGreaterThan(held);
+  await expect.poll(() => showsBox(page)).toBe(true);
+  await page.getByText("Show: colour").click();
+  await page.getByRole("button", { name: "opacity" }).click();
+  await expect.poll(() => showsBox(page)).toBe(false); // the object is white, all over
+  expect(settings).toBe(1);
+});
+
+test.describe("a trainer that sends pictures alone", () => {
+  test.use({ args: ["--no-shapes"] });
+
+  test("is held for a full picture, then goes on training", async ({ page, service }) => {
+    await train(page, service);
+    await expect(field(page)).toBeVisible();
+    await expect.poll(() => showsBox(page)).toBe(true);
+    await page.getByRole("button", { name: "Hold for a sharp picture" }).click();
+    await expect(page.getByText(/16 passes/)).toBeVisible();
+    const held = await shownStep(page);
+    await page.waitForTimeout(1500);
+    expect(await shownStep(page)).toBe(held);
+    await page.getByRole("button", { name: "Go on training" }).click();
+    await expect.poll(() => shownStep(page)).toBeGreaterThan(held);
+  });
 });
 
 test("a restarted service is picked up again with its new address", async ({ page, context, service }) => {
@@ -194,7 +227,7 @@ test("no picture is asked for while the page or the field is out of sight", asyn
 });
 
 test.describe("a model that turns black", () => {
-  test.use({ args: ["--black-from", "1000"] });
+  test.use({ args: ["--no-shapes", "--black-from", "1000"] });
 
   test("gives way to the points on the usual ground", async ({ page, service }) => {
     await train(page, service);

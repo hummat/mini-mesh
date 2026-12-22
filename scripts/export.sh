@@ -37,6 +37,15 @@ run_cmd() {
   "$@"
 }
 
+# run_task TASK COMMAND...: run_cmd, which the viewer shows as TASK while it runs.
+run_task() {
+  local task="$1"
+  shift
+  emit progress stage=export "task=$task" done:=0
+  run_cmd "$@"
+  emit progress stage=export "task=$task" done:=1 total:=1
+}
+
 experiment_model_name() {
   local path="$1"
   local name
@@ -136,7 +145,7 @@ retopo_sdf_mesh() {
     echo "[INFO]: $output_path is current; skipping retopology (use --overwrite to rerun)"
     return 0
   fi
-  run_cmd instant-meshes "$input_path" -o "$output_path" -f "$retopo_target" -D -d
+  run_task "Rebuilding the mesh from quads" instant-meshes "$input_path" -o "$output_path" -f "$retopo_target" -D -d
 }
 
 # The cleanup (on unless --no-clean) writes mesh.clean.glb next to mesh.glb, and
@@ -177,7 +186,7 @@ postprocess_sdf_mesh() {
     --data "$data_path" \
     --output "$frame"
   if [ "$clean_mesh" = true ] && ! sdf_output_current "$clean_path" "$glb"; then
-    run_cmd python "$script_dir/clean_mesh.py" "$glb" \
+    run_task "Removing loose parts" python "$script_dir/clean_mesh.py" "$glb" \
       --frame "$frame" \
       --sparse "$data_path/sparse" \
       --output "$clean_path"
@@ -189,7 +198,7 @@ postprocess_sdf_mesh() {
     fi
     # IDArb's diffusers needs transformers 4, which conflicts with SAM 3's;
     # the Docker image keeps it in its own venv and points IDARB_PYTHON there.
-    run_cmd "${IDARB_PYTHON:-python}" "$script_dir/idarb_delight.py" predict \
+    run_task "Separating colour from light" "${IDARB_PYTHON:-python}" "$script_dir/idarb_delight.py" predict \
       --frame "$frame" \
       --maps "$exp_path/idarb" \
       "${predict_args[@]}"
@@ -836,7 +845,7 @@ if [ -f "$exp_path/config.yml" ]; then
         exit 1
       fi
       if [ ! -f "$exp_path/mesh.obj" ] || [ "${overwrite:-false}" = true ]; then
-        run_cmd sdf-texture-mesh \
+        run_task "Painting it from the photos" sdf-texture-mesh \
           --load-config "$exp_path/config.yml" \
           --output-dir "$exp_path" \
           --input-mesh-filename "$mesh_path" \
@@ -844,7 +853,7 @@ if [ -f "$exp_path/config.yml" ]; then
       fi
     else
       if [ ! -f "$default_mesh_path" ] || [ "${overwrite:-false}" = true ]; then
-        run_cmd sdf-extract-mesh \
+        run_task "Computing the full surface" sdf-extract-mesh \
           --load-config "$exp_path/config.yml" \
           --output-path "$default_mesh_path" \
           "${extract_mesh_args[@]}"
@@ -862,7 +871,7 @@ if [ -f "$exp_path/config.yml" ]; then
         if [ -f "$default_mesh_path" ]; then
           if [ ! -f "$exp_path/mesh.obj" ] || [ "${overwrite:-false}" = true ] ||
             { [ "$retopo" != off ] && [ "$mesh_path" -nt "$exp_path/mesh.obj" ]; }; then
-            run_cmd sdf-texture-mesh \
+            run_task "Painting it from the photos" sdf-texture-mesh \
               --load-config "$exp_path/config.yml" \
               --output-dir "$exp_path" \
               --input-mesh-filename "$mesh_path" \

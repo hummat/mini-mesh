@@ -50,6 +50,11 @@ export const settle = (share: number): number => {
   const t = THREE.MathUtils.clamp(share, 0, 1);
   return (1 - (1 + 7 * t) * Math.exp(-7 * t)) / (1 - 8 * Math.exp(-7));
 };
+/** Where a camera is and what it looks at. */
+export interface Stand {
+  eye: THREE.Vector3;
+  target: THREE.Vector3;
+}
 
 /** A canvas with an orbiting camera that draws only when `invalidate` asks for a frame. */
 export abstract class OrbitView {
@@ -239,6 +244,17 @@ export abstract class OrbitView {
     const to = this.flight?.target[1] ?? target;
     const eye = (this.flight?.eye ?? this.camera.position).clone().sub(to).multiplyScalar(factor).add(to);
     this.flyTo(to, eye, FLIGHT_MS / 2);
+  }
+
+  get stand(): Stand {
+    return { eye: this.camera.position.clone(), target: this.controls.target.clone() };
+  }
+
+  set stand({ eye, target }: Stand) {
+    this.camera.position.copy(eye);
+    this.controls.target.copy(target);
+    this.controls.update();
+    this.invalidate();
   }
 
   setHome(home: Home): void {
