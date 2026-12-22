@@ -24,6 +24,7 @@ interface Side {
   model: Model | null;
   /** Whether it is known how it lies in its capture. */
   placed: boolean;
+  front: THREE.Vector3;
   view: OrbitView | null;
 }
 
@@ -52,7 +53,7 @@ export class VersusView {
         { class: "half viewport", role: "group", "aria-label": i ? "Second" : "First" },
         note,
       );
-      return { id, card: null, dataset: "", el, note, model: null, placed: false, view: null };
+      return { id, card: null, dataset: "", el, note, model: null, placed: false, front: FROM, view: null };
     });
     fill(
       this.clear,
@@ -207,12 +208,13 @@ export class VersusView {
     const card = side.card!;
     fill(side.note, h("b", null, card.name), h("p", { class: "hint" }, "Loading…"));
     try {
-      const { artifact, toDisplay } = await fileOf(this.api, side.dataset, card);
+      const { artifact, toDisplay, front } = await fileOf(this.api, this.files, side.dataset, card);
       signal.throwIfAborted();
       const model = await loadModel(this.files, this.gpu, artifact, toDisplay, { signal });
       if (signal.aborted) return model.dispose();
       side.model = model;
       side.placed = toDisplay !== null;
+      side.front = front;
       fill(side.note, h("b", null, card.name));
     } catch (error) {
       if (!signal.aborted)
@@ -287,7 +289,7 @@ export class VersusView {
     const up = new THREE.Vector3(0, 1, 0);
     this.leader = views[0];
     for (const view of views) {
-      view.setHome(homeOf(centre, radius, FROM, up, view.camera.fov));
+      view.setHome(homeOf(centre, radius, first.front, up, view.camera.fov));
       view.onFrame = () => view === this.leader && this.follow(view, views);
       const lead = () => {
         this.leader = view;

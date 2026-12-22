@@ -3,7 +3,7 @@ import { json } from "../net/files";
 import type { Artifact, Camera, PrepScene, SfmScene } from "../protocol.gen";
 import { disposeTree } from "../render/channels";
 import { extent, extentOf, kindOf, type Loaded, loadFile } from "../render/load";
-import { FROM, firstChannel } from "../render/model";
+import { FROM, firstChannel, frontOf } from "../render/model";
 import { homeOf, noGraphics, type OrbitView } from "../render/orbit";
 import { FrustumLines, frustum, matrix4 } from "../render/shapes";
 import type { SplatInfo, SplatLayer } from "../render/splats";
@@ -58,6 +58,8 @@ export class ResultView implements View {
   private cameras: FrustumLines | null = null;
   private showCameras = false;
   private up = "+Y";
+  /** The side that the open file is first seen from. */
+  private front = FROM;
   private opened = "";
   /** The user chose the open file, so a better one that arrives later does not replace it. */
   private picked = false;
@@ -158,6 +160,8 @@ export class ResultView implements View {
       const kind = kindOf(name, data);
       const placed = this.ctx.work.toDisplay(artifact.frame);
       const matrix = placed ?? UPRIGHT[this.up];
+      this.front = placed ? await frontOf(this.ctx.files, this.ctx.work) : FROM;
+      if (signal.aborted) return;
       let shown: Shown | undefined;
       if (kind === "splat") shown = await this.openSplat(name, data, matrix, signal);
       else {
@@ -242,7 +246,7 @@ export class ResultView implements View {
   }
 
   private frame(view: OrbitView, centre: THREE.Vector3, radius: number): void {
-    view.setHome(homeOf(centre, radius, FROM, new THREE.Vector3(0, 1, 0), view.camera.fov));
+    view.setHome(homeOf(centre, radius, this.front, new THREE.Vector3(0, 1, 0), view.camera.fov));
   }
 
   /** The capture's cameras in the display frame, from the data preview or the final SfM model. */

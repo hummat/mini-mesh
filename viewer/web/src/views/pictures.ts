@@ -1,24 +1,30 @@
+import type { Vector3 } from "three/webgpu";
 import type { Api } from "../net/api";
 import type { Files } from "../net/files";
 import type { Artifact, Capture, Card } from "../protocol.gen";
 import type { Gpu } from "../render/gpu";
-import { loadModel, turntable } from "../render/model";
+import { FROM, frontOf, loadModel, turntable } from "../render/model";
 import type { Matrix } from "../scene/frames";
 import { Work } from "../state/work";
 
-/** The finished file of a result and where it lies in the display frame. */
+/** The finished file of a result, where it lies in the display frame, and which side of it is the front. */
 export async function fileOf(
   api: Api,
+  files: Files,
   dataset: string,
   card: Card,
-): Promise<{ artifact: Artifact; toDisplay: Matrix | null }> {
-  for (const read of [card.run && (() => api.run(card.run!)), () => api.dataset(dataset)]) {
-    if (!read) continue;
-    const work = Work.of(await read());
-    const artifact = work.all.find((a) => a.id === card.artifact);
-    if (artifact) return { artifact, toDisplay: work.toDisplay(artifact.frame) };
-  }
-  throw new Error("The file of this result is gone.");
+): Promise<{ artifact: Artifact; toDisplay: Matrix | null; front: Vector3 }> {
+  const [run, detail] = await Promise.all([
+    card.run === null ? null : api.run(card.run),
+    api.dataset(dataset),
+  ]);
+  // A run that skipped the cameras has its place in the world from the dataset.
+  const work = run ? Work.of(run, detail.artifacts) : Work.of(detail);
+  const artifact =
+    work.all.find((a) => a.id === card.artifact) ?? detail.artifacts.find((a) => a.id === card.artifact);
+  if (!artifact) throw new Error("The file of this result is gone.");
+  const toDisplay = work.toDisplay(artifact.frame);
+  return { artifact, toDisplay, front: toDisplay ? await frontOf(files, work) : FROM };
 }
 
 /** Makes the missing pictures of finished results one after the other, and stores them with the service. */
@@ -64,11 +70,11 @@ export class Pictures {
     this.working = true;
     this.tried.add(job.card.result);
     try {
-      const { artifact, toDisplay } = await fileOf(this.api, job.dataset, job.card);
+      const { artifact, toDisplay, front } = await fileOf(this.api, this.files, job.dataset, job.card);
       signal.throwIfAborted();
       const model = await loadModel(this.files, this.gpu, artifact, toDisplay, { signal });
       try {
-        const picture = await turntable(model, this.gpu, signal);
+        const picture = await turntable(model, front, this.gpu, signal);
         await this.api.storePicture(job.card.result, picture);
       } finally {
         model.dispose();

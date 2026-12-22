@@ -1,8 +1,8 @@
 import * as THREE from "three/webgpu";
-import type { Files, ReadOptions } from "../net/files";
-import type { Artifact } from "../protocol.gen";
+import { type Files, json, type ReadOptions } from "../net/files";
+import type { Artifact, SfmScene } from "../protocol.gen";
 import { IDENTITY, type Matrix } from "../scene/frames";
-import { meta } from "../state/work";
+import { meta, type Work } from "../state/work";
 import { applyChannel, type Channel, disposeTree } from "./channels";
 import type { Gpu } from "./gpu";
 import { LIGHTS } from "./lighting";
@@ -13,8 +13,21 @@ import type { SparkLayer } from "./splats";
 
 const VIEWS = 12; // around the model, in one picture
 const SIDE = 320; // pixels of one view
-/** Where a finished model is first seen from. */
+/** Where a finished model is first seen from when it has no photos. */
 export const FROM = new THREE.Vector3(0.35, 0.3, 1);
+
+/** The side of the first photo of WORK, seen from slightly above: people start filming at the front. */
+export async function frontOf(files: Files, work: Work): Promise<THREE.Vector3> {
+  const source = work.having("sfm_model").findLast((a) => a.status === "ok" && work.toDisplay(a.frame));
+  if (!source) return FROM;
+  const { cameras, centre } = await json<SfmScene>(files, source);
+  if (!cameras.length) return FROM;
+  const place = matrix4(work.toDisplay(source.frame)!);
+  const { c2w } = cameras[0];
+  const from = new THREE.Vector3(c2w[3], c2w[7], c2w[11]).applyMatrix4(place);
+  from.sub(new THREE.Vector3(...centre).applyMatrix4(place)).setY(0);
+  return from.lengthSq() < 1e-12 ? FROM : from.normalize().setY(FROM.y);
+}
 
 /** How LOADED is first shown: colour that already holds the light of the capture must not be lit again, nor
  * may points. */
@@ -74,8 +87,13 @@ export async function loadModel(
   return { ...bounds, scene, splats: null, dispose: () => disposeTree(scene) };
 }
 
-/** Pictures of MODEL from all round, side by side on a transparent ground. The main viewport must be idle. */
-export async function turntable(model: Model, gpu: Gpu, signal: AbortSignal): Promise<Blob> {
+/** Pictures of MODEL from all round, the first from FRONT, side by side on a transparent ground. The main viewport must be idle. */
+export async function turntable(
+  model: Model,
+  front: THREE.Vector3,
+  gpu: Gpu,
+  signal: AbortSignal,
+): Promise<Blob> {
   let view: OrbitView;
   let draw: () => Promise<void>;
   if (model.splats) {
@@ -94,7 +112,7 @@ export async function turntable(model: Model, gpu: Gpu, signal: AbortSignal): Pr
   const context = strip.getContext("2d", { willReadFrequently: true })!;
   const up = new THREE.Vector3(0, 1, 0);
   for (let i = 0; i < VIEWS; i++) {
-    const from = FROM.clone().applyAxisAngle(up, (2 * Math.PI * i) / VIEWS);
+    const from = front.clone().applyAxisAngle(up, (2 * Math.PI * i) / VIEWS);
     view.setHome(homeOf(model.centre, model.radius, from, up, view.camera.fov));
     // The first frame with new materials can miss some of them.
     for (let turns = i ? 1 : 2; turns; turns--) {
