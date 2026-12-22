@@ -556,7 +556,9 @@ An existing `mesh_retopo.ply` is kept, so pass `--overwrite` after changing the 
 **Shipping to the web:** the container format is a larger lever than anything in this filter. One 250k-Gaussian
 export measures 43 MB as a PLY, 4.2 MB as `.spz`, and 2.0 MB as `.sog`; running the opacity filter first takes the
 SPZ to 1.6 MB. `npx @playcanvas/splat-transform in.ply out.spz` converts between all three. Clean first, convert
-second: the compressed formats quantize what they are given, so a Gaussian removed beforehand costs nothing at all.
+second: the compressed formats quantize what they are given, so a Gaussian removed beforehand costs nothing at all. For
+`.sog`, add `--sog-version 2`: since version 3.11 the tool writes SOG version 3, which Spark 2.4 and older viewers show
+wrongly.
 
 </details>
 

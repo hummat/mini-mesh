@@ -142,7 +142,7 @@ for input in "${inputs[@]}"; do
 
   src_ply="$input"
   if [[ "$name" == *.sog ]]; then
-    npx -y @playcanvas/splat-transform -w "$input" "$scratch/$scene.ply" >/dev/null
+    npx -y @playcanvas/splat-transform@3.13.1 -w "$input" "$scratch/$scene.ply" >/dev/null
     src_ply="$scratch/$scene.ply"
   fi
   if ! clean_out="$("$python" "$script_dir/clean_splat.py" "$src_ply" \
@@ -163,7 +163,9 @@ for input in "${inputs[@]}"; do
     if [[ "$skip_sog" == true ]]; then
       out_size="ply only"
     else
-      npx -y @playcanvas/splat-transform -w "$scratch/$scene.clean.ply" "$out_dir/$scene.sog" >/dev/null
+      # SOG version 2: Spark 2.4 and older viewers can't read the tool's default, version 3.
+      npx -y @playcanvas/splat-transform@3.13.1 --sog-version 2 -w "$scratch/$scene.clean.ply" \
+        "$out_dir/$scene.sog" >/dev/null
       out_size="$(mb "$(stat -c%s "$out_dir/$scene.sog")")"
     fi
   fi

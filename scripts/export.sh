@@ -112,7 +112,8 @@ sog_output() {
   if [ "$sog_requested" != true ] || [ ! -f "$source_path" ]; then
     return 0
   fi
-  run_cmd npx -y @playcanvas/splat-transform -w "$source_path" "${ply_path%.ply}.sog"
+  # Pinned, and SOG version 2: Spark 2.4 and older viewers can't read the tool's default, version 3.
+  run_cmd npx -y @playcanvas/splat-transform@3.13.1 --sog-version 2 -w "$source_path" "${ply_path%.ply}.sog"
 }
 
 # An SDF post-processing output is current when it exists and is newer than the

@@ -119,7 +119,8 @@ def _preview(served: Served, repo: Path, work: Path) -> dict[str, Source] | None
                 return None
             _compress([found[0], "optimize", staged, out, *optimize])
         else:
-            _compress([found[1], staged, out])
+            # The pinned Spark reads SOG up to version 2; the tool writes 3 unless told.
+            _compress([found[1], "--sog-version", "2", staged, out])
         return _made(out)
 
     files = _sources(served)
