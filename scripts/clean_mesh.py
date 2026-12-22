@@ -15,8 +15,9 @@ Works on the textured `mesh.glb` that `sdf-texture-mesh` writes and the run's
    the object. Runs without masks keep only the large parts.
 2. Cut. NeuS closes the object's open bottom with a surface that sags below
    the table. The table is the largest RANSAC plane among the SfM points around
-   the mesh (and off it) that has most of the mesh above it and most of its
-   points outside the object's footprint: a table shows around the object,
+   the mesh (and off it) that has most of the mesh and nearly every camera
+   above it (nobody photographs through a table) and most of its points
+   outside the object's footprint: a table shows around the object,
    while stray points near the surface can line up in a plane through it (26
    of them cut a strip off the base plate of a NeRF lego, which has no table).
    Everything below the plane goes, and marching cubes over the cut
@@ -65,6 +66,7 @@ H_MIN, PAD, MAX_VOXELS = 0.002, 0.02, 30e6
 TABLE_TOL, FOOTPRINT_MARGIN, OBJECT_GAP = 0.005, 0.25, 0.02
 BELOW, BELOW_SHARE = 0.02, 0.25  # a table has under 25% of the mesh more than this below it
 AROUND_SHARE = 0.5  # and at least half its points outside the object's footprint on it
+EYES_SHARE = 0.9  # and nine in ten cameras above it, which leaves room for a few wrong poses
 CARVE_BAND, CARVE_SHARE, CARVE_PASSES = 0.03, 0.5, 4
 PLANE_TRIES, RANSAC_ITERATIONS, RANSAC_BATCH = 5, 2000, 250
 GROW_VOXELS = 2
@@ -153,8 +155,8 @@ def table_plane(
 ) -> tuple[np.ndarray, float, int] | None:
     """Unit normal N (toward the cameras at EYES), offset D and inlier count of the plane under the
     mesh vertices KEPT: of the SfM points XYZ (already off the mesh), the largest RANSAC plane with
-    most of the mesh above it and most of its points around the mesh rather than within its
-    footprint. None when there is no such plane."""
+    most of the mesh and nearly every camera above it and most of its points around the mesh rather
+    than within its footprint. None when there is no such plane."""
     rng = np.random.default_rng(seed)
     for _ in range(PLANE_TRIES):
         if len(xyz) < 3:
@@ -164,6 +166,7 @@ def table_plane(
             n, d = -n, -d
         if (
             np.mean(kept @ n + d < -BELOW * unit) < BELOW_SHARE
+            and np.mean(eyes @ n + d > 0) >= EYES_SHARE
             and np.mean(outside_footprint(xyz[inliers], kept, n)) >= AROUND_SHARE
         ):
             return n, d, len(inliers)

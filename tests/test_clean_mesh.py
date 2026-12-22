@@ -58,23 +58,26 @@ def test_masks_rescue_a_part_only_with_enough_consistent_support() -> None:
 
 
 @pytest.mark.parametrize(
-    "distractor", ["shelf above the object", "stray points within its footprint"]
+    "distractor",
+    ["shelf above the object", "stray points within its footprint", "upright through the object"],
 )
 def test_table_plane_skips_a_larger_plane_that_is_not_the_table(distractor: str) -> None:
     rng = np.random.default_rng(1)
     table = np.c_[rng.uniform(-1, 1, (300, 2)), np.zeros(300)]
     if distractor == "shelf above the object":
         other = np.c_[rng.uniform(-1, 1, (600, 2)), np.full(600, 1.5)]
+    elif distractor == "upright through the object":  # cameras on both sides; it cut a figure in two
+        other = np.c_[np.full(600, -0.2), rng.uniform(-1, 1, 600), rng.uniform(0.1, 1, 600)]
     else:  # a plane through the object's base, with too little of the mesh below it to fail on that
         other = np.c_[rng.uniform(-0.25, 0.25, (600, 2)), np.full(600, 0.1)]
     kept = np.c_[rng.uniform(-0.3, 0.3, (200, 2)), rng.uniform(0.0, 1.0, 200)]
-    eyes = np.array([[0.0, -2.0, 3.0], [2.0, 0.0, 3.2]])
+    eyes = np.array([[0.0, -2.0, 3.0], [2.0, 0.0, 3.2], [-2.0, 0.0, 3.1]])
     plane = clean_mesh.table_plane(np.vstack([other, table]), eyes, kept, unit=1.0)
     assert plane is not None
     n, d, inliers = plane
     assert n[2] > 0.999  # toward the cameras
     assert abs(d) < 1e-6
-    assert inliers == 300
+    assert inliers >= 295  # the table points on the distractor's plane go with it
 
 
 def test_fit_plane_refit_stays_linear_in_the_inliers() -> None:
