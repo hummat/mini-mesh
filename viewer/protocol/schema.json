@@ -2859,6 +2859,13 @@
     "launcher": {
      "type": "boolean"
     },
+    "mode": {
+     "enum": [
+      "local",
+      "docker"
+     ],
+     "type": "string"
+    },
     "preview_export": {
      "type": "boolean"
     },
@@ -2886,6 +2893,7 @@
     "version",
     "roots",
     "launcher",
+    "mode",
     "preview_export",
     "upload_limit"
    ],

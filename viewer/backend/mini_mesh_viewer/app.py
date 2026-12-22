@@ -206,6 +206,7 @@ async def session(request: Request) -> Response:
             version=package_version(),
             roots=[Root(label=label, name=path.name) for label, path in service.roots.items()],
             launcher=bool(service.catalogue),
+            mode="docker" if not shutil.which("sdf-train") and shutil.which("docker") else "local",
             preview_export=export.tools(service.repo) is not None,
             upload_limit=UPLOAD_LIMIT,
         )

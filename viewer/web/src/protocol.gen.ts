@@ -756,6 +756,7 @@ export interface RunRef {
 export interface Session {
   csrf: string;
   launcher: boolean;
+  mode: "local" | "docker";
   preview_export: boolean;
   roots: Root[];
   upload_limit: number;

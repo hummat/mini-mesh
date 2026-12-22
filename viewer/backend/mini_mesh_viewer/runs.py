@@ -213,6 +213,10 @@ def _resolve_input(spec: RunSpec, roots: Mapping[str, Path]) -> Path:
         raise SpecError("input", "lies outside the root, or its directory does")
     if not path.exists():
         raise SpecError("input", f"{spec.input} does not exist")
+    if path.name != "images" and (path / "images").is_dir():  # a dataset stands for its photos
+        path = (path / "images").resolve()
+        if not path.parent.is_relative_to(root):
+            raise SpecError("input", "lies outside the root, or its directory does")
     if path.is_dir():
         if path.name != "images":
             raise SpecError("input", "a directory of photos must be called images")

@@ -113,8 +113,16 @@ def test_the_input_and_its_directory_must_lie_in_the_root(
         return preview(_spec(input=path), {"minis": root}, REPO, catalogue)
 
     assert argv("scene/a.mp4")[1] == str(root / "scene" / "a.mp4")
+    (root / "photos" / "images").mkdir(parents=True)
+    (root / "photos" / "images" / "a.jpg").touch()
+    assert argv("photos")[1] == argv("photos/images")[1] == str(root / "photos" / "images")
+    (root / "linked").mkdir()
+    (tmp_path / "outside" / "images").mkdir()
+    (tmp_path / "outside" / "images" / "a.jpg").touch()
+    (root / "linked" / "images").symlink_to(tmp_path / "outside" / "images")
     (root / "scene" / "link.mp4").symlink_to(tmp_path / "outside" / "b.mp4")
-    for path in ("../outside/b.mp4", "scene/link.mp4", ".", "scene/none.mp4", "scene/images"):
+    refused = ("../outside/b.mp4", "scene/link.mp4", ".", "scene/none.mp4", "scene", "linked")
+    for path in refused:
         with pytest.raises(SpecError) as error:
             argv(path)
         assert error.value.field == "input"

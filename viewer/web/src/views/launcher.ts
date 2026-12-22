@@ -67,7 +67,7 @@ export class LauncherView {
       root,
       input: "",
       preset,
-      mode: "local",
+      mode: this.api.session.mode,
       steps: null,
       name: "",
       values: new Map(),

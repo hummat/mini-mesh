@@ -857,6 +857,7 @@ class Session(Model):
     version: str
     roots: list[Root]
     launcher: bool  # whether runs can start here
+    mode: Literal["local", "docker"]  # where runs start unless the form says otherwise
     preview_export: bool  # whether Node and the compression tools are installed
     upload_limit: int  # bytes
 
