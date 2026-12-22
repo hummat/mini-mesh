@@ -192,9 +192,10 @@ exhaustive matching unless you pass `sfm --matcher sequential`. Training uses a
 preset (see [Presets](#presets)): `object` on masked data (`process --mask` other
 than `none`), `unmasked` without masks.
 
-The browser viewer starts the same pipeline from a preset and its overrides, and
-shows the command it runs. It follows the frames, cameras, masks, log and meshes
-while they appear. One run at a time uses the GPU. A run goes on when you close
+The browser viewer opens on a gallery of everything made so far, with the
+settings of each result, and compares any two. It starts the same pipeline: you
+say what you filmed, change any setting you like, and see the command it runs. It
+follows the frames, cameras, masks, log and meshes while they appear. One run at a time uses the GPU. A run goes on when you close
 the browser or restart the viewer; you can stop it, and resume it from its last
 training checkpoint. While a model trains, you see its curves and evaluation
 images, and can look at it from any side; training keeps 90 % of the time
