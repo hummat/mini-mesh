@@ -11,6 +11,8 @@ import re
 import shutil
 import socket
 import struct
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -351,6 +353,22 @@ def test_upload_makes_a_new_dataset(
     monkeypatch.setattr(web, "UPLOAD_LIMIT", 9)
     assert send("large.mp4").status_code == 413
     assert sorted(root.iterdir()) == before
+
+
+def test_the_printed_address_opens_at_once(root: Path) -> None:
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        port = free.getsockname()[1]
+    command = [sys.executable, "-m", "mini_mesh_viewer", "--root", str(root), "--port", str(port)]
+    env = os.environ | {"PYTHONPATH": str(REPO / "viewer" / "backend")}
+    service = subprocess.Popen(command, cwd=REPO, env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        assert service.stdout
+        next(line for line in service.stdout if "token=" in line)
+        # A bare connection: an HTTP client takes so long to start that it hides the race.
+        socket.create_connection(("127.0.0.1", port)).close()
+    finally:
+        service.terminate()
+        service.communicate(timeout=10)
 
 
 # ---- streams ----

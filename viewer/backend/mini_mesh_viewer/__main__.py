@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from contextlib import suppress
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -63,10 +64,8 @@ def serve(args: argparse.Namespace) -> None:
     app = create_app(roots, repo, load_catalogue(repo), access)
     if not (STATIC / "index.html").is_file():
         print("[WARN]: the web app is not built; run `make web`", file=sys.stderr)
-    for address in (access.origins[0], *args.origin):
-        print(f"[INFO]: open {address}/?token={access.token}", flush=True)
     # Event streams never end by themselves, so a stop does not wait for them.
-    uvicorn.run(
+    config = uvicorn.Config(
         app,
         host=args.host,
         port=args.port,
@@ -75,6 +74,13 @@ def serve(args: argparse.Namespace) -> None:
         ws_max_size=1 << 14,  # bytes of a browser's message
         ws_per_message_deflate=False,  # frames are compressed already
     )
+    # Connections wait from here on, so an address can be opened as soon as it is printed.
+    listener = config.bind_socket()
+    listener.listen(config.backlog)
+    for address in (access.origins[0], *args.origin):
+        print(f"[INFO]: open {address}/?token={access.token}", flush=True)
+    with suppress(KeyboardInterrupt):
+        uvicorn.Server(config).run(sockets=[listener])
 
 
 def write_export(args: argparse.Namespace) -> None:
