@@ -93,6 +93,7 @@ def write_export(args: argparse.Namespace) -> None:
         attempt=args.attempt,
         mode=args.mode,
         with_gt=args.with_gt,
+        with_snapshots=args.with_snapshots,
         max_mb=args.max_mb,
     )
     try:
@@ -139,6 +140,12 @@ def export_parser() -> argparse.ArgumentParser:
         "--with-gt",
         action="store_true",
         help="include scores and ground-truth meshes, whose licence may forbid sharing",
+    )
+    parser.add_argument(
+        "--with-snapshots",
+        action="store_true",
+        help="include the mesh snapshots and all evaluation images of the training, not only the "
+        "last ones",
     )
     parser.add_argument("--max-mb", type=float, help="fail when the file would be larger")
     parser.add_argument("--repo", type=Path, help="mini-mesh checkout")

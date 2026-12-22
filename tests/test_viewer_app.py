@@ -625,6 +625,19 @@ def test_export_embeds_the_results_and_nothing_private(
     assert "scores" in {a["role"] for a in shared["detail"]["state"]["artifacts"]}
 
 
+def test_export_shows_the_training_and_on_request_all_of_its_images_and_meshes(
+    client: TestClient, template: None
+) -> None:
+    def steps(role: str, **request: Any) -> list[int]:
+        state = _page(client, **request)[0]["detail"]["state"]
+        assert state["scalars"], "the curves are always in"
+        return sorted(a["meta"]["step"] for a in state["artifacts"] if a["role"] == role)
+
+    assert (steps("eval_image"), steps("mesh_snapshot")) == ([10000], [])
+    assert steps("eval_image", with_snapshots=True) == [2500, 5000, 7500, 10000]
+    assert steps("mesh_snapshot", with_snapshots=True) == [2500, 5000, 10000]
+
+
 def test_export_embeds_only_what_a_download_would_give(
     client: TestClient, root: Path, tmp_path: Path, template: None
 ) -> None:

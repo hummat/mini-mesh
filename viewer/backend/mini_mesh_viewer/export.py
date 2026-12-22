@@ -24,7 +24,7 @@ from io import BufferedReader
 import numpy as np
 
 from . import gltf
-from .artifacts import GEOMETRY, Gone, Served, preference, resource, subsample
+from .artifacts import GEOMETRY, SNAPSHOTS, Gone, Served, preference, resource, subsample
 from .datasets import cache_dir
 from .protocol import (
     Artifact,
@@ -153,9 +153,10 @@ def _fewer_points(served: Served, work: Path) -> dict[str, Source]:
     return {name: _made(out / name) for name in ("sfm.json", "points.f32", "colours.u8")}
 
 
-def _chosen(served: list[Served], with_gt: bool) -> list[Served]:
-    """What goes in: the inputs' views, the best export of each kind and, if asked, the scores
-    with their ground truth."""
+def _chosen(served: list[Served], request: ExportRequest) -> list[Served]:
+    """What goes in: the inputs' views, the best export of each kind, the last evaluation images
+    and, if asked, those before them with the mesh snapshots, and the scores with their ground
+    truth."""
     usable = [s for s in served if s.current().status == "ok"]
     chosen = [s for s in usable if s.artifact.role in (*INPUTS, *EDGES)]
     finals = [s for s in chosen if s.artifact.role == "sfm_model"]
@@ -165,7 +166,12 @@ def _chosen(served: list[Served], with_gt: bool) -> list[Served]:
         preferred = [s for s in exports if s.artifact.meta.get("preferred")]
         if exports:
             chosen.append(min(preferred or exports, key=lambda s: preference(s.artifact)))
-    if with_gt:
+    evaluated = [s for s in usable if s.artifact.role == "eval_image"]
+    if request.with_snapshots:
+        chosen += evaluated + [s for s in usable if s.artifact.role in SNAPSHOTS]
+    elif evaluated:
+        chosen.append(max(evaluated, key=lambda s: s.artifact.meta.get("step") or 0))
+    if request.with_gt:
         chosen += [s for s in usable if s.artifact.role == "scores"]
     return chosen
 
@@ -180,6 +186,9 @@ def _strip(detail: RunDetail | DatasetDetail) -> RunDetail | DatasetDetail:
         attempt.command = ""
     state = detail.state
     state.errors, state.reason = [], None
+    for skipped in state.snapshots_skipped:
+        if "/" in skipped.reason:
+            skipped.reason = "it could not be written"
     for stage in state.stages:
         if stage.reason and "/" in stage.reason:
             stage.reason = None
@@ -239,7 +248,7 @@ def write_page(
             return artifact
 
         def pick(served: list[Served]) -> list[Artifact]:
-            chosen = _chosen(served, request.with_gt)
+            chosen = _chosen(served, request)
             if not results:
                 chosen = [s for s in chosen if s.artifact.role in (*INPUTS, "transforms")]
             try:
@@ -318,7 +327,7 @@ def for_browser(service: Service, request: ExportRequest) -> ExportResult:
     detail = _collect(service, request)[0]
     title = detail.run.title if isinstance(detail, RunDetail) else detail.dataset.title
     name = re.sub(r"[^A-Za-z0-9._-]+", "-", title).strip("-.") or "export"
-    asked = f"{request.source}/{request.attempt}/{request.mode}/{request.with_gt}"
+    asked = [request.source, request.attempt, request.mode, request.with_gt, request.with_snapshots]
     id = hashlib.sha256(f"export/{asked}".encode()).hexdigest()[:20]
     folder = cache_dir().resolve() / "exports" / id
     page = folder / secrets.token_hex(8) / f"{name}.html"

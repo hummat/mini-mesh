@@ -1,6 +1,6 @@
 # Viewer design
 
-Status: phases P1a and P1b are built (December 2026); P2 to P4 are design only. "Built differently" at the end of
+Status: phases P1a and P1b and, for sdfstudio, P2 are built (December 2026); P2 for nerfstudio, P3 and P4 are design only. "Built differently" at the end of
 section 1 lists where the code departs from the text.
 
 Today you watch a reconstruction through three separate things: the Gradio web UI (`webui.py`) that starts it, the
@@ -384,9 +384,21 @@ imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are stil
 - **Uploads** are one streamed `POST /api/uploads?root=&name=` with a cap of 16 GiB, not chunks.
 - **Schemas**: `producer.schema.json` for the emitters and `schema.json` for the rest.
 - **Export** picks the best artifact of each kind instead of taking a selection. Preview mode recompresses GLB and
-  glTF meshes and splat PLYs; OBJ and PLY meshes stay as they are. Neither training scalars nor evaluation images are
-  in it, because nothing records them before P2.
-- **`/live`** does not exist before P2; the handshake checks apply to any WebSocket already.
+  glTF meshes and splat PLYs; OBJ and PLY meshes stay as they are. The training curves and the last evaluation images
+  are always in it, `--with-snapshots` adds the earlier ones and the mesh snapshots.
+- **Live hook**: in `sdfstudio/engine/live.py`, `live_preview.py` and `live_snapshots.py`, next to the trainer that calls
+  it. `--live.attempt-dir` turns the reports on and `--live.socket` the preview; there is no separate switch. Nerfstudio
+  has no hook yet, so its runs (NeRF and splats) show the log and the exports, but no curves, previews or snapshots.
+- **Budget**: credit that comes in with the training time, holds at most 200 ms and may go into debt, instead of a 10 s
+  window. A render or snapshot that takes longer than its credit is made up for before the next one. A paused
+  training is not on the budget.
+- **Errors in a preview** switch the preview off for the attempt and show the reason. They do not stop the training,
+  which may have run for hours.
+- **Mesh snapshots** evaluate the whole grid between two steps, so all of it shows the same weights. A process of its own
+  does the marching cubes, because on a thread they would hold up the training's Python code. A snapshot that is due
+  while the one before it is not finished is skipped.
+- **Refined stills** go to full size in steps and then add 15 jittered passes to the first; their depth is that of the
+  first pass.
 - **`benchmark_viewer.py`** writes no links; `files.json` says where each file of the manifest is.
 
 ---

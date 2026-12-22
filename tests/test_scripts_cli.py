@@ -1479,6 +1479,37 @@ class TestTrainScript:
         log = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
         return result, log
 
+    @pytest.mark.parametrize("hook", [True, False])
+    def test_train_reports_to_the_viewer_that_started_it(self, tmp_path: Path, hook: bool) -> None:
+        """Only an sdfstudio with the live hook gets its options; an older one trains without."""
+        bin_dir, log_path, data = tmp_path / "bin", tmp_path / "train.log", tmp_path / "data"
+        data.mkdir()
+        self._make_train_stubs(bin_dir, log_path)
+        package = tmp_path / "site" / "sdfstudio" / "engine"
+        package.mkdir(parents=True)
+        (package.parent / "__init__.py").touch()
+        (package / "__init__.py").touch()
+        if hook:
+            (package / "live.py").touch()
+        result = _run_script(
+            Path(__file__).resolve().parents[1],
+            "scripts/train.sh",
+            ["neus-facto", "exp", str(data), "--live-snapshots", "periodic"],
+            {
+                "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                "PYTHONPATH": str(tmp_path / "site"),
+                "MINI_MESH_ATTEMPT_DIR": str(tmp_path / "attempt"),
+                "MINI_MESH_LIVE_DIR": str(tmp_path / "run"),
+            },
+        )
+        assert result.returncode == 0, result.stderr
+        log = log_path.read_text(encoding="utf-8")
+        reports = f"--live.attempt-dir {tmp_path}/attempt --live.socket {tmp_path}/run/live.sock"
+        assert "sdf-train neus-facto" in log
+        assert (reports in log and "--live.snapshots periodic" in log) == hook
+        assert ("--live" in log) == hook
+        assert ("has no live hook" in result.stderr) != hook
+
     def test_train_preset_sets_steps_and_schedule_ends(self, tmp_path: Path) -> None:
         result, log = self._train(tmp_path, ["neus-grid", "--preset", "object"])
         assert result.returncode == 0, result.stderr
