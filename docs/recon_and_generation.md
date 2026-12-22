@@ -38,7 +38,7 @@ Pixal3D is not part of mini-mesh (see [Later](#later)).
 On 2026-12-22 one person also judged three painted miniatures blind, turning both models side by side. The
 `object` preset had about 110 video frames, Pixal3D had 8 or 16 of them, and Tripo H3.5 had 4. Close up, NeuS looked better
 in 6 of 11 pairs and the generator in 3, and NeuS was "still this figure" in 9 of 11. At the size of a
-figure in a game, most answers were "same" (15 of 22). Generators therefore stay outside mini-mesh. With only a
+figure in a game, most answers were "same" (15 of 22). Generators therefore do not replace the scan. With only a
 handful of photos and a small figure on screen they are a reasonable choice.
 
 For materials, the numbers are base-colour PSNR on the seven lit synthetic objects, after one
