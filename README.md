@@ -208,9 +208,10 @@ no masks, but the set has to look like this:
 
 If no poses pass, the stage stops and lists what it tried. A run that places half
 of the photos or more is left as it is, unless the photos have such names and the
-same plain border, and its cameras do not move as on a turntable. `sfm --fallback
-always` replaces COLMAP's model whatever it looks like, and `sfm --fallback none`
-keeps it.
+same plain border, and its cameras do not move as on a turntable; even then its
+poses stay, with a warning, if nothing better is found. `sfm --fallback always`
+replaces COLMAP's model whatever it looks like, and `sfm --fallback none` keeps
+it.
 
 The browser viewer opens on a gallery of everything made so far, with the
 settings of each result, and compares any two. It starts the same pipeline: you

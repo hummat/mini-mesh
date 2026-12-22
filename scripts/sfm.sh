@@ -187,7 +187,8 @@ function show_help {
   echo "fallback needs their order from the file names: HH-AA (ring-step, e.g. 02-07.jpg) or one numbered sequence"
   echo "(01.jpg, 02.jpg, ...), each ring a full turn in equal steps of at least 8 photos, the camera level with the"
   echo "object or above it, a plain backdrop. No masks are needed. Without such names, or when no result passes its"
-  echo "checks, the stage fails and leaves no sparse model."
+  echo "checks, the stage fails and leaves no sparse model; if COLMAP placed at least half of the photos, its model"
+  echo "stays, with a warning."
   echo
   echo "With sfm --undistort, scripts/run.sh then undistorts the frames to pinhole cameras."
   echo
@@ -423,12 +424,11 @@ if [ "$replaced" = false ]; then
   fi
 
   # A long lens can also make COLMAP place every photo of a turntable set wrongly. The fallback
-  # looks at the finished model and leaves anything but a studio set alone.
+  # looks at the finished model, leaves anything but a studio set alone, and replaces the model only
+  # with a better one.
   if [ "$FALLBACK" != none ]; then
-    if ! python3 "$script_dir/sfm_fallback.py" "$DB" "$IMAGES" "$SPARSE" --verify; then
-      rm -rf "$SPARSE"
-      exit 1
-    fi
+    python3 "$script_dir/sfm_fallback.py" "$DB" "$IMAGES" "$SPARSE" --verify \
+      || echo "[WARN]: The check for wrong turntable poses did not finish; keeping COLMAP's poses" >&2
   fi
 fi
 

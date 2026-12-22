@@ -55,6 +55,11 @@ Of two single rings of 48 photos from a level camera, COLMAP alone placed every 
 and tilted the other by some 45°, which is what the check on studio sets is for. If it lets a wrong model through (or
 the backdrop is not plain), rerun with `sfm --overwrite --fallback always`.
 
+`Keeping COLMAP's poses, since the fallback found none it can trust` is a warning, not a failure. Several rings numbered
+straight through (`001.jpg` to `144.jpg` for three heights) or part of a turn cause it even when COLMAP's poses are
+right. Rename the photos to `HH-AA` to have such rings checked properly. If every ring is one full turn, the poses are
+wrong, and training on them wastes the run.
+
 For other captures, try these arguments to the `sfm` sub-command, in order (`--fallback none` keeps a partial model
 instead of failing):
 

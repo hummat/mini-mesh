@@ -15,7 +15,9 @@ one numbered sequence (a single ring), each ring a full turn. A result must pass
 `refusals` and `turntable_faults` (the second mapping's `model_faults`). It then replaces the sparse
 model, which needs no further bundle
 adjustment (another round would let the focal length drift, which the photos barely determine).
-Otherwise the sparse directory is removed and the run fails.
+Otherwise the sparse directory is removed and the run fails, except after `--verify`: a model that
+placed enough photos stays, with a warning. The names cannot tell a single ring from several rings
+numbered through or from part of a turn, whose correct poses look wrong here.
 """
 
 from __future__ import annotations
@@ -768,8 +770,8 @@ ADVICE = """What you can do:
 
 
 def verify(database: Path, images: Path, sparse: Path) -> int:
-    """Keep the model in SPARSE (0), unless the photos are a studio turntable set and it is wrong
-    for one; then as `run`."""
+    """Look for better poses than the model in SPARSE if the photos are a studio turntable set and
+    it is wrong for one."""
     files = sorted(p for p in images.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES)
     layout = ring_layout([p.name for p in files])
     if layout is None or not plain_backdrop(files):
@@ -788,7 +790,8 @@ def verify(database: Path, images: Path, sparse: Path) -> int:
 
 def run(database: Path, images: Path, sparse: Path, wrong: str | None = None) -> int:
     """Replace the model in SPARSE with acceptable turntable poses (0), or remove it (1). WRONG:
-    what is wrong with a model that placed enough photos."""
+    what seems wrong with a model that placed enough photos, which stays if nothing better is
+    found (0)."""
     names = image_names(database)
     total = len(names)
     found = find_model(sparse)
@@ -810,17 +813,25 @@ def run(database: Path, images: Path, sparse: Path, wrong: str | None = None) ->
                 accepted, outcome = ring_fit_model(work, database, images, camera, layout)
                 tried.append(outcome)
                 print(f"[INFO]: {outcome}", flush=True)
-        shutil.rmtree(sparse, ignore_errors=True)
+        if accepted is not None or not wrong:
+            shutil.rmtree(sparse, ignore_errors=True)
         if accepted is not None:
             shutil.copytree(accepted, sparse)
             print(f"[INFO]: The fallback's model replaces COLMAP's in {sparse}")
             return 0
-    placed = f"SfM registered {registered} of {total} photos"
+    attempts = "Tried:\n" + "\n".join(f"  - {line}" for line in tried)
     if wrong:
-        placed += f" with wrong poses ({wrong})"
+        print(
+            f"[WARN]: Keeping COLMAP's poses, since the fallback found none it can trust. If every"
+            f" ring is one full turn, they are wrong ({wrong}), and the reconstruction will fail."
+            " Several rings numbered through, or part of a turn, look like this too and are fine."
+            f"\n{attempts}",
+            file=sys.stderr,
+        )
+        return 0
     print(
-        f"[ERROR]: No usable camera poses. {placed}, and the fallback found nothing it can trust."
-        "\nTried:\n" + "\n".join(f"  - {line}" for line in tried) + f"\n{ADVICE}",
+        f"[ERROR]: No usable camera poses. SfM registered {registered} of {total} photos, and the"
+        f" fallback found nothing it can trust.\n{attempts}\n{ADVICE}",
         file=sys.stderr,
     )
     return 1

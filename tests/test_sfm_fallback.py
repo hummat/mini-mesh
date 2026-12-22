@@ -198,8 +198,9 @@ def test_a_registered_studio_set_goes_to_the_fallback_only_when_wrong(
     assert bool(handed_over) is (wrong is not None)
 
 
-def test_refuses_photos_without_a_turntable_order(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("wrong", [None, "a camera is 90 degrees off its turntable step"])
+def test_without_better_poses_only_a_model_of_enough_photos_stays(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], wrong: str | None
 ) -> None:
     names = [f"holiday-{word}.jpg" for word in ("a", "b", "c", "d", "e", "f", "g", "h")]
     database = tmp_path / "database.db"
@@ -216,7 +217,10 @@ def test_refuses_photos_without_a_turntable_order(
     )
     (sparse / "points3D.txt").write_text("")
 
-    assert fallback.run(database, tmp_path, sparse) == 1
-    assert not sparse.exists()
+    assert fallback.run(database, tmp_path, sparse, wrong) == (0 if wrong else 1)
+    assert sparse.exists() is bool(wrong)
     message = capsys.readouterr().err
-    assert "registered 2 of 8 photos" in message and "name them HH-AA" in message
+    if wrong:
+        assert "Keeping COLMAP's poses" in message and wrong in message
+    else:
+        assert "registered 2 of 8 photos" in message and "name them HH-AA" in message

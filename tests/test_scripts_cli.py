@@ -1263,8 +1263,10 @@ esac
             "fi\n",
             encoding="utf-8",
         )
+        # The check of a finished model breaks down, which must not cost the model.
         (bin_dir / "python3").write_text(
-            f'#!/usr/bin/env bash\necho "$*" >> "{log_path}"\n', encoding="utf-8"
+            f'#!/usr/bin/env bash\necho "$*" >> "{log_path}"\n[[ "$*" != *--verify* ]]\n',
+            encoding="utf-8",
         )
         for stub in bin_dir.iterdir():
             stub.chmod(0o755)
@@ -1277,6 +1279,7 @@ esac
         )
 
         assert result.returncode == 0, result.stderr
+        assert runs_fallback or any(tmp_path.rglob("cameras.bin"))
         calls = log_path.read_text().splitlines() if log_path.is_file() else []
         assert any("--verify" not in call for call in calls) is runs_fallback
         # A model that is kept still gets the studio turntable check, unless the fallback is off.
