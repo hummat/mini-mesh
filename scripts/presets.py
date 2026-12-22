@@ -180,6 +180,16 @@ OVERRIDES: list[dict[str, Any]] = [
         "help": "Steps between periodic snapshots",
     },
     {
+        "context": "train",
+        "name": "photo_colours",
+        "flag": "--pipeline.model.use-bilateral-grid",
+        "type": "choice",
+        "trainers": ["splat"],
+        "choices": ["False", "True"],
+        "default": "False",
+        "help": "Colour correction per photo; only for video whose brightness changes",
+    },
+    {
         "context": "export",
         "name": "resolution",
         "flag": "--resolution",

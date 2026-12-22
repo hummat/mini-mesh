@@ -167,15 +167,18 @@ the count at 250k Gaussians, trains antialiased and writes SOG next to the PLY: 
 (Spark, Brush, PlayCanvas with `antiAlias`). [evaluation.md](evaluation.md) explains why image metrics
 undersell splat differences.
 
-Both splat presets train with a bilateral grid, which gives every photo its own colour correction. It is there
-against coloured haze and white sheets that show as soon as you leave the filmed path. We held out a sector of
-two handheld captures, trained on the rest and looked at videos through the held-out part. On an indoor scene,
-all three runs without the grid had haze that hid much of several frames. With the grid, two of three runs were
-nearly free of it and the third kept some grey fog. PSNR on the held-out photos rose with every seed, by 0.41,
-0.12 and 0.18 dB. On an outdoor scene we saw no difference (two seeds, -0.05 and +0.63 dB). Training took 10 to
-40% longer; `--pipeline.model.use-bilateral-grid False` turns the grid off. We measured it with `splat` only,
-not with the 250k cap of `splat-web`. Starting from a dense PatchMatch cloud instead of the SfM points made the
-indoor scene worse (-1.3 dB, more haze).
+`--pipeline.model.use-bilateral-grid True` gives every photo its own colour correction. It is off by default, since it
+costs quality when the light and the camera's exposure stay the same. On four synthetic scenes with constant exposure,
+PSNR near the training views fell by 0.5 to 1.7 dB with both seeds. A colour fit per image explains 20 to 70% of that
+loss, the rest is slow colour error and lost fine detail; LPIPS rose by at most 0.003. Training takes 10 to 40% longer.
+
+Try it on phone video whose brightness changes along the way, or when coloured haze and white sheets show as soon as
+you leave the filmed path. We held out a sector of an indoor capture and looked at videos through it: all three runs
+without the grid had haze that hid much of several frames, while with it two of three were nearly free of it and one kept
+some grey fog. Two other indoor phone captures looked better with it (one seed each). Two outdoor scenes gained nothing
+beyond the spread between seeds, and neither did a synthetic room with changing exposure. Haze varies a lot from seed to
+seed, so compare more than one run. We measured `splat` only, not the 250k cap of `splat-web`. Starting from a dense
+PatchMatch cloud instead of the SfM points made the indoor scene worse (-1.3 dB, more haze).
 
 `nerf` runs `nerfacto` as Nerfstudio ships it, with predicted normals for the Poisson mesh. We have not
 measured it.
