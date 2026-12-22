@@ -350,7 +350,7 @@ export class Workspace {
 
   private shortcuts(): void {
     const rows: [string, string][] = [
-      ["1 … 8", "texture channel (Result, Compare)"],
+      ["1 … 9", "channel (Result, Compare)"],
       ["← →", "previous and next frame (Capture, SfM, Prep)"],
       ["[ ]", "previous and next stage"],
       ["drag", "turn the view; right button or two fingers move it, wheel zooms"],

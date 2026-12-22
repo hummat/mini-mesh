@@ -543,6 +543,15 @@ kbd {
 .still .actions {
   margin-left: 0;
 }
+.errors .ramp {
+  height: 12px;
+  border: 1px solid var(--line);
+}
+.errors .ends {
+  display: flex;
+  justify-content: space-between;
+  margin: 2px 0 8px;
+}
 .still progress {
   width: 100%;
 }
