@@ -2459,6 +2459,18 @@ class TestRunScript:
         assert error in result.stdout + result.stderr
         assert "-train " not in log
 
+    @pytest.mark.parametrize(("extra", "refused"), [([], True), (["--overwrite"], False)])
+    def test_run_script_does_not_take_an_old_dataset_for_masked(
+        self, tmp_path: Path, extra: list[str], refused: bool
+    ) -> None:
+        """--mask does nothing to a dataset that process leaves as it is."""
+        (tmp_path / "scene").mkdir()
+        (tmp_path / "scene" / "transforms.json").write_text('{"frames": []}', encoding="utf-8")
+        result, _ = self._run_train(
+            tmp_path, ["process", "--mask", "true", *extra, "train", "--preset", "object"]
+        )
+        assert ("add process --overwrite" in result.stderr) == refused, result.stderr
+
     def test_run_script_lists_the_presets_as_json(self, tmp_path: Path) -> None:
         repo_root = Path(__file__).resolve().parents[1]
         result = _run_script(repo_root, "scripts/run.sh", ["--list-presets", "--json"], {})

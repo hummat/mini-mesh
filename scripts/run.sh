@@ -241,16 +241,19 @@ append_resume_args() {
   fi
 }
 
-# Masked data: masks this run's process stage makes (process --mask), else the masks of the
-# transforms.json it reuses.
+# Whether this run trains on the transforms.json of an earlier one.
+reuses_dataset() {
+  [ -f "$input_dir/transforms.json" ] && { [ "$process_skip" = true ] \
+    || { [ "$overwrite" != true ] && [ "$process_overwrite" != true ]; }; }
+}
+
+# Masked data: the masks of the transforms.json this run reuses, else those its process stage makes
+# (process --mask).
 data_is_masked() {
-  if [ "$mask_given" = true ]; then
-    [ "$mask" != none ]
-  elif [ "$process_skip" != true ] && { ! [ -f "$input_dir/transforms.json" ] \
-    || [ "$overwrite" = true ] || [ "$process_overwrite" = true ]; }; then
-    false
+  if reuses_dataset; then
+    grep -Eq '"fg_mask_from_alpha": *true' "$input_dir/transforms.json"
   else
-    [ -f "$input_dir/transforms.json" ] && grep -Eq '"fg_mask_from_alpha": *true' "$input_dir/transforms.json"
+    [ "$mask_given" = true ] && [ "$mask" != none ]
   fi
 }
 
@@ -793,7 +796,12 @@ if [ -n "$preset" ]; then
   preset_file=$(preset_path "$preset") || exit 1
   load_preset "$preset_file" || exit 1
   if [ "$MASKS" = required ] && ! data_is_masked; then
-    echo "[ERROR]: Preset $preset needs masked data: process --mask sam3, rembg or true" >&2
+    if [ "$mask_given" = true ] && reuses_dataset; then
+      echo "[ERROR]: Preset $preset needs masked data, and the transforms.json in $input_dir was made" \
+        "without masks: add process --overwrite" >&2
+    else
+      echo "[ERROR]: Preset $preset needs masked data: process --mask sam3, rembg or true" >&2
+    fi
     exit 1
   fi
   model="$MODEL"
