@@ -403,8 +403,10 @@ imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are stil
   view-dependent part, which would make up three quarters of the file.
 - **Drafts**: every frame before the still renders NeuS with 48 samples per ray instead of 128.
 - **Budget**: credit that comes in with the training time, holds at most 200 ms and may go into debt, instead of a 10 s
-  window. A render or snapshot that takes longer than its credit is made up for before the next one. A paused
-  training is not on the budget.
+  window. Everything the hook does between two steps is charged to it, the reports too. A render or snapshot that takes
+  longer than its credit is made up for before the next one. A paused training is not on the budget.
+- **Moving frames** of the nerfstudio fork come at most 15 times per second. What a higher rate would cost goes into
+  their size, which follows from the measured time of whole frames, encoding included.
 - **The socket's folder** is `/tmp/mini-mesh-<uid>` without `XDG_RUNTIME_DIR`. If the folder is not a directory that only the
   user can access, the run goes on without a preview and its log says so.
 - **Errors in a preview** switch the preview off for the attempt and show the reason. They do not stop the training,
@@ -811,7 +813,7 @@ Acceptance (measured on the reference machine, fixed seed, wall clock):
   240 px, which needs ~15 M preview rays/s within a 10% share), and time to a refined still under a pause lease.
 - Snapshots, when enabled, stay within the same budget and report skips.
 
-Measured with the `object` preset (`neus-grid`) on an RTX 4070, steps 200 to 1200, fixed seed, three rounds. The wall
+Measured before the reports were charged to the budget, with the `object` preset (`neus-grid`) on an RTX 4070, steps 200 to 1200, fixed seed, three rounds. The wall
 clock of equal runs varied by 5 to 9 % because other work shared the CPU, which hides a 1 % effect, so the overhead is
 the time spent in the hook divided by the time spent outside it:
 
@@ -827,6 +829,22 @@ and shows the camera of 0.4 to 0.6 s before. The model renders 35,000 rays/s wit
 (45.7 dB against the full render), so the 15 M rays/s above are out of reach. With training held, a 1280 x 720 view
 shows 237 px after 2 s, 478 px after 8 s and the first full-size pass after 35 s. All 16 passes would take about seven
 minutes and were not measured.
+
+With everything on the budget, one run each with the camera moving and without a client: 9.9 % and 0.06 % in the hook,
+at the same memory.
+
+The `splat` preset (`splatfacto-mcmc`, 2 rounds, steps 500 to 2500, everything on the budget) on the same machine:
+
+| Run | Wall clock | In the hook | Peak allocated / reserved |
+|---|---|---|---|
+| hook off | 16.0, 16.1 s | none | 0.43 / 0.47 GB |
+| no client | 16.0, 16.2 s | 0.23, 0.27 % | 0.43 / 0.52 GB |
+| camera moving, `train_share` 0.9 | 17.5, 18.3 s | 10.05, 10.04 % | 0.43 / 0.52 GB |
+
+As a share of all the time, which is what `train_share` limits, a moving camera takes 9.1 %. By the wall clock these two
+runs were 9 and 14 % slower than those without the hook. All 25 evaluation images arrived, five of five snapshots were
+made, and scalars were at most 1.0 s apart. Moving frames came 10 to 11 times per second, half of them at least 490 px
+high, with the camera of 0.03 s before. A held 1280 x 720 view had its 16 passes after 0.14 s.
 
 Before #53: telemetry relay and Train view against recorded fixtures; the hook merges after fork v0.12.0.
 
