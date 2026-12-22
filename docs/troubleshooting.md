@@ -94,8 +94,8 @@ it, outside the hull's yellow outline. Fix the masks, for example with a second 
 
 ## The object sits inside a box or behind walls
 
-The backdrop stayed in place while the object turned, as on a turntable in front of a white sheet. The object is
-usually intact inside the box. Train again on cut-outs, `train --pipeline.model.background cutout`;
+The backdrop is one plain colour, as in product photos on white, and nothing in it shows how far away it is. The
+object is usually intact inside the box. Train again on cut-outs, `train --pipeline.model.background cutout`;
 [Choosing settings](choosing_settings.md#objects) has the measurements.
 
 ## The object is tiny, huge or cut off
