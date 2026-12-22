@@ -1194,6 +1194,9 @@ div.about-scan {
   display: flex;
   height: 84px;
 }
+.film:has(.scores:not([hidden])) {
+  height: auto;
+}
 .film > .side {
   width: 116px;
   flex: none;
