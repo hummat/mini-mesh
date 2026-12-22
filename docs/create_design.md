@@ -37,10 +37,11 @@ under `asset.extras.mini_mesh`.
 ## Cameras
 
 A generator that projects pixels into space needs to know where each picture was taken from. Several photos go
-through MapAnything (`pair_prior.py poses`, the network `sfm --pair-prior` uses), which predicts their directions.
-Generated views, and photos with `--cameras sides`, get the direction of the side they are named after. In both cases
-`create_cameras.py` then shifts the cameras until all outlines agree on one shape, since neither source knows the
-framing. The share of the outlines this explains is in the record (`outlines_agree`), and under 75% it warns.
+through MapAnything (`pair_prior.py poses`, the network `sfm --pair-prior` uses), which predicts their directions to
+about 10°. Generated views get the direction of the side they are named after. If all photos have a name, both ways
+are tried. `create_cameras.py` shifts the cameras until all outlines agree on one shape, since neither source knows
+the framing, and `auto` keeps the way that explains more of the outlines. That share is in the record
+(`outlines_agree`), and under 75% `model` warns. It hardly notices swapped sides on four pictures.
 
 ## Generators
 

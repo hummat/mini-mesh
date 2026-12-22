@@ -80,7 +80,7 @@ BACKENDS = {
     "pixal3d": Backend(
         "pixal3d",
         "Pixal3D (Tencent ARC Lab and Tsinghua University)",
-        "about 45 GB of disk, an NVIDIA card with 12 GB and half an hour or more",
+        "about 45 GB of disk, an NVIDIA card with 12 GB, 16 GB of RAM and about an hour",
         (
             (
                 "European Union",
@@ -382,9 +382,17 @@ def new(args: argparse.Namespace) -> None:
     cut_out(project, views, args.mask, args.mask_prompt)
     state = {"v": 1, "generated": True, "about": args.about, "created": now(), "views": views}
     save(project, state)
+    folder = project / "cutouts"
+    print(
+        f"[INFO]: Look at {folder} before you go on; the model shows what is in there",
+        file=sys.stderr,
+    )
     for view in views:
         if view["cropped"]:
-            print(f"[WARN]: {view['side']} touches the picture's edge; what is cut off is invented")
+            print(
+                f"[WARN]: {view['side']} touches the picture's edge; what is cut off is invented",
+                file=sys.stderr,
+            )
 
 
 def covered(state: dict, azimuth: float) -> bool:
@@ -528,55 +536,58 @@ def review(args: argparse.Namespace) -> None:
 
 
 def estimated(project: Path, given: list[dict], out: Path) -> tuple[list[np.ndarray], list[float]]:
-    """Camera axes and fields of view that MapAnything predicts for the GIVEN pictures."""
+    """Camera axes and fields of view that MapAnything predicts for the GIVEN pictures. It sees them
+    whole: what surrounds the object helps it more than a clean cut-out would."""
     folder = out / "poses"
     folder.mkdir()
     for i, view in enumerate(given):
-        square(project / view["cutout"]).save(folder / f"{i:02d}.png")
+        with Image.open(project / view["picture"]) as image:
+            upright = ImageOps.exif_transpose(image).convert("RGB")
+        upright.thumbnail((1536, 1536))
+        upright.save(folder / f"{i:02d}.png")
     script = ["uv", "run", "--script", SCRIPTS / "pair_prior.py", "poses", folder]
     run([*script, out / "poses.npz"], out / "log.txt")
     with np.load(out / "poses.npz") as data:
         flip = np.diag([1.0, -1.0, -1.0])  # OpenCV to OpenGL axes
         turns = [r.T @ flip for r in data["rotations"]]
-    fovs = [view["fov"] or cameras.FOV for view in given]
+        fovs = data["fovs"].tolist()
     return cameras.upright(turns, given[0]["elevation"]), fovs
 
 
-def square(cutout: Path) -> Image.Image:
-    """The object of CUTOUT on white, filling most of a square."""
-    with Image.open(cutout) as image:
-        image.load()
-    left, top, right, bottom = cameras.box(np.asarray(image.getchannel("A")) > 127)
-    half = round(0.6 * max(right - left, bottom - top))
-    x, y = (left + right) // 2, (top + bottom) // 2
-    canvas = Image.new("RGB", (2 * half, 2 * half), "white")
-    canvas.paste(image.convert("RGB"), (half - x, half - y), image.getchannel("A"))
-    return canvas
-
-
-def pose(project: Path, used: list[dict], how: str, out: Path) -> tuple[list[dict], str]:
-    """Cameras of the USED views and how they were found."""
+def pose(
+    project: Path, used: list[dict], masks: list[np.ndarray], how: str, out: Path
+) -> tuple[list[dict], str, float | None]:
+    """Cameras of the USED views, how they were found and how well they explain the MASKS. `auto`
+    tries both ways on several photos and keeps the one whose outlines agree better."""
     given = [v for v in used if v["origin"] == "given"]
     unnamed = [v["side"] for v in given if v["azimuth"] is None]
-    if how == "auto":
-        how = "estimate" if len(given) > 1 else "sides"
     if how == "sides" and unnamed:
         raise Problem(f"--cameras sides needs a side for every picture: {', '.join(unnamed)}")
-    masks = []
-    for view in used:
-        with Image.open(project / view["cutout"]) as image:
-            masks.append(np.asarray(image.getchannel("A")) > 127)
-    turns: dict[str, np.ndarray] = {}
-    fovs = {v["side"]: v.get("fov") or cameras.FOV for v in used}
-    if how == "estimate" and len(given) > 1:
+    fovs = {v["side"]: v.get("fov") for v in used}
+    ways: dict[str, dict[str, np.ndarray]] = {}
+    if how != "sides" and len(given) > 1:
         axes, wide = estimated(project, given, out)
-        turns = {v["side"]: a for v, a in zip(given, axes, strict=True)}
-        fovs |= {v["side"]: f for v, f in zip(given, wide, strict=True)}
-    for view in used:
-        if view["side"] not in turns:
-            turns[view["side"]] = cameras.rotation(view["azimuth"], view["elevation"])
-    axes = [turns[v["side"]] for v in used]
-    return cameras.place(axes, masks, [fovs[v["side"]] for v in used]), how
+        ways["estimate"] = {v["side"]: a for v, a in zip(given, axes, strict=True)}
+        for view, fov in zip(given, wide, strict=True):
+            fovs[view["side"]] = fovs[view["side"]] or fov
+    if not ways or (how == "auto" and not unnamed):
+        ways["sides"] = {}
+    best = None
+    for name, turns in ways.items():
+        axes = [
+            turns[v["side"]]
+            if v["side"] in turns
+            else cameras.rotation(v["azimuth"], v["elevation"])
+            for v in used
+        ]
+        found = cameras.place(axes, masks, [fovs[v["side"]] or cameras.FOV for v in used])
+        fits = cameras.agreement(found, masks) if len(used) > 1 else None
+        if len(ways) > 1:
+            print(f"[INFO]: Outlines agree to {fits:.0%} with cameras from {name}", file=sys.stderr)
+        if best is None or (fits or 0) > (best[2] or 0):
+            best = found, name, fits
+    assert best is not None
+    return best
 
 
 def label(glb: Path, record: dict) -> None:
@@ -617,13 +628,12 @@ def model(args: argparse.Namespace) -> None:
     out = (project / "models" / f"{number:03d}").resolve()
     out.mkdir(parents=True)
     log = out / "log.txt"
-    found, how = pose(project, used, args.cameras, out)
     pictures = [str((project / v["cutout"]).resolve()) for v in used]
     masks = []
     for path in pictures:
         with Image.open(path) as image:
             masks.append(np.asarray(image.getchannel("A")) > 127)
-    fits = cameras.agreement(found, masks) if len(used) > 1 else None
+    found, how, fits = pose(project, used, masks, args.cameras, out)
     if fits is not None and fits < 0.75:
         print(
             f"[WARN]: The outlines agree on one shape only to {fits:.0%}. Check the sides, or "

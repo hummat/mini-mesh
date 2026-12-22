@@ -35,7 +35,7 @@ Generators are not part of mini-mesh. The first one is [Pixal3D](https://github.
 uv run scripts/create.py install
 ```
 
-This needs Linux, an NVIDIA card of the RTX 20 to 40 series with 12 GB, `git`, `curl` and `uv`. The compilers
+This needs Linux, 16 GB of RAM, an NVIDIA card of the RTX 20 to 40 series with 12 GB, `git`, `curl` and `uv`. The compilers
 come along, so nothing on your system changes. Compiling one of the libraries, NATTEN, takes most of the time. Everything goes into `.local/create/` in the checkout
 (`MINI_MESH_CREATE_HOME` picks another folder) and the weights into the Hugging Face cache (`HF_HOME`).
 
@@ -64,7 +64,7 @@ uv run scripts/create.py model minis/rider
 ```
 
 `new` copies the picture and cuts out the object. Look at `minis/rider/cutouts/front.png` before you go on, since a
-missing sword stays missing. A picture with a transparent background keeps its own mask, and `--mask sam3
+missing sword stays missing and a table that is still there becomes part of the model. A picture with a transparent background keeps its own mask, and `--mask sam3
 --mask-prompt "figurine with base" sword` uses mini-mesh's SAM 3 step in the Docker image instead of BiRefNet.
 
 Take the picture that shows the most, usually a little from the side, with the whole object in it. If you looked down
@@ -80,9 +80,10 @@ Up to 16 pictures work. Left and right are the object's own, so `left=` shows th
 sides there are `front-left` and so on, or degrees from the front towards the left (`30=5.jpg`). You may leave the names
 off: the first picture is then the front, and mini-mesh works out the rest.
 
-For several photos it predicts where each was taken from. `model --cameras sides` trusts the names instead, which is
-better for pictures drawn or rendered from exact sides. Either way `model` tells you when the outlines don't fit one
-object.
+For several photos it predicts where each was taken from with MapAnything, which `uv` installs on first use (several GB). If every
+photo has a name, it also tries the names and keeps what fits the outlines better. `model --cameras sides` or
+`estimate` picks one. Either way `model` tells you when the outlines don't fit one object, though it may miss left and
+right being swapped.
 
 ## Missing sides
 

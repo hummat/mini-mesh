@@ -18,6 +18,7 @@ without changing what is computed beyond half precision in one upsampling step.
 from __future__ import annotations
 
 import argparse
+import functools
 import gc
 import json
 import math
@@ -203,6 +204,12 @@ def weights() -> tuple[str, str]:
     )
 
 
+def to_card(network, device):
+    type(network).to(network, device)
+    network.convert_to(network.dtype)  # what copying into the new network would have done
+    return network
+
+
 def load_pipeline():
     import inference_mv
     import torch
@@ -223,7 +230,18 @@ def load_pipeline():
     from pixal3d.pipelines import rembg
 
     rembg.BiRefNet = lambda **_: None
-    pipe = inference_mv.init_pipeline(model, CONFIG, low_vram=True)
+    # Four networks of 5 GB each. Keep their weights in the mapped files instead of copying them
+    # into RAM, halve them on the card, and drop each one after its stage: none is needed twice.
+    load_state_dict = torch.nn.Module.load_state_dict
+    torch.nn.Module.load_state_dict = functools.partialmethod(load_state_dict, assign=True)
+    try:
+        pipe = inference_mv.init_pipeline(model, CONFIG, low_vram=True)
+    finally:
+        torch.nn.Module.load_state_dict = load_state_dict
+    for name, network in pipe.models.items():
+        if "flow_model" in name:
+            network.cpu = functools.partial(network.to, "meta")
+            network.to = functools.partial(to_card, network)
     fit_12_gb(pipe)
     gc.collect()
     return pipe
