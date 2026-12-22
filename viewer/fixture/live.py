@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """The viewer with a pipeline that only pretends, to work on the live views without a GPU.
 
-    uv run python viewer/fixture/live.py [--port 8008] [--seconds 120]
+    uv run python viewer/fixture/live.py [--port 8008] [--seconds 120] [--no-hook]
 
 It serves a copy of the fixture dataset, prints the address to open, and every run started there
 trains for SECONDS: it reports metrics, evaluation images, checkpoints and mesh snapshots, and
-answers the live preview with pictures of the made-up object, whose tower grows.
+answers the live preview with pictures of the made-up object, whose tower grows. With --no-hook it
+only prints its steps, as a trainer without the live hook does. SIGHUP restarts the web service at
+the same port while the training goes on.
 """
 
 from __future__ import annotations
@@ -42,6 +44,7 @@ from make import (
     write_eval,
     write_snapshot,
 )
+from mini_mesh_viewer import registry, runs
 from PIL import Image
 
 STEPS = 10_000
@@ -52,7 +55,7 @@ RUN = """#!/usr/bin/env bash
 # Lists the real presets; anything else trains for show.
 case " $* " in
   *" --list-presets "*) exec {real} "$@" ;;
-  *) exec {python} {live} --train {root} --seconds {seconds} ;;
+  *) exec {python} {live} --train {root} --seconds {seconds} {options} ;;
 esac
 """
 
@@ -186,7 +189,7 @@ class Preview:
         self._send(header, payload)
 
 
-def train(root: Path, seconds: float) -> None:
+def train(root: Path, seconds: float, hook: bool) -> None:
     """Pretend to train on the dataset ROOT, and report it as the real pipeline does."""
     attempt = Path(os.environ["MINI_MESH_ATTEMPT_DIR"])
     (attempt / "producers").mkdir(exist_ok=True)
@@ -213,6 +216,13 @@ def train(root: Path, seconds: float) -> None:
     for stage in ("sfm", "process"):
         say("stage", stage=stage, state="skipped", reason="the fixture has it")
     say("stage", stage="train", state="running")
+    if not hook:
+        for step in range(0, STEPS, 100):
+            print(f"step {step} of {STEPS}", flush=True)
+            time.sleep(100 * seconds / STEPS)
+        say("stage", stage="train", state="done")
+        say("exit", code=0)
+        return
     folder = next((root / "train").glob("*/neus-facto/*/mesh_frame.json")).parent
     say("train.config", **train_offer(root, str(folder.relative_to(root))) | {"steps": STEPS})
     preview = Preview(Path(os.environ["MINI_MESH_LIVE_DIR"]) / "live.sock")
@@ -243,7 +253,7 @@ def train(root: Path, seconds: float) -> None:
     say("exit", code=0)
 
 
-def serve(port: int, seconds: float) -> None:
+def serve(port: int, seconds: float, hook: bool) -> None:
     with tempfile.TemporaryDirectory(prefix="mini-mesh-live-") as folder:
         work = Path(folder)
         root = work / "data" / "statue"
@@ -253,30 +263,44 @@ def serve(port: int, seconds: float) -> None:
         names = {"python": sys.executable, "live": __file__, "root": root}
         names["real"] = REPO / "scripts" / "run.sh"
         quoted = {name: shlex.quote(str(value)) for name, value in names.items()}
-        script.write_text(RUN.format(**quoted, seconds=seconds))
+        options = "" if hook else "--no-hook"
+        script.write_text(RUN.format(**quoted, seconds=seconds, options=options))
         script.chmod(0o755)
         command = [sys.executable, "-m", "mini_mesh_viewer", "--root", str(work / "data")]
         command += ["--repo", str(work / "repo"), "--port", str(port)]
         # Runs of this service are recorded here, not among the user's, and use a GPU of their own.
         private = {"XDG_STATE_HOME": str(work / "state"), "XDG_RUNTIME_DIR": str(work / "runtime")}
         private["PYTHONPATH"] = str(REPO / "viewer" / "backend")
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit())  # takes the service along
-        try:
-            subprocess.run(command, env=os.environ | private, check=False)
-        except KeyboardInterrupt:
-            pass
+        os.environ.update(private)
+        restart = True
+
+        def stop(number: int, _: object) -> None:
+            nonlocal restart
+            restart = number == signal.SIGHUP
+            service.terminate()
+
+        while restart:
+            restart = False
+            service = subprocess.Popen(command)
+            for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+                signal.signal(number, stop)
+            service.wait()
+        for launch in registry.launches():  # a training goes on without the service
+            if launch.outcome is None:
+                runs.stop_run(launch.run, launch.attempt)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
     parser.add_argument("--port", type=int, default=8008)
     parser.add_argument("--seconds", type=float, default=120, help="length of a training")
+    parser.add_argument("--no-hook", dest="hook", action="store_false")
     parser.add_argument("--train", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.train:
-        train(args.train, args.seconds)
+        train(args.train, args.seconds, args.hook)
     else:
-        serve(args.port, args.seconds)
+        serve(args.port, args.seconds, args.hook)
 
 
 if __name__ == "__main__":
