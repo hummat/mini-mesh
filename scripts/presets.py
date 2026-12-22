@@ -141,11 +141,10 @@ OVERRIDES: list[dict[str, Any]] = [
         "context": "export",
         "name": "resolution",
         "flag": "--resolution",
-        "type": "int",
+        "type": "choice",
         "trainers": ["sdf"],
-        "min": 128,
-        "max": 2048,
-        "default": 1024,
+        "choices": ["512", "1024", "1536", "2048"],  # sdf-extract-mesh wants multiples of 512
+        "default": "1024",
         "help": "Marching cubes resolution",
     },
     {

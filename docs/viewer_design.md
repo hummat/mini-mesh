@@ -327,7 +327,7 @@ What follows for run control:
  "preset": "object", "steps": 10000, "name": "warrior",
  "overrides": {"video": {"fps": 2, "sharpest": true}, "sfm": {"undistort": true},
                "process": {"mask": "sam3", "mask_prompt": ["figurine with base"]},
-               "export": {"resolution": 1024, "sog": true}},
+               "export": {"resolution": "1024", "sog": true}},
  "overwrite": [], "benchmark": {"scene": "warrior"}}
 ```
 

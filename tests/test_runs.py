@@ -31,7 +31,7 @@ def test_a_spec_becomes_the_command_one_would_type(catalogue: list[Preset]) -> N
     spec = _spec(
         steps=10000,
         overrides={
-            "export": {"resolution": 1024},
+            "export": {"resolution": "1024"},
             "process": {"mask": "sam3", "mask_prompt": ["figurine with base", "a sword"]},
             "sfm": {"undistort": True},
             "video": {"fps": 2.0, "sharpest": True},
@@ -78,6 +78,7 @@ def test_a_resumed_run_overwrites_only_the_export(catalogue: list[Preset]) -> No
          "overrides.process.mask_prompt"),
         ({"overrides": {"process": {"mask": "sam3", "mask_prompt": ["--output"]}}},
          "overrides.process.mask_prompt"),
+        ({"overrides": {"export": {"resolution": "256"}}}, "overrides.export.resolution"),
         ({"overwrite": ["score"]}, "overwrite"),
         ({"overwrite": ["train"], "skip": ["train"]}, "skip"),
     ],

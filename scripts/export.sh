@@ -376,7 +376,7 @@ function show_help {
   echo "Arguments:"
   echo "  <exp_path>                Path to the experiment directory (must contain config.yml)"
   echo "  [export_args...]          Additional options for export:"
-  echo "                              --resolution <int>                        Marching cubes resolution (default: 1024)"
+  echo "                              --resolution <int>                        Marching cubes resolution, a multiple of 512 (default: 1024)"
   echo "                              --bounding-box-min <float float float>    Minimum bounding box (default: -1 -1 -1)"
   echo "                              --bounding-box-max <float float float>    Maximum bounding box (default: 1 1 1)"
   echo "                              --marching-cube-threshold <float>         Isosurface threshold (default: 0.0)"
