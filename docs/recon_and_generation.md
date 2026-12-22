@@ -35,6 +35,12 @@ Pixal3D is not part of mini-mesh (see [Later](#later)).
 | more fine detail from NeuS on masked data | `train --normal-prior moge3` | F@0.1 mm +0.011 and +0.015 on two sculpts, +0.003 on a glossy real capture (item 5) |
 | recesses at the wrong depth in a NeuS mesh | `train --dense-points roma` | F@0.1 mm +0.013 and +0.011 on warrior-horseback (two seeds), +0.004 on tarian, within noise; no gain shown at 0.05 mm |
 
+On 2026-12-22 one person also judged three painted miniatures blind, turning both models side by side. The
+`object` preset had about 110 video frames, Pixal3D had 8 or 16 of them, and Tripo H3.5 had 4. Close up, NeuS looked better
+in 6 of 11 pairs and the generator in 3, and NeuS was "still this figure" in 9 of 11. At the size of a
+figure in a game, most answers were "same" (15 of 22). Generators therefore stay outside mini-mesh. With only a
+handful of photos and a small figure on screen they are a reasonable choice.
+
 For materials, the numbers are base-colour PSNR on the seven lit synthetic objects, after one
 brightness scale per run, since no method can know how bright the light was.
 
