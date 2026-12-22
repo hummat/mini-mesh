@@ -146,6 +146,7 @@ export class ResultView implements View {
           files.map((a) => {
             const { label: name, experiment, model } = meta(a);
             const size = a.resources.reduce((sum, r) => sum + r.size, 0);
+            const [shown, file] = [fileName(a, name), a.resources[0]?.name];
             return h(
               "button",
               {
@@ -156,12 +157,7 @@ export class ResultView implements View {
                   void this.open(a);
                 },
               },
-              h(
-                "span",
-                null,
-                fileName(a, name),
-                a.resources[0] && h("small", null, ` ${a.resources[0].name}`),
-              ),
+              h("span", null, shown, file && file !== shown && h("small", null, ` ${file}`)),
               h("span", { class: "num" }, a.status === "ok" ? bytes(size) : a.status),
               experiment && h("small", null, [experiment, model].filter(Boolean).join(" / ")),
             );

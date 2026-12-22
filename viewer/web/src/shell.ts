@@ -313,7 +313,7 @@ export class Shell {
       "Keys",
       h(
         "table",
-        { class: "facts-table" },
+        { class: "facts-table keys" },
         rows.map(
           ([k, v]): Child =>
             h(

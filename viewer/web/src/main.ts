@@ -113,7 +113,7 @@ async function navigate(): Promise<void> {
   }
   if (kind === "run" || kind === "dataset") return openWork(kind, id, view, key, undefined, other);
   if (kind === "new") {
-    const page = new LauncherView(api, id || null, film, (run) => go(`#/run/${run}`));
+    const page = new LauncherView(api, scans, id || null, film, (run) => go(`#/run/${run}`));
     page.onFocus = () => shell.showDetails();
     film = null;
     return shell.open(page);

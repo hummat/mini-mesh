@@ -642,6 +642,7 @@ export class Workspace implements Page {
           class: "primary",
           tip: "Run again with changes",
         });
+      if (!results.length) return share ? textButton("share-2", "Share", share) : null;
       const list = menu("Export", "download", () => {
         const open = (this.view as { file?: Artifact | null } | null)?.file;
         const first = (a: Artifact) => Number(a.id !== open?.id);
@@ -658,7 +659,7 @@ export class Workspace implements Page {
                 h("small", { class: "hint" }, bytes(size)),
               );
             }),
-          results.length > 0 && share ? h("hr") : null,
+          share && h("hr"),
           share && item("Share as a web page", share, { icon: "share-2" }),
         ];
       });

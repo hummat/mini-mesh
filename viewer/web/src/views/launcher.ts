@@ -2,6 +2,7 @@ import { type Api, Refused } from "../net/api";
 import type { Override, Preset, RunSpec } from "../protocol.gen";
 import type { Page } from "../shell";
 import { STAGES, type Stage } from "../state/reduce";
+import type { Scans } from "../state/scans";
 import {
   blockedBy,
   currentValue,
@@ -82,6 +83,7 @@ export class LauncherView implements Page {
   /** Runs before a setting gets the focus, which may be in a closed panel. */
   onFocus: (() => void) | null = null;
   private readonly api: Api;
+  private readonly library: Scans;
   private readonly started: (run: string) => void;
   private draft!: Draft;
   private presets: Preset[] = [];
@@ -126,8 +128,15 @@ export class LauncherView implements Page {
   private choice = 0;
 
   /** AGAIN is the run to take the settings from, FILM a video to begin with. */
-  constructor(api: Api, again: string | null, film: File | null, started: (run: string) => void) {
+  constructor(
+    api: Api,
+    scans: Scans,
+    again: string | null,
+    film: File | null,
+    started: (run: string) => void,
+  ) {
     this.api = api;
+    this.library = scans;
     this.started = started;
     fill(this.name, h("h1", null, again ? "Run again" : "New scan"));
     this.main = h(
@@ -435,10 +444,14 @@ export class LauncherView implements Page {
 
   /** The input without a picture of it. */
   private quiet(title: string, ...text: Child[]): HTMLElement {
-    const { input } = this.draft;
+    const { input, root } = this.draft;
+    const capture = this.library.captures?.find(
+      (c) => c.root === root && (input === c.name || input.startsWith(`${c.name}/`)),
+    );
     return h(
       "div",
       { class: "notice" },
+      capture?.photo && h("img", { src: capture.photo, alt: "" }),
       h("h2", null, title || input),
       title && h("p", null, input),
       text.map((t) => (typeof t === "string" ? h("p", null, t) : t)),

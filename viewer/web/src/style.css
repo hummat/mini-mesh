@@ -504,7 +504,7 @@ kbd {
   overflow-x: auto;
   scrollbar-width: none;
 }
-.tools * {
+.tools :not(.pop *) {
   flex: none;
 }
 .tools .grow {
@@ -736,6 +736,9 @@ div.about-scan {
   height: 39px;
   border-radius: 4px;
 }
+.rail .face {
+  width: 52px;
+}
 .rail .scan {
   grid-template-columns: 1fr;
   padding: 4px;
@@ -925,6 +928,9 @@ div.about-scan {
 .table-scroll {
   overflow-x: auto;
 }
+.table-scroll a:not(:hover) {
+  text-decoration: none;
+}
 
 /* ---- the viewport and what lies over it ---- */
 
@@ -1059,7 +1065,7 @@ div.about-scan {
 }
 .gizmo {
   position: absolute;
-  z-index: 3;
+  z-index: 2;
   right: 14px;
   top: 48px;
   width: 76px;
@@ -1403,6 +1409,12 @@ div.about-scan {
 .facts-table td {
   text-align: right;
 }
+.facts-table.keys td {
+  text-align: left;
+}
+.facts-table.keys th {
+  width: 90px;
+}
 .facts-table small {
   color: var(--muted);
 }
@@ -1422,6 +1434,14 @@ div.about-scan {
   padding-left: 0;
   text-align: left;
   color: var(--muted);
+  overflow-wrap: normal;
+}
+.versus-table thead th {
+  max-width: 0;
+  width: 42%;
+}
+.versus-table thead th:first-child {
+  width: 16%;
 }
 .progress-list {
   display: grid;
@@ -1570,6 +1590,11 @@ pre.log-text {
 }
 .fresh > .notice {
   width: auto;
+}
+.fresh .notice img {
+  max-width: 100%;
+  max-height: 60cqh;
+  border-radius: 4px;
 }
 .fresh {
   position: absolute;
@@ -1871,7 +1896,9 @@ code {
 .menu > .pop {
   position: fixed;
   z-index: 40;
+  width: max-content;
   min-width: 200px;
+  max-width: min(400px, 94vw);
   max-height: 70vh;
   overflow: auto;
   padding: 4px;
@@ -1880,6 +1907,7 @@ code {
   box-shadow: var(--shadow);
 }
 .pop :is(button, .check, a) {
+  display: flex;
   width: 100%;
   height: var(--row);
   padding: 0 8px;
@@ -1889,6 +1917,12 @@ code {
   background: none;
   box-shadow: none;
   font-weight: 400;
+  text-align: left;
+}
+.pop a {
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
 }
 .pop .segmented {
   display: grid;
@@ -1898,6 +1932,7 @@ code {
 }
 .pop .segmented button {
   height: var(--row);
+  justify-content: flex-start;
   color: var(--fg);
 }
 .pop .segmented button kbd {
