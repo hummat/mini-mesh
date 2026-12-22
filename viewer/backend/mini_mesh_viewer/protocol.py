@@ -731,7 +731,7 @@ class Preset(Model):
     purpose: str
     evidence: str
     model: str
-    trainer: Literal["sdf", "splat", "nerf"]
+    trainer: Literal["sdf", "splat"]
     steps: int
     needs_masks: bool
     default_for: Literal["masked", "unmasked"] | None

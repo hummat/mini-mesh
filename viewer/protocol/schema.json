@@ -2678,8 +2678,7 @@
     "trainer": {
      "enum": [
       "sdf",
-      "splat",
-      "nerf"
+      "splat"
      ],
      "type": "string"
     }

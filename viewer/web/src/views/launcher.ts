@@ -45,7 +45,6 @@ const GOALS: {
       ["splat", "Splats"],
       ["splat-web", "Splats for a web page"],
       ["unmasked", "A mesh with its background"],
-      ["nerf", "A film through the scene"],
     ],
   },
   {

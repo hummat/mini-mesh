@@ -119,7 +119,7 @@ const WHOLE: Partial<Step> = {
   doing: "Preparing the photos",
   why: "The photos and their places are written the way training reads them.",
 };
-const WHOLE_SCENE = /^(splat|nerf|unmasked)/;
+const WHOLE_SCENE = /^(splat|unmasked)/;
 const ROLES: Record<ViewName, string[]> = {
   capture: ["frames"],
   sfm: ["sfm_model"],

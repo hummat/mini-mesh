@@ -717,7 +717,7 @@ export interface Preset {
   overrides: Override[];
   purpose: string;
   steps: number;
-  trainer: "sdf" | "splat" | "nerf";
+  trainer: "sdf" | "splat";
 }
 /**
  * A flag the catalogue allows (`run.sh --list-presets --json`).
