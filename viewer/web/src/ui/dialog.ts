@@ -1,4 +1,5 @@
 import { h } from "./dom";
+import { iconButton } from "./icons";
 
 /** Open a modal dialog with TITLE; it removes itself when closed. */
 export function dialog(
@@ -12,7 +13,7 @@ export function dialog(
       "header",
       null,
       h("h2", null, title),
-      h("button", { type: "button", class: "quiet", "aria-label": "Close", onclick: () => box.close() }, "✕"),
+      iconButton("x", "Close", () => box.close()),
     ),
     content,
   );

@@ -1,25 +1,33 @@
 import * as THREE from "three/webgpu";
 import { json } from "../net/files";
-import type { Artifact, Camera, PrepScene, SfmScene } from "../protocol.gen";
+import type { Artifact, PrepScene, SfmScene } from "../protocol.gen";
 import { disposeTree } from "../render/channels";
 import { extent, extentOf, kindOf, type Loaded, loadFile } from "../render/load";
 import { FROM, firstChannel, frontOf } from "../render/model";
 import { homeOf, noGraphics, type OrbitView, type Stand } from "../render/orbit";
-import { FrustumLines, frustum, matrix4 } from "../render/shapes";
+import { Rig } from "../render/rig";
+import { matrix4 } from "../render/shapes";
 import type { SplatInfo, SplatLayer } from "../render/splats";
 import { Studio } from "../render/studio";
 import type { Viewport } from "../render/viewport";
-import { frustumPoints } from "../scene/cameras";
 import { IDENTITY, type Matrix } from "../scene/frames";
 import { meta } from "../state/work";
 import { css, fill, h } from "../ui/dom";
-import { bytes, count } from "../ui/format";
-import { icon } from "../ui/icons";
+import { bytes, count, stem } from "../ui/format";
+import { textButton } from "../ui/icons";
 import type { Command } from "../ui/palette";
-import { theme } from "../ui/theme";
 import { Look } from "./look";
 import { StillPanel } from "./still";
-import { bigFacts, emptyNotice, factsTable, notice, problemOf, type View, type ViewContext } from "./view";
+import {
+  type Basis,
+  carried,
+  emptyNotice,
+  factsTable,
+  notice,
+  problemOf,
+  type View,
+  type ViewContext,
+} from "./view";
 
 const GROUPS = [
   { role: "mesh", label: "Meshes" },
@@ -46,28 +54,35 @@ export class ResultView implements View {
   private readonly look: Look;
   private readonly still: StillPanel;
   readonly scene = h("div", { class: "viewport", role: "region", "aria-label": "Result" });
-  private readonly note = h("div");
-  readonly over = h("div", null, this.note);
-  readonly tools = h("div");
-  readonly task = h("div");
-  readonly next = h("div");
+  private readonly notice = h("div");
+  readonly over = h("div", { class: "cover" }, this.notice);
+  private readonly channels = h("div");
+  private readonly photoTools = h("div");
+  private readonly end = h("div");
+  readonly tools = h("div", null, this.channels, h("span", { class: "grow" }), this.photoTools, this.end);
+  readonly label = h("div");
   private readonly list = h("nav", { class: "files", "aria-label": "Exported files" });
-  private readonly details = h("section", { class: "details" });
-  readonly drawers: View["drawers"];
+  private readonly details = h("div");
+  readonly sections: View["sections"];
   private readonly world = new THREE.Scene();
   private viewport: Viewport | null = null;
   private splats: SplatLayer | null = null;
   private studio: Studio | null = null;
-  private cameras: FrustumLines | null = null;
+  private rig: Rig | null = null;
+  private readonly small = new Map<string, ImageBitmap>();
   private showCameras = false;
+  private showGrid = true;
+  private opacity = 0.5;
   private up = "+Y";
   /** The side that the open file is first seen from. */
   private front = FROM;
   private opened = "";
   /** Where the camera is to stay when the next file takes the place of what was there. */
   private stood: Stand | null;
-  /** Whether the open file lies in the capture's frame, where a better one can take its place. */
-  private placed = false;
+  /** Where the open file lies in the capture, where a better one can take its place; null for its own axes. */
+  private where: Basis | null = null;
+  /** The file on show. */
+  file: Artifact | null = null;
   /** The user chose the open file, so a better one that arrives later does not replace it. */
   private picked = false;
   private listed = "";
@@ -75,11 +90,12 @@ export class ResultView implements View {
 
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
-    this.stood = ctx.stood ?? null;
+    this.stood = null;
     this.look = new Look(ctx.api !== null);
     this.still = new StillPanel(ctx, this.look, this.over);
-    this.drawers = {
-      files: h("section", null, this.list, this.details),
+    this.sections = {
+      facts: this.details,
+      files: this.list,
       light: this.look.light,
       picture: this.still.el,
     };
@@ -93,9 +109,12 @@ export class ResultView implements View {
 
   update(): void {
     const files = this.files;
-    this.drawers!.files!.hidden = !files.length;
-    if (!files.length)
-      return fill(this.note, emptyNotice(this.ctx.work, "export", "This dataset has no finished model"));
+    this.offerPhoto();
+    this.list.hidden = this.details.hidden = !files.length;
+    if (!files.length) {
+      this.ctx.ready();
+      return fill(this.notice, emptyNotice(this.ctx.work, "export", "This dataset has no finished model"));
+    }
     const listed = files.map((a) => id(a) + a.status).join();
     if (listed === this.listed) return;
     this.listed = listed;
@@ -109,7 +128,7 @@ export class ResultView implements View {
       files[0];
     this.picked = asked !== undefined; // a later file does not take its place
     if (id(first) === this.opened) return;
-    const swap = this.placed && this.viewport !== null && first.role === "mesh" && !this.picked;
+    const swap = this.where !== null && this.viewport !== null && first.role === "mesh" && !this.picked;
     if (swap) this.stood = this.viewport!.stand;
     void this.open(first, swap);
   }
@@ -137,7 +156,12 @@ export class ResultView implements View {
                   void this.open(a);
                 },
               },
-              h("span", null, name ?? a.resources[0]?.name ?? a.role.replace("_", " ")),
+              h(
+                "span",
+                null,
+                fileName(a, name),
+                a.resources[0] && h("small", null, ` ${a.resources[0].name}`),
+              ),
               h("span", { class: "num" }, a.status === "ok" ? bytes(size) : a.status),
               experiment && h("small", null, [experiment, model].filter(Boolean).join(" / ")),
             );
@@ -155,15 +179,19 @@ export class ResultView implements View {
     this.abort = new AbortController();
     const { signal } = this.abort;
     if (!swap) {
-      for (const part of [this.details, this.task, this.next]) fill(part);
+      for (const part of [this.details, this.channels, this.photoTools, this.end, this.label]) fill(part);
+      this.file = null;
       this.clear();
       this.ctx.changed();
     }
     const problem = problemOf(artifact);
-    if (problem) return fill(this.note, problem);
+    if (problem) {
+      this.ctx.ready();
+      return fill(this.notice, problem);
+    }
     const name = artifact.resources[0].name;
     const bar = h("progress", { max: 1, value: 0, "aria-label": `Loading ${name}` });
-    fill(this.note, !swap && notice("busy", `Loading ${name}`, bar));
+    fill(this.notice, !swap && notice("busy", `Loading ${name}`, bar));
     try {
       const data = await this.ctx.files.bytes(artifact, name, {
         signal,
@@ -176,7 +204,8 @@ export class ResultView implements View {
       const matrix = placed ?? UPRIGHT[this.up];
       this.front = placed ? await frontOf(this.ctx.files, this.ctx.work) : FROM;
       if (signal.aborted) return;
-      this.placed = placed !== null;
+      this.where = placed && { frame: artifact.frame, matrix: placed };
+      if (this.where && !swap) this.stood = carried(this.ctx, this.where);
       let shown: Shown | undefined;
       if (kind === "splat") shown = await this.openSplat(name, data, matrix, signal);
       else {
@@ -187,10 +216,13 @@ export class ResultView implements View {
       if (!shown) return;
       this.describe(artifact, shown.facts, placed !== null);
       if (placed) await this.addCameras(shown.view, shown.radius, signal);
-      if (!signal.aborted) fill(this.note);
+      if (signal.aborted) return;
+      fill(this.notice);
+      this.ctx.ready();
     } catch (error) {
-      if (!signal.aborted)
-        fill(this.note, notice("failed", `${name} did not open`, h("p", null, (error as Error).message)));
+      if (signal.aborted) return;
+      this.ctx.ready();
+      fill(this.notice, notice("failed", `${name} did not open`, h("p", null, (error as Error).message)));
     }
   }
 
@@ -215,21 +247,24 @@ export class ResultView implements View {
     this.world.add(group);
     viewport.layout = null;
     viewport.setPanes([{ scene: this.world, rect: null }]);
-    viewport.mount(this.scene, this.ctx.clear);
-    fill(this.tools, kind === "mesh" && this.look.channels);
+    viewport.mount(this.scene, this.scene);
+    fill(this.channels, kind === "mesh" && this.look.channels);
     this.look.light.hidden = kind !== "mesh";
     const around = kind === "mesh" && (await this.filmedFromInside(artifact, group));
     if (signal.aborted) return;
-    if (kind === "mesh" && !around)
-      this.studio = new Studio(viewport.renderer, this.world, loaded.meshes, theme());
+    if (kind === "mesh" && !around) this.studio = new Studio(viewport.renderer, this.world, loaded.meshes);
+    this.recolour();
+    this.look.bare = loaded.colour === "one colour";
+    this.look.front = Math.atan2(this.front.x, this.front.z);
     await this.look.use([this.world], this.studio);
     if (signal.aborted) return;
     this.look.show(firstChannel(artifact, loaded));
     const positions = loaded.positions && transformed(loaded.positions, group.matrix);
     const { centre, radius } = this.studio?.extent ?? (positions ? extent(positions) : extentOf(group));
+    const fresh = this.stood === null;
     this.frame(viewport, centre, radius);
     viewport.pick = (at) => pointUnder(viewport, group, at);
-    if (this.studio) viewport.circle();
+    if (this.studio && fresh) viewport.circle();
     if (kind === "mesh") {
       this.still.show(viewport, this.world, artifact.resources[0].name);
       this.still.el.hidden = !this.ctx.still;
@@ -255,8 +290,8 @@ export class ResultView implements View {
     this.viewport?.unmount();
     this.viewport = null;
     const { view } = this.splats;
-    view.mount(this.scene, this.ctx.clear);
-    fill(this.tools);
+    view.mount(this.scene, this.scene);
+    fill(this.channels);
     this.look.light.hidden = true;
     const info = await this.splats.load(name, data, matrix4(matrix));
     if (signal.aborted) return;
@@ -298,32 +333,114 @@ export class ResultView implements View {
     if (!source) return;
     const scene = await json<PrepScene | SfmScene>(files, source);
     if (signal.aborted) return;
-    const cameras: Camera[] = "frames" in scene ? scene.frames.flatMap((f) => f.camera ?? []) : scene.cameras;
+    const cameras =
+      "frames" in scene
+        ? scene.frames.flatMap(({ name, camera }) => (camera ? [{ frame: name, camera }] : []))
+        : scene.cameras.map((camera) => ({ frame: stem(camera.name), camera }));
     if (!cameras.length) return;
-    const to = matrix4(work.toDisplay(source.frame)!);
-    const scale = new THREE.Vector3().setFromMatrixScale(to).x;
-    const lines = new FrustumLines(
-      cameras.map((c) => frustum(c.name, frustumPoints(c, (0.12 * radius) / scale))),
+    const { photos } = this.ctx;
+    const shots = cameras.map(({ frame, camera }) => ({
+      frame,
+      camera,
+      thumb: photos.of(frame) ? (side: number) => photos.url(frame, side)! : null,
+    }));
+    this.rig = new Rig(shots, matrix4(work.toDisplay(source.frame)!), 0.16 * radius, this.small);
+    this.rig.colour(() => new THREE.Color(css("--muted")));
+    this.rig.visible = this.showCameras;
+    (this.viewport ? this.world : this.splats!.overlays).add(this.rig);
+    this.rig.showIn(view);
+    this.offerPhoto();
+    this.ctx.changed();
+  }
+
+  get photo(): string | null {
+    return this.ctx.selection.frame;
+  }
+
+  /** What can be done with the chosen photo: stand where it was taken, with the photo over the model. */
+  private offerPhoto(): void {
+    const { rig, photo } = this;
+    rig?.choose(photo, css("--pick"));
+    const placed = photo !== null && rig?.frustums.some((f) => f.frame === photo);
+    if (rig?.through && rig.through !== photo && placed) void this.lookThrough(photo);
+    const through = rig?.through != null;
+    fill(
+      this.photoTools,
+      (through || (placed && this.ctx.photos.of(photo) !== undefined)) &&
+        textButton("image", through ? "Back to my view" : "With photo", () => this.togglePhoto(), {
+          tip: "Lay the chosen photo over the model",
+          key: "V",
+          "aria-pressed": String(through),
+        }),
+      through &&
+        h("input", {
+          type: "range",
+          min: 0,
+          max: 1,
+          step: 0.01,
+          value: this.opacity,
+          style: "width: 96px",
+          "aria-label": "How much of the photo shows",
+          oninput: (e: Event) => {
+            this.opacity = Number((e.target as HTMLInputElement).value);
+            rig?.fade(this.opacity);
+          },
+        }),
     );
-    lines.applyMatrix4(to);
-    lines.colour(() => new THREE.Color(css("--accent")));
-    lines.visible = this.showCameras;
-    this.cameras = lines;
-    (this.viewport ? this.world : this.splats!.overlays).add(lines);
-    const onclick = () => {
-      this.showCameras = !this.showCameras;
-      lines.visible = this.showCameras;
-      button.setAttribute("aria-pressed", String(this.showCameras));
-      view.invalidate();
-    };
-    const button = h(
-      "button",
-      { type: "button", "aria-pressed": String(this.showCameras), onclick },
-      icon("camera"),
-      "Cameras",
-    );
-    this.tools.append(button);
-    view.invalidate();
+  }
+
+  private togglePhoto(): void {
+    void this.lookThrough(this.rig?.through ? null : this.photo);
+  }
+
+  private async lookThrough(frame: string | null): Promise<void> {
+    const centre = this.studio?.extent.centre ?? new THREE.Vector3();
+    const turning = this.rig?.look(frame, this.ctx.photos.url(frame, 1600) ?? "", centre, this.opacity);
+    this.offerPhoto();
+    await turning;
+  }
+
+  /** Switches for the menu of overlays. */
+  overlays(): HTMLElement[] {
+    const line = (label: string, on: boolean, set: (on: boolean) => void) =>
+      h(
+        "label",
+        { class: "check" },
+        h("input", {
+          type: "checkbox",
+          checked: on,
+          onchange: (e: Event) => {
+            set((e.target as HTMLInputElement).checked);
+            this.orbit?.invalidate();
+          },
+        }),
+        label,
+      );
+    return [
+      ...(this.studio
+        ? [
+            line("Grid", this.showGrid, (on) => {
+              this.showGrid = this.studio!.grid.visible = on;
+            }),
+          ]
+        : []),
+      ...(this.rig
+        ? [
+            line("Cameras", this.showCameras, (on) => {
+              this.showCameras = this.rig!.visible = on;
+            }),
+          ]
+        : []),
+    ];
+  }
+
+  get basis(): Basis | null {
+    return this.where;
+  }
+
+  get titles() {
+    const kind = { mesh: "Mesh", point_cloud: "Points", splat: "Splats" }[this.file?.role ?? "mesh"];
+    return { facts: kind, picture: "Still picture" };
   }
 
   private describe(artifact: Artifact, facts: [string, string][], placed: boolean): void {
@@ -332,11 +449,25 @@ export class ResultView implements View {
     if (radiance != null && !facts.some(([, value]) => value === "one colour"))
       facts.push(["colour holds", radiance ? "light and material together" : "material only"]);
     const size = artifact.resources.reduce((sum, r) => sum + r.size, 0);
-    fill(this.task, bigFacts([facts[0], ["size", bytes(size)]]));
+    this.file = artifact;
+    fill(
+      this.label,
+      h("b", null, fileName(artifact, meta(artifact).label)),
+      h("span", { class: "hint" }, `${facts[0][1]} ${facts[0][0]}`),
+    );
+    fill(
+      this.end,
+      !this.still.el.hidden &&
+        textButton("aperture", "Picture", () => this.ctx.reveal("picture"), {
+          tip: "A still picture with real light",
+        }),
+    );
     fill(
       this.details,
-      h("h3", null, name),
-      factsTable(facts),
+      factsTable([
+        ...facts.map(([k, v]): [string, string] => [k[0].toUpperCase() + k.slice(1), v]),
+        ["File", `${name}, ${bytes(size)}`],
+      ]),
       !placed &&
         h(
           "p",
@@ -364,25 +495,14 @@ export class ResultView implements View {
           ),
         ),
     );
-    fill(
-      this.next,
-      this.ctx.api &&
-        h(
-          "a",
-          { class: "button primary", href: this.ctx.files.url(artifact, name), download: name },
-          icon("download"),
-          `Download ${name}`,
-        ),
-    );
     this.ctx.changed();
   }
 
   private clear(): void {
     this.still.show(null, null, "");
     this.still.el.hidden = true;
-    this.cameras?.removeFromParent();
-    if (this.cameras) disposeTree(this.cameras);
-    this.cameras = null;
+    this.rig?.dispose();
+    this.rig = null;
     this.studio?.dispose();
     this.studio = null;
     if (this.viewport) this.viewport.pick = null;
@@ -395,12 +515,17 @@ export class ResultView implements View {
   }
 
   key(event: KeyboardEvent): boolean {
-    return this.viewport !== null && !this.look.light.hidden && this.look.key(event);
+    if (event.key === "v" && this.photoTools.children.length) this.togglePhoto();
+    else return this.viewport !== null && !this.look.light.hidden && this.look.key(event);
+    return true;
   }
 
   recolour(): void {
-    this.cameras?.colour(() => new THREE.Color(css("--accent")));
-    this.studio?.tone(theme());
+    this.rig?.colour(() => new THREE.Color(css("--muted")));
+    if (this.studio) {
+      this.studio.grid.material.color.set(css("--grid"));
+      this.studio.grid.visible = this.showGrid;
+    }
     this.orbit?.invalidate();
   }
 
@@ -412,6 +537,19 @@ export class ResultView implements View {
     this.viewport?.unmount();
     this.splats?.dispose();
   }
+}
+
+/** What FILE is, in words where the pipeline's own names are known. */
+function fileName({ resources, role }: Artifact, label: string | null | undefined): string {
+  const name = resources[0]?.name ?? "";
+  const known = /(^|\/)mesh\.ply$/.test(name)
+    ? "Bare shape"
+    : /mesh\.clean\.\w+$/.test(name)
+      ? "Finished model"
+      : /(^|\/)mesh\.(obj|glb)$/.test(name)
+        ? "Textured model"
+        : null;
+  return known ?? label ?? (name || role.replace("_", " "));
 }
 
 /** The point of OBJECT that VIEW shows at a place of its canvas. */

@@ -4,7 +4,7 @@ import { css, h } from "../ui/dom";
 
 const HEIGHT = 120;
 const FEW = 15; // values, below which they are marked
-const COLOURS = ["--fg", "--accent", "--flag-hull", "--ok", "--flag-border", "--extra", "--muted"];
+const COLOURS = ["--fg", "--pick", "--flag-hull", "--ok", "--flag-border", "--extra", "--muted"];
 /** What the trainer logs beside its results. */
 const UNUSED = /\/(image_idx|num_rays)$|^(Train Iter|ETA) \(time\)$/;
 const LOSS = "Loss";
@@ -81,7 +81,7 @@ class Chart {
       stroke: css("--muted"),
       grid: { stroke: css("--line"), width: 1 },
       ticks: { show: false },
-      font: "11px system-ui",
+      font: "11px Inter",
     };
     const options: uPlot.Options = {
       width,

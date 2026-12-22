@@ -6,15 +6,14 @@ import { emptyNotice, stageState, type View, type ViewContext } from "./view";
  * holds. `Training` takes over once the trainer reports. */
 export class TrainView implements View {
   readonly scene = h("div");
-  readonly over = h("div");
+  readonly over = h("div", { class: "cover" });
   readonly task = h("div");
-  readonly starts: View["starts"];
   private readonly ctx: ViewContext;
 
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
-    if (ctx.work.run && ctx.api) this.starts = "log";
     this.update();
+    ctx.ready();
   }
 
   get stale(): boolean {

@@ -43,6 +43,8 @@ interface Flight {
   upright: THREE.Quaternion;
   start: number | null;
   time: number;
+  /** Field of view, in degrees. */
+  fov: [from: number, to: number];
 }
 
 /** Quick to leave and slow to arrive, as something heavy that is let roll out; SHARE and result from 0 to 1. */
@@ -50,6 +52,7 @@ export const settle = (share: number): number => {
   const t = THREE.MathUtils.clamp(share, 0, 1);
   return (1 - (1 + 7 * t) * Math.exp(-7 * t)) / (1 - 8 * Math.exp(-7));
 };
+
 /** Where a camera is and what it looks at. */
 export interface Stand {
   eye: THREE.Vector3;
@@ -64,7 +67,7 @@ export abstract class OrbitView {
   /** Mean time between frames during the last camera motion, in milliseconds. */
   interval: number | null = null;
   /** Called after every drawn frame. */
-  onFrame: (() => void) | null = null;
+  readonly drawn = new Set<() => void>();
 
   /** The point of the scene under a place of the canvas (-1 to 1), or null; a double click goes there. */
   pick: ((at: THREE.Vector2) => THREE.Vector3 | null) | null = null;
@@ -73,6 +76,7 @@ export abstract class OrbitView {
   free: Rect = { x: 0, y: 0, width: 1, height: 1 };
 
   private home: Home | null = null;
+  private readonly fov: number;
   private middle: HTMLElement | null = null;
   private scheduled = 0;
   private last = 0;
@@ -85,6 +89,7 @@ export abstract class OrbitView {
   private readonly observer = new ResizeObserver(() => this.resize());
 
   constructor(fov: number) {
+    this.fov = fov;
     this.camera = new THREE.PerspectiveCamera(fov, 1, 0.01, 1000);
     this.controls = this.makeControls();
     this.canvas.tabIndex = 0;
@@ -133,7 +138,7 @@ export abstract class OrbitView {
       const moved = this.controls.update(Math.min(0.1, (now - this.last) / 1000)) || flying;
       this.pace(now, moved);
       this.draw();
-      this.onFrame?.();
+      for (const listener of this.drawn) listener();
       if (moved || this.scale < 1) this.invalidate();
     });
   };
@@ -159,11 +164,13 @@ export abstract class OrbitView {
     this.invalidate();
   }
 
-  /** Bring the camera from where it is to EYE, looking at TARGET. */
-  flyTo(target: THREE.Vector3, eye: THREE.Vector3, time = FLIGHT_MS): void {
+  /** Bring the camera from where it is to EYE, looking at TARGET with the usual field of view or with FOV. */
+  flyTo(target: THREE.Vector3, eye: THREE.Vector3, time = FLIGHT_MS, fov = this.fov): void {
     const { camera, controls } = this;
     this.stop();
     if (calm.matches || !this.canvas.isConnected) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
       camera.position.copy(eye);
       controls.target.copy(target);
       controls.update();
@@ -183,6 +190,7 @@ export abstract class OrbitView {
       upright: level.invert(),
       start: null,
       time,
+      fov: [camera.fov, fov],
     };
     this.invalidate();
   }
@@ -233,6 +241,11 @@ export abstract class OrbitView {
     );
     controls.target.lerpVectors(...flight.target, t);
     camera.position.copy(offset.applyQuaternion(flight.upright)).add(controls.target);
+    const [wide, narrow] = flight.fov;
+    if (wide !== narrow) {
+      camera.fov = THREE.MathUtils.lerp(wide, narrow, t);
+      camera.updateProjectionMatrix();
+    }
     if (share >= 1) this.flight = null;
     return true;
   }
@@ -244,6 +257,27 @@ export abstract class OrbitView {
     const to = this.flight?.target[1] ?? target;
     const eye = (this.flight?.eye ?? this.camera.position).clone().sub(to).multiplyScalar(factor).add(to);
     this.flyTo(to, eye, FLIGHT_MS / 2);
+  }
+
+  /** Look along AXIS from where it points, at the same distance. */
+  look(axis: THREE.Vector3): void {
+    const { target } = this.controls;
+    const from = axis.clone();
+    // Straight from above or below has no way up; a trace of the present side gives one.
+    if (Math.abs(axis.y) > 0.9)
+      from.addScaledVector(this.camera.position.clone().sub(target).setY(0).normalize(), 0.001);
+    const eye = from.setLength(this.camera.position.distanceTo(target)).add(target);
+    this.flyTo(target.clone(), eye, FLIGHT_MS / 2);
+  }
+
+  /** What the canvas shows now, as a canvas that stays when the scene goes. */
+  picture(): HTMLCanvasElement {
+    const copy = document.createElement("canvas");
+    copy.width = this.canvas.width;
+    copy.height = this.canvas.height;
+    this.draw(); // a canvas keeps its picture only until the browser has shown it
+    copy.getContext("2d")!.drawImage(this.canvas, 0, 0);
+    return copy;
   }
 
   get stand(): Stand {
@@ -264,6 +298,7 @@ export abstract class OrbitView {
     this.camera.up.copy(home.up); // OrbitControls reads camera.up once, when it is made
     this.controls = this.makeControls();
     this.camera.position.copy(home.eye);
+    this.camera.fov = this.fov;
     this.camera.near = home.near;
     this.camera.far = home.far;
     this.camera.updateProjectionMatrix();

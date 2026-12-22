@@ -2,21 +2,16 @@ import * as THREE from "three/webgpu";
 import { type Files, floats, json, octets } from "../net/files";
 import type { Artifact, PrepFrame, PrepScene } from "../protocol.gen";
 import { disposeTree } from "../render/channels";
-import {
-  type Frustum,
-  FrustumLines,
-  frustum,
-  onCanvasClick,
-  PhotoPlane,
-  pickFrustum,
-  spritePoints,
-} from "../render/shapes";
-import { frustumPoints } from "../scene/cameras";
-import { css, fill, h } from "../ui/dom";
+import { Rig } from "../render/rig";
+import { spritePoints } from "../render/shapes";
+import { css, fill, h, redraw, segmented } from "../ui/dom";
 import { count, fixed, percent, stem } from "../ui/format";
-import { ScenePanel } from "./canvas";
+import { textButton } from "../ui/icons";
+import { CaptureScene } from "./canvas";
+import type { Cut } from "./photo";
+import { homeAt, placeOf } from "./sfm";
 import {
-  bigFacts,
+  type Basis,
   emptyNotice,
   factsTable,
   notice,
@@ -28,16 +23,16 @@ import {
 
 type Flag = PrepFrame["flags"][number];
 const FLAGS: Record<Flag, { label: string; colour: string }> = {
-  empty: { label: "empty mask", colour: "--flag-empty" },
-  hull: { label: "disagrees with hull", colour: "--flag-hull" },
-  border: { label: "touches border", colour: "--flag-border" },
-  unposed: { label: "no pose", colour: "--flag-unposed" },
+  empty: { label: "nothing cut out", colour: "--flag-empty" },
+  hull: { label: "does not fit the other photos", colour: "--flag-hull" },
+  border: { label: "touches the border", colour: "--flag-border" },
+  unposed: { label: "no place", colour: "--flag-unposed" },
 };
 const worst = (frame: PrepFrame) => (frame.flags.length ? FLAGS[frame.flags[0]].colour : "--ok");
 
 /** The input image a frame was made from, where its name says more than the frame's own. */
 const sourceOf = (frame: PrepFrame) =>
-  frame.source && stem(frame.source) !== frame.name ? ` · ${frame.source}` : "";
+  frame.source && stem(frame.source) !== frame.name ? `from ${frame.source}` : "";
 
 const flagBadges = (frame: PrepFrame) =>
   frame.flags.map((f) => h("span", { class: "flag", style: `--c: var(${FLAGS[f].colour})` }, FLAGS[f].label));
@@ -60,35 +55,89 @@ async function read(files: Files, artifact: Artifact): Promise<Data> {
   return { artifact, scene, points, colours, voxels };
 }
 
-/** Is the processed data fit for training? Poses, points and hull next to every frame, the worst first. */
+const CUTS: { key: Cut; label: string; title: string }[] = [
+  { key: "tint", label: "Tint", title: "The cut-out as a colour over the photo" },
+  { key: "out", label: "Cut out", title: "Only what is cut out" },
+  { key: "off", label: "Photo only", title: "The photo as it is" },
+];
+
+/** Is the processed data fit for training? Every photo with its cut-out beside the poses, points and hull. */
 export class PrepView implements View {
-  readonly scene = h("div");
-  readonly over = h("div");
-  readonly tools = h("div");
-  readonly task = h("div");
-  readonly drawers = { photos: h("section", { hidden: true }) };
-  readonly starts = "photos" as const;
   private readonly ctx: ViewContext;
+  private readonly panel: CaptureScene;
+  readonly scene: HTMLElement;
+  readonly over = h("div", { class: "cover" });
+  private readonly extra = h("div");
+  private readonly end = h("div");
+  readonly tools: HTMLElement;
+  readonly label = h("div");
+  private readonly check = h("div", { hidden: true });
+  private readonly detail = h("div", { hidden: true });
+  private readonly facts = h("div", { hidden: true });
+  private readonly layerKey = h("div", { hidden: true });
+  readonly sections = { check: this.check, photo: this.detail, facts: this.facts, layers: this.layerKey };
   private shown = "";
-  private panel: PrepPanel | null = null;
+  private data: Data | null = null;
+  private where: Basis | null = null;
+  private attached: Promise<boolean> | null = null;
+  private readonly small = new Map<string, ImageBitmap>();
+  private readonly tinted: [THREE.Color, string][] = [];
   private disposed = false;
 
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
+    this.panel = new CaptureScene(ctx, "Camera poses, SfM points and mask hull", "both", () =>
+      this.describe(),
+    );
+    this.panel.photo.cut = "tint";
+    this.scene = this.panel.el;
+    this.tools = h(
+      "div",
+      null,
+      this.panel.modes,
+      this.extra,
+      h("span", { class: "grow" }),
+      this.panel.buttons,
+      this.end,
+    );
     this.update();
   }
 
   get orbit() {
-    return this.panel?.orbit ?? null;
+    return this.panel.orbit;
+  }
+
+  get basis() {
+    return this.where;
+  }
+
+  get titles() {
+    return {
+      photo: `Photo ${this.photo?.replace("frame_", "") ?? ""}`,
+      facts: "Rough shape",
+      layers: "Colours",
+    };
+  }
+
+  /** The chosen photo, or else the one whose cut-out is the most doubtful. */
+  get photo(): string | null {
+    const { frame } = this.ctx.selection;
+    return frame ?? this.data?.scene.frames[0]?.name ?? this.ctx.photos.all[0]?.frame ?? null;
+  }
+
+  overlays() {
+    return this.panel.switches();
   }
 
   update(): void {
     const { work } = this.ctx;
     const artifact = work.having("prep").at(-1);
     const id = artifact ? `${artifact.id}:${artifact.rev}:${artifact.status}` : "";
-    if (artifact && id === this.shown) return;
+    if (artifact && id === this.shown) return this.describe();
     this.shown = id;
     if (artifact) return void this.show(artifact);
+    this.describe();
+    this.ctx.ready();
     const { prep } = work;
     const inspect = !work.run || stageState(work, "process") === "skipped"; // a run makes its own preview
     if (inspect && prep?.state === "missing") this.ctx.buildPrep?.();
@@ -104,145 +153,111 @@ export class PrepView implements View {
 
   private async show(artifact: Artifact): Promise<void> {
     const problem = problemOf(artifact);
-    if (problem) return fill(this.over, problem);
-    if (!this.panel) fill(this.over, notice("busy", "Loading the photos"));
+    if (problem) {
+      this.ctx.ready();
+      return fill(this.over, problem);
+    }
+    if (!this.data) fill(this.over, notice("busy", "Loading the photos"));
     try {
       const data = await read(this.ctx.files, artifact);
-      if (this.disposed || !this.shown.startsWith(`${artifact.id}:${artifact.rev}:`)) return;
-      this.panel?.dispose();
-      const { panel } = this;
-      const next = new PrepPanel(this.ctx, data);
-      this.panel = next;
-      fill(this.scene, next.el);
-      fill(this.over, next.legend);
-      fill(this.tools, next.tools);
-      fill(this.task, next.header());
-      fill(this.drawers.photos, next.photos);
-      this.drawers.photos.hidden = false;
-      if (!panel) this.ctx.changed();
-      await next.start();
+      const current = () => !this.disposed && this.shown.startsWith(`${artifact.id}:${artifact.rev}:`);
+      if (!current()) return;
+      this.attached ??= this.panel.attach();
+      if (!(await this.attached) || !current()) return;
+      this.build(data);
+      fill(this.over);
+      this.describe();
+      this.ctx.ready();
       this.ctx.changed();
     } catch (error) {
-      if (!this.disposed)
-        fill(this.over, notice("failed", "The photos did not load", h("p", null, (error as Error).message)));
+      if (this.disposed) return;
+      this.ctx.ready();
+      fill(this.over, notice("failed", "The photos did not load", h("p", null, (error as Error).message)));
     }
   }
 
-  key(event: KeyboardEvent): boolean {
-    return this.panel?.key(event) ?? false;
-  }
-
-  recolour(): void {
-    this.panel?.recolour();
-  }
-
-  dispose(): void {
-    this.disposed = true;
-    this.panel?.dispose();
-  }
-}
-
-class PrepPanel {
-  readonly photos: HTMLElement;
-  private readonly ctx: ViewContext;
-  private readonly data: Data;
-  private readonly frames: PrepFrame[];
-  private readonly panel = new ScenePanel("Camera poses, SfM points and mask hull");
-  private readonly frustums: Frustum[];
-  private readonly lines: FrustumLines;
-  private readonly photo = new PhotoPlane();
-  private readonly detail = h("div", { class: "frame-detail" });
-  private readonly cards: HTMLButtonElement[];
-  private readonly tinted: [THREE.Color, string][] = [];
-  private filters: HTMLButtonElement[] = [];
-  private selected = -1;
-  private flaggedOnly = false;
-  private stopPicking: (() => void) | null = null;
-
-  constructor(ctx: ViewContext, data: Data) {
-    this.ctx = ctx;
+  private build(data: Data): void {
+    const first = !this.data;
     this.data = data;
-    this.frames = data.scene.frames;
-    this.frustums = this.frames.flatMap((f) =>
-      f.camera ? [frustum(f.name, frustumPoints(f.camera, data.scene.frustum_depth))] : [],
-    );
-    this.lines = new FrustumLines(this.frustums);
-    this.cards = this.frames.map((frame, i) => this.card(frame, i));
-    this.photos = this.strip();
-  }
-
-  get el(): HTMLElement {
-    return this.panel.el;
-  }
-
-  get tools(): HTMLElement {
-    return this.panel.switches;
-  }
-
-  get legend(): HTMLElement {
-    return h("details", { class: "key" }, h("summary", null, "Colours"), this.panel.legend);
-  }
-
-  get orbit() {
-    return this.panel.viewport;
-  }
-
-  async start(): Promise<void> {
-    this.panel.setLayers(this.layers());
-    this.panel.setLegend(this.meanings());
-    if (!(await this.panel.attach(this.ctx))) return;
-    const viewport = this.panel.viewport!;
-    viewport.setHome(this.home());
-    this.stopPicking = onCanvasClick(viewport.canvas, (x, y) => {
-      const { clientWidth, clientHeight } = viewport.canvas;
-      const hit = this.lines.parent?.visible
-        ? pickFrustum(this.frustums, viewport.camera, x, y, clientWidth, clientHeight)
-        : null;
-      if (!hit) return;
-      const index = this.frames.findIndex((f) => f.name === hit.frame);
-      if (this.flaggedOnly && !this.frames[index].flags.length) this.filter(false);
-      this.select(index);
+    this.clear();
+    const { scene, artifact } = data;
+    const { place, ...basis } = placeOf(this.ctx, artifact.frame, scene.up);
+    this.where = basis;
+    const { photos, files } = this.ctx;
+    const scale = new THREE.Vector3().setFromMatrixScale(place).x;
+    const shots = scene.frames.flatMap(({ name: frame, camera, thumb }) => {
+      if (!camera) return [];
+      const picture = photos.of(frame)
+        ? (side: number) => photos.url(frame, side)!
+        : thumb && (() => files.url(artifact, thumb));
+      return [{ frame, camera, thumb: picture || null }];
     });
-    const known = this.frames.findIndex((f) => f.name === this.ctx.selection.frame);
-    this.select(Math.max(known, 0), known >= 0);
+    const rig = new Rig(shots, place, scene.frustum_depth * scale, this.small);
+    const centre = new THREE.Vector3(...scene.centre).applyMatrix4(place);
+    this.panel.fill(this.layers(place, rig), rig, centre);
+    this.colour(rig);
+    if (first) this.panel.start(homeAt(centre, rig.frustums[0]?.apex, 1.25 * scene.distance * scale), basis);
+    fill(this.layerKey, this.meanings());
+    fill(this.facts, this.numbers());
+    fill(this.check, this.doubts());
+    this.layerKey.hidden = this.facts.hidden = this.check.hidden = false;
+  }
+
+  private clear(): void {
+    this.tinted.length = 0;
+    for (const child of [...this.panel.scene.children])
+      if (child instanceof Rig) child.dispose();
+      else disposeTree(child);
   }
 
   key(event: KeyboardEvent): boolean {
-    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return false;
-    const step = event.key === "ArrowRight" ? 1 : -1;
-    let i = this.selected < 0 ? (step > 0 ? 0 : this.frames.length - 1) : this.selected + step;
-    while (this.frames[i] && this.cards[i].hidden) i += step;
-    this.select(i);
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return this.panel.key(event);
+    const all = this.ctx.photos.all.map((p) => p.frame);
+    const next = all[all.indexOf(this.photo ?? "") + (event.key === "ArrowRight" ? 1 : -1)];
+    if (next) this.ctx.pick(next);
     return true;
   }
 
   recolour(): void {
     for (const [colour, name] of this.tinted) colour.set(css(name));
-    this.colourFrustums();
+    for (const child of this.panel.scene.children) if (child instanceof Rig) this.colour(child);
+    this.panel.choose(this.photo);
   }
 
   dispose(): void {
-    this.stopPicking?.();
-    this.photo.hide();
-    disposeTree(this.panel.scene);
+    this.disposed = true;
+    this.clear();
     this.panel.dispose();
   }
 
-  /** The numbers of the whole dataset, for the card. */
-  header(): Node[] {
-    const { summary: s, warnings } = this.data.scene;
-    const rows: [string, string][] = [];
-    if (s.posed < s.inputs) rows.push(["photos without a place", count(s.inputs - s.posed)]);
-    if (s.masked !== null) rows.push(["with a cut-out", count(s.masked)]);
+  private get flagged(): PrepFrame[] {
+    return this.data?.scene.frames.filter((f) => f.flags.length && !f.flags.includes("unposed")) ?? [];
+  }
+
+  /** The numbers of the whole dataset. */
+  private numbers(): HTMLElement {
+    const { summary: s } = this.data!.scene;
+    const rows: [string, string][] = [["Photos in use", count(s.posed)]];
+    if (s.posed < s.inputs) rows.push(["Photos without a place", count(s.inputs - s.posed)]);
+    if (s.masked !== null) rows.push(["With a cut-out", count(s.masked)]);
     if (s.voxels !== null)
-      rows.push(["blocks in the rough shape", count(s.voxels)], ["radius", fixed(s.radius, 4)]);
-    const flagged = this.frames.filter((f) => f.flags.length).length;
+      rows.push(["Blocks in the rough shape", count(s.voxels)], ["Radius", fixed(s.radius, 4)]);
+    return factsTable(rows);
+  }
+
+  /** The photos whose cut-out may be wrong, and what else is odd about the data. */
+  private doubts(): (Node | null)[] {
+    const { warnings } = this.data!.scene;
+    const { flagged } = this;
     return [
-      bigFacts([
-        ["photos in use", count(s.posed)],
-        ["to check", count(flagged)],
-      ]),
-      factsTable(rows),
+      h(
+        "p",
+        null,
+        flagged.length
+          ? `${flagged.length === 1 ? "One photo" : `${count(flagged.length)} photos`} may have a wrong cut-out. The worst comes first.`
+          : "Every cut-out fits the others.",
+      ),
+      flagged.length ? textButton("triangle-alert", "Go to the next one", () => this.nextFlagged()) : null,
       warnings.length
         ? h(
             "ul",
@@ -253,8 +268,14 @@ class PrepPanel {
     ];
   }
 
-  private layers() {
-    const { scene, points, colours, voxels } = this.data;
+  private nextFlagged(): void {
+    const { flagged } = this;
+    const next = flagged[(flagged.findIndex((f) => f.name === this.photo) + 1) % flagged.length];
+    if (next) this.ctx.pick(next.name);
+  }
+
+  private layers(place: THREE.Matrix4, rig: Rig) {
+    const { scene, points, colours, voxels } = this.data!;
     const layers: { key: string; label: string; object: THREE.Object3D }[] = [];
     // PointsMaterial's size in the old page was tan(20 degrees) of a world unit at this field of view.
     const scale = Math.tan(THREE.MathUtils.degToRad(20));
@@ -288,20 +309,25 @@ class PrepPanel {
       if (scene.sphere) {
         const sphere = new THREE.LineSegments(
           new THREE.WireframeGeometry(new THREE.SphereGeometry(scene.sphere, 24, 12)),
-          new THREE.LineBasicMaterial({ color: css("--accent"), transparent: true, opacity: 0.35 }),
+          new THREE.LineBasicMaterial({ color: css("--pick"), transparent: true, opacity: 0.35 }),
         );
         sphere.position.copy(centre);
         sphere.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...scene.up));
-        this.tinted.push([sphere.material.color, "--accent"]);
+        this.tinted.push([sphere.material.color, "--pick"]);
         layers.push({ key: "sphere", label: "Training sphere", object: sphere });
       }
     }
-    layers.push({ key: "cameras", label: "Cameras", object: new THREE.Group().add(this.lines, this.photo) });
+    for (const layer of layers) {
+      layer.object = new THREE.Group().add(layer.object); // a box helper places itself in its parent
+      layer.object.applyMatrix4(place);
+    }
+    layers.push({ key: "cameras", label: "Cameras", object: rig });
     return layers;
   }
 
-  private meanings() {
-    const { scene } = this.data;
+  /** What the colours in the scene and in the small pictures mean. */
+  private meanings(): HTMLElement {
+    const { scene } = this.data!;
     const flags = Object.entries(FLAGS)
       .filter(([key]) => scene.summary.masked !== null || key === "unposed") // unmasked data has no mask flags
       .map(([, { label, colour }]) => ({ label, colour }));
@@ -310,166 +336,84 @@ class PrepPanel {
       rows.push({ label: "hull, its outline in thumbnails", colour: "--hull" });
       rows.push({ label: "mask outside the hull", colour: "--extra" });
     }
-    if (scene.sphere) rows.push({ label: "sphere the object is scaled into", colour: "--accent" });
-    return rows;
-  }
-
-  /** Beside the worst frame's camera, so that its frustum shows from the side. */
-  private home() {
-    const { scene } = this.data;
-    const centre = new THREE.Vector3(...scene.centre);
-    const up = new THREE.Vector3(...scene.up);
-    const first = this.frustums.find((f) => f.frame === this.frames[0].name) ?? this.frustums[0];
-    const toward = first ? first.apex.clone().sub(centre) : new THREE.Vector3(1, 0, 0);
-    const side = toward.addScaledVector(up, -toward.dot(up)).cross(up);
-    if (side.lengthSq() < 1e-12)
-      side.set(Math.abs(up.x) < 0.9 ? 1 : 0, Math.abs(up.x) < 0.9 ? 0 : 1, 0).cross(up);
-    const eye = centre
-      .clone()
-      .addScaledVector(side.normalize().addScaledVector(up, 0.7).normalize(), 3.2 * scene.distance);
-    return { centre, eye, up, near: scene.distance / 1000, far: scene.distance * 100 };
-  }
-
-  private thumb(frame: PrepFrame, props: Record<string, unknown> = {}): HTMLElement {
-    if (!frame.thumb) return h("div", { class: "no-image" }, "no image");
-    return h("img", { src: this.ctx.files.url(this.data.artifact, frame.thumb), alt: "", ...props });
-  }
-
-  /** Width over height of the first posed frame's thumbnail, within what a card can hold. */
-  private shape(): number {
-    const { camera, crop } = this.frames.find((f) => f.camera) ?? {};
-    if (!camera) return 1;
-    const [u0, v0, u1, v1] = crop ?? [0, 0, 1, 1];
-    const shape = (camera.width * (u1 - u0)) / (camera.height * (v1 - v0));
-    return Math.min(1.8, Math.max(0.6, shape));
-  }
-
-  private card(frame: PrepFrame, index: number): HTMLButtonElement {
-    const numbers =
-      frame.iou !== null
-        ? `IoU ${fixed(frame.iou, 2)} · out ${percent(frame.extra)}`
-        : frame.mask !== null
-          ? `mask ${percent(frame.mask)}`
-          : "";
-    return h(
-      "button",
-      {
-        type: "button",
-        class: "card",
-        style: `--c: var(${worst(frame)})`,
-        onclick: () => this.select(index, false),
-      },
-      this.thumb(frame, { loading: "lazy" }),
-      h(
-        "span",
-        { class: "name", title: frame.source ? `${frame.name} (${frame.source})` : frame.name },
-        frame.name.replace("frame_", "#") + sourceOf(frame),
-      ),
-      h("span", { class: "flags" }, flagBadges(frame)),
-      h("span", { class: "num" }, numbers),
-    );
-  }
-
-  private strip(): HTMLElement {
-    const flagged = this.frames.filter((f) => f.flags.length).length;
-    const button = (text: string, only: boolean) =>
-      h("button", { type: "button", "aria-pressed": String(!only), onclick: () => this.filter(only) }, text);
-    this.filters = [button(`All ${this.frames.length}`, false), button(`Flagged ${flagged}`, true)];
+    if (scene.sphere) rows.push({ label: "sphere the object is scaled into", colour: "--pick" });
     return h(
       "div",
-      { class: "photo-list" },
-      this.detail,
-      h(
-        "div",
-        { class: "side-head" },
-        h("div", { class: "segmented" }, this.filters),
-        h("span", { class: "hint" }, "Worst first ", h("kbd", null, "←"), " ", h("kbd", null, "→")),
+      { class: "legend" },
+      rows.map(({ colour, label }) =>
+        h("div", null, h("span", { class: "swatch", style: `background: var(${colour})` }), label),
       ),
-      h("div", { class: "cards", style: `--shape: ${this.shape()}` }, this.cards),
     );
   }
 
-  private filter(flaggedOnly: boolean): void {
-    this.flaggedOnly = flaggedOnly;
-    this.filters.forEach((b, i) => {
-      b.setAttribute("aria-pressed", String(flaggedOnly === (i === 1)));
-    });
-    this.cards.forEach((card, i) => {
-      card.hidden = flaggedOnly && !this.frames[i].flags.length;
-    });
-  }
-
-  private select(index: number, scroll = true): void {
-    const frame = this.frames[index];
-    if (!frame) return;
-    this.cards[this.selected]?.removeAttribute("aria-current");
-    this.selected = index;
-    this.ctx.selection.frame = frame.name;
-    this.cards[index].setAttribute("aria-current", "true");
-    if (scroll) this.cards[index].scrollIntoView({ block: "nearest" });
-    this.describe(frame);
-    this.colourFrustums();
-    const camera = this.frustums.find((f) => f.frame === frame.name);
-    this.photo.hide();
-    if (camera && frame.thumb) {
-      const url = this.ctx.files.url(this.data.artifact, frame.thumb);
-      void this.photo.show(camera, url, frame.crop ?? undefined).then(this.panel.viewport?.invalidate);
-    }
-  }
-
-  private describe(frame: PrepFrame): void {
-    const rows: [string, string][] = [
-      ["IoU with hull", fixed(frame.iou)],
-      ["mask outside hull", percent(frame.extra)],
-      ["hull outside mask", percent(frame.lost)],
-      ["mask of image", percent(frame.mask)],
-      ["mask on border", percent(frame.border)],
-    ];
-    const camera = this.frustums.find((f) => f.frame === frame.name);
-    fill(
-      this.detail,
-      frame.thumb && this.thumb(frame, { alt: `Frame ${frame.name} with its mask and hull outline` }),
-      h(
-        "div",
-        null,
-        h("strong", null, frame.name, sourceOf(frame)),
+  /** Mark the chosen photo everywhere and say what is known about it. */
+  private describe(): void {
+    const { photo, panel, flagged } = this;
+    panel.choose(photo);
+    const masked = photo !== null && this.ctx.photos.masks.has(photo);
+    redraw(this.extra, `${masked}|${panel.mode}|${panel.photo.cut}`, () => [
+      masked &&
+        panel.mode !== "scene" &&
+        segmented("Cut-out", CUTS, panel.photo.cut, (cut) => {
+          panel.photo.cut = cut;
+          this.describe();
+          this.extra.querySelector<HTMLElement>(`[data-key=${cut}]`)?.focus();
+        }).el,
+    ]);
+    redraw(this.end, `${flagged.length}|${panel.mode}|${panel.photo.near}|${panel.photo.canGoNear}`, () => [
+      panel.nearButton(),
+      flagged.length > 0 &&
+        textButton("triangle-alert", `${count(flagged.length)} to check`, () => this.nextFlagged(), {
+          tip: "Go to the next photo whose cut-out may be wrong",
+        }),
+    ]);
+    const { data } = this;
+    if (!photo) return;
+    redraw(this.label, `${photo}|${data?.artifact.rev}`, () => [
+      h("b", null, `Photo ${photo.replace("frame_", "")}`),
+      data?.scene.summary.masked != null &&
+        h(
+          "span",
+          { class: "hint" },
+          `${count(data.scene.summary.masked)} of ${count(data.scene.summary.inputs)} cut out`,
+        ),
+    ]);
+    const frame = data?.scene.frames.find((f) => f.name === photo);
+    this.detail.hidden = !frame;
+    if (!frame || !data) return;
+    redraw(this.detail, `${photo}|${data.artifact.rev}`, () => {
+      const rows: [string, string][] = [
+        ["Object fills", percent(frame.mask)],
+        ["Fits the rough shape", fixed(frame.iou)],
+        ["Cut-out beyond the rough shape", percent(frame.extra)],
+        ["Rough shape beyond the cut-out", percent(frame.lost)],
+        ["Cut-out on the border", percent(frame.border)],
+      ];
+      return [
         h(
           "div",
           { class: "flags" },
           frame.flags.length
             ? flagBadges(frame)
-            : h("span", { class: "flag", style: "--c: var(--ok)" }, "no flag"),
+            : h("span", { class: "flag", style: "--c: var(--ok)" }, "nothing to check"),
+          sourceOf(frame) && h("span", { class: "hint" }, sourceOf(frame)),
         ),
+        frame.thumb &&
+          h("img", {
+            src: this.ctx.files.url(data.artifact, frame.thumb),
+            alt: `Frame ${frame.name} with its mask and hull outline`,
+            style: "width: 100%; border-radius: 4px",
+          }),
         factsTable(rows.filter(([, value]) => value !== "–")),
-        h(
-          "button",
-          { type: "button", disabled: !camera, onclick: () => camera && this.lookThrough(camera) },
-          "View from this camera",
-        ),
-      ),
-    );
-  }
-
-  private lookThrough({ apex, mid }: Frustum): void {
-    const viewport = this.panel.viewport;
-    if (!viewport) return;
-    const forward = mid.clone().sub(apex).normalize();
-    const centre = new THREE.Vector3(...this.data.scene.centre);
-    // Just behind the camera, so that its frustum and image stay in view.
-    viewport.camera.position.copy(apex).addScaledVector(forward, -0.3 * apex.distanceTo(mid));
-    viewport.controls.target.copy(apex).addScaledVector(forward, apex.distanceTo(centre));
-    viewport.invalidate();
-  }
-
-  private colourFrustums(): void {
-    const byName = new Map(this.frames.map((f) => [f.name, f]));
-    const chosen = this.frames[this.selected]?.name;
-    this.lines.colour((name) => {
-      if (name === chosen) return new THREE.Color(css("--fg"));
-      const frame = byName.get(name)!;
-      const colour = new THREE.Color(css(worst(frame)));
-      return frame.flags.length ? colour : colour.lerp(new THREE.Color(css("--view")), 0.3);
+      ];
     });
-    this.panel.viewport?.invalidate();
+  }
+
+  private colour(rig: Rig): void {
+    const byName = new Map(this.data!.scene.frames.map((f) => [f.name, f]));
+    rig.colour((name) => {
+      const frame = byName.get(name)!;
+      return new THREE.Color(css(frame.flags.length ? worst(frame) : "--muted"));
+    });
   }
 }

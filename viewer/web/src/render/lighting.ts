@@ -22,13 +22,13 @@ export function keyDirection(angle: number): THREE.Vector3 {
 /** Image-based lighting, so that highlights show roughness, metalness and normal maps; the lamps of a `Studio`
  * add their key lamp to it. */
 export const LIGHTS = {
-  lamps: { label: "studio lamps (built in)", url: null, intensity: 1 },
+  lamps: { label: "Studio lamps", url: null, intensity: 1 },
   // The room is about 1.4 times as bright as the HDRIs, enough to clip a light surface that faces its panel.
-  room: { label: "room (built in)", url: null, intensity: 0.7 },
-  studio: { label: "studio (HDRI, online)", url: HDRI("studio_small_09"), intensity: 1 },
-  photostudio: { label: "photo studio (HDRI, online)", url: HDRI("brown_photostudio_02"), intensity: 1 },
+  room: { label: "Room", url: null, intensity: 0.7 },
+  studio: { label: "Studio, from Poly Haven", url: HDRI("studio_small_09"), intensity: 1 },
+  photostudio: { label: "Photo studio, from Poly Haven", url: HDRI("brown_photostudio_02"), intensity: 1 },
   outdoor: {
-    label: "outdoor sun (HDRI, online)",
+    label: "Outdoor sun, from Poly Haven",
     url: HDRI("kloofendal_48d_partly_cloudy_puresky"),
     intensity: 1,
   },

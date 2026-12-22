@@ -14,10 +14,20 @@ import type { Matrix } from "../scene/frames";
 import { meta } from "../state/work";
 import { fill, h, redraw, segmented } from "../ui/dom";
 import { count, stem } from "../ui/format";
-import { icon } from "../ui/icons";
-import { menu } from "../ui/menu";
+import { icon, textButton } from "../ui/icons";
+import { item, menu } from "../ui/menu";
 import { Curves } from "./curves";
-import { factsTable, largeImage, notice, stageState, type View, type ViewContext } from "./view";
+import { Timeline } from "./timeline";
+import {
+  type Basis,
+  carried,
+  factsTable,
+  largeImage,
+  notice,
+  stageState,
+  type View,
+  type ViewContext,
+} from "./view";
 
 type Snapshots = "meshes" | "splats" | "evaluation";
 type Mode = "field" | Snapshots;
@@ -33,22 +43,24 @@ const MODES: { key: Mode; label: string; title: string }[] = [
   { key: "evaluation", label: "Test photo", title: "Renders of a photo that is not trained on" },
 ];
 const LOOKS: Record<FieldLook, string> = {
-  rgb: "colour",
-  normal: "normals",
-  depth: "depth",
-  accumulation: "opacity",
-  base_color: "base colour",
-  roughness: "roughness",
-  metallic: "metalness",
-  lit: "own light",
+  rgb: "Colour",
+  normal: "Surface",
+  depth: "Depth",
+  accumulation: "Opacity",
+  base_color: "Base colour",
+  roughness: "Roughness",
+  metallic: "Metalness",
+  lit: "Lit",
 };
+/** How many choices of a picture are one click away; more go into a menu. */
+const FRONT = 5;
 /** How much of the time live work may take; `balanced` is what the run was started with. */
 type Level = "training" | "balanced" | "picture";
 const LEVELS: { key: Level; label: string; title: string }[] = [
   { key: "training", label: "Faster training", title: "The view gets 3% of the time" },
   {
     key: "balanced",
-    label: "Balanced",
+    label: "Both evenly",
     title: "The view gets as much as the run was started with, usually 10%",
   },
   { key: "picture", label: "Best picture", title: "The view gets 40% of the time while you watch" },
@@ -56,11 +68,11 @@ const LEVELS: { key: Level; label: string; title: string }[] = [
 const LEVEL = "mm-live-level";
 /** The evaluation pictures that the trainer names, in the order of the buttons. */
 const PICTURES: Record<string, string> = {
-  img: "colour",
-  normal: "normals",
-  depth: "depth",
-  accumulation: "opacity",
-  sensor_depth: "sensor depth",
+  img: "Colour",
+  normal: "Surface",
+  depth: "Depth",
+  accumulation: "Opacity",
+  sensor_depth: "Sensor depth",
 };
 const SOON_MS = 500; // a picture that comes this fast leaves no time to look at anything else
 const FAINT = 24; // of 255: noise before the model has a shape differs less than this from pixel to pixel
@@ -90,7 +102,8 @@ export class Training implements View {
   private readonly live: LiveField | null;
   private readonly tabs = h("div");
   private readonly channels = h("div");
-  readonly tools = h("div", null, this.tabs, this.channels);
+  private readonly orders = h("div");
+  readonly tools = h("div", null, this.tabs, this.channels, h("span", { class: "grow" }), this.orders);
   private readonly stage = h("div", {
     class: "viewport",
     role: "region",
@@ -102,18 +115,18 @@ export class Training implements View {
     "aria-label": "The splats in training",
   });
   readonly scene = h("div", null, this.stage, this.cloud);
-  private readonly note = h("div");
+  private readonly notice = h("div");
   private readonly picture = h("figure", { class: "sheet" });
-  readonly over = h("div", null, this.picture, this.note);
-  private readonly reading = h("p", { class: "reading num" });
-  private readonly scrub = h("div", { class: "scrub" });
-  readonly below = h("div", null, this.reading, this.scrub);
-  private readonly message = h("div", { class: "live-state", role: "status" });
-  private readonly orders = h("div", { class: "choices" });
-  readonly task = h("div", null, this.message, this.orders);
-  private readonly facts = h("section");
+  readonly over = h("div", { class: "cover" }, this.picture, this.notice);
+  readonly label = h("div");
+  private readonly sharp = h("span", { class: "sharp" });
+  readonly note = h("div", { role: "status" });
+  private readonly line = new Timeline((index) => this.go(index));
+  readonly below = { name: "Training", el: this.line.el };
+  private readonly facts = h("div");
   private readonly curves = new Curves();
-  readonly drawers = { numbers: h("section", null, this.curves.el, this.facts) };
+  readonly sections = { numbers: this.curves.el, facts: this.facts };
+  readonly titles = { numbers: "Curves", facts: "Training" };
 
   private mode: Mode | null = null;
   private picked: Mode | null = null;
@@ -132,6 +145,7 @@ export class Training implements View {
   /** The points and the placement of the training that the view was arranged for. */
   private arranged = "";
   private home = false;
+  private where: Basis | null = null;
   private points: THREE.Object3D | null = null;
   private mesh: THREE.Object3D | null = null;
   private splats: SplatLayer | null = null;
@@ -179,6 +193,10 @@ export class Training implements View {
     return this.mode === "splats" ? (this.splats?.view ?? null) : this.stage.hidden ? null : this.viewport;
   }
 
+  get basis() {
+    return this.home ? this.where : null;
+  }
+
   private get config(): TrainConfig {
     return this.ctx.work.run!.state.train!;
   }
@@ -186,10 +204,6 @@ export class Training implements View {
   /** Whether the model is made of Gaussians, whose snapshots are splats. */
   private get gaussians(): boolean {
     return this.config.model.startsWith("splat");
-  }
-
-  private get snapshotName(): string {
-    return this.gaussians ? "splats" : "meshes";
   }
 
   private get running(): boolean {
@@ -245,14 +259,14 @@ export class Training implements View {
     if (mode === "evaluation") this.showPicture(images);
     if (mode === "splats") void this.showSplats(this.choice(splats, this.chosen.splats)!);
     if (mode !== "splats")
-      redraw(this.note, `${mode === null}`, () =>
+      redraw(this.notice, `${mode === null}`, () =>
         mode === null ? notice("empty", "This training reported no images or snapshots") : null,
       );
     if (this.viewport) this.arrange(this.viewport).catch(this.failed);
     if (solid && this.home)
       void this.showMesh(this.choice(meshes, mode === "meshes" ? this.chosen.meshes : null));
     this.dress();
-    this.showScrub(mode && mode !== "field" ? this.having(mode) : []);
+    this.showLine();
     const made = [...meshes, ...splats].at(-1);
     this.showTools(`${made && id(made)}|${work.run!.state.snapshots_skipped.length}`);
     this.sync();
@@ -260,6 +274,7 @@ export class Training implements View {
 
     this.showFacts();
     this.curves.update(work.run!.state.scalars);
+    if (!solid || this.model.step !== null) this.ctx.ready();
   }
 
   private choice(from: Artifact[], chosen: string | null): Artifact | null {
@@ -278,17 +293,16 @@ export class Training implements View {
       periodic: `every ${count(config.snapshot_every)} steps`,
     }[config.snapshots];
     const rows: [string, string][] = [
-      ["model", config.model],
+      ["Method", config.model],
       [
-        "steps",
+        "Steps",
         config.start_step ? `${count(config.start_step)} to ${count(config.steps)}` : count(config.steps),
       ],
-      ["checkpoints kept", kept.join(", ") || "none"],
-      [`${this.snapshotName} while training`, meshes],
-      ["training's share of the time", `${Math.round(100 * config.train_share)}%, at least`],
+      ["Checkpoints kept", kept.join(", ") || "none"],
+      [this.gaussians ? "Splats kept" : "Shapes kept", meshes],
+      ["Time for training", `${Math.round(100 * config.train_share)}%, at least`],
     ];
     redraw(this.facts, JSON.stringify([rows, skipped]), () => [
-      h("h3", null, "Training"),
       factsTable(rows),
       ...skipped
         .slice(-3)
@@ -319,42 +333,46 @@ export class Training implements View {
     ]);
   }
 
-  private showScrub(from: Artifact[]): void {
-    const mode = this.mode as Snapshots;
-    const at = from.indexOf(this.choice(from, this.chosen[mode])!);
-    this.scrub.hidden = from.length < 2;
-    const slider = this.scrub.querySelector("input");
-    if (!slider || this.scrub.dataset.mode !== mode) {
-      this.scrub.dataset.mode = mode;
-      const oninput = (e: Event) => this.go(Number((e.target as HTMLInputElement).value));
-      fill(
-        this.scrub,
-        h(
-          "label",
-          null,
-          h("span", null, "Step"),
-          h("input", { type: "range", min: 0, max: from.length - 1, step: 1, value: at, oninput }),
-          h("output", null),
-        ),
-      );
-    } else {
-      slider.max = String(from.length - 1);
-      slider.value = String(at);
-    }
-    if (from[at]) {
-      const label = `${count(step(from[at]))}`;
-      this.scrub.querySelector("input")!.setAttribute("aria-valuetext", `step ${label}`);
-      this.scrub.querySelector("output")!.textContent = `${label} (${at + 1} of ${from.length})`;
-    }
+  /** The kind of snapshot that the timeline leads to. */
+  private get kept(): Snapshots {
+    if (this.mode && this.mode !== "field") return this.mode;
+    return this.having("meshes").length ? "meshes" : this.having("splats").length ? "splats" : "evaluation";
+  }
+
+  private showLine(): void {
+    const { state } = this.ctx.work.run!;
+    const { kept, config } = this;
+    const from = this.having(kept);
+    const curves = state.scalars.filter((s) => /\/psnr$/.test(s.name));
+    const curve = curves.reduce((a, b) => (b.steps.length > a.steps.length ? b : a), curves[0]);
+    this.line.update({
+      steps: config.steps,
+      done: this.done,
+      curve: curve ?? null,
+      stops: from.map(step),
+      at: this.mode === "field" ? null : from.indexOf(this.choice(from, this.chosen[kept])!),
+    });
+  }
+
+  /** The step that the training has reached. */
+  private get done(): number {
+    const { progress, scalars } = this.ctx.work.run!.state;
+    return Math.max(
+      ...progress.filter((p) => p.data.stage === "train").map((p) => p.data.done),
+      ...scalars.map((s) => s.steps.at(-1) ?? 0),
+      0,
+    );
   }
 
   /** Show the INDEX-th snapshot or evaluation; the last one goes on following the training. */
   private go(index: number): boolean {
-    if (this.mode === null || this.mode === "field") return false;
-    const from = this.having(this.mode);
+    const { kept } = this;
+    const from = this.having(kept);
     if (!from[index]) return true;
-    this.chosen[this.mode] = index === from.length - 1 ? null : id(from[index]);
+    this.picked = kept;
+    this.chosen[kept] = index === from.length - 1 ? null : id(from[index]);
     this.update();
+    this.ctx.changed();
     return true;
   }
 
@@ -405,15 +423,7 @@ export class Training implements View {
       this.orders,
       [mode === "field", live.held, live.shapes, this.level, usable, this.awaited].join(),
       () => [
-        mode === "field" &&
-          live.shapes &&
-          segmented("Time for the view", LEVELS, this.level, (key) => {
-            this.level = key;
-            localStorage.setItem(LEVEL, key);
-            this.spend();
-            this.update();
-            this.orders.querySelector<HTMLElement>(`[data-key=${key}]`)?.focus();
-          }).el,
+        mode === "field" && live.shapes && this.levels(),
         mode === "field" &&
           !live.shapes &&
           h(
@@ -423,7 +433,7 @@ export class Training implements View {
               "data-tool": "hold",
               "aria-pressed": String(live.held),
               disabled: !usable,
-              title:
+              "data-tip":
                 "Training waits while the picture gets sharper, for five minutes at most after the last movement",
               onclick: () => live.hold(!live.held),
             },
@@ -436,6 +446,7 @@ export class Training implements View {
             {
               type: "button",
               "data-tool": "mesh",
+              "data-tip": "Saves what the training has now, to look at later",
               disabled: !usable || this.awaited !== null,
               onclick: () => {
                 this.awaited = this.answer;
@@ -444,7 +455,7 @@ export class Training implements View {
               },
             },
             icon("box"),
-            this.awaited === null ? `Make ${this.gaussians ? "splats" : "a mesh"} now` : "Making it…",
+            this.awaited === null ? "Keep this shape" : "Saving it…",
           ),
       ],
     );
@@ -460,16 +471,52 @@ export class Training implements View {
   ): void {
     redraw(this.channels, `${keys}|${current}`, () => {
       if (keys.length < 2) return null;
-      const options = keys.map((key) => ({ key, label: names[key] ?? key }));
+      const label = (key: T) => names[key] ?? key;
       const choose = (key: T) => {
         pick(key);
         this.update();
-        this.channels.querySelector("summary")?.focus();
+        this.channels.querySelector<HTMLElement>(`[data-key=${key}], summary`)?.focus();
       };
-      const { el, say } = menu("Show", "eye", segmented("Channel", options, current, choose).el);
-      say(names[current] ?? current);
-      return el;
+      const front = keys.length <= FRONT ? keys : keys.slice(0, FRONT - 1);
+      const rest = keys.filter((key) => !front.includes(key));
+      const { el } = segmented(
+        "Channel",
+        front.map((key) => ({ key, label: label(key) })),
+        current,
+        choose,
+      );
+      if (!rest.length) return el;
+      const more = menu(rest.includes(current) ? label(current) : "More", null, () =>
+        rest.map((key) => item(label(key), () => choose(key), { on: key === current })),
+      );
+      more.el.toggleAttribute("data-on", rest.includes(current));
+      return [el, more.el];
     });
+  }
+
+  /** How the graphics card is shared between training and the view. */
+  private levels(): HTMLElement {
+    const { label } = LEVELS.find((l) => l.key === this.level)!;
+    return menu(
+      label,
+      "arrow-down-up",
+      () =>
+        LEVELS.map(({ key, label, title }) => {
+          const choice = item(
+            label,
+            () => {
+              this.level = key;
+              localStorage.setItem(LEVEL, key);
+              this.spend();
+              this.update();
+            },
+            { on: key === this.level },
+          );
+          choice.dataset.tip = title;
+          return choice;
+        }),
+      "How the graphics card is shared between training and this view",
+    ).el;
   }
 
   private spend(): void {
@@ -489,10 +536,10 @@ export class Training implements View {
       };
       viewport.layout = null;
       viewport.setPanes([{ scene: this.world, rect: null }]);
-      viewport.mount(this.stage, this.ctx.clear);
+      viewport.mount(this.stage, this.stage);
       this.world.environment = await lighting.get("room");
       if (this.disposed) return;
-      viewport.onFrame = () => this.watch();
+      viewport.drawn.add(this.watch);
       this.viewport = viewport;
       this.update();
     } catch (error) {
@@ -502,7 +549,7 @@ export class Training implements View {
 
   private readonly failed = (error: Error): void => {
     if (this.disposed) return;
-    fill(this.note, notice("failed", "The 3D view did not start", h("p", null, error.message)));
+    fill(this.notice, notice("failed", "The 3D view did not start", h("p", null, error.message)));
   };
 
   /** Set up the scene, and again when the dataset's model comes in after the training has begun. */
@@ -524,11 +571,19 @@ export class Training implements View {
     this.points = points;
     if (points) this.world.add(points);
     this.model.placement = matrix4(this.placement);
+    // A scene that is put elsewhere takes the camera along.
+    const stood = this.where ? { stand: viewport.stand, basis: this.where } : this.ctx.stood;
+    const matrix = this.ctx.work.toDisplay(this.config.frame);
+    // Until the frame is known the camera stands nowhere in particular.
+    this.where = matrix && { frame: this.config.frame, matrix };
+    const stand = this.where && carried({ ...this.ctx, stood }, this.where);
     viewport.setHome(home);
+    if (stand) viewport.stand = stand;
     this.asked = null;
     this.meshShown = "";
     this.home = true;
     this.update();
+    this.ctx.ready();
     this.ctx.changed();
   }
 
@@ -546,7 +601,7 @@ export class Training implements View {
       octets(files, source, model.colours),
     ]);
     const place = matrix4(work.toDisplay(source.frame)!);
-    const points = spritePoints({ positions, colours, size: 0.004 * model.distance });
+    const points = spritePoints({ positions, colours, size: 0.0025 * model.distance });
     points.applyMatrix4(place);
     const centre = new THREE.Vector3(...model.centre).applyMatrix4(place);
     const { c2w } = model.cameras[0] ?? { c2w: [] };
@@ -646,7 +701,7 @@ export class Training implements View {
       const { view } = splats;
       if (first) {
         splats.onLost = (message) => this.ctx.gpu.onLost?.(message);
-        view.mount(this.cloud, this.ctx.clear);
+        view.mount(this.cloud, this.cloud);
       }
       const { centre, radius } = await splats.load(name, data, matrix4(this.placement));
       if (!current()) return;
@@ -663,7 +718,7 @@ export class Training implements View {
 
   /** A note over the splats, or none. */
   private say(kind?: "busy" | "failed", title = "", text = ""): void {
-    redraw(this.note, `splats|${title}|${text}`, () =>
+    redraw(this.notice, `splats|${title}|${text}`, () =>
       kind ? notice(kind, title, text && h("p", null, text)) : null,
     );
   }
@@ -678,7 +733,7 @@ export class Training implements View {
   };
 
   /** Ask for a picture of the field once the view rests; until it arrives, the surface or the points are seen. */
-  private watch(): void {
+  private readonly watch = (): void => {
     const { viewport } = this;
     if (!viewport || !this.home || this.mode !== "field" || document.hidden) return;
     const { camera, free } = viewport;
@@ -718,7 +773,7 @@ export class Training implements View {
       },
       this.live?.shapes ? REST_MS : HASTY_MS,
     );
-  }
+  };
 
   /** A picture was asked for; say so when it takes its time. */
   private await(): void {
@@ -789,46 +844,22 @@ export class Training implements View {
     }
   }
 
-  /** The window has the colour of a picture that covers it, and keeps it for the moment until the next. */
+  /** The view has the colour of a picture that covers it, and keeps it for the moment until the next. */
   private ground(): void {
-    const on = this.model.pictured || this.delay < SOON_MS;
-    this.ctx.ground(this.mode === "field" && on ? this.edge : null);
+    const on = this.mode === "field" && (this.model.pictured || this.delay < SOON_MS);
+    this.scene.style.background = on && this.edge ? `rgb(${this.edge.join(" ")})` : "";
   }
 
   /** Say what is on show: its step, size and age, or why there is no picture. */
   private read(): void {
     const { live, frame, mode } = this;
-    const { work } = this.ctx;
     this.ground();
-    this.reading.hidden = mode !== "field";
-    this.reading.textContent = "";
+    this.name();
     if (mode !== "field" || !live)
-      return redraw(this.message, `mesh|${this.meshProblem}`, () =>
-        this.meshProblem ? h("p", null, this.meshProblem) : null,
-      );
+      return redraw(this.note, `mesh|${this.meshProblem}`, () => this.meshProblem || null);
     const pictured = frame !== null && this.model.pictured;
-    const shown = pictured ? frame.step : this.model.step;
-    if (shown !== null) {
-      const latest = Math.max(
-        ...work.run!.state.progress.filter((p) => p.data.stage === "train").map((p) => p.data.done),
-        ...work.run!.state.scalars.map((s) => s.steps.at(-1) ?? 0),
-        0,
-      );
-      const behind = latest - shown;
-      this.reading.textContent = [
-        `Step ${count(shown)}${behind > 0 ? `, ${count(behind)} behind` : ""}`,
-        ...(pictured
-          ? [
-              `${frame.w} × ${frame.h} pixels${frame.passes > 1 ? `, ${frame.passes} passes` : ""}`,
-              `${time(this.delay)} until shown`,
-            ]
-          : ["coarse surface"]),
-      ].join(" · ");
-    }
-    if (this.saving)
-      return redraw(this.message, "saving", () =>
-        h("p", null, "Training is over. This is its last shape, until the finished one is saved."),
-      );
+    this.sharpness(pictured ? frame : null);
+    if (this.saving) return redraw(this.note, "saving", () => null);
     const problem = live.status?.problem;
     const texts: Record<FieldState, string> = {
       off: "",
@@ -840,13 +871,13 @@ export class Training implements View {
           : live.shapes
             ? this.model.step === null
               ? "Just started. The first shape comes in a moment."
-              : "The shape as it is now. Turn it as you like; it gets sharper when you stop."
+              : ""
             : this.late && this.begun
               ? "The next picture comes when training has had its share of the time."
               : this.begun && this.empty
                 ? "The model has nothing to show from here yet. You see the points from the photos."
                 : this.begun
-                  ? "Small and a little late, because training comes first. Hold it to see more."
+                  ? ""
                   : live.status
                     ? `Just started. ${this.points ? "You see the points from the photos" : "The view stays empty"} until the model has a first shape.`
                     : "",
@@ -855,11 +886,53 @@ export class Training implements View {
       lost: "The connection was lost. Trying again.",
       replaced: "Another window shows this preview now.",
     };
-    redraw(this.message, `${live.state}|${texts[live.state]}`, () => [
-      texts[live.state] ? h("p", null, texts[live.state]) : null,
+    redraw(this.note, `${live.state}|${texts[live.state]}`, () => [
+      texts[live.state] || null,
       live.state === "replaced" &&
-        h("button", { type: "button", onclick: () => live.takeOver() }, "Show it here"),
+        textButton(null, "Show it here", () => live.takeOver(), { class: "small" }),
     ]);
+  }
+
+  /** The label: which step is on show. */
+  private name(): void {
+    const { mode } = this;
+    const from = mode && mode !== "field" ? this.having(mode) : [];
+    const shown = mode && mode !== "field" ? this.choice(from, this.chosen[mode]) : null;
+    const pictured = this.frame !== null && this.model.pictured;
+    const at = shown ? step(shown) : mode !== "field" ? null : pictured ? this.frame!.step : this.model.step;
+    if (at === null)
+      return redraw(this.label, "", () => (mode === "field" ? h("b", null, "Points from the photos") : null));
+    redraw(this.label, `${mode === "field"}|${shown ? id(shown) : ""}|${shown === from.at(-1)}`, () => [
+      h("b", null, "Step ", h("span", null, count(at))),
+      mode === "field"
+        ? this.sharp
+        : h("span", { class: "hint" }, shown === from.at(-1) ? "last kept" : "earlier step"),
+    ]);
+    this.label.querySelector("b > span")!.textContent = count(at);
+  }
+
+  /** How sharp the view is: FRAME is the picture on show, or null for the coarse surface. */
+  private sharpness(frame: FieldFrame | null): void {
+    const whole = this.stage.clientWidth * window.devicePixelRatio;
+    const level =
+      frame === null ? 0 : frame.w < 0.5 * whole ? 1 : frame.w < 0.98 * whole ? 2 : frame.passes > 1 ? 4 : 3;
+    const shown = frame?.step ?? this.model.step;
+    const behind = shown === null ? 0 : this.done - shown;
+    this.sharp.dataset.tip = [
+      ...(frame
+        ? [
+            `${frame.w} × ${frame.h} pixels${frame.passes > 1 ? `, ${frame.passes} passes` : ""}`,
+            `${time(this.delay)} until shown`,
+          ]
+        : ["A coarse surface, renewed every second or two. It gets sharper while you hold still"]),
+      ...(behind > 0 ? [`${count(behind)} steps behind the training`] : []),
+    ].join(" · ");
+    redraw(this.sharp, String(level), () =>
+      [
+        [1, 2, 3, 4].map((n) => h("i", { class: level >= n ? "on" : "" })),
+        h("span", null, level === 0 ? "coarse" : level < 3 ? "sharpening" : "sharp"),
+      ].flat(),
+    );
   }
 
   recolour(): void {
@@ -874,10 +947,11 @@ export class Training implements View {
     clearTimeout(this.waiting);
     document.removeEventListener("visibilitychange", this.sync);
     this.curves.dispose();
+    this.line.dispose();
     this.splats?.dispose();
     disposeTree(this.world);
     if (!this.viewport) return;
-    this.viewport.onFrame = null;
+    this.viewport.drawn.delete(this.watch);
     this.viewport.setPanes([]);
     this.viewport.unmount();
   }

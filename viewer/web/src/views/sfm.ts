@@ -2,21 +2,14 @@ import * as THREE from "three/webgpu";
 import { floats, json, octets } from "../net/files";
 import type { Artifact, Camera, SfmScene } from "../protocol.gen";
 import { disposeTree } from "../render/channels";
-import {
-  type Frustum,
-  FrustumLines,
-  frustum,
-  onCanvasClick,
-  PhotoPlane,
-  pickFrustum,
-  spritePoints,
-} from "../render/shapes";
-import { frustumPoints } from "../scene/cameras";
-import { css, fill, h } from "../ui/dom";
+import type { Home } from "../render/orbit";
+import { Rig } from "../render/rig";
+import { matrix4, spritePoints } from "../render/shapes";
+import { css, fill, h, redraw } from "../ui/dom";
 import { count, stem } from "../ui/format";
-import { ScenePanel } from "./canvas";
+import { CaptureScene } from "./canvas";
 import {
-  bigFacts,
+  type Basis,
   emptyNotice,
   factsTable,
   notice,
@@ -26,38 +19,79 @@ import {
   type ViewContext,
 } from "./view";
 
+const Y = new THREE.Vector3(0, 1, 0);
+
+/** Where SCENE, in FRAME, goes in the display: along the known transforms, or else just upright. */
+export function placeOf(
+  { work }: ViewContext,
+  frame: string | null,
+  up: [number, number, number],
+): Basis & { place: THREE.Matrix4 } {
+  const known = work.toDisplay(frame);
+  if (known) return { frame, matrix: known, place: matrix4(known) };
+  const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...up).normalize(), Y);
+  const place = new THREE.Matrix4().makeRotationFromQuaternion(turn);
+  return { frame, matrix: place.clone().transpose().toArray(), place };
+}
+
+/** A first look at CENTRE from the side of the first photo, slightly above, from DISTANCE. */
+export function homeAt(centre: THREE.Vector3, first: THREE.Vector3 | undefined, distance: number): Home {
+  const from = (first ?? new THREE.Vector3(0.35, 0, 1).add(centre)).clone().sub(centre).setY(0);
+  if (from.lengthSq() < 1e-12) from.set(0.35, 0, 1);
+  const eye = from.normalize().setY(0.35).setLength(distance).add(centre);
+  return { centre, eye, up: Y, near: distance / 300, far: distance * 100 };
+}
+
 /** Camera poses and points; while SfM runs, each new revision replaces the last. */
 export class SfmView implements View {
   private readonly ctx: ViewContext;
-  private readonly panel = new ScenePanel("Camera poses and SfM points");
-  readonly scene = this.panel.el;
-  readonly over = h("div");
-  readonly tools = this.panel.switches;
-  readonly task = h("div");
-  private readonly chosen = h("div");
-  readonly drawers = { photos: this.chosen };
-  private readonly photo = new PhotoPlane();
+  private readonly panel: CaptureScene;
+  readonly scene: HTMLElement;
+  readonly over = h("div", { class: "cover" });
+  readonly tools: HTMLElement;
+  readonly label = h("div");
+  private readonly near = h("div");
+  private readonly facts = h("div", { hidden: true });
+  private readonly chosen = h("div", { hidden: true });
+  readonly sections = { facts: this.facts, photo: this.chosen };
   private shown: Artifact | null = null;
   private request = 0;
   private model: SfmScene | null = null;
-  private frustums: Frustum[] = [];
-  private lines: FrustumLines | null = null;
+  private where: Basis | null = null;
+  private readonly small = new Map<string, ImageBitmap>();
   private attached: Promise<boolean> | null = null;
-  private stopPicking: (() => void) | null = null;
 
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
+    this.panel = new CaptureScene(ctx, "Camera poses and SfM points", "scene", () => this.describe());
+    this.scene = this.panel.el;
+    this.tools = h("div", null, this.panel.modes, this.panel.buttons, this.near);
     this.update();
   }
 
   get orbit() {
-    return this.panel.viewport;
+    return this.panel.orbit;
+  }
+
+  get basis() {
+    return this.where;
+  }
+
+  get titles() {
+    return { facts: "Places found", photo: `Photo ${this.photo?.replace("frame_", "") ?? ""}` };
+  }
+
+  /** The chosen photo, or while cameras are being found the one placed last. */
+  get photo(): string | null {
+    const last = stageState(this.ctx.work, "sfm") === "running" ? this.model?.cameras.at(-1) : undefined;
+    return this.ctx.selection.frame ?? (last && stem(last.name)) ?? this.ctx.photos.all[0]?.frame ?? null;
   }
 
   update(): void {
     const artifact = this.ctx.work.having("sfm_model").at(-1);
     if (!artifact) {
-      this.drawers.photos.hidden = true;
+      this.panel.choose(this.photo);
+      this.ctx.ready();
       return fill(this.over, emptyNotice(this.ctx.work, "sfm", "No camera positions found"));
     }
     if (this.shown && key(this.shown) === key(artifact) && this.shown.status === artifact.status)
@@ -66,10 +100,17 @@ export class SfmView implements View {
     void this.show(artifact);
   }
 
+  overlays() {
+    return this.panel.switches();
+  }
+
   private async show(artifact: Artifact): Promise<void> {
     const request = ++this.request;
     const problem = problemOf(artifact);
-    if (problem) return fill(this.over, problem);
+    if (problem) {
+      this.ctx.ready();
+      return fill(this.over, problem);
+    }
     if (!this.model) fill(this.over, notice("busy", "Loading the cameras"));
     const { files } = this.ctx;
     try {
@@ -79,150 +120,117 @@ export class SfmView implements View {
         octets(files, artifact, scene.colours),
       ]);
       if (request !== this.request) return; // a newer revision arrived meanwhile
-      this.attached ??= this.panel.attach(this.ctx);
+      this.attached ??= this.panel.attach();
       if (!(await this.attached) || request !== this.request) return;
-      const first = !this.model;
-      this.model = scene;
-      this.build(scene, points, colours);
-      if (first) this.start(scene);
-      this.colour();
+      this.build(artifact, scene, points, colours);
       fill(this.over);
       this.describe();
-      if (first) this.ctx.changed();
+      this.ctx.ready();
+      this.ctx.changed();
     } catch (error) {
-      if (request === this.request)
-        fill(this.over, notice("failed", "The cameras did not load", h("p", null, (error as Error).message)));
+      if (request !== this.request) return;
+      this.ctx.ready();
+      fill(this.over, notice("failed", "The cameras did not load", h("p", null, (error as Error).message)));
     }
   }
 
-  private build(scene: SfmScene, positions: Float32Array, colours: Uint8Array): void {
-    this.panel.scene.remove(this.photo);
-    this.photo.removeFromParent();
-    this.photo.hide();
-    disposeTree(this.panel.scene);
-    this.frustums = scene.cameras.map((c) => frustum(stem(c.name), frustumPoints(c, 0.08 * scene.distance)));
-    this.lines = new FrustumLines(this.frustums);
-    this.panel.setLayers([
-      {
-        key: "points",
-        label: "Points",
-        object: spritePoints({ positions, colours, size: 0.004 * scene.distance }),
-      },
-      { key: "cameras", label: "Cameras", object: new THREE.Group().add(this.lines, this.photo) },
-    ]);
-    this.showPhoto();
-  }
-
-  private start(scene: SfmScene): void {
-    const viewport = this.panel.viewport!;
-    const centre = new THREE.Vector3(...scene.centre);
-    const up = new THREE.Vector3(...scene.up).normalize();
-    const side = new THREE.Vector3(1, 0, 0);
-    if (this.frustums[0]) side.copy(this.frustums[0].apex).sub(centre);
-    side.addScaledVector(up, -side.dot(up)).normalize();
-    const eye = centre
-      .clone()
-      .addScaledVector(side.addScaledVector(up, 0.6).normalize(), 2.6 * scene.distance);
-    viewport.setHome({ centre, eye, up, near: scene.distance / 1000, far: scene.distance * 100 });
-    this.stopPicking = onCanvasClick(viewport.canvas, (x, y) => {
-      const { clientWidth, clientHeight } = viewport.canvas;
-      const hit = pickFrustum(this.frustums, viewport.camera, x, y, clientWidth, clientHeight);
-      if (hit) this.select(hit.frame);
+  private build(artifact: Artifact, scene: SfmScene, positions: Float32Array, colours: Uint8Array): void {
+    const before = this.model;
+    this.model = scene;
+    this.clear();
+    const { place, ...basis } = placeOf(this.ctx, artifact.frame, scene.up);
+    this.where = basis;
+    const { photos } = this.ctx;
+    const scale = new THREE.Vector3().setFromMatrixScale(place).x;
+    const distance = scene.distance * scale;
+    const shots = scene.cameras.map((camera) => {
+      const frame = stem(camera.name);
+      return { frame, camera, thumb: photos.of(frame) ? (side: number) => photos.url(frame, side)! : null };
     });
+    const rig = new Rig(shots, place, 0.12 * distance, this.small);
+    const points = spritePoints({ positions, colours, size: 0.0025 * scene.distance });
+    points.applyMatrix4(place);
+    const centre = new THREE.Vector3(...scene.centre).applyMatrix4(place);
+    this.panel.fill(
+      [
+        { key: "points", label: "Points", object: points },
+        { key: "cameras", label: "Cameras", object: rig },
+      ],
+      rig,
+      centre,
+    );
+    this.recolour();
+    const home = homeAt(centre, rig.frustums[0]?.apex, 1.25 * distance);
+    if (!before) this.panel.start(home, basis);
+    // Solving can start over with another size and place, which would leave the camera looking at nothing.
+    else if (Math.abs(Math.log(scene.distance / before.distance)) > 1) this.panel.viewport!.setHome(home);
   }
 
-  private select(frame: string): void {
-    this.ctx.selection.frame = frame;
-    this.ctx.reveal("photos");
-    this.colour();
-    this.showPhoto();
-    this.describe();
+  private clear(): void {
+    for (const child of [...this.panel.scene.children]) if (!(child instanceof Rig)) disposeTree(child);
+    for (const child of [...this.panel.scene.children]) if (child instanceof Rig) child.dispose();
   }
 
   key(event: KeyboardEvent): boolean {
-    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return false;
-    const at = this.frustums.findIndex((f) => f.frame === this.ctx.selection.frame);
-    const next = this.frustums[at < 0 ? 0 : at + (event.key === "ArrowRight" ? 1 : -1)];
-    if (next) this.select(next.frame);
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return this.panel.key(event);
+    const { frustums } = this.panel;
+    const at = frustums.findIndex((f) => f.frame === this.photo);
+    const next = frustums[at < 0 ? 0 : at + (event.key === "ArrowRight" ? 1 : -1)];
+    if (next) this.ctx.pick(next.frame);
     return true;
   }
 
   recolour(): void {
-    this.colour();
-  }
-
-  private colour(): void {
-    const chosen = this.ctx.selection.frame;
-    this.lines?.colour((frame) => new THREE.Color(css(frame === chosen ? "--fg" : "--accent")));
-    this.panel.viewport?.invalidate();
-  }
-
-  /** The chosen frame's photo as an artifact and a file, if this run or dataset lists it. */
-  private photoOf(frame: string): string | null {
-    for (const artifact of this.ctx.work.having("frames")) {
-      const file = artifact.resources.find((r) => stem(r.name) === frame);
-      if (file && artifact.status === "ok") return this.ctx.files.url(artifact, file.name, 512);
-    }
-    return null;
-  }
-
-  private showPhoto(): void {
-    const camera = this.frustums.find((f) => f.frame === this.ctx.selection.frame);
-    const url = camera && this.photoOf(camera.frame);
-    if (camera && url) void this.photo.show(camera, url).then(this.panel.viewport?.invalidate);
-    else this.photo.hide();
+    for (const rig of this.panel.scene.children)
+      if (rig instanceof Rig) rig.colour(() => new THREE.Color(css("--muted")));
+    this.panel.choose(this.photo);
   }
 
   private describe(): void {
-    const { model, shown } = this;
-    if (!model || !shown) return;
+    const { model, photo } = this;
+    this.panel.choose(photo);
+    redraw(this.near, `${this.panel.mode}|${this.panel.photo.near}|${this.panel.photo.canGoNear}`, () =>
+      this.panel.nearButton(),
+    );
+    if (!model) return;
     const live = stageState(this.ctx.work, "sfm") === "running";
     const { registered, total } = model;
-    fill(
-      this.task,
-      bigFacts([
-        ["photos placed", total === null ? count(registered) : `${count(registered)} of ${count(total)}`],
-        ["points", count(model.points_total)],
+    const placed = total === null ? count(registered) : `${count(registered)} of ${count(total)}`;
+    redraw(this.label, `${placed}|${model.points_total}`, () => [
+      h("b", null, `${placed} cameras`),
+      h("span", { class: "hint" }, `${count(model.points_total)} points`),
+    ]);
+    this.facts.hidden = this.chosen.hidden = false;
+    redraw(this.facts, `${placed}|${model.points_total}|${live}`, () => [
+      factsTable([
+        ["Photos placed", placed],
+        ["Points", count(model.points_total)],
       ]),
       total !== null &&
         registered < total &&
         !live &&
         h("p", { class: "warn" }, `${total - registered} without a place. Training leaves them out.`),
-    );
-    const camera = model.cameras.find((c) => stem(c.name) === this.ctx.selection.frame);
-    this.chosen.hidden = false;
-    fill(
-      this.chosen,
+    ]);
+    const camera = model.cameras.find((c) => stem(c.name) === photo);
+    redraw(this.chosen, `${photo}|${camera !== undefined}|${camera?.fx}`, () =>
       camera
-        ? this.cameraFacts(camera)
-        : h("p", { class: "hint" }, "Click a camera in the scene to see its photo."),
-    );
-  }
-
-  private cameraFacts(camera: Camera): HTMLElement {
-    const url = this.photoOf(stem(camera.name));
-    const { distortion: d } = camera;
-    return h(
-      "section",
-      null,
-      url && h("img", { class: "photo", src: url, alt: `Photo ${camera.name}` }),
-      h("h3", null, camera.name),
-      factsTable([
-        ["size", `${camera.width} × ${camera.height}`],
-        ["focal length", `${camera.fx.toFixed(1)}, ${camera.fy.toFixed(1)}`],
-        ["principal point", `${camera.cx.toFixed(1)}, ${camera.cy.toFixed(1)}`],
-        ["distortion", d ? `${d.model} ${d.params.map((p) => p.toFixed(4)).join(", ")}` : "none"],
-      ]),
+        ? factsTable(cameraFacts(camera))
+        : h("p", null, photo ? "This photo has no place in the scene." : "Click a camera to see its photo."),
     );
   }
 
   dispose(): void {
     this.request++;
-    this.stopPicking?.();
-    this.photo.hide();
-    disposeTree(this.panel.scene);
+    this.clear();
     this.panel.dispose();
   }
 }
+
+const cameraFacts = ({ width, height, fx, fy, cx, cy, distortion: d }: Camera): [string, string][] => [
+  ["Size", `${width} × ${height}`],
+  ["Focal length", `${fx.toFixed(1)}, ${fy.toFixed(1)}`],
+  ["Principal point", `${cx.toFixed(1)}, ${cy.toFixed(1)}`],
+  ["Distortion", d ? `${d.model} ${d.params.map((p) => p.toFixed(4)).join(", ")}` : "none"],
+];
 
 const key = (a: Artifact) => `${a.id}:${a.rev}`;

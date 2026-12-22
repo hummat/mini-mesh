@@ -1,5 +1,3 @@
-import { icon, iconButton } from "./icons";
-
 const KEY = "mm-theme";
 export type Theme = "dark" | "light";
 
@@ -17,19 +15,12 @@ export function initTheme(): void {
   system.addEventListener("change", tell);
 }
 
-function toggle(): void {
+export function toggleTheme(): void {
   const next = theme() === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = next;
   localStorage.setItem(KEY, next);
   tell();
 }
-
-/** The button that switches the theme; both of its pictures are there and the stylesheet shows one. */
-export const themeButton = (): HTMLElement => {
-  const button = iconButton("sun", "Switch between light and dark", toggle, { class: "quiet square theme" });
-  button.append(icon("moon"));
-  return button;
-};
 
 export function onThemeChange(listener: () => void): () => void {
   listeners.add(listener);

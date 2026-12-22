@@ -12,7 +12,12 @@ const SIZES: [label: string, width: number, height: number][] = [
   ["3840 × 2160", 3840, 2160],
   ["2048 × 2048", 2048, 2048],
 ];
-const SAMPLES = [64, 256, 1024, 4096];
+const SAMPLES: [count: number, name: string][] = [
+  [64, "Quick"],
+  [256, "Good"],
+  [1024, "Fine"],
+  [4096, "Best"],
+];
 const STAGE = {
   building: "Sorting triangles",
   compiling: "Compiling",
@@ -22,7 +27,7 @@ const STAGE = {
 
 /** Path-traced pictures of what the viewport shows: the controls, and the picture over the viewport. */
 export class StillPanel {
-  readonly el = h("section", { class: "still" });
+  readonly el = h("div", { class: "still" });
   private readonly ctx: ViewContext;
   private readonly look: Look;
   private readonly stage: HTMLElement;
@@ -30,7 +35,9 @@ export class StillPanel {
   private readonly samples = h(
     "select",
     null,
-    SAMPLES.map((n) => h("option", { value: n, selected: n === 256 }, `${n} per pixel`)),
+    SAMPLES.map(([n, name]) =>
+      h("option", { value: n, selected: n === 256 }, `${name}, ${n} samples per pixel`),
+    ),
   );
   private readonly denoise = h("input", { type: "checkbox", checked: true });
   private readonly bar = h("progress", { max: 1, "aria-label": "Rendering" });
@@ -67,9 +74,7 @@ export class StillPanel {
   /** Why no picture can be made now, or null. */
   private get obstacle(): string | null {
     if (this.viewport?.backend !== "WebGPU") return "Needs WebGPU, which this browser does not offer here.";
-    return this.look.lit
-      ? null
-      : "Choose the channel lit, clay or clay + nmap: the others show stored values.";
+    return this.look.lit ? null : "Choose Lit or Solid: the others show stored values.";
   }
 
   private offer(): void {
@@ -96,9 +101,9 @@ export class StillPanel {
     );
     fill(
       this.el,
-      h("p", null, "A still picture with real light and soft shadows."),
+      h("p", null, "Drawn with real light and soft shadows, from where you look now."),
       h("label", { class: "field" }, h("span", null, "Size"), this.size),
-      h("label", { class: "field" }, h("span", null, "Samples"), this.samples),
+      h("label", { class: "field" }, h("span", null, "Quality"), this.samples),
       h("label", { class: "check" }, this.denoise, "Remove remaining noise"),
       this.actions,
       this.status,

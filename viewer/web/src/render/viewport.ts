@@ -5,6 +5,8 @@ import { noGraphics, OrbitView, type Rect } from "./orbit";
 export interface Pane {
   scene: THREE.Scene;
   rect: Rect | null;
+  /** The part of `rect` to draw, without a change to its camera; all of it by default. */
+  clip?: Rect | null;
 }
 
 export type Backend = "WebGPU" | "WebGL2";
@@ -101,10 +103,11 @@ export class Viewport extends OrbitView {
     this.beforeDraw?.();
     const time = !this.timing;
     if (time) this.timer.begin();
-    for (const { scene, rect } of this.panes) {
-      if (!rect) continue;
+    for (const { scene, rect, clip } of this.panes) {
+      const part = clip ?? rect;
+      if (!rect || !part?.width) continue;
       this.renderer.setViewport(rect.x, rect.y, rect.width, rect.height);
-      this.renderer.setScissor(rect.x, rect.y, rect.width, rect.height);
+      this.renderer.setScissor(part.x, part.y, part.width, part.height);
       this.renderer.render(scene, this.camera);
     }
     if (time) {

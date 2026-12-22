@@ -1,30 +1,24 @@
 import uPlot from "uplot";
 import { json } from "../net/files";
-import type { Artifact, Sharpness } from "../protocol.gen";
-import { css, fill, h } from "../ui/dom";
-import { count, stem } from "../ui/format";
-import { bigFacts, emptyNotice, largeImage, notice, type View, type ViewContext } from "./view";
-
-interface Frame {
-  name: string;
-  artifact: Artifact;
-  file: string;
-}
+import type { Sharpness } from "../protocol.gen";
+import { css, fill, h, redraw } from "../ui/dom";
+import { count } from "../ui/format";
+import { iconButton, textButton } from "../ui/icons";
+import { PhotoPane } from "./photo";
+import { emptyNotice, factsTable, notice, stageState, type View, type ViewContext } from "./view";
 
 /** The frames that go into the reconstruction, and how sharp the video was around each. */
 export class CaptureView implements View {
   private readonly ctx: ViewContext;
-  readonly scene = h("div");
-  private readonly photo = h("figure", { class: "sheet" });
-  private readonly note = h("div");
-  readonly over = h("div", null, this.photo, this.note);
+  private readonly pane: PhotoPane;
+  readonly scene: HTMLElement;
+  readonly over = h("div", { class: "cover" });
+  readonly tools = h("div");
+  readonly label = h("div");
   private readonly facts = h("div");
-  private readonly chart = h("section", { class: "chart" });
-  readonly task = h("div", null, this.facts, this.chart);
-  private readonly cards = h("div", { class: "cards" });
-  readonly drawers = { photos: h("section", null, this.cards) };
-  readonly starts = "photos" as const;
-  private frames: Frame[] = [];
+  private readonly chart = h("div", { hidden: true });
+  readonly sections = { facts: this.facts, numbers: this.chart };
+  readonly titles = { facts: "Video", numbers: "Sharpness" };
   private sharpness: Sharpness | null = null;
   private plotted = "";
   private plot: uPlot | null = null;
@@ -32,81 +26,72 @@ export class CaptureView implements View {
 
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
+    this.pane = new PhotoPane(ctx.photos);
+    this.scene = this.pane.el;
     this.observer.observe(this.chart);
     this.update();
+    ctx.ready();
+  }
+
+  private get frames(): string[] {
+    return this.ctx.photos.all.map((p) => p.frame);
+  }
+
+  get photo(): string | null {
+    const { frames } = this;
+    const chosen = this.ctx.selection.frame;
+    if (chosen !== null && frames.includes(chosen)) return chosen;
+    return (stageState(this.ctx.work, "video") === "running" ? frames.at(-1) : frames[0]) ?? null;
   }
 
   update(): void {
-    const { work, files } = this.ctx;
-    const frames = work
-      .having("frames")
-      .filter((a) => a.status === "ok")
-      .flatMap((artifact) => artifact.resources.map((r) => ({ name: stem(r.name), artifact, file: r.name })))
-      .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
-    this.photo.hidden = this.drawers.photos.hidden = !frames.length;
-    fill(this.note, !frames.length && emptyNotice(work, "video", "No photos found"));
-    if (!frames.length) return;
-    const known = new Set(this.frames.map((f) => f.name));
-    this.frames = frames;
-    if (known.size !== frames.length || frames.some((f) => !known.has(f.name)))
-      fill(
-        this.cards,
-        frames.map((f) =>
-          h(
-            "button",
-            {
-              type: "button",
-              class: "card plain",
-              "data-frame": f.name,
-              onclick: () => this.select(f.name, false),
-            },
-            h("img", { src: files.url(f.artifact, f.file, 256), alt: "", loading: "lazy" }),
-            h("span", { class: "name" }, f.name.replace("frame_", "#")),
-          ),
-        ),
-      );
+    const { photo, frames, chart } = this;
+    this.facts.hidden = photo === null;
+    redraw(this.over, String(photo === null) + stageState(this.ctx.work, "video"), () =>
+      photo === null ? emptyNotice(this.ctx.work, "video", "No photos found") : null,
+    );
+    if (photo === null) return;
+    this.pane.show(photo);
+    const at = frames.indexOf(photo);
+    redraw(this.label, `${photo}|${frames.length}`, () => [
+      h("b", null, `Photo ${photo.replace("frame_", "")}`),
+      h("span", { class: "hint" }, `${at + 1} of ${count(frames.length)}`),
+    ]);
+    const dull = this.leastSharp;
+    redraw(this.tools, `${at}|${frames.length}|${this.pane.near}|${this.pane.canGoNear}|${dull}`, () => [
+      iconButton("chevron-left", "Previous photo", () => this.step(-1), { key: "←", disabled: at === 0 }),
+      iconButton("chevron-right", "Next photo", () => this.step(1), {
+        key: "→",
+        disabled: at === frames.length - 1,
+      }),
+      h("span", { class: "grow" }),
+      this.pane.canGoNear &&
+        textButton("scan", "Object only", () => this.toggleNear(), {
+          tip: "Fill the view with the object",
+          key: "Z",
+          "aria-pressed": String(this.pane.near),
+        }),
+      dull !== null && textButton(null, "Go to the least sharp", () => this.ctx.pick(dull)),
+    ]);
     this.describe();
-    const chosen = this.ctx.selection.frame;
-    this.select(frames.some((f) => f.name === chosen) ? chosen! : frames[0].name, false);
     void this.updateChart();
+    if (!chart.hidden) this.plot?.redraw();
+  }
+
+  /** The taken photo with the lowest score. */
+  private get leastSharp(): string | null {
+    const { sharpness: s, frames } = this;
+    if (!s || s.picks.length !== frames.length) return null;
+    return frames[s.picks.reduce((a, pick, i) => (s.scores[pick] < s.scores[s.picks[a]] ? i : a), 0)];
   }
 
   private describe(): void {
     const { probe } = this.ctx.work.run?.state ?? {};
-    const facts: [string, string][] = [["photos", count(this.frames.length)]];
-    if (probe?.duration) facts.push(["video", `${probe.duration.toFixed(1)} s`]);
-    const video = [
-      probe?.width && probe.height && `${probe.width} × ${probe.height}`,
-      probe?.fps && `${probe.fps.toFixed(2).replace(/\.?0+$/, "")} frames per second`,
-    ].filter(Boolean);
-    fill(
-      this.facts,
-      bigFacts(facts),
-      video.length > 0 && h("p", { class: "hint" }, `The video has ${video.join(", ")}.`),
-    );
-  }
-
-  private select(name: string, scroll = true): void {
-    const frame = this.frames.find((f) => f.name === name);
-    if (!frame) return;
-    this.ctx.selection.frame = name;
-    for (const card of this.cards.children) {
-      const current = (card as HTMLElement).dataset.frame === name;
-      if (current) card.setAttribute("aria-current", "true");
-      else card.removeAttribute("aria-current");
-      if (current && scroll) card.scrollIntoView({ block: "nearest" });
-    }
-    const url = this.ctx.files.url(frame.artifact, frame.file, 1600);
-    const img = this.photo.querySelector("img");
-    if (img?.getAttribute("src") !== url) {
-      const image = largeImage(url, `Frame ${name}`);
-      // The cards show the whole photo too, in the shape that all of them have.
-      image.addEventListener("load", () =>
-        this.cards.style.setProperty("--shape", image.style.getPropertyValue("--shape")),
-      );
-      fill(this.photo, image, h("figcaption", null, frame.file));
-    }
-    this.plot?.redraw();
+    const rows: [string, string][] = [["Photos", count(this.frames.length)]];
+    if (probe?.duration) rows.push(["Length", `${probe.duration.toFixed(1)} s`]);
+    if (probe?.width && probe.height) rows.push(["Size", `${probe.width} × ${probe.height}`]);
+    if (probe?.fps) rows.push(["Frames per second", probe.fps.toFixed(2).replace(/\.?0+$/, "")]);
+    redraw(this.facts, JSON.stringify(rows), () => factsTable(rows));
   }
 
   private async updateChart(): Promise<void> {
@@ -117,6 +102,7 @@ export class CaptureView implements View {
     try {
       this.sharpness = await json<Sharpness>(this.ctx.files, artifact);
       this.draw();
+      this.update();
     } catch (error) {
       fill(
         this.chart,
@@ -130,9 +116,10 @@ export class CaptureView implements View {
     const data = this.sharpness;
     if (!data) return;
     this.plot?.destroy();
+    const place = h("div");
     this.chart.replaceChildren(
-      h("h3", null, "Sharpness over the video"),
-      h("p", { class: "hint" }, "The sharpest frame of each stretch is taken."),
+      h("p", { class: "hint" }, "The sharpest frame of each stretch of the video is taken. Click to see it."),
+      place,
     );
     const picked = new Set(data.picks);
     const x = data.scores.map((_, i) => i);
@@ -140,24 +127,24 @@ export class CaptureView implements View {
       stroke: css("--muted"),
       grid: { stroke: css("--line"), width: 1 },
       ticks: { show: false },
-      font: "11px system-ui",
+      font: "11px Inter",
     };
     const options: uPlot.Options = {
-      width: this.chart.clientWidth || 600,
+      width: this.chart.clientWidth || 260,
       height: 110,
       legend: { show: false },
       cursor: { y: false, drag: { x: true, y: false } },
       scales: { x: { time: false } },
       axes: [
         { ...axis, size: 24 },
-        { ...axis, size: 40 },
+        { ...axis, size: 34 },
       ],
       series: [
         {},
         { stroke: css("--muted"), width: 1, points: { show: false } },
         {
           paths: () => null,
-          points: { show: true, size: 6, fill: css("--accent"), stroke: css("--accent") },
+          points: { show: true, size: 5, fill: css("--pick"), stroke: css("--pick") },
         },
       ],
       hooks: {
@@ -171,25 +158,26 @@ export class CaptureView implements View {
                 (a, b, i) => (Math.abs(b - at) < Math.abs(data.picks[a] - at) ? i : a),
                 0,
               );
-              if (this.frames[nearest]) this.select(this.frames[nearest].name);
+              const frame = this.frames[nearest];
+              if (frame) this.ctx.pick(frame);
             }),
         ],
       },
     };
     const picks = data.scores.map((s, i) => (picked.has(i) ? s : null));
-    this.plot = new uPlot(options, [x, data.scores, picks], this.chart);
+    this.plot = new uPlot(options, [x, data.scores, picks], place);
   }
 
   private shadeWindows(u: uPlot, data: Sharpness): void {
     const { ctx, bbox } = u;
-    const chosen = this.frames.findIndex((f) => f.name === this.ctx.selection.frame);
+    const chosen = this.frames.indexOf(this.photo ?? "");
     ctx.save();
     ctx.beginPath();
     ctx.rect(bbox.left, bbox.top, bbox.width, bbox.height);
     ctx.clip();
     data.windows.forEach(([from, to], i) => {
       const [a, b] = [u.valToPos(from, "x", true), u.valToPos(to, "x", true)];
-      ctx.fillStyle = css(i === chosen ? "--select" : "--field");
+      ctx.fillStyle = css(i === chosen ? "--pick-back" : "--field");
       if (i === chosen || i % 2 === 0) ctx.fillRect(a, bbox.top, b - a, bbox.height);
     });
     ctx.restore();
@@ -200,11 +188,21 @@ export class CaptureView implements View {
       this.plot.setSize({ width: this.chart.clientWidth, height: 110 });
   }
 
+  private step(by: number): void {
+    const next = this.frames[this.frames.indexOf(this.photo ?? "") + by];
+    if (next) this.ctx.pick(next);
+  }
+
+  private toggleNear(): void {
+    this.pane.near = !this.pane.near;
+    this.update();
+  }
+
   key(event: KeyboardEvent): boolean {
-    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return false;
-    const at = this.frames.findIndex((f) => f.name === this.ctx.selection.frame);
-    const next = this.frames[at + (event.key === "ArrowRight" ? 1 : -1)];
-    if (next) this.select(next.name);
+    if (event.key === "ArrowRight") this.step(1);
+    else if (event.key === "ArrowLeft") this.step(-1);
+    else if (event.key === "z" && this.pane.canGoNear) this.toggleNear();
+    else return false;
     return true;
   }
 

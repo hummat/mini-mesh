@@ -53,8 +53,13 @@ export function segmented<T extends string>(
   const buttons = options.map((o) =>
     h(
       "button",
-      { type: "button", title: o.title, onclick: () => onPick(o.key), "data-key": o.key },
-      o.hint && h("kbd", null, o.hint),
+      {
+        type: "button",
+        "data-tip": o.title,
+        "data-hotkey": o.hint,
+        onclick: () => onPick(o.key),
+        "data-key": o.key,
+      },
       o.label,
     ),
   );
