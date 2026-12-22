@@ -52,7 +52,7 @@ export class TrainView implements View {
             done
               ? "This training reported no curves or images: its trainer has no connection to the viewer. "
               : "No curves or previews so far. They start once the trainer is ready. ",
-            "Nerfstudio methods and images with an older sdfstudio have none; the output below shows how far they are.",
+            "Images with an older trainer have none; the output below shows how far it is.",
           ),
           done && h("button", { type: "button", onclick: () => this.ctx.open("result") }, "Open the result"),
         ),

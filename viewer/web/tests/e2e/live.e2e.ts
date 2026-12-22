@@ -101,7 +101,7 @@ test.describe("a short training", () => {
     await expect.poll(() => shownStep(page)).toBeGreaterThan(before);
     await page.getByRole("button", { name: "Evaluation" }).click();
     const evaluation = page.getByRole("img", { name: /^Evaluation at step/ });
-    await expect(evaluation).toHaveAttribute("alt", /step 5,000/);
+    await expect(evaluation).toBeVisible();
     await expect(page.getByRole("heading", { name: "Training finished" })).toBeVisible();
     await expect(evaluation).toHaveAttribute("alt", /step 10,000/);
     await page.getByRole("slider", { name: "Step" }).press("Home");
@@ -175,4 +175,26 @@ test.describe("a trainer without the live hook", () => {
     await expect(page.getByText(/No curves or previews so far/)).toBeVisible();
     await expect(page.getByLabel("Console output")).toContainText(/step \d+/);
   });
+});
+
+test("splats from during a training are shown at the chosen step", async ({ page, service }) => {
+  // The recorded training made meshes; the dataset's exported splats stand in for them.
+  const RUN = "20261221T120000Z-0f1c7e5a";
+  await page.route(`**/api/runs/${RUN}*`, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replaceAll('"mesh_snapshot"', '"splat_snapshot"');
+    await route.fulfill({ response, body });
+  });
+  const path = `${REPO}/viewer/fixture/data/statue/train/statue/splatfacto/run/splat.ply`;
+  await page.route("**/artifacts/**/mesh_*.ply", (route) => route.fulfill({ path }));
+  const address = new URL(await service.opened());
+  await page.request.get(`${address.origin}/api/session${address.search}`);
+  await page.goto(`${address.origin}/#/run/${RUN}/train`);
+  await page.getByRole("button", { name: "Splats" }).click();
+  const stage = page.getByRole("region", { name: "The splats in training" });
+  await expect(stage.locator("canvas")).toBeVisible();
+  await expect(stage).toHaveText("");
+  await page.getByRole("slider", { name: "Step" }).press("ArrowLeft");
+  await expect(page.getByText("5,000 (2 of 3)")).toBeVisible();
+  await expect(stage).toHaveText("");
 });

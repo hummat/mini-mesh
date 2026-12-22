@@ -309,7 +309,8 @@ function askExport(work: Work): void {
   const truth = h("input", { type: "checkbox", required: comparison });
   const preview = h("input", { type: "checkbox" });
   const snapshots = h("input", { type: "checkbox" });
-  const more = work.having("mesh_snapshot").length > 0 || work.having("eval_image").length > 1;
+  const more =
+    work.having("mesh_snapshot", "splat_snapshot").length > 0 || work.having("eval_image").length > 1;
   const out = h("div", { role: "status" });
   const go = h("button", { type: "submit", class: "primary" }, "Make the file");
   const submit = async (e: Event) => {
@@ -366,7 +367,7 @@ function askExport(work: Work): void {
           "label",
           { class: "check" },
           snapshots,
-          "Include the meshes and evaluation images from during training, not only the last images.",
+          "Include the snapshots and evaluation images from during training, not only the last images.",
         ),
       api.session.preview_export &&
         h(

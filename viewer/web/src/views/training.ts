@@ -4,8 +4,9 @@ import { type FieldChannel, type FieldState, LiveField } from "../net/live";
 import type { Artifact, FieldFrame, SfmScene, TrainConfig } from "../protocol.gen";
 import { applyChannel, disposeTree } from "../render/channels";
 import { loadFile } from "../render/load";
-import { type Home, homeOf } from "../render/orbit";
+import { type Home, homeOf, noGraphics } from "../render/orbit";
 import { matrix4, spritePoints } from "../render/shapes";
+import type { SplatLayer } from "../render/splats";
 import type { Viewport } from "../render/viewport";
 import { fieldView } from "../scene/cameras";
 import type { Matrix } from "../scene/frames";
@@ -15,10 +16,17 @@ import { count, stem } from "../ui/format";
 import { Curves } from "./curves";
 import { elapsed, notice, progressBars, stageState, type ViewContext } from "./view";
 
-type Mode = "field" | "meshes" | "evaluation";
+type Snapshots = "meshes" | "splats" | "evaluation";
+type Mode = "field" | Snapshots;
+const ROLE: Record<Snapshots, string> = {
+  meshes: "mesh_snapshot",
+  splats: "splat_snapshot",
+  evaluation: "eval_image",
+};
 const MODES: { key: Mode; label: string; title: string }[] = [
   { key: "field", label: "Field", title: "What the model shows now, from any side" },
   { key: "meshes", label: "Meshes", title: "Coarse meshes from during training" },
+  { key: "splats", label: "Splats", title: "The Gaussians from during training, without gloss" },
   { key: "evaluation", label: "Evaluation", title: "Renders of a photo that is not trained on" },
 ];
 const CHANNELS: Record<FieldChannel, string> = {
@@ -71,6 +79,12 @@ export class Training {
     this.field,
     h("div", { class: "field-notes" }, this.message, this.reading),
   );
+  private readonly cloud = h("div", {
+    class: "viewport",
+    role: "region",
+    "aria-label": "The splats in training",
+  });
+  private readonly cloudNote = h("div", { class: "overlay" });
   private readonly picture = h("figure", { class: "big-photo" });
   private readonly scrub = h("div", { class: "scrub" });
   private readonly progress = h("div");
@@ -81,8 +95,9 @@ export class Training {
   private mode: Mode | null = null;
   private picked: Mode | null = null;
   /** The artifact chosen with the slider; null follows the newest. */
-  private readonly chosen: Record<"meshes" | "evaluation", string | null> = {
+  private readonly chosen: Record<Snapshots, string | null> = {
     meshes: null,
+    splats: null,
     evaluation: null,
   };
   private pictureName = "img";
@@ -97,6 +112,8 @@ export class Training {
   private home = false;
   private points: THREE.Object3D | null = null;
   private mesh: THREE.Object3D | null = null;
+  private splats: SplatLayer | null = null;
+  private splatsShown = "";
   private meshShown = "";
   private meshProblem = "";
   private disposed = false;
@@ -130,6 +147,7 @@ export class Training {
         { class: "main" },
         h("div", { class: "viewbar" }, this.tabs, this.tools),
         this.stage,
+        this.cloud,
         this.picture,
         this.scrub,
       ),
@@ -142,6 +160,7 @@ export class Training {
         this.facts,
       ),
     );
+    this.cloud.append(this.cloudNote);
     document.addEventListener("visibilitychange", this.sync);
   }
 
@@ -149,13 +168,22 @@ export class Training {
     return this.ctx.work.run!.state.train!;
   }
 
+  /** Whether the model is made of Gaussians, whose snapshots are splats. */
+  private get gaussians(): boolean {
+    return this.config.model.startsWith("splat");
+  }
+
+  private get snapshotName(): string {
+    return this.gaussians ? "splats" : "meshes";
+  }
+
   private get running(): boolean {
     return this.live !== null && stageState(this.ctx.work, "train") === "running";
   }
 
-  private having(role: "mesh_snapshot" | "eval_image"): Artifact[] {
+  private having(kind: Snapshots): Artifact[] {
     return this.ctx.work
-      .having(role)
+      .having(ROLE[kind])
       .filter((a) => a.status === "ok")
       .sort((a, b) => step(a) - step(b));
   }
@@ -163,10 +191,19 @@ export class Training {
   update(): void {
     if (this.disposed) return;
     const { work } = this.ctx;
-    const [meshes, images] = [this.having("mesh_snapshot"), this.having("eval_image")];
-    const has = { field: this.running, meshes: meshes.length > 0, evaluation: images.length > 0 };
+    const [meshes, splats, images] = [
+      this.having("meshes"),
+      this.having("splats"),
+      this.having("evaluation"),
+    ];
+    const has = {
+      field: this.running,
+      meshes: meshes.length > 0,
+      splats: splats.length > 0,
+      evaluation: images.length > 0,
+    };
     const modes = MODES.filter((m) => has[m.key]);
-    const preferred: Mode[] = ["field", "evaluation", "meshes"];
+    const preferred: Mode[] = ["field", "evaluation", "meshes", "splats"];
     this.mode = this.picked && has[this.picked] ? this.picked : (preferred.find((m) => has[m]) ?? null);
     const { mode } = this;
 
@@ -181,11 +218,13 @@ export class Training {
     );
     const solid = mode === "field" || mode === "meshes";
     this.stage.hidden = !solid;
-    this.picture.hidden = solid;
+    this.cloud.hidden = mode !== "splats";
+    this.picture.hidden = solid || mode === "splats";
     if (solid && !this.attached) void this.attach();
     if (mode === "evaluation") this.showPicture(images);
+    if (mode === "splats") void this.showSplats(this.choice(splats, this.chosen.splats)!);
     if (mode === null)
-      this.draw(this.picture, "none", () => notice("empty", "This training reported no images or meshes"));
+      this.draw(this.picture, "none", () => notice("empty", "This training reported no images or snapshots"));
     if (this.viewport) this.arrange(this.viewport).catch(this.failed);
     if (solid && this.home)
       void this.showMesh(this.choice(meshes, mode === "meshes" ? this.chosen.meshes : null));
@@ -193,8 +232,9 @@ export class Training {
       this.points.visible = mode === "field";
       this.viewport?.invalidate();
     }
-    this.showScrub(mode === "meshes" ? meshes : mode === "evaluation" ? images : []);
-    this.showTools(`${meshes.length && id(meshes.at(-1)!)}|${work.run!.state.snapshots_skipped.length}`);
+    this.showScrub(mode && mode !== "field" ? this.having(mode) : []);
+    const made = [...meshes, ...splats].at(-1);
+    this.showTools(`${made && id(made)}|${work.run!.state.snapshots_skipped.length}`);
     this.sync();
     this.read();
 
@@ -257,7 +297,7 @@ export class Training {
         config.start_step ? `${count(config.start_step)} to ${count(config.steps)}` : count(config.steps),
       ],
       ["checkpoints kept", kept.join(", ") || "none"],
-      ["meshes while training", meshes],
+      [`${this.snapshotName} while training`, meshes],
       ["training's share of the time", `${Math.round(100 * config.train_share)}%, at least`],
     ];
     this.draw(this.facts, JSON.stringify([rows, skipped]), () => [
@@ -269,7 +309,7 @@ export class Training {
       ),
       ...skipped
         .slice(-3)
-        .map((s) => h("p", { class: "warn" }, `No mesh at step ${count(s.step)}: ${s.reason}`)),
+        .map((s) => h("p", { class: "warn" }, `No snapshot at step ${count(s.step)}: ${s.reason}`)),
     ]);
   }
 
@@ -297,7 +337,7 @@ export class Training {
   }
 
   private showScrub(from: Artifact[]): void {
-    const mode = this.mode as "meshes" | "evaluation";
+    const mode = this.mode as Snapshots;
     const at = from.indexOf(this.choice(from, this.chosen[mode])!);
     this.scrub.hidden = from.length < 2;
     const slider = this.scrub.querySelector("input");
@@ -325,10 +365,10 @@ export class Training {
     }
   }
 
-  /** Show the INDEX-th mesh or evaluation; the last one goes on following the training. */
+  /** Show the INDEX-th snapshot or evaluation; the last one goes on following the training. */
   private go(index: number): boolean {
-    if (this.mode !== "meshes" && this.mode !== "evaluation") return false;
-    const from = this.having(this.mode === "meshes" ? "mesh_snapshot" : "eval_image");
+    if (this.mode === null || this.mode === "field") return false;
+    const from = this.having(this.mode);
     if (!from[index]) return true;
     this.chosen[this.mode] = index === from.length - 1 ? null : id(from[index]);
     this.update();
@@ -337,16 +377,16 @@ export class Training {
 
   key(event: KeyboardEvent): boolean {
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return false;
-    if (this.mode !== "meshes" && this.mode !== "evaluation") return false;
+    if (this.mode === null || this.mode === "field") return false;
     if ((event.target as HTMLElement).matches("input[type=range]")) return false;
-    const from = this.having(this.mode === "meshes" ? "mesh_snapshot" : "eval_image");
+    const from = this.having(this.mode);
     const at = from.indexOf(this.choice(from, this.chosen[this.mode])!);
     return this.go(at + (event.key === "ArrowRight" ? 1 : -1));
   }
 
   // ---- tools ----
 
-  /** The controls of the open mode; ANSWER names the last mesh and refusal. */
+  /** The controls of the open mode; ANSWER names the last snapshot and refusal. */
   private showTools(answer: string): void {
     const { mode, live, config } = this;
     this.answer = answer;
@@ -355,7 +395,7 @@ export class Training {
     const usable = live?.state === "open" && !problem;
     const focused = (document.activeElement as HTMLElement | null)?.dataset.tool;
     if (mode === "evaluation") {
-      const shown = this.choice(this.having("eval_image"), this.chosen.evaluation)!;
+      const shown = this.choice(this.having("evaluation"), this.chosen.evaluation)!;
       const names = shown.resources.map((r) => stem(r.name));
       const order = [...Object.keys(PICTURES), ...names].filter(
         (n, i, all) => names.includes(n) && all.indexOf(n) === i,
@@ -409,7 +449,7 @@ export class Training {
                 this.update();
               },
             },
-            this.awaited === null ? "Make a mesh now" : "Making a mesh…",
+            this.awaited === null ? `Make ${this.gaussians ? "splats" : "a mesh"} now` : "Making it…",
           ),
       ];
     });
@@ -540,6 +580,48 @@ export class Training {
     }
   }
 
+  private async showSplats(artifact: Artifact): Promise<void> {
+    const wanted = id(artifact);
+    if (wanted === this.splatsShown) return;
+    this.splatsShown = wanted;
+    const current = () => !this.disposed && this.splatsShown === wanted;
+    try {
+      const { name } = artifact.resources[0];
+      if (!this.splats) fill(this.cloudNote, notice("busy", "Loading the splats"));
+      const [data, { SparkLayer }] = await Promise.all([
+        this.ctx.files.bytes(artifact, name),
+        import("../render/splats"),
+      ]);
+      if (!current()) return;
+      const first = this.splats === null;
+      try {
+        this.splats ??= new SparkLayer();
+      } catch (error) {
+        noGraphics(error);
+      }
+      const { splats } = this;
+      const { view } = splats;
+      if (first) {
+        splats.onLost = (message) => this.ctx.gpu.onLost?.(message);
+        splats.setBackground(css("--view"));
+        view.mount(this.cloud);
+      }
+      const { centre, radius } = await splats.load(name, data, matrix4(this.placement));
+      if (!current()) return;
+      if (first)
+        view.setHome(
+          homeOf(centre, radius, new THREE.Vector3(0.35, 0.3, 1), new THREE.Vector3(0, 1, 0), this.fov),
+        );
+      fill(this.cloudNote);
+    } catch (error) {
+      if (current())
+        fill(
+          this.cloudNote,
+          notice("failed", "The splats did not open", h("p", null, (error as Error).message)),
+        );
+    }
+  }
+
   // ---- the field ----
 
   /** Connect only while the field can be seen. */
@@ -663,6 +745,7 @@ export class Training {
 
   recolour(): void {
     this.viewport?.setBackground(css("--view"));
+    this.splats?.setBackground(css("--view"));
     this.curves.redraw();
   }
 
@@ -673,6 +756,7 @@ export class Training {
     clearTimeout(this.waiting);
     document.removeEventListener("visibilitychange", this.sync);
     this.curves.dispose();
+    this.splats?.dispose();
     disposeTree(this.scene);
     if (!this.viewport) return;
     this.viewport.onFrame = null;

@@ -42,7 +42,7 @@ const ROLES: Partial<Record<ViewName, string[]>> = {
   capture: ["frames"],
   sfm: ["sfm_model"],
   prep: ["prep"],
-  train: ["eval_image", "mesh_snapshot"],
+  train: ["eval_image", "mesh_snapshot", "splat_snapshot"],
   result: ["mesh", "point_cloud", "splat"],
   compare: ["scores"],
 };

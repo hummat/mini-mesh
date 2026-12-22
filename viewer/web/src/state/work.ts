@@ -23,6 +23,7 @@ const STAGE_OF_ROLE: Record<string, Stage> = {
   prep: "process",
   eval_image: "train",
   mesh_snapshot: "train",
+  splat_snapshot: "train",
   mesh: "export",
   point_cloud: "export",
   splat: "export",

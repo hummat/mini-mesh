@@ -415,8 +415,8 @@ imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are stil
 - **Train view**: asks for a picture once the view has rested for 80 ms and leaves the training's time alone while it
   moves; until then the SfM points and the last mesh are seen. It closes the socket when the page or the field is out
   of sight, and after a minute without movement (five while the training is held). It draws the field on top of the
-  scene and asks for no depth, so nothing hides behind it. One browser window at a time has the preview; the newest
-  takes it over.
+  scene and asks for no depth, so nothing hides behind it. Splat snapshots have a view of their own next to it. One
+  browser window at a time has the preview; the newest takes it over.
 - **After a restart of the web service** an open page says that it needs the new address, and goes on when that has been
   opened in any tab of the browser. The training is not affected.
 - **`benchmark_viewer.py`** writes no links; `files.json` says where each file of the manifest is.
