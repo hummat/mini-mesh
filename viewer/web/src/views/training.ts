@@ -537,15 +537,8 @@ export class Training implements View {
     source: Artifact | undefined,
   ): Promise<{ points: THREE.Object3D | null; home: Home }> {
     const { work, files } = this.ctx;
-    const up = new THREE.Vector3(0, 1, 0);
     if (!source || !work.toDisplay(this.config.frame)) {
-      const place = matrix4(this.placement); // training scales the object into a sphere of radius 1
-      const centre = new THREE.Vector3().setFromMatrixPosition(place);
-      const radius = new THREE.Vector3().setFromMatrixScale(place).x;
-      return {
-        points: null,
-        home: homeOf(centre, radius, new THREE.Vector3(0.35, 0.3, 1), up, this.fov),
-      };
+      return { points: null, home: this.homeOfObject(new THREE.Vector3(0.35, 0.3, 1)) };
     }
     const model = await json<SfmScene>(files, source);
     const [positions, colours] = await Promise.all([
@@ -560,9 +553,20 @@ export class Training implements View {
     const from = c2w.length
       ? new THREE.Vector3(c2w[3], c2w[7], c2w[11]).applyMatrix4(place).sub(centre)
       : new THREE.Vector3(0, 0, 1);
+    // The points lie on the room as well as on the object, so their middle can be far from what is trained.
+    if (this.config.channels.includes("normal")) return { points, home: this.homeOfObject(from) };
     const distance = model.distance * new THREE.Vector3().setFromMatrixScale(place).x;
     const eye = from.setLength(distance).add(centre);
+    const up = new THREE.Vector3(0, 1, 0);
     return { points, home: { centre, eye, up, near: distance / 1000, far: distance * 100 } };
+  }
+
+  /** Seen from the side FROM: training of a surface scales its object into a sphere of radius 1. */
+  private homeOfObject(from: THREE.Vector3): Home {
+    const place = matrix4(this.placement);
+    const centre = new THREE.Vector3().setFromMatrixPosition(place);
+    const radius = new THREE.Vector3().setFromMatrixScale(place).x;
+    return homeOf(centre, radius, from, new THREE.Vector3(0, 1, 0), this.fov);
   }
 
   private get fov(): number {
