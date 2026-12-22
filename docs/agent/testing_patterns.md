@@ -44,6 +44,8 @@ uv run <command>             # run in uv environment
   writes it, so change the script and regenerate rather than editing the files
 - `make web-check` tests the web client; `npm run e2e --prefix viewer/web` opens exports of the test data in Chromium
   and Firefox with the network off
+- `npm run quality --prefix viewer/web` compares path-traced pictures with long references; it needs a graphics card
+  with WebGPU and takes about two minutes, so run it by hand after changing `render/still.ts` or its libraries
 - `scripts/check_wheel.sh` installs the wheel into an empty environment, serves the test data and exports it
 
 ## What Gets Tested

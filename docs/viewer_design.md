@@ -409,14 +409,15 @@ imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are stil
 r188 imports that backend statically, and the on-demand loading PR is still open
 ([PR #34334](https://github.com/mrdoob/three.js/pull/34334), [r188 source](https://github.com/mrdoob/three.js/blob/r188/src/renderers/webgpu/WebGPURenderer.js#L1-L5)).
 Spark 2.4 (MIT) needs a real `WebGLRenderer` ([SparkRenderer docs](https://sparkjs.dev/docs/spark-renderer/);
-[spark#394](https://github.com/sparkjsdev/spark/issues/394), open). The browser path tracer and `@pmndrs/upscaler` are
+[spark#394](https://github.com/sparkjsdev/spark/issues/394), open). The browser path tracer is
 WebGPU only ([three-gpu-pathtracer README](https://github.com/gkjohnson/three-gpu-pathtracer/blob/main/README.md),
-"not yet stable"; [upscaler README](https://github.com/pmndrs/upscaler), "no WebGL fallback").
+"not yet stable").
 
 **Two viewport kinds, one scene description.**
 
-- **Main viewport** (`WebGPURenderer`): meshes, point clouds, frusta, hull voxels, field layer, mesh snapshots, path
-  tracer, upscaling.
+- **Main viewport** (`WebGPURenderer`): meshes, point clouds, frusta, hull voxels, field layer, mesh snapshots. The path
+  tracer draws on its own canvas and GPU device, so the main viewport stays responsive and closing the picture frees
+  its memory.
 - **Splat viewport** (`WebGLRenderer` + Spark): splats with the same overlays. The views share geometry *descriptions*
   (typed arrays, transforms, styles); each renderer builds its own GPU objects.
 - `SplatLayer` interface (load, camera, dispose, pick) so Radix or a Spark WebGPU backend can replace Spark later.
@@ -434,7 +435,6 @@ row in the status panel:
 |---|---|---|
 | Meshes, points, frusta, field layer, compare | WebGPU or WebGL2 backend | n/a |
 | Splats | a WebGL2 context | message in the splat pane |
-| Temporal upscaling | WebGPU | MSAA at native resolution |
 | Path tracer, OIDN | WebGPU (+ shader-f16 for OIDN speed, unverified) | button disabled with the reason; native mode if available |
 | GPU frame timing | `timestamp-query` ([GPUTimer returns null without it](https://threejs.org/docs/pages/GPUTimer.html)) | rolling CPU frame-time estimate |
 
@@ -443,13 +443,29 @@ WebGPU on Linux: Chrome ships it by default on Intel Gen12+ (144) and NVIDIA wit
 ([gpuweb implementation status](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status)). The reference machine
 (RTX 4070, driver 620.85.02, Wayland) is in the supported set.
 
-**One temporal solution first.** `@pmndrs/upscaler` (MIT, three r186+; FSR1 EASU/RCAS and an FSR 2/3-style temporal
-path) covers both anti-aliasing and upscaling with one history buffer. three's `TRAANode`/`TAAUNode` are not stacked on
-top. History resets on camera cuts, material or channel changes, scene revisions (new snapshot, SfM revision) and
-resizes. The WebGL2 path uses MSAA.
+**MSAA at native resolution, no temporal upscaler.** The plan was `@pmndrs/upscaler` (FSR 2/3-style temporal path) for
+both anti-aliasing and speed. Measured with 0.6.2 on the reference machine, it helps with neither:
 
-**Render on invalidation.** Frames are drawn only when the camera, scene or a loader changes, or while temporal
-accumulation converges; Spark's `onDirty` drives the splat pane ([on-demand rendering](https://sparkjs.dev/docs/on-demand-rendering/)).
+- *Speed.* Native resolution already holds 60 fps. During a drag at 2560×1440, a 12.9M-triangle mesh takes 2 to 6 ms
+  per frame. At 3840×2160 a 50k-triangle GLB takes 3.3 ms (median), a benchmark comparison of four panes 2.1 ms, and
+  four panes with 37M triangles between them 9.8 ms, with 16.8 ms between frames at the 95th percentile, all while
+  another job kept the GPU about 90% busy. In a test scene at 3840×2160, a frame takes 4.3 ms with MSAA, 9.4 ms with
+  the upscaler at native resolution and 6.8 ms from 67%.
+- *Quality.* PSNR in dB at 900×600 against 64 samples per pixel, after 64 still frames and, in brackets, while the
+  camera orbits by 1° per frame:
+
+  | Scene | MSAA ×4 | three's `TRAANode` | upscaler, native | upscaler, from 67% |
+  |---|---|---|---|---|
+  | wires, fine print and a checkerboard | 30.2 (30.1) | 23.8 (19.7) | 26.6 (19.1) | 21.2 (17.5) |
+  | reconstructed toy, GLB | 49.5 (49.4) | 49.8 (43.7) | 46.9 (42.6) | 45.5 (39.8) |
+  | reconstructed goblets, GLB | 40.5 (40.7) | 40.6 (35.7) | 37.3 (33.6) | 35.0 (31.2) |
+
+  In motion the temporal methods smear thin wires and break up edges in front of a bright ground; a still view keeps
+  shimmering slightly, where MSAA is constant. The best still view gains 0.3 dB, which is not visible.
+
+FSR sharpening of stills went with it. Look at this again if a later view is too slow at native resolution.
+
+**Render on invalidation.** Frames are drawn only when the camera, scene or a loader changes; Spark's `onDirty` drives the splat pane ([on-demand rendering](https://sparkjs.dev/docs/on-demand-rendering/)).
 Adaptive device-pixel ratio, a texture memory budget, at most four concurrent downloads, cancellation of stale
 downloads when a newer revision arrives, virtualised thumbnail grids, explicit `dispose()`.
 
@@ -465,13 +481,16 @@ the app follows the active stage until the user opens an earlier one):
 - **Result**: every export artifact (GLB, OBJ, PLY meshes, point clouds, splats), channels 1–8, IBL from the Poly Haven
   HDRIs or `RoomEnvironment`, sizes and maps present.
 - **Compare** (parity with `benchmark_viewer`): GT and runs in panes, shared camera, alignment and scores from the
-  `scores` artifact. GT error view (P3): unsigned prediction-to-GT surface distance in scene units, computed per vertex
-  with `benchmark.py`'s `surface_distance()` (`:897–906`) in the scoring environment and registered as an artifact. It
+  `scores` artifact. GT error channel (key 9): unsigned prediction-to-GT surface distance in scene units, computed per
+  vertex by `benchmark_viewer.py` with `benchmark.py`'s `surface_distance()` and stored next to the manifest as float32,
+  ordered by node, primitive and vertex of the glTF. The colour scale is shared by all panes; by default it ends at
+  the distance three in four vertices stay below, rounded up. Meshes with packed or quantised positions have none. It
   is labelled as a diagnostic: the scored numbers come from area-weighted surface samples (`:975–1000`), not vertices.
-- **Render** (P3): `WebGPUPathTracer` still of the current view, BVH built in a worker, sample budget, cancel/reset,
+- **Render** (in the Result view of the running viewer): `WebGPUPathTracer` still of the current view, BVH built in a worker, sample budget, stop,
   OIDN denoise (`oidn-webgpu`, MIT code, Apache-2.0 OIDN weights, bundled with a pinned weight set and documented colour
-  space), optional FSR upscale ([API](https://github.com/gkjohnson/three-gpu-pathtracer/blob/main/src/webgpu/API.md)),
-  PNG at a chosen size and spp.
+  space; [API](https://github.com/gkjohnson/three-gpu-pathtracer/blob/main/src/webgpu/API.md)), PNG at a chosen size
+  and spp. On the reference machine a 50k-triangle mesh at 972×789 takes 3 s with 64 spp and 4 s with 256; 3840×2160
+  with 64 spp takes 7 s and 1.3 GB of GPU memory; a 12.9M-triangle mesh takes 27 s, 21 of them for the BVH.
 
 ### 2.2 Server-streamed live neural field
 
@@ -578,7 +597,7 @@ Whether NGX loads inside the container is a spike.
 6. A `viewer/native/NOTICE` records the above; P4 does not start before the maintainer signs off on it.
 
 **Fallback**: without an RTX GPU, NVENC, the SDK, or a working spike, native mode reports itself unavailable with the
-reason; the browser path (WebGPU path tracer, upscaler) remains. There is no automatic proprietary fallback.
+reason; the browser path (WebGPU path tracer) remains. There is no automatic proprietary fallback.
 
 ---
 
@@ -608,8 +627,8 @@ offline by double-click in Chromium and Firefox (WebGL2 path; WebGPU used when p
   ≤40k points; training scalars decimated to ≤2k points per series and the final eval images; the chosen result
   artifacts by role and revision (not by filename ranking); scores and GT only with `--with-gt` (GT meshes can be
   licence-restricted); `RoomEnvironment` lighting (HDRIs only when online).
-- **Not included**: logs, checkpoints, full-resolution frames, live field, snapshots (opt-in `--with-snapshots`), OIDN
-  weights.
+- **Not included**: logs, checkpoints, full-resolution frames, live field, snapshots (opt-in `--with-snapshots`), the
+  path tracer and OIDN weights.
 - **Size**: the export reports its size broken down by section, accounting for base64's 4/3 expansion and the ~2–3 MB
   app bundle (estimate); `--max-mb` fails with that breakdown. 30 MB is the target for the fixture run, not a bound.
 - `run.sh`'s end-of-`process` `prep.html` becomes this export with the capture, prep and SfM sections; if the template
@@ -655,7 +674,7 @@ was installed from in editable mode, else `MINI_MESH_HOME`), and refuses to star
   clean venv and starts it against a fixture root.
 - **Web**: npm with a lockfile (Node LTS in `.nvmrc`), Vite 8, TypeScript, Biome, Vitest 5, Playwright 1.66
   (Chromium and Firefox). Exact pins for the GPU stack as one tested set: `three` 0.188, `@sparkjsdev/spark` 2.4.0,
-  `three-gpu-pathtracer` 0.0.31, `three-mesh-bvh` 0.10.1, `@pmndrs/upscaler` 0.6.2, `oidn-webgpu` 0.7.1 plus its weight
+  `three-gpu-pathtracer` 0.0.31, `three-mesh-bvh` 0.10.1, `oidn-webgpu` 0.7.1 plus its weight
   files; versions from the npm registry on 2026-12-21.
 - **Make**: the dev bootstrap (`uv sync …` in the README) gains `npm ci --prefix viewer/web`; `make web` builds
   `static/`; `make protocol` regenerates; `make check` stays non-mutating (protocol diff in a temp dir, `npm run
@@ -772,13 +791,13 @@ Before #53: telemetry relay and Train view against recorded fixtures; the hook m
 
 ### P3: quality
 
-Scope: Render view (path tracer, OIDN, FSR), upscaler in the main viewport, GT error view.
+Scope: Render view (path tracer, OIDN), GT error view. The upscaler was measured and left out (2.1).
 
 Acceptance:
 - Fixed reference scenes with fixed lighting, materials and output settings; a path-traced still at a set spp budget
-  is compared against a 16× spp reference (error threshold set at the first measurement) plus a visual review.
-- Upscaled interaction holds 60 fps at 1440p on a 1M-triangle mesh where native resolution does not; a still camera
-  converges without shimmer; history resets on cuts.
+  is compared against a 16× spp reference plus a visual review. `npm run quality` in `viewer/web` does this for 256
+  spp, lit and clay, on a machine with WebGPU. First measurement: RMSE 0.0066 and 0.0061 raw, 0.0048 and 0.0028
+  denoised, of a display range of 1; the threshold is 0.01.
 - GT error colours match `surface_distance()` on fixture vertices.
 - In a WebGL2-only browser every P1/P2 feature works and P3 controls state why they are off.
 
