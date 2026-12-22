@@ -32,6 +32,18 @@ picks scored below 0.8 of their window's best, about what 1 to 2 px of motion bl
 with a reference mesh it tied the fixed step (F@0.1 / F@0.05 +0.002 / -0.002). We recommend it for handheld
 phone video; it stays opt-in.
 
+**Number of photos.** If you shoot stills, take at least 32, spread evenly around the figure at two or three
+heights. On two rendered figures with known camera poses, one run each, `object` scored:
+
+| Photos | F@0.1, tarian | F@0.1, warrior-horseback |
+|--------|---------------|--------------------------|
+| 84 | 0.889 | 0.917 |
+| 32 | 0.886 | 0.913 |
+| 16 | 0.638 | 0.871 |
+| 8 | 0.011 | 0.012 |
+
+At 16 photos tarian loses her head and the raised arm. At 8 both meshes are a shapeless block. Your own photos
+also have to find their camera poses first, which gets harder with fewer of them and was not part of this test.
 **Lens distortion.** `sfm --undistort` turns the frames into pinhole frames after SfM, so every later step sees
 one camera model. On the same video, with mild distortion, it gained +0.005 / +0.007. One scene is too little
 to promise the gain for wider lenses, so it stays opt-in as well, recommended for phone video.
