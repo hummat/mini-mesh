@@ -31,7 +31,10 @@ mini-mesh (scripts/, viewer/)
 ├── rembg ...................... automatic background removal
 ├── nvdiffrast ................. NVIDIA differentiable rasterizer (GPU texture baking)
 ├── Instant Meshes ............. quad-dominant remeshing (export --retopo instant), prebuilt binary
-└── ffmpeg ..................... video frame extraction
+├── ffmpeg ..................... video frame extraction
+└── TencentARC/Pixal3D ......... optional generator (scripts/create.py), never bundled or in the Docker image
+    └── own environment in .local/create/pixal3d, built by scripts/generators/pixal3d/install.sh with pinned commits
+        and its own lock: torch 2.6, TRELLIS.2's o-voxel, CuMesh, FlexGEMM, nvdiffrast, NATTEN, NAF
 ```
 
 ## Forked Repositories

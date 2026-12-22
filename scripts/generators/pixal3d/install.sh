@@ -9,7 +9,11 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 target="${1:?Usage: install.sh FOLDER}"
-jobs="${MAX_JOBS:-$(($(nproc) / 2 + 1))}"
+# A CUDA compiler process takes up to 3 GB, more than cores are the limit on most machines.
+jobs=$(($(awk '/^MemAvailable/ {print $2}' /proc/meminfo) / 4000000))
+[[ "$jobs" -le "$(nproc)" ]] || jobs="$(nproc)"
+[[ "$jobs" -ge 1 ]] || jobs=1
+jobs="${MAX_JOBS:-$jobs}"
 
 PIXAL3D_REF=f7cf38429b0bd264f1995f0f8743a88b1c728b94
 TRELLIS2_REF=75fbf0183001ed9876c8dbb35de6b68552ee08bd # for o-voxel
@@ -58,13 +62,14 @@ mkdir -p "$target/bin" "$target/src"
 target="$(cd "$target" && pwd)"
 env="$target/env"
 
-step "Compiler and CUDA toolkit"
+step "Compilers"
 if [[ ! -x "$env/bin/nvcc" ]]; then
   curl -fsSL "$MICROMAMBA" -o "$target/bin/micromamba"
   echo "$MICROMAMBA_SHA256  $target/bin/micromamba" | sha256sum -c --quiet
   chmod +x "$target/bin/micromamba"
   MAMBA_ROOT_PREFIX="$target/mamba" "$target/bin/micromamba" create -y -q -p "$env" -c conda-forge \
-    python=3.10 cuda-version=12.4 cuda-toolkit=12.4.1 gcc=12 gxx=12 ninja cmake
+    python=3.10 gcc=12 gxx=12 ninja cmake cuda-version=12.4 cuda-nvcc cuda-cudart-dev \
+    cuda-driver-dev cuda-nvrtc-dev cuda-profiler-api
   rm -rf "$target/mamba"
 fi
 # What activating the environment would set. Its scripts are not written for errexit and nounset.
@@ -81,8 +86,8 @@ export LIBRARY_PATH="$env/targets/x86_64-linux/lib:$env/targets/x86_64-linux/lib
 export TORCH_CUDA_ARCH_LIST="$arch" MAX_JOBS="$jobs" CMAKE_BUILD_PARALLEL_LEVEL="$jobs"
 
 step "Python packages"
-uv pip install -q --python "$env/bin/python" --require-hashes --no-deps --index-strategy unsafe-best-match \
-  -r "$here/requirements.txt"
+uv pip install -q --python "$env/bin/python" --require-hashes --no-deps \
+  --extra-index-url https://download.pytorch.org/whl/cu124 --index-strategy unsafe-best-match -r "$here/requirements.txt"
 
 step "Sources"
 checkout https://github.com/TencentARC/Pixal3D.git Pixal3D "$PIXAL3D_REF"
@@ -98,7 +103,9 @@ extension nvdiffrast.torch nvdiffrast
 extension cumesh CuMesh
 extension flex_gemm FlexGEMM
 extension o_voxel TRELLIS.2/o-voxel
-NATTEN_CUDA_ARCH="$arch" NATTEN_N_WORKERS="$jobs" extension natten NATTEN
+# Hundreds of files, but small ones.
+NATTEN_CUDA_ARCH="$arch" NATTEN_N_WORKERS="$((jobs * 2))" CMAKE_BUILD_PARALLEL_LEVEL="$((jobs * 2))" \
+  extension natten NATTEN
 
 step "Weights (27 GB, kept in the Hugging Face cache)"
 "$env/bin/python" "$here/generate.py" --download

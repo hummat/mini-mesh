@@ -315,6 +315,23 @@ Use `--resume-step <step>` to load a specific checkpoint. Resume uses
 `sdfstudio_models/` for SDF models and `nerfstudio_models/` for NeRF/splat
 models; it fails if no checkpoint is present instead of silently starting over.
 
+### Creating a model from pictures
+
+With only one or a few pictures of an object there is nothing to reconstruct from. `scripts/create.py` generates a
+model instead, with an AI model you install separately. The sides no picture shows are invented, so scan whenever you
+have the object.
+
+```bash
+uv run scripts/create.py install                        # once: shows the licences and asks
+uv run scripts/create.py new minis/rider rider.jpg      # or front=1.jpg left=2.jpg back=3.jpg right=4.jpg
+uv run scripts/create.py model minis/rider              # minis/rider/models/001/rider.generated.glb
+```
+
+The first generator is [Pixal3D](https://github.com/TencentARC/Pixal3D). It is not part of mini-mesh, needs 12 GB of
+GPU memory, and its authors marked the weights as not meant for users in the EU. The installed set is for
+non-commercial use because of nvdiffrast. [Creating a model from pictures](docs/create.md) has the details, the limits
+and how to add pictures of missing sides from an image tool.
+
 ### Batch processing
 
 Use `scripts/batch.sh` to run the same pipeline over every top-level video in a
@@ -679,6 +696,7 @@ More symptoms and fixes are in **[docs/troubleshooting.md](docs/troubleshooting.
 
 - **[Choosing settings](docs/choosing_settings.md)** — Which preset and options to use, with the measurements behind them
 - **[FAQ](docs/faq.md)** — Short answers to common questions
+- **[Creating a model from pictures](docs/create.md)**: One or a few pictures instead of a scan, with a generator you install separately
 - **[Troubleshooting](docs/troubleshooting.md)** — Symptoms and fixes
 - **[Examples](docs/examples.md)** — Commands for common captures
 - **[Blender](docs/blender.md)**: Opening splats, textured meshes and the photo cameras in Blender
