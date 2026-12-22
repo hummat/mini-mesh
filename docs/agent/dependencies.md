@@ -24,6 +24,8 @@ mini-mesh (scripts/*.sh, webui.py)
 │   └── own venv /opt/idarb, own lock docker/idarb/uv.lock: diffusers 0.31 + transformers 4.46 (clashes with SAM 3's 5.x)
 ├── microsoft/MoGe, Metric3D v2, Marigold ... monocular normal priors (train --normal-prior, via the fork's mono_priors.py)
 │   └── own venv /opt/priors, own lock docker/priors/uv.lock: torch 2.6 + numpy 2 (MoGe-3), base nvidia-* linked in
+├── facebookresearch/map-anything ... camera poses that rule out false image pairs (sfm --pair-prior, scripts/pair_prior.py)
+│   └── shares /opt/priors; the commit is also pinned in scripts/pair_prior.py for local uv runs
 ├── rembg ...................... automatic background removal
 ├── nvdiffrast ................. NVIDIA differentiable rasterizer (GPU texture baking)
 ├── Instant Meshes ............. quad-dominant remeshing (export --retopo instant), prebuilt binary

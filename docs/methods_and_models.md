@@ -635,13 +635,26 @@ after the slash, how far the true object's points land from their true pixels wh
 | `--method colmap` | 0.03 / 0.1, 0.02 / 0.1 | 0.04 / 0.2, 0.04 / 0.5 | 0.14 / 0.7, 0.15 / 0.7 | 57, 56 (folded) |
 | `--method glomap` | 0.03 / 0.1, 0.03 / 0.1 | 0.07 / 0.2, 0.07 / 0.3 | 0.10 / 0.8, 0.09 / 0.8 | 61, 61 (folded) |
 | `--method colmap --extra` | 0.03 / 0.3 | 0.08 / 0.5 | 0.08 / 0.5 | 73 (folded) |
+| `--method colmap --pair-prior mapanything` | 0.03 / 0.1 | 0.04 / 0.2 | 0.11 / 0.6 | 0.04 / 0.2, 0.02 / 0.4, 0.04 / 0.5 |
 | `--method hloc` | 0.05 / 0.6 | 0.07 / 2.6, wrong, wrong | 0.08 / 0.5, 0.08 / 0.8 | 94 (folded) |
 | `--method vggsfm` | 0.06 / 1.8, 0.06 / 1.6 | 0.16 / 3.9, 0.14 / 3.4 | 0.12 / 1.8, 0.13 / 1.8 | 0.18 / 3.9, 0.16 / 3.4 |
 | VGGT with bundle adjustment (not in mini-mesh) | 0.06 / 1.2 | 0.22 / 3.3 | 0.15 / 2.1 | 0.16 / 3.5 |
 
 - COLMAP and GLOMAP tie on the three objects without a repeating pattern, and `--extra` brings no consistent gain, so
   COLMAP with exhaustive matching stays the default for small image sets.
-- Only VGGSfM and VGGT get the vase right. The other methods fold its orbit
+- `--pair-prior` keeps COLMAP's precision and repairs the vase, the only scene of eight that COLMAP folds. The numbers
+  come from CPU features; plain COLMAP on the same features reaches 0.03 / 0.1, 0.05 / 0.3 and 0.11 / 0.4 on the first
+  three scenes. We found the gate on these four scenes and then tested it on four others (two thermos flasks, a tripod
+  burner, a knight on a round base). COLMAP gets those right without help, and the option raised their pixel error by
+  0.01 to 0.22 px (one run each), so they show that it does little harm and say nothing about repairs.
+- The gate has to compare full rotations. Viewing directions alone let false pairs through at 45 and 60°, because
+  cameras a quarter turn apart look in similar directions when they film from high above. Mapping only the gated pairs
+  repairs the vase too, but doubled to quadrupled the pixel error on the warrior, the helmet, the knight and one of the
+  flasks, hence the second mapping. COLMAP's guided matching did not recover it on the helmet.
+- MapAnything took 15 s to load and 11 s for 84 frames on an RTX 3090, with a peak of 10 GiB in tensors. That still ran
+  out of memory under a limit of 11.2 GiB; 60 frames fit. Its own poses were about 5° off, so they are only good
+  enough to choose pairs.
+- Without the pair prior, only VGGSfM and VGGT get the vase right. The other methods fold its orbit
   ([troubleshooting.md](troubleshooting.md#all-frames-register-but-the-cameras-stack-up-on-one-side) shows how to spot
   that). VGGSfM pays for it with 2 to 16 times COLMAP's pixel error on the other objects, a focal length 0.5 to
   1.3% off and about 16.5 GiB of GPU memory, and its weights are CC BY-NC.
@@ -656,4 +669,4 @@ after the slash, how far the true object's points land from their true pixels wh
   0.5 to 1.3°. Meta offers a VGGT checkpoint for commercial use (on request, not tested here), but the demo's tracker
   weights are CC BY-NC and its SuperPoint keypoints have a restrictive licence of their own.
 
-Four scenes from one renderer say little about blurred, badly lit or incomplete captures.
+Synthetic scenes from one renderer say little about blurred, badly lit or incomplete captures.

@@ -106,7 +106,7 @@ apply_sfm_auto_defaults() {
   image_count=$(count_sfm_images "$input_dir/images")
 
   if [ -z "$sfm_method" ]; then
-    if (( image_count <= 150 )); then
+    if (( image_count <= 150 )) || sfm_args_have_option "--pair-prior"; then
       sfm_method=colmap
     else
       sfm_method=glomap
@@ -114,7 +114,7 @@ apply_sfm_auto_defaults() {
   fi
 
   if ! sfm_args_have_option "--matcher"; then
-    if (( image_count > 500 )) && [ -f "$input_path" ]; then
+    if (( image_count > 500 )) && [ -f "$input_path" ] && ! sfm_args_have_option "--pair-prior"; then
       sfm_args+=("--matcher" "sequential")
     else
       sfm_args+=("--matcher" "exhaustive")
@@ -302,6 +302,9 @@ function show_help {
   echo "                       --method <str>                         SfM method: colmap, glomap, hloc, vggsfm"
   echo "                     default auto: <=150 colmap exhaustive, >150 glomap exhaustive"
   echo "                                   video inputs with >500 frames use glomap sequential"
+  echo "                       --pair-prior mapanything               Repair a folded orbit around an object that repeats"
+  echo "                                                              around its axis (colmap only, extra GPU memory; see"
+  echo "                                                              sfm.sh --help)"
   echo "                       --undistort                            Turn the frames, your masks/ and the model into"
   echo "                                                              PINHOLE ones after SfM (undistort.sh); by default"
   echo "                                                              training rays carry the lens distortion."

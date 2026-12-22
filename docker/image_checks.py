@@ -195,9 +195,10 @@ def cmd_priors_imports(_: argparse.Namespace) -> None:
     import timm
     import torch
     from diffusers import MarigoldIntrinsicsPipeline, MarigoldNormalsPipeline
+    from mapanything.models import MapAnything
     from moge.model.v3 import MoGeModel
 
-    names = [MoGeModel.__name__, MarigoldNormalsPipeline.__name__]
+    names = [MoGeModel.__name__, MapAnything.__name__, MarigoldNormalsPipeline.__name__]
     names += [MarigoldIntrinsicsPipeline.__name__, mmengine.__name__, timm.__name__]
     print(f"priors under {sys.executable}, torch {torch.__version__}: {', '.join(names)}")
 

@@ -53,10 +53,19 @@ its estimated cameras sit in an arc of about 90°, nearly all of them on top of 
 
 - A textured background does not help by itself. The vase stands on a colourful, textured ground that does not repeat
   and is visible in every frame, and COLMAP (exhaustive, sequential and `--extra`), GLOMAP and HLoc all folded it.
-- `--method vggsfm` was the only `sfm` method that got the vase right (0.16 to 0.18° median rotation error in two
-  runs). It is less precise than COLMAP on objects without the problem, took about 16.5 GiB of GPU memory for 84
-  frames of 1080x1440, and its licence (CC BY-NC) excludes commercial use.
-  [methods_and_models.md](methods_and_models.md#7-structure-from-motion-backends) has the numbers.
+- `sfm --pair-prior mapanything` repairs the vase (0.02 to 0.04° median rotation error in three runs). It predicts rough
+  camera poses with MapAnything (Apache 2.0) and maps the frame pairs that these put under 45° apart. In a second
+  mapping it adds every other pair whose matches agree with that first model. It needs the full image or, in a local
+  install, uv, which builds the environment. 84 frames did not fit when we limited GPU memory to what a 12 GB card has
+  left, 60 did, so plan for a 16 GB card. The mapping runs twice, so leave the option off for objects without the
+  problem.
+- The pair prior compares camera rotations, and turning the phone from portrait to landscape counts as 90°. If you
+  changed the orientation while filming, the first mapping may lose the smaller group of frames (the log warns).
+- `--method vggsfm` also gets the vase right (0.16 to 0.18° in two runs). It is less precise than COLMAP on objects
+  without the problem, took about 16.5 GiB of GPU memory for 84 frames of 1080x1440, and its licence (CC BY-NC) excludes
+  commercial use. [methods_and_models.md](methods_and_models.md#7-structure-from-motion-backends) has the numbers.
+- `--matcher sequential` is no way out. Without loop detection it registered only 38 of the vase's 84 frames, and with
+  it the orbit folded.
 - Asymmetric props on the object's support, close to it, should give the matcher something that differs from side to
   side. We have not tested this.
 

@@ -19,6 +19,7 @@ REFINE_PRINCIPAL_POINT=true
 CONVERT_TXT=false
 OVERWRITE=false
 USE_GLOMAP=false
+PAIR_PRIOR=none
 
 NUM_THREADS=$(nproc --all)
 
@@ -123,6 +124,30 @@ canonicalize_sparse_model() {
   rm -rf "$merge_candidate"
 }
 
+# --pair-prior: drop false pairs of the matched database "$DB" before the mapping. The pairs that a pose network
+# puts under 45 degrees apart give a first model. Those alone cost precision, so all pairs whose own rotation
+# agrees with that model stay for the final mapping.
+filter_pairs_by_prior() {
+  local pair_prior="$script_dir/pair_prior.py"
+  work="$(dirname "$DB")/.pair-prior.$$"
+  # rmdir: run.sh takes an existing sparse directory for a finished SfM, so a failed prior must not leave an empty one
+  trap 'rm -rf "$work"; rmdir "$SPARSE" 2>/dev/null || true' EXIT
+  mkdir -p "$work/sparse"
+  if [ -n "${MONO_PRIORS_PYTHON:-}" ]; then
+    "$MONO_PRIORS_PYTHON" "$pair_prior" poses "$IMAGES" "$work/rotations.npz"
+  else
+    uv run --script "$pair_prior" poses "$IMAGES" "$work/rotations.npz"
+  fi
+  cp "$DB" "$work/database.db"
+  python3 "$pair_prior" gate "$work/database.db" "$work/rotations.npz"
+  colmap mapper \
+    --database_path "$work/database.db" \
+    --image_path "$IMAGES" \
+    --output_path "$work/sparse"
+  canonicalize_sparse_model "$work/sparse"
+  python3 "$pair_prior" consistent "$DB" "$work/sparse"
+}
+
 function show_help {
   echo "Usage: $0 <path-to-images> [options]"
   echo
@@ -135,6 +160,9 @@ function show_help {
   echo "  --convert_txt                     Convert the model to TXT format after reconstruction"
   echo "  --overwrite                       Overwrite existing sparse directory without confirmation"
   echo "  --use_glomap                      Use GLOMAP mapper instead of COLMAP mapper if available"
+  echo "  --pair-prior <str>                Repair a folded orbit around an object that repeats around its axis: drop"
+  echo "                                    false image pairs using camera poses predicted by mapanything (default: none)."
+  echo "                                    Needs the full image or uv; 84 frames need a 16 GB GPU, 60 fit on 12 GB"
   echo "  --num_threads <int>               Number of threads to use for feature extraction and matching (default: all available)"
   echo "  --help                            Show this help message and exit"
   echo
@@ -208,6 +236,10 @@ while [[ $# -gt 0 ]]; do
       USE_GLOMAP=true
       shift
     ;;
+    --pair-prior)
+      PAIR_PRIOR="$2"
+      shift 2
+    ;;
     --help)
       show_help
     ;;
@@ -217,6 +249,24 @@ while [[ $# -gt 0 ]]; do
     ;;
   esac
 done
+
+case "$PAIR_PRIOR" in
+  none) ;;
+  mapanything)
+    if [ "$USE_GLOMAP" = true ] || [ "$MATCHER" != exhaustive ]; then
+      echo "[ERROR]: --pair-prior needs the COLMAP mapper and --matcher exhaustive" >&2
+      exit 1
+    fi
+    if [ -n "${MONO_PRIORS_PYTHON:-}" ] && [ ! -x "$MONO_PRIORS_PYTHON" ]; then
+      echo "[ERROR]: sfm --pair-prior needs the priors venv, which only the full image has" >&2
+      exit 1
+    fi
+  ;;
+  *)
+    echo "[ERROR]: Unknown pair prior: $PAIR_PRIOR (mapanything or none)" >&2
+    exit 1
+  ;;
+esac
 
 USE_GPU=false
 if ! [ "$EXTRA" = true ]; then
@@ -274,6 +324,10 @@ colmap "${MATCHER}_matcher" \
   --FeatureMatching.guided_matching="$EXTRA" \
   --FeatureMatching.use_gpu="$USE_GPU" \
   --FeatureMatching.num_threads="$NUM_THREADS"
+
+if [ "$PAIR_PRIOR" != none ]; then
+  filter_pairs_by_prior
+fi
 
 $MAPPER_CMD \
   --database_path "$DB" \

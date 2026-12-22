@@ -21,6 +21,12 @@ dependencies = [
     # 5.18 and later ask torch 2.6 for the current accelerator at import, which raises without a GPU
     "transformers<5.18",
     "accelerate",
+    # MapAnything (sfm --pair-prior mapanything); its uniception asks for any torchaudio, and
+    # transformers fails to import with one built for another torch
+    "torchaudio==2.6.0",
+    # MapAnything pins opencv-python-headless to this version; both packages install the same cv2
+    "opencv-python==4.10.0.84",
+    "mapanything @ git+https://github.com/facebookresearch/map-anything.git@3d10cf7a3016fc0f9bb13a071ee66c47b10be0d9",
     "numpy>=2",
     "pillow",
     # triton 3.2 imports it at run time and does not declare it
