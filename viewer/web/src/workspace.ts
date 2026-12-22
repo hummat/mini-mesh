@@ -116,6 +116,11 @@ export class Workspace {
     this.render();
   }
 
+  /** Open the view that someone typed into the address, if this work has it. */
+  visit(name: ViewName): void {
+    if (this.entries.some((e) => e.view === name)) this.choose(name);
+  }
+
   /** The run or dataset changed; redraws at most once per frame. */
   update(): void {
     if (this.scheduled) return;

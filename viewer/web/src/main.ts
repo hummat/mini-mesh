@@ -42,7 +42,10 @@ let workspace: Workspace | null = null;
 async function navigate(force = false): Promise<void> {
   const { kind, id, view } = route();
   const key = `${kind}/${id}`;
-  if (key === current && !force) return; // only the view changed, and the workspace knows
+  if (key === current && !force) {
+    if (view) workspace?.visit(view);
+    return;
+  }
   close();
   close = () => {};
   workspace = null;
