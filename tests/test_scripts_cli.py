@@ -1103,6 +1103,83 @@ esac
         assert "colmap mapper" in log
         assert "colmap bundle_adjuster" in log
 
+    def test_sfm_pair_prior_filters_pairs_before_the_final_mapping(self, tmp_path: Path) -> None:
+        """--pair-prior maps the gated pairs first, then the pairs that agree with that model."""
+        repo_root = Path(__file__).resolve().parents[1]
+        images_dir = tmp_path / "images"
+        images_dir.mkdir()
+        log_path = tmp_path / "stub.log"
+        bin_dir = tmp_path / "bin"
+        self._make_colmap_multimodel_stub(bin_dir, log_path, merge_writes_model=False)
+        (tmp_path / "database.db").write_text("stale", encoding="utf-8")
+        colmap = bin_dir / "colmap"
+        colmap.write_text(
+            colmap.read_text(encoding="utf-8").replace(
+                'case "$cmd" in\n',
+                'case "$cmd" in\n'
+                '  feature_extractor) touch "$(value_for --database_path "$@")" ;;\n',
+                1,
+            ),
+            encoding="utf-8",
+        )
+        for name in ("python3", "priors-python"):
+            stub = bin_dir / name
+            stub.write_text(
+                f'#!/usr/bin/env bash\necho "{name} $*" >> "{log_path}"\n', encoding="utf-8"
+            )
+            stub.chmod(0o755)
+
+        result = _run_script(
+            repo_root,
+            "scripts/sfm.sh",
+            [str(images_dir), "--overwrite", "--pair-prior", "mapanything"],
+            {
+                "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+                "MONO_PRIORS_PYTHON": str(bin_dir / "priors-python"),
+            },
+        )
+
+        assert result.returncode == 0, result.stderr
+        lines = log_path.read_text(encoding="utf-8").splitlines()
+        kinds = ("_matcher ", "pair_prior.py ", " mapper ", "bundle_adjuster ")
+        steps = [line for line in lines if any(kind in line for kind in kinds)]
+        order = (
+            "exhaustive_matcher",
+            "poses",
+            "gate",
+            "mapper",
+            "consistent",
+            "mapper",
+            "bundle_adjuster",
+            "bundle_adjuster",
+        )
+        assert len(steps) == len(order), steps
+        assert all(f" {word} " in step for word, step in zip(order, steps, strict=True)), steps
+        database = str(tmp_path / "database.db")
+        assert database not in steps[2] and database not in steps[3], "the gate works on a copy"
+        assert f"consistent {database} " in steps[4]
+        assert f"--database_path {database} " in steps[5]
+        assert not list(tmp_path.glob(".pair-prior*"))
+
+    def test_sfm_pair_prior_refuses_glomap(self, tmp_path: Path) -> None:
+        """The pair prior was only measured with COLMAP's mapper on exhaustive matches."""
+        repo_root = Path(__file__).resolve().parents[1]
+        images_dir = tmp_path / "images"
+        images_dir.mkdir()
+        bin_dir = tmp_path / "bin"
+        self._make_colmap_multimodel_stub(bin_dir, tmp_path / "log", merge_writes_model=False)
+
+        result = _run_script(
+            repo_root,
+            "scripts/sfm.sh",
+            [str(images_dir), "--pair-prior", "mapanything", "--use_glomap"],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+
+        assert result.returncode != 0
+        assert "--pair-prior needs the COLMAP mapper" in result.stderr
+        assert not (tmp_path / "log").exists()
+
     def test_sfm_failed_merge_promotes_largest_component(self, tmp_path: Path) -> None:
         """A failed COLMAP model merge should fall back to the largest component."""
         repo_root = Path(__file__).resolve().parents[1]
@@ -2010,6 +2087,13 @@ class TestRunScript:
         )
 
         assert "colmap exhaustive_matcher" in log
+        assert "colmap mapper" in log
+        assert "glomap mapper" not in log
+
+    def test_run_script_pair_prior_selects_colmap_for_any_image_count(self, tmp_path: Path) -> None:
+        """--pair-prior needs COLMAP's mapper, which large sets would not get by default."""
+        log = self._run_sfm_default_selection(tmp_path, 151, ["--pair-prior", "none"])
+
         assert "colmap mapper" in log
         assert "glomap mapper" not in log
 

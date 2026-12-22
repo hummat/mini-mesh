@@ -410,8 +410,8 @@ RAIL++-M, which allows commercial use under its use restrictions; use `marigold`
 use out.
 
 The option needs the sdfstudio fork at `v0.12.0` or later, the version mini-mesh pins. In Docker the full image runs
-the script in its own environment (`/opt/priors`, 3.7 GB, locked by `docker/priors/uv.lock`), since MoGe-3 needs
-torch 2.6 and numpy 2; the slim image does not have it.
+the script in its own environment (`/opt/priors`, about 4.3 GB, locked by `docker/priors/uv.lock`), since MoGe-3 needs
+torch 2.6 and numpy 2; the slim image does not have it. `sfm --pair-prior` shares it.
 A local install runs the script with `uv run --script`, which builds that environment from the script's inline
 metadata.
 
