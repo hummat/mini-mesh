@@ -8,37 +8,6 @@ The December 2026 research round on reconstruction quality, speed and materials 
 material measurements in [brdf_and_shading_effects.md](brdf_and_shading_effects.md#6-pbr-mode-on-the-lit-scenes).
 What it shipped and the directions it left open are below.
 
-## Dependency Graph
-
-```
-                    ┌──────────────────────────────────────────────┐
-                    │              sdfstudio fork                   │
-                    │  #11 anneal-beta ──┐                         │
-                    │  #12 focus center ─┤── quality fixes (Ph.1)  │
-                    │  #13 bakedsdf priors┘                        │
-                    │  #14 audit branches ──── low-effort (Ph.1)   │
-                    │  #10 BRDF/PBR ────────── done (v0.11.0)      │
-                    └────────────┬─────────────────────────────────┘
-                                 │ enables
-                    ┌────────────▼─────────────────────────────────┐
-                    │               mini-mesh                       │
-                    │                                               │
-                    │  Phase 1 ─────────────────────────────────── │
-                    │  #10 resume training             done         │
-                    │                                               │
-                    │  Phase 2 ─────────────────────────────────── │
-                    │  #11 PBR textures    done (PBR mode)         │
-                    │  #13 Gaussian surface recon ← #8       P2    │
-                    │  #6  retopology      done (--retopo)         │
-                    │                                               │
-                    │  Phase 3 ─────────────────────────────────── │
-                    │  #14 hybrid SDF→GS   ← #13, blocked   P3    │
-                    │  #15 GS densification                  P3    │
-                    │  #16 Blender integration                P3    │
-                    │  #5  E2E validation                    P3    │
-                    └───────────────────────────────────────────────┘
-```
-
 ## Completed with the December 2026 research round
 
 Together with version 0.11.0 of the sdfstudio fork:
@@ -128,13 +97,12 @@ reaches 0.90 and 0.87 in about 9 minutes (estimated) and keeps more relief.
 
 ## Phase 3: Research & Integration
 
-Forward-looking features, some research-grade. Less deterministic timelines.
+| Issue | Summary |
+|-------|---------|
+| [#54](https://github.com/hummat/mini-mesh/issues/54) | Browser viewer for the whole pipeline |
+| [#57](https://github.com/hummat/mini-mesh/issues/57) | Create models from pictures, next to scanning |
+| [#58](https://github.com/hummat/mini-mesh/issues/58) | Low-poly meshes for games and editing |
+| [#51](https://github.com/hummat/mini-mesh/issues/51) | Learned and generative components for reconstruction, with one issue per topic |
 
-| Issue | Repo | Summary | Depends on |
-|-------|------|---------|------------|
-| [#14](https://github.com/hummat/mini-mesh/issues/14) | mini-mesh | Hybrid SDF→Gaussian pipeline | #13 |
-| [#15](https://github.com/hummat/mini-mesh/issues/15) | mini-mesh | Surface-aware Gaussian densification strategies | #13 |
-| [#16](https://github.com/hummat/mini-mesh/issues/16) | mini-mesh | Blender integration for viewing/artistic workflows: opening exports and camera paths is documented in [blender.md](blender.md); a mini-mesh add-on is open | — |
-| [#5](https://github.com/hummat/mini-mesh/issues/5) | mini-mesh | End-to-end validation with ground truth meshes | — |
-
-Note: #5 (E2E validation) and #16 (Blender) have no hard dependencies and could be pulled earlier if prioritized.
+Closed: end-to-end validation (#5) runs as `scripts/benchmark.py`, and [blender.md](blender.md) covers exports and
+camera paths in Blender (#16). The two splat ideas that built on #13 (#14, #15) are not planned.
