@@ -187,6 +187,7 @@ def test_cmd(cmd: str, run_cmd: str) -> Optional[str]:
         "--pipeline.datamanager.eval-num-rays-per-batch",
         "--pipeline.model.sdf-field.use-appearance-embedding",
         "--normal-prior",
+        "--dense-points",
         "--logging.local-writer.enable",
         "--viewer.quit-on-train-completion",
         "--resume",
@@ -298,6 +299,7 @@ def build_pipeline_argv(
     train_train_num_rays_per_batch: Optional[int] = None,
     train_eval_num_rays_per_batch: Optional[int] = None,
     train_normal_prior: Optional[str] = None,
+    train_dense_points: Optional[str] = None,
     train_disable_appearance_embedding: bool = False,
     train_viewer_quit_on_completion: bool = False,
     train_resume: bool = False,
@@ -393,6 +395,8 @@ def build_pipeline_argv(
         train_eval_num_rays_per_batch: Rays per eval batch
         train_normal_prior: Monocular normal prior for SDF models on masked data (moge3,
             metric3d or marigold); None trains without one
+        train_dense_points: Points from dense image matches as a surface loss, for SDF models on
+            masked data (roma); None trains without them
         train_disable_appearance_embedding: Disable appearance embedding
         train_viewer_quit_on_completion: Close viewer when training ends
         train_resume: Resume training from existing checkpoint
@@ -567,6 +571,8 @@ def build_pipeline_argv(
             )
         if train_normal_prior:
             cmd_parts.extend(["--normal-prior", train_normal_prior])
+        if train_dense_points:
+            cmd_parts.extend(["--dense-points", train_dense_points])
         if train_disable_appearance_embedding:
             cmd_parts.extend(
                 [
@@ -1299,6 +1305,16 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                                 "early in training; MoGe-3 raised F@0.1 mm by 0.003 to 0.015."
                             ),
                         )
+                        train_dense_points = gr.Dropdown(
+                            label="Dense match points (SDF models, masked data)",
+                            choices=[("none", "none"), ("RoMa v2 (--dense-points roma)", "roma")],
+                            value="none",
+                            info=(
+                                "Matches the training frames and pulls the surface to the points; "
+                                "raised F@0.1 mm by 0.011 to 0.013 on one of two figures. Needs an "
+                                "sdfstudio fork newer than v0.12.0."
+                            ),
+                        )
                         train_disable_appearance_embedding = gr.Checkbox(
                             label="Disable appearance embedding",
                             info="Disables --pipeline.model.sdf-field.use-appearance-embedding.",
@@ -1561,6 +1577,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             train_train_num_rays_per_batch_val,
             train_eval_num_rays_per_batch_val,
             train_normal_prior_val,
+            train_dense_points_val,
             train_disable_appearance_embedding_val,
             train_viewer_quit_on_completion_val,
             train_resume_val,
@@ -1672,6 +1689,8 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                 train_steps_val = None
             if train_normal_prior_val == "none":
                 train_normal_prior_val = None
+            if train_dense_points_val == "none":
+                train_dense_points_val = None
             if train_vis_val == "tensorboard":
                 train_vis_val = None
             if export_method_val == "poisson":
@@ -1747,6 +1766,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                     train_train_num_rays_per_batch_val,
                     train_eval_num_rays_per_batch_val,
                     train_normal_prior_val,
+                    train_dense_points_val,
                     train_disable_appearance_embedding_val,
                     train_viewer_quit_on_completion_val,
                     train_resume_val,
@@ -1856,6 +1876,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
                 if train_eval_num_rays_per_batch_val is not None
                 else None,
                 train_normal_prior=train_normal_prior_val,
+                train_dense_points=train_dense_points_val,
                 train_disable_appearance_embedding=bool(train_disable_appearance_embedding_val),
                 train_viewer_quit_on_completion=bool(train_viewer_quit_on_completion_val),
                 train_resume=bool(train_resume_val),
@@ -2050,6 +2071,7 @@ def create_ui() -> gr.Blocks:  # pragma: no cover
             train_train_num_rays_per_batch,
             train_eval_num_rays_per_batch,
             train_normal_prior,
+            train_dense_points,
             train_disable_appearance_embedding,
             train_viewer_quit_on_completion,
             train_resume,

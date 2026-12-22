@@ -24,6 +24,8 @@ mini-mesh (scripts/*.sh, webui.py)
 │   └── own venv /opt/idarb, own lock docker/idarb/uv.lock: diffusers 0.31 + transformers 4.46 (clashes with SAM 3's 5.x)
 ├── microsoft/MoGe, Metric3D v2, Marigold ... monocular normal priors (train --normal-prior, via the fork's mono_priors.py)
 │   └── own venv /opt/priors, own lock docker/priors/uv.lock: torch 2.6 + numpy 2 (MoGe-3), base nvidia-* linked in
+├── Parskatt/RoMaV2 ............ dense matches between frames (train --dense-points, via the fork's dense_points.py)
+│   └── source at ROMAV2_REF in /opt/git/RoMaV2, full image only, run by the system Python; weights and DINOv3 code from torch.hub
 ├── rembg ...................... automatic background removal
 ├── nvdiffrast ................. NVIDIA differentiable rasterizer (GPU texture baking)
 ├── Instant Meshes ............. quad-dominant remeshing (export --retopo instant), prebuilt binary
@@ -59,6 +61,8 @@ Key fork changes:
   and Marigold normal priors, which `train --normal-prior` needs. One choice per concern replaces the per-idea
   training flags (`appearance`, `background`, `iid-priors`), the `neus-grid` method is added, and configs saved by
   0.11 load through a migration
+- after v0.12.0: `scripts/datasets/dense_points.py` and points in nerfstudio-format data
+  (`--pipeline.model.sparse-points-sdf-loss-mult`), which `train --dense-points` needs
 - CPU/CUDA variant selection via pip extras
 - CI, docs, and release infrastructure
 

@@ -202,6 +202,13 @@ def cmd_priors_imports(_: argparse.Namespace) -> None:
     print(f"priors under {sys.executable}, torch {torch.__version__}: {', '.join(names)}")
 
 
+def cmd_roma_imports(_: argparse.Namespace) -> None:
+    sys.path.insert(0, os.environ["ROMAV2_ROOT"] + "/src")
+    from romav2 import RoMaV2
+
+    print(f"{RoMaV2.__name__} under {sys.executable}")
+
+
 def cmd_libs(args: argparse.Namespace) -> None:
     """Native extensions resolve every shared library except the driver's."""
     # Torch extensions are imported after torch, which has loaded its own and the nvidia-* wheels'
@@ -452,6 +459,7 @@ def main() -> None:
         ("imports", cmd_imports),
         ("idarb-imports", cmd_idarb_imports),
         ("priors-imports", cmd_priors_imports),
+        ("roma-imports", cmd_roma_imports),
         ("libs", cmd_libs),
         ("gpu-native", cmd_gpu_native),
         ("gpu-full", cmd_gpu_full),

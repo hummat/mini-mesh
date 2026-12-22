@@ -2093,6 +2093,98 @@ class TestRunScript:
         assert "priors-python" not in log
         assert "-train " not in log
 
+    def _run_dense_points(
+        self,
+        tmp_path: Path,
+        train: list[str],
+        masked: bool = True,
+        fork_script: bool = True,
+        roma: bool = True,
+    ) -> tuple[subprocess.CompletedProcess[str], str]:
+        """Run train --dense-points on a processed stub scene with a stub fork and RoMa source."""
+        scene = tmp_path / "scene"
+        scene.mkdir()
+        (scene / "transforms.json").write_text(
+            json.dumps({"frames": [], **({"fg_mask_from_alpha": True} if masked else {})}),
+            encoding="utf-8",
+        )
+        fork = tmp_path / "fork"
+        (fork / "sdfstudio").mkdir(parents=True)
+        (fork / "sdfstudio" / "__init__.py").write_text("", encoding="utf-8")
+        (fork / "scripts" / "datasets").mkdir(parents=True)
+        if fork_script:
+            # logs its arguments and which RoMa it would import
+            (fork / "scripts" / "datasets" / "dense_points.py").write_text(
+                "import sys, romav2\n"
+                f"with open({str(tmp_path / 'stub.log')!r}, 'a') as log:\n"
+                "    print('dense-points', *sys.argv[1:], romav2.__file__, file=log)\n",
+                encoding="utf-8",
+            )
+        roma_root = tmp_path / "roma"
+        if roma:
+            (roma_root / "src" / "romav2").mkdir(parents=True)
+            (roma_root / "src" / "romav2" / "__init__.py").write_text("", encoding="utf-8")
+        return self._run_train(
+            tmp_path,
+            ["process", "--skip", "train", *train],
+            {"PYTHONPATH": str(fork), "ROMAV2_ROOT": str(roma_root)},
+        )
+
+    @pytest.mark.parametrize(
+        ("train", "weight", "split"),
+        [
+            (["--dense-points", "roma"], "0.1", "0.95"),
+            (["--dense-points", "roma", "--train-split-fraction", "0.8"], "0.1", "0.8"),
+            (
+                ["--pipeline.model.sparse-points-sdf-loss-mult", "0.3", "--dense-points", "roma"],
+                "0.3",
+                "0.95",
+            ),
+        ],
+    )
+    def test_run_script_dense_points_computes_points_then_trains_on_them(
+        self, tmp_path: Path, train: list[str], weight: str, split: str
+    ) -> None:
+        """The matcher sees the split training uses, and the train args can set the weight."""
+        result, log = self._run_dense_points(tmp_path, train)
+        assert result.returncode == 0, result.stderr
+        lines = log.splitlines()
+        points = [i for i, line in enumerate(lines) if line.startswith("dense-points ")]
+        trains = [i for i, line in enumerate(lines) if "sdf-train " in line]
+        assert len(points) == 1 and len(trains) == 1
+        assert points[0] < trains[0], "the points exist before training starts"
+        roma = tmp_path / "roma" / "src" / "romav2" / "__init__.py"
+        expected = f"dense-points {tmp_path / 'scene'} --train-split-fraction {split} {roma}"
+        assert lines[points[0]] == expected
+        flags = lines[trains[0]].split()
+
+        def values(flag: str) -> list[str]:
+            return [flags[i + 1] for i, f in enumerate(flags) if f == flag]
+
+        assert values("--pipeline.model.sparse-points-sdf-loss-mult") == [weight]
+        assert values("--train-split-fraction")[-1] == split
+        assert "--dense-points" not in flags
+
+    @pytest.mark.parametrize(
+        ("train", "setup", "error"),
+        [
+            (["--dense-points", "roma"], {"masked": False}, "needs masked data"),
+            (["--dense-points", "roma"], {"fork_script": False}, "newer than v0.12.0"),
+            (["--dense-points", "roma"], {"roma": False}, "only the full image has"),
+            (["--model", "splatfacto", "--dense-points", "roma"], {}, "requires an SDF model"),
+            (["--dense-points", "mast3r"], {}, "Unsupported dense points"),
+        ],
+    )
+    def test_run_script_dense_points_rejects_unusable_runs_before_the_first_stage(
+        self, tmp_path: Path, train: list[str], setup: dict[str, bool], error: str
+    ) -> None:
+        result, log = self._run_dense_points(tmp_path, train, **setup)
+        assert result.returncode != 0
+        assert error in result.stdout + result.stderr
+        assert "1. VIDEO" not in result.stdout
+        assert "dense-points" not in log
+        assert "-train " not in log
+
     def test_run_script_masked_sdf_keeps_background_model_and_mixed_precision(
         self, tmp_path: Path
     ) -> None:
@@ -2234,9 +2326,11 @@ class TestRunScript:
         }
         assert "none" not in object_overrides["process.mask"]["choices"]
         assert "train.normal_prior" in object_overrides
+        assert "train.dense_points" in object_overrides
         splat_overrides = {f"{o['context']}.{o['name']}" for o in presets["splat"]["overrides"]}
         assert "export.sog" in splat_overrides and "export.resolution" not in splat_overrides
         assert "train.normal_prior" not in splat_overrides
+        assert "train.dense_points" not in splat_overrides
 
     def test_run_script_sdf_pipeline_from_images(self, tmp_path: Path) -> None:
         """run.sh should orchestrate process/train/export for SDF models."""

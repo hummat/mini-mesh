@@ -248,18 +248,23 @@ normal_prior_weight() {
   esac
 }
 
+# Path of a script in the installed sdfstudio fork, which has scripts/ next to sdfstudio/, in
+# site-packages as in a checkout.
+fork_script() {
+  python3 -c 'import pathlib, sys, sdfstudio
+print(pathlib.Path(sdfstudio.__file__).parents[1] / "scripts" / sys.argv[1])' "$1"
+}
+
 # Normal priors for the processed frames from the sdfstudio fork's scripts/datasets/mono_priors.py,
 # which skips frames that have one and sets normal_path in transforms.json. The full image runs it
 # in its priors venv (MONO_PRIORS_PYTHON); a local install lets uv build the script's environment.
 compute_normal_priors() {
-  local data="$1" prior="$2" prior_script=""
+  local data="$1" prior="$2" prior_script
   if ! grep -Eq '"fg_mask_from_alpha": *true' "$data/transforms.json"; then
     echo "[ERROR]: train --normal-prior needs masked data (process --mask rembg, sam3 or true)" >&2
     exit 1
   fi
-  # The fork installs scripts/ next to sdfstudio/, in site-packages as in a checkout.
-  prior_script=$(python3 -c 'import pathlib, sdfstudio
-print(pathlib.Path(sdfstudio.__file__).parents[1] / "scripts/datasets/mono_priors.py")') || exit 1
+  prior_script=$(fork_script datasets/mono_priors.py) || exit 1
   if [ ! -f "$prior_script" ]; then
     echo "[ERROR]: train --normal-prior needs the sdfstudio fork at v0.12.0 or later, with" \
       "scripts/datasets/mono_priors.py; in Docker, MINI_MESH_SDFSTUDIO_SRC can mount such a checkout" >&2
@@ -273,6 +278,58 @@ print(pathlib.Path(sdfstudio.__file__).parents[1] / "scripts/datasets/mono_prior
     run_cmd "$MONO_PRIORS_PYTHON" "$prior_script" normals "$data" --model "$prior"
   else
     run_cmd uv run --script "$prior_script" normals "$data" --model "$prior"
+  fi
+}
+
+# train --dense-points: stop before the first stage if the run cannot compute or use the points.
+require_dense_points() {
+  local points_script
+  if uses_nerfstudio_trainer "$model"; then
+    echo "[ERROR]: train --dense-points requires an SDF model, not $model" >&2
+    exit 1
+  fi
+  if ! data_is_masked; then
+    echo "[ERROR]: train --dense-points needs masked data (process --mask rembg, sam3 or true)" >&2
+    exit 1
+  fi
+  points_script=$(fork_script datasets/dense_points.py) || exit 1
+  if [ ! -f "$points_script" ]; then
+    echo "[ERROR]: train --dense-points needs an sdfstudio fork newer than v0.12.0, with" \
+      "scripts/datasets/dense_points.py; in Docker, MINI_MESH_SDFSTUDIO_SRC can mount such a checkout" >&2
+    exit 1
+  fi
+  if [ -n "${ROMAV2_ROOT:-}" ] && [ ! -d "$ROMAV2_ROOT/src/romav2" ]; then
+    echo "[ERROR]: train --dense-points needs RoMa v2 in $ROMAV2_ROOT, which only the full image has" >&2
+    exit 1
+  fi
+}
+
+# The train split fraction train.sh passes to the dataparser: the last of its defaults, the
+# preset's and the train args'. Held-out frames must not contribute points.
+train_split_fraction() {
+  local DATA_DEFAULTS=() fraction="" previous="" arg
+  # shellcheck source=config/defaults.sh
+  source "$preset_dir/defaults.sh"
+  for arg in "${DATA_DEFAULTS[@]}" "${CONFIG[@]}" "${train_args[@]}"; do
+    [ "$previous" != --train-split-fraction ] || fraction="$arg"
+    previous="$arg"
+  done
+  echo "$fraction"
+}
+
+# 3D points on the object from dense matches between the training frames, by the sdfstudio fork's
+# scripts/datasets/dense_points.py, which sets sfm_sparse_points_view in transforms.json and keeps
+# points whose inputs are unchanged. The full image has RoMa's source in ROMAV2_ROOT; a local
+# install lets uv build the script's environment.
+compute_dense_points() {
+  local data="$1" points_script split
+  points_script=$(fork_script datasets/dense_points.py) || exit 1
+  split=$(train_split_fraction)
+  if [ -n "${ROMAV2_ROOT:-}" ]; then
+    PYTHONPATH="$ROMAV2_ROOT/src${PYTHONPATH:+:$PYTHONPATH}" \
+      run_cmd python3 "$points_script" "$data" --train-split-fraction "$split"
+  else
+    run_cmd uv run --script "$points_script" "$data" --train-split-fraction "$split"
   fi
 }
 
@@ -330,6 +387,11 @@ function show_help {
   echo "                                                              (SDF models on masked data; computes the priors for"
   echo "                                                              the processed frames and trains with the measured"
   echo "                                                              weight, decayed to 0 by step 5000 or halfway)"
+  echo "                       --dense-points <str>                   3D points from dense image matches: roma"
+  echo "                                                              (SDF models on masked data; matches the training"
+  echo "                                                              frames and pulls the surface to the points with"
+  echo "                                                              weight 0.1; needs an sdfstudio fork newer than"
+  echo "                                                              v0.12.0)"
   echo "                       --resume                               Resume from existing checkpoint directory"
   echo "                       --resume-step <int>                    Resume from a specific checkpoint step"
   echo "                     Data processing flags (passed to nerfstudio-data):"
@@ -419,6 +481,7 @@ preset=""
 steps=""
 run_steps=""
 normal_prior=""
+dense_points=""
 name=$(basename "$input_dir")
 
 video_skip=false
@@ -571,6 +634,20 @@ while [ $# -gt 0 ]; do
         exit 1
       fi
       ;;
+    --dense-points)
+      if [ "$current_context" = "train" ]; then
+        if [ "$2" = roma ]; then
+          dense_points="$2"
+          shift 2
+        else
+          echo "Error: Unsupported dense points '$2'. Supported: roma"
+          exit 1
+        fi
+      else
+        echo "Error: --dense-points can only be used with the train context"
+        exit 1
+      fi
+      ;;
     --resume)
       if [ "$current_context" = "train" ]; then
         train_resume=true
@@ -692,6 +769,9 @@ if [ -n "$normal_prior" ] && uses_nerfstudio_trainer "$model"; then
   echo "[ERROR]: train --normal-prior requires an SDF model, not $model" >&2
   exit 1
 fi
+if [ -n "$dense_points" ] && [ "$train_skip" != true ]; then
+  require_dense_points
+fi
 
 # Set up logging if --mail is specified
 if [ -n "$mail_addr" ]; then
@@ -812,8 +892,10 @@ else
       echo "Process args: ${process_args[*]}"
     fi
     if [ "$process_overwrite" = true ]; then
-      # train --normal-prior's maps belong to the frames processing replaces.
-      stale_dirs=("$input_dir/images_2" "$input_dir/images_4" "$input_dir/images_8" "$input_dir"/normals-*)
+      # The maps of train --normal-prior and the points of --dense-points belong to the frames
+      # processing replaces.
+      stale_dirs=("$input_dir/images_2" "$input_dir/images_4" "$input_dir/images_8" "$input_dir"/normals-*
+        "$input_dir"/dense-points-*)
       # Only masks the pipeline regenerates are stale; masks/ may hold the user's own masks.
       if [ "$mask" = rembg ] || [ "$mask" = sam3 ]; then
         stale_dirs+=("$input_dir/masks")
@@ -934,6 +1016,12 @@ else
       [[ " ${train_args[*]}" == *" --pipeline.model.mono-normal-decay-end"[\ =]* ]] ||
         train_args+=("--pipeline.model.mono-normal-decay-end" "$(prior_decay_end "${run_steps:-10000}")")
       echo "[INFO]: Normal prior $normal_prior; train args set its weight and decay with --pipeline.model.mono-normal-loss-mult and --pipeline.model.mono-normal-decay-end"
+    fi
+    if [ -n "$dense_points" ]; then
+      compute_dense_points "$input_dir"
+      [[ " ${train_args[*]}" == *" --pipeline.model.sparse-points-sdf-loss-mult"[\ =]* ]] ||
+        train_args+=("--pipeline.model.sparse-points-sdf-loss-mult" 0.1)
+      echo "[INFO]: Dense points $dense_points; train args set their weight with --pipeline.model.sparse-points-sdf-loss-mult"
     fi
     preset_args=()
     if [ -n "$preset" ]; then

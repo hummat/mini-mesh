@@ -112,6 +112,16 @@ OVERRIDES: list[dict[str, Any]] = [
         "help": "Monocular normal prior, decayed to 0 by step 5000 (masked data)",
     },
     {
+        "context": "train",
+        "name": "dense_points",
+        "flag": "--dense-points",
+        "type": "choice",
+        "trainers": ["sdf"],
+        "masked": True,
+        "choices": ["roma"],
+        "help": "3D points from dense image matches as a surface loss (masked data)",
+    },
+    {
         "context": "export",
         "name": "resolution",
         "flag": "--resolution",
