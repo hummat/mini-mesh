@@ -1,19 +1,21 @@
 import { fill, h } from "../ui/dom";
 import { count } from "../ui/format";
 import { LogView } from "./log";
+import { Training } from "./training";
 import { elapsed, progressBars, stageNotice, stageState, type View, type ViewContext } from "./view";
 
-/** How far training is, above the console output; for a dataset, which experiments it holds. */
+/** A training that reports its values, or how far one is above its console output; for a dataset, which
+ * experiments it holds. */
 export class TrainView implements View {
   readonly el = h("div", { class: "view-body" });
   private readonly ctx: ViewContext;
-  private readonly state: HTMLElement;
-  private readonly log: LogView | null = null;
+  private state: HTMLElement = this.el;
+  private log: LogView | null = null;
+  private training: Training | null = null;
 
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
-    this.state = this.el;
-    if (ctx.work.run && ctx.api) {
+    if (ctx.work.run && ctx.api && !ctx.work.run.state.train) {
       this.state = h("div", { class: "above-log" });
       this.log = new LogView(ctx, false);
       this.el.append(this.state, this.log.el);
@@ -23,18 +25,36 @@ export class TrainView implements View {
 
   update(): void {
     const { work } = this.ctx;
+    if (work.run?.state.train) {
+      if (!this.training) {
+        this.log?.dispose();
+        this.log = null;
+        this.training = new Training(this.ctx);
+        fill(this.el, this.training.el);
+      }
+      return this.training.update();
+    }
+    const state = stageState(work, "train");
     const status = work.stage("train");
-    if (work.run && stageState(work, "train") === "done" && status) {
-      const { spec } = work.run.summary;
+    if (work.run && status && (state === "done" || state === "running")) {
+      const done = state === "done";
       return fill(
         this.state,
         h(
           "div",
           { class: "page" },
-          h("h2", null, "Training finished"),
-          h("p", null, `${spec.preset}, ${elapsed(status)}. The exported files are under Result.`),
+          h("h2", null, done ? "Training finished" : "Training"),
+          done && h("p", null, `It took ${elapsed(status)}. The exported files are under Result.`),
           progressBars(work, "train"),
-          h("button", { type: "button", onclick: () => this.ctx.open("result") }, "Open the result"),
+          h(
+            "p",
+            { class: "hint" },
+            done
+              ? "This training reported no curves or images: its trainer has no connection to the viewer. "
+              : "No curves or previews so far. They start once the trainer is ready. ",
+            "Nerfstudio methods and images with an older sdfstudio have none; the output below shows how far they are.",
+          ),
+          done && h("button", { type: "button", onclick: () => this.ctx.open("result") }, "Open the result"),
         ),
       );
     }
@@ -89,7 +109,16 @@ export class TrainView implements View {
     );
   }
 
+  key(event: KeyboardEvent): boolean {
+    return this.training?.key(event) ?? false;
+  }
+
+  recolour(): void {
+    this.training?.recolour();
+  }
+
   dispose(): void {
     this.log?.dispose();
+    this.training?.dispose();
   }
 }

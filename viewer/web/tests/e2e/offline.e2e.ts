@@ -55,6 +55,14 @@ test("channel keys change how a mesh is drawn", async ({ page }) => {
   await expect(async () => expect((await stage.screenshot()).equals(lit)).toBe(false)).toPass();
 });
 
+test("a training shows its curves and its last evaluation image", async ({ page }) => {
+  await page.goto(pageOf("run"));
+  await page.click("[data-view=train]");
+  await expect(page.getByRole("group", { name: "Loss" }).locator("canvas")).toBeVisible();
+  const image = page.getByRole("img", { name: /^Evaluation at step 10,000/ });
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+});
+
 test("the data preview lists the worst frames first and filters them", async ({ page }) => {
   await page.goto(pageOf("dataset"));
   await page.click("[data-view=prep]");

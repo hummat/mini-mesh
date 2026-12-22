@@ -198,7 +198,8 @@ while they appear. One run at a time uses the GPU. A run goes on when you close
 the browser or restart the viewer; you can stop it, and resume it from its last
 training checkpoint. While an SDF model trains, you see its curves and evaluation
 images, and can look at the field from any side; training keeps 90 % of the time
-(`train --live-train-share`). `--live-snapshots periodic` also makes a coarse mesh
+(`train --live-train-share`) unless you hold it for a full-size picture.
+`--live-snapshots periodic` also makes a coarse mesh
 every 1000 steps. The viewer prints the address to open and reaches nothing
 outside the `--root` directories. For access from another machine, put a reverse
 proxy with TLS in front and pass its address with `--origin`, or forward the port

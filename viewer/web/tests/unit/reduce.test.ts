@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Artifact, AttemptState, Event } from "../../src/protocol.gen";
-import { activeStage, reduce } from "../../src/state/reduce";
+import { activeStage, MAX_POINTS, reduce } from "../../src/state/reduce";
 
 const STAGES = ["video", "sfm", "process", "train", "export", "score"] as const;
 
@@ -92,5 +92,26 @@ describe("reduce", () => {
     for (const e of [stage(1, "sfm", "done"), stage(2, "process", "running"), cancelled]) reduce(state, e);
     expect(state.status).toBe("cancelled");
     expect(activeStage(state)).toBe("process");
+  });
+
+  it("keeps a curve's course and its ends while a long training is followed", () => {
+    const state = start();
+    for (let i = 1; i <= MAX_POINTS + 1; i++)
+      reduce(state, event(i, "scalars", { step: 10 * i, values: { loss: -i } }));
+    const [loss] = state.scalars;
+    expect(loss.steps.length).toBeLessThan(MAX_POINTS);
+    expect([loss.steps[0], loss.steps.at(-1)]).toEqual([10, 10 * (MAX_POINTS + 1)]);
+    expect(loss.values).toEqual(loss.steps.map((s) => -s / 10));
+  });
+
+  it("replaces a checkpoint's state when the trainer deletes it", () => {
+    const state = start();
+    [true, true, false].forEach((present, i) => {
+      reduce(state, event(i + 1, "checkpoint", { step: i === 1 ? 200 : 100, present }));
+    });
+    expect(state.checkpoints).toEqual([
+      { step: 100, present: false },
+      { step: 200, present: true },
+    ]);
   });
 });

@@ -21,7 +21,10 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       proxy: Object.fromEntries(
-        ["/api", "/artifacts"].map((path) => [path, { target: "http://127.0.0.1:8008", changeOrigin: true }]),
+        ["/api", "/artifacts"].map((path) => [
+          path,
+          { target: "http://127.0.0.1:8008", changeOrigin: true, ws: true },
+        ]),
       ),
     },
     test: { include: ["tests/unit/**/*.test.ts"] },

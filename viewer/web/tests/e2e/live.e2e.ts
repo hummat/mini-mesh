@@ -1,0 +1,178 @@
+/// <reference types="node" />
+import { type ChildProcess, spawn } from "node:child_process";
+import { createServer } from "node:net";
+import { resolve } from "node:path";
+import { test as base, expect, type Page } from "@playwright/test";
+
+const REPO = resolve(import.meta.dirname, "../../../..");
+
+/** The web service with a pipeline that pretends to train. */
+class Service {
+  /** The start-up addresses it printed, the newest last. */
+  readonly addresses: string[] = [];
+  private readonly process: ChildProcess;
+
+  constructor(port: number, args: string[]) {
+    const command = ["run", "python", "viewer/fixture/live.py", "--port", String(port), ...args];
+    this.process = spawn("uv", command, { cwd: REPO, stdio: ["ignore", "pipe", "inherit"] });
+    this.process.stdout!.on("data", (text) => {
+      this.addresses.push(...(String(text).match(/http:\S+token=\S+/g) ?? []));
+    });
+  }
+
+  async opened(count = 1): Promise<string> {
+    await expect.poll(() => this.addresses.length).toBeGreaterThanOrEqual(count);
+    return this.addresses[count - 1];
+  }
+
+  /** Start the web service anew; the training goes on. */
+  restart = () => this.process.kill("SIGHUP");
+
+  async stop(): Promise<void> {
+    const gone = new Promise((done) => this.process.once("exit", done));
+    this.process.kill("SIGTERM");
+    await gone;
+  }
+}
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as { port: number };
+  await new Promise((done) => server.close(done));
+  return port;
+}
+
+const test = base.extend<{ args: string[]; service: Service }>({
+  args: [[], { option: true }],
+  service: async ({ args }, use) => {
+    const service = new Service(await freePort(), args);
+    await use(service);
+    await service.stop();
+  },
+});
+
+/** Start a run and open its Train view. */
+async function train(page: Page, service: Service): Promise<void> {
+  const address = new URL(await service.opened());
+  // This also gives the page its session cookie.
+  const session = await (await page.request.get(`${address.origin}/api/session${address.search}`)).json();
+  const answer = await page.request.post(`${address.origin}/api/runs`, {
+    headers: { "X-CSRF-Token": session.csrf, Origin: address.origin },
+    data: { input: "statue/images", root: session.roots[0].label, mode: "local", preset: "object" },
+  });
+  const { run } = await answer.json();
+  await page.goto(`${address.origin}/#/run/${run}/train`);
+}
+
+const field = (page: Page) => page.locator(".field-layer.shown");
+
+/** Whether the red and blue sides of the box are in the picture. */
+const showsBox = (page: Page) =>
+  field(page).evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i] - data[i + 2]) > 80) return true;
+    return false;
+  });
+
+/** The training step of the picture on show. */
+async function shownStep(page: Page): Promise<number> {
+  const text = await page.getByText(/^Step [\d,]+/).innerText();
+  return Number(/^Step ([\d,]+)/.exec(text)![1].replace(",", ""));
+}
+
+test.describe("a short training", () => {
+  test.use({ args: ["--seconds", "25"] });
+
+  test("is followed to its end without a reload", async ({ page, service }) => {
+    await train(page, service);
+    await expect(page.getByRole("group", { name: "PSNR" })).toBeVisible();
+    await expect.poll(() => field(page).count()).toBe(1);
+    await expect.poll(() => showsBox(page)).toBe(true);
+    const stage = page.getByRole("region", { name: "The object in training" });
+    const before = await shownStep(page);
+    const box = (await stage.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 90, box.y + box.height / 2, { steps: 4 });
+    await expect(field(page)).toHaveCount(0); // an old picture never lies over a view that moved
+    await page.mouse.up();
+    await expect(field(page)).toBeVisible();
+    await expect.poll(() => shownStep(page)).toBeGreaterThan(before);
+    await page.getByRole("button", { name: "Evaluation" }).click();
+    const evaluation = page.getByRole("img", { name: /^Evaluation at step/ });
+    await expect(evaluation).toHaveAttribute("alt", /step 5,000/);
+    await expect(page.getByRole("heading", { name: "Training finished" })).toBeVisible();
+    await expect(evaluation).toHaveAttribute("alt", /step 10,000/);
+    await page.getByRole("slider", { name: "Step" }).press("Home");
+    await expect(evaluation).toHaveAttribute("alt", /step 2,500/);
+    await expect(page.getByRole("button", { name: "Field" })).toHaveCount(0);
+  });
+});
+
+test("the preview is held for a full picture, then training goes on", async ({ page, service }) => {
+  await train(page, service);
+  await expect(field(page)).toBeVisible();
+  const hold = page.getByRole("button", { name: "Hold training" });
+  await hold.click();
+  await expect(page.getByText(/16 passes/)).toBeVisible();
+  const held = await shownStep(page);
+  await page.waitForTimeout(1500);
+  expect(await shownStep(page)).toBe(held);
+  await hold.click();
+  await expect.poll(() => shownStep(page)).toBeGreaterThan(held);
+});
+
+test("a restarted service is picked up again with its new address", async ({ page, context, service }) => {
+  await train(page, service);
+  await expect(field(page)).toBeVisible();
+  const before = await shownStep(page);
+  service.restart();
+  const address = await service.opened(2);
+  await expect(page.getByText("The viewer was restarted.")).toBeVisible();
+  const other = await context.newPage();
+  await other.goto(address);
+  await expect(other.getByRole("link", { name: "statue" }).first()).toBeVisible();
+  await expect(page.getByText("The viewer was restarted.")).toHaveCount(0);
+  await expect.poll(() => shownStep(page)).toBeGreaterThan(before + 100);
+});
+
+test("no picture is asked for while the page or the field is out of sight", async ({ page, service }) => {
+  let open = 0;
+  let commands = 0;
+  page.on("websocket", (socket) => {
+    open++;
+    socket.on("close", () => open--);
+    socket.on("framesent", () => commands++);
+  });
+  const show = (hidden: boolean) =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  const expectSilence = async () => {
+    await expect.poll(() => open).toBe(0);
+    const sent = commands;
+    await page.waitForTimeout(1500);
+    expect([open, commands]).toEqual([0, sent]);
+  };
+  await train(page, service);
+  await expect(field(page)).toBeVisible();
+  await show(true);
+  await expectSilence();
+  const sent = commands;
+  await show(false);
+  await expect.poll(() => commands).toBeGreaterThan(sent + 5);
+  await page.click("[data-view=log]");
+  await expectSilence();
+});
+
+test.describe("a trainer without the live hook", () => {
+  test.use({ args: ["--no-hook"] });
+
+  test("shows its output and says why there is no more", async ({ page, service }) => {
+    await train(page, service);
+    await expect(page.getByText(/No curves or previews so far/)).toBeVisible();
+    await expect(page.getByLabel("Console output")).toContainText(/step \d+/);
+  });
+});

@@ -409,6 +409,13 @@ imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are stil
   while the one before it is not finished is skipped.
 - **Refined stills** go to full size in steps and then add 15 jittered passes to the first; their depth is that of the
   first pass.
+- **Train view**: asks for a picture once the view has rested for 80 ms and leaves the training's time alone while it
+  moves; until then the SfM points and the last mesh are seen. It closes the socket when the page or the field is out
+  of sight, and after a minute without movement (five while the training is held). It draws the field on top of the
+  scene and asks for no depth, so nothing hides behind it. One browser window at a time has the preview; the newest
+  takes it over.
+- **After a restart of the web service** an open page says that it needs the new address, and goes on when that has been
+  opened in any tab of the browser. The training is not affected.
 - **`benchmark_viewer.py`** writes no links; `files.json` says where each file of the manifest is.
 
 ---
@@ -489,7 +496,7 @@ the app follows the active stage until the user opens an earlier one):
 - **Prep** (parity with `prep.html`): hull voxels, box, sphere, frusta coloured by worst flag, frames worst-first with
   filters, mask and hull outline, look through a camera, warnings; SAM tracking progress while masks are pending.
 - **Train**: scalar charts, eval images with a step slider, field layer (2.2) over a local proxy (SfM points, hull or
-  latest snapshot), mesh/splat snapshots when enabled, the hook's measured cost and field latency.
+  latest snapshot), mesh/splat snapshots when enabled, each picture's step, size, render time and latency.
 - **Result**: every export artifact (GLB, OBJ, PLY meshes, point clouds, splats), channels 1–8, IBL from the Poly Haven
   HDRIs or `RoomEnvironment`, sizes and maps present.
 - **Compare** (parity with `benchmark_viewer`): GT and runs in panes, shared camera, alignment and scores from the

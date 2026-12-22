@@ -31,10 +31,10 @@ export class LogView implements View {
     const { run } = ctx.work;
     this.close =
       run && ctx.api
-        ? ctx.api.log(run.summary.id, run.state.attempt, 0, {
+        ? ctx.api.log(run.summary.id, run.state.attempt, () => this.at, {
             message: (delta) => this.add(delta),
-            connected: (on) => {
-              this.state.textContent = on ? "" : "Reconnecting…";
+            connected: (state) => {
+              this.state.textContent = state === "on" ? "" : "Reconnecting…";
             },
           })
         : () => {};
