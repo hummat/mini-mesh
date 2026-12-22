@@ -100,7 +100,7 @@ sampling, and supervision.
 In mini-mesh, use these when you want **good NeRF-style view synthesis** and interactive tools rather than pure
 surface quality. Roughly:
 
-- default NeRF-ish choice: `nerfacto` (the `nerf` preset), or `nerfacto-big` with more VRAM;  
+- default NeRF-ish choice: `nerfacto`, or `nerfacto-big` with more VRAM;  
 - depth sensors / dense depth priors: `depth-nerfacto`;  
 - “quick & dirty” previews: `instant-ngp` / `instant-ngp-bounded`;  
 - generative text-to-3D: `generfacto`.
@@ -517,7 +517,7 @@ once and writes a standard SH PLY, so web viewers do not need Splatfacto-W suppo
 appearance embedding. To freeze a specific training-image appearance, use
 `export --appearance-mode index --appearance-idx <N>`.
 
-mini-mesh's SDF defaults and the `nerf` preset also render with the mean appearance embedding rather than image 0's.
+mini-mesh's SDF defaults also render with the mean appearance embedding rather than image 0's.
 Regular splatfacto, splatfacto-mcmc and instant-ngp have no such control.
 
 ### 6.6 Blog and web embedding recipe

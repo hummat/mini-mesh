@@ -28,8 +28,7 @@ Lower the rays per batch in the `train` sub-command, for example:
 --pipeline.model.eval-num-rays-per-chunk 1024
 ```
 
-`--downscale-factor 2` also saves memory, but half the resolution cost about 0.05 F@0.1 mm on the figures we measured,
-so try the batch first.
+`--downscale-factor 2` also saves memory, but small relief gets lost with it, so try the batch first.
 
 ## SfM registers few or no images
 

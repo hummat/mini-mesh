@@ -405,7 +405,6 @@ preset with the measurement behind it, and `--list-presets --json` adds the opti
 | `unmasked` | `neus-facto`, 20k | A capture without masks, background and all (default without masks) |
 | `splat` | `splatfacto-mcmc`, 30k | Gaussian splats as a PLY any splat viewer renders |
 | `splat-web` | `splatfacto-mcmc`, 30k | Splats for a web page, capped at 250k Gaussians and also written as SOG |
-| `nerf` | `nerfacto`, 30k | Flythrough renders and a Poisson mesh of the whole scene |
 
 The `object` family needs masks (`process --mask sam3`, `rembg` or `true`). It trains on the photo crops, with
 the background rendered past the object's box, and shades with base colour, roughness and metallic; the export
@@ -428,8 +427,9 @@ MoGe-3's normals and Metric3D v2's confidence; we recommend it. On two sculpts w
 F@0.1 mm by 0.011 and 0.015 and F@0.05 mm by 0.014 and 0.026 (10 000 steps), and on a glossy real capture by
 0.003, where runs differ by 0.002 to 0.004 between seeds. `metric3d` and `marigold` gained on one of the sculpts
 only, and Marigold at a constant weight cost up to 0.09 at 0.1 mm
-([recon_and_generation.md](docs/recon_and_generation.md#miniatures), item 5). The gain is small, and each model
-downloads about 5 GB of weights on first use, so the prior stays off by default.
+([recon_and_generation.md](docs/recon_and_generation.md#miniatures), item 5). Fine relief and shiny surfaces gain more
+than these scores show ([choosing_settings.md](docs/choosing_settings.md#objects)). MoGe-3's weights are for
+non-commercial use only and each model downloads about 5 GB on first use, so the prior stays off by default.
 
 The weights come with their own licences. MoGe-3's ([`microsoft/moge-3-vitg`](https://huggingface.co/microsoft/moge-3-vitg))
 are CC BY-NC-SA 4.0, for non-commercial use only. Metric3D v2's (`JUGGHM/Metric3D`, used by `moge3` and `metric3d`)
