@@ -30,7 +30,7 @@ done
 """
 _FIELDS = 7
 
-# Overrides for every preset, or only for presets of the listed trainers ("sdf", "splat", "nerf"),
+# Overrides for every preset, or only for presets of the listed trainers ("sdf", "splat"),
 # or (masked) only for presets that need masks. Types:
 # bool (flag alone when true), int, float, choice, string_list (the flag once per item).
 # `excludes` names overrides of the same context that cannot be combined with this one, `requires`
@@ -131,7 +131,7 @@ OVERRIDES: list[dict[str, Any]] = [
         "name": "save_every",
         "flag": "--steps-per-save",
         "type": "int",
-        "trainers": ["splat", "nerf"],
+        "trainers": ["splat"],
         "min": 100,
         "max": 1000000,
         "default": 2000,
@@ -284,26 +284,12 @@ OVERRIDES: list[dict[str, Any]] = [
         "default": False,
         "help": "Keep the export as trained, without mesh or splat cleanup",
     },
-    {
-        "context": "export",
-        "name": "method",
-        "flag": "--method",
-        "type": "choice",
-        "trainers": ["nerf"],
-        "choices": ["poisson", "tsdf", "pointcloud"],
-        "default": "poisson",
-        "help": "NeRF export",
-    },
 ]
 
 
 def trainer(model: str) -> str:
-    """The trainer family of a method, by the names run.sh routes to ns-train."""
-    if "splat" in model:
-        return "splat"
-    if "nerf" in model or "ngp" in model:
-        return "nerf"
-    return "sdf"
+    """The trainer family of a preset's method; run.sh routes splats to ns-train."""
+    return "splat" if "splat" in model else "sdf"
 
 
 def overrides(kind: str, needs_masks: bool, export: list[str]) -> list[dict[str, Any]]:

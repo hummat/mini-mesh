@@ -20,7 +20,6 @@ steel thermos among them). Most comparisons ran once per scene and seed; two see
 | A glossy or partly metallic object with blown highlights | `train --preset glossy` |
 | A scene or object you cannot mask | no `process --mask` (trains `unmasked`) |
 | A scene to look at rather than measure | `train --preset splat`, or `splat-web` for a web page |
-| Flythrough renders | `train --preset nerf` |
 
 `scripts/run.sh --list-presets` prints the same presets with one line of evidence each.
 
@@ -206,8 +205,9 @@ beyond the spread between seeds, and neither did a synthetic room with changing 
 seed, so compare more than one run. We measured `splat` only, not the 250k cap of `splat-web`. Starting from a dense
 PatchMatch cloud instead of the SfM points made the indoor scene worse (-1.3 dB, more haze).
 
-`nerf` runs `nerfacto` as Nerfstudio ships it, with predicted normals for the Poisson mesh. We have not
-measured it.
+There is no NeRF preset. On a filmed office, `nerfacto` with 30k steps rendered 18 held-out photos worse than `splat`
+(PSNR 16.1 against 16.7, LPIPS 0.58 against 0.46), and its Poisson mesh came out as shards. `train --model nerfacto`
+still runs it with Nerfstudio's settings.
 
 ## Changing a preset
 

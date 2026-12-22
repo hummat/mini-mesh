@@ -1578,8 +1578,6 @@ class TestTrainScript:
                 "nerfacto",
                 "my_exp",
                 str(data_dir),
-                "--preset",
-                "nerf",
             ],
             env_overrides,
         )
@@ -1587,9 +1585,6 @@ class TestTrainScript:
 
         log = log_path.read_text(encoding="utf-8")
         assert "ns-train nerfacto" in log
-        assert "--max-num-iterations 30000" in log
-        assert "--optimizers.fields.scheduler.max-steps 30000" in log
-        assert "--pipeline.model.use-average-appearance-embedding True" in log
         assert "--output-dir" in log
         assert str(data_dir / "train") in log
         assert "nerfstudio-data" in log
@@ -2543,7 +2538,6 @@ class TestRunScript:
                 "unmasked",
                 "splat",
                 "splat-web",
-                "nerf",
             ]
         )
         assert all(p["purpose"] and p["evidence"] and p["model"] for p in presets.values())

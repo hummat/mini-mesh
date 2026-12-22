@@ -403,7 +403,6 @@ preset with the measurement behind it, and `--list-presets --json` adds the opti
 | `unmasked` | `neus-facto`, 20k | A capture without masks, background and all (default without masks) |
 | `splat` | `splatfacto-mcmc`, 30k | Gaussian splats as a PLY any splat viewer renders |
 | `splat-web` | `splatfacto-mcmc`, 30k | Splats for a web page, capped at 250k Gaussians and also written as SOG |
-| `nerf` | `nerfacto`, 30k | Flythrough renders and a Poisson mesh of the whole scene |
 
 The `object` family needs masks (`process --mask sam3`, `rembg` or `true`). It trains on the photo crops, with
 the background rendered past the object's box, and shades with base colour, roughness and metallic; the export

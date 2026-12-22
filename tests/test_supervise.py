@@ -412,7 +412,7 @@ def test_a_run_bound_to_a_benchmark_scene_is_scored(
     with pytest.raises(runs.SpecError, match="no root holds"):
         fake.start(benchmark={"scene": "other"})
     with pytest.raises(runs.SpecError, match="no GLB mesh"):  # it exports a PLY
-        fake.start(benchmark={"scene": "figure"}, preset="nerf", overrides={})
+        fake.start(benchmark={"scene": "figure"}, preset="splat", overrides={})
 
     for name in ("events.py", "events.sh", "score_run.sh"):
         (fake.repo / "scripts" / name).symlink_to(REPO / "scripts" / name)
