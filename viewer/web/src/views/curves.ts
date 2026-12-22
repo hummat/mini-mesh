@@ -61,6 +61,8 @@ export function groups(scalars: Series[]): Group[] {
 const round = (v: number) =>
   Math.abs(v) >= 1000 ? Math.round(v).toLocaleString("en") : String(+v.toPrecision(4));
 
+const isDecade = (v: number) => Math.abs(Math.log10(v) - Math.round(Math.log10(v))) < 1e-6;
+
 /** One chart over the training steps, with the values under the pointer or else the last ones beside its key. */
 class Chart {
   readonly el: HTMLElement;
@@ -89,7 +91,13 @@ class Chart {
       scales: { x: { time: false }, y: log ? { distr: 3 } : {} },
       axes: [
         { ...axis, size: 24 },
-        { ...axis, size: 48, space: 24, values: (_, ticks) => ticks.map((v) => (v == null ? "" : round(v))) },
+        {
+          ...axis,
+          size: 48,
+          space: 24,
+          values: (_, ticks) => ticks.map((v) => (v == null ? "" : round(v))),
+          grid: { ...axis.grid, filter: (_, lines) => lines.map((v) => (log && !isDecade(v) ? null : v)) },
+        },
       ],
       series: [
         {},

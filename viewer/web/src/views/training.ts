@@ -38,10 +38,12 @@ const PICTURES: Record<string, string> = {
   accumulation: "opacity",
   sensor_depth: "sensor depth",
 };
+const PATIENCE_MS = 1000; // how long a picture may take before the reason is given
 const REST_MS = 80; // how long the view must rest before the trainer is asked for it
 const SAME = 1e-3; // of the distance to the centre, and in radians: about a pixel
 /** Training frames have +Z up; for one that nothing connects to the capture. */
 const Z_UP: Matrix = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1];
+const time = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
 const id = (a: Artifact) => `${a.id}:${a.rev}`;
 const step = (a: Artifact) => meta(a).step ?? 0;
 
@@ -104,6 +106,8 @@ export class Training {
   private askedAt = 0;
   private delay = 0;
   private resting = 0;
+  private waiting = 0;
+  private late = false;
   private frame: FieldFrame | null = null;
   private channel: FieldChannel = "rgb";
   /** The last mesh and refusal there were when another was asked for. */
@@ -374,8 +378,8 @@ export class Training {
         channels.length > 1 &&
           segmented("Channel", channels, this.channel, (key) => {
             this.channel = key;
-            this.askedAt = performance.now();
             live.show(key);
+            this.await();
             this.update();
             this.tools.querySelector<HTMLElement>(`[data-key=${key}]`)?.focus();
           }).el,
@@ -572,10 +576,21 @@ export class Training {
       this.resting = 0;
       if (this.disposed) return;
       this.asked = now;
-      this.askedAt = performance.now();
       const world = camera.matrixWorld.clone().transpose().toArray();
       this.live?.look(fieldView(this.placement, world, camera.fov, canvas.width, canvas.height));
+      this.await();
     }, REST_MS);
+  }
+
+  /** A picture was asked for; say so when it takes its time. */
+  private await(): void {
+    this.askedAt = performance.now();
+    this.late = false;
+    clearTimeout(this.waiting);
+    this.waiting = window.setTimeout(() => {
+      this.late = true;
+      this.read();
+    }, PATIENCE_MS);
   }
 
   private async showFrame(header: FieldFrame, picture: Blob): Promise<void> {
@@ -590,6 +605,8 @@ export class Training {
           this.frame?.cam_rev !== header.cam_rev || this.frame.settings_rev !== header.settings_rev;
         if (fresh) this.delay = performance.now() - this.askedAt;
         this.frame = header;
+        this.late = false;
+        clearTimeout(this.waiting);
         this.read();
       }
       image.close();
@@ -618,7 +635,7 @@ export class Training {
       this.reading.textContent = [
         `Step ${count(frame.step)}${behind > 0 ? `, ${count(behind)} behind` : ""}`,
         `${frame.w} × ${frame.h}${frame.passes > 1 ? `, ${frame.passes} passes` : ""}`,
-        `${Math.round(frame.render_ms)} ms to render, ${Math.round(this.delay)} ms until shown`,
+        `${time(frame.render_ms)} to render, ${time(this.delay)} until shown`,
       ].join(" · ");
     }
     const problem = live.status?.problem;
@@ -629,7 +646,9 @@ export class Training {
         ? `The preview is off, training goes on: ${problem}`
         : live.status?.state === "paused"
           ? "Training waits for you."
-          : "",
+          : this.late
+            ? "The next picture comes when training has had its share of the time."
+            : "",
       idle: "The preview rests, because nobody moved the view. Move it to go on.",
       absent: "The trainer does not answer yet. Trying again.",
       lost: "The connection was lost. Trying again.",
@@ -651,6 +670,7 @@ export class Training {
     this.disposed = true; // first, or the change of the connection would open it again
     this.live?.want(false);
     clearTimeout(this.resting);
+    clearTimeout(this.waiting);
     document.removeEventListener("visibilitychange", this.sync);
     this.curves.dispose();
     disposeTree(this.scene);

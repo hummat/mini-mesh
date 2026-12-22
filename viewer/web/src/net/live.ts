@@ -146,6 +146,7 @@ export class LiveField {
         this.enter("open");
       } else if (!this.current(header)) this.shown();
       else {
+        if (this.held) this.use(); // a large picture may take minutes; the rest begins when it is done
         const { offset, length, format } = header.color;
         this.on.frame(
           header,

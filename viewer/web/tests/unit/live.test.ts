@@ -123,7 +123,10 @@ describe("the live preview", () => {
   it("keeps training held while the view is studied, and no longer", () => {
     live.want(true);
     const trainer = last().accept();
+    live.look(VIEW);
     live.hold(true);
+    vi.advanceTimersByTime(HELD_IDLE_MS - 1);
+    trainer.show(); // a pass of a large picture that takes minutes
     vi.advanceTimersByTime(HELD_IDLE_MS - 1);
     const leases = trainer.got.filter((c) => c.type === "field.pause" && c.ttl_s === 30).length;
     expect(leases).toBeGreaterThanOrEqual(HELD_IDLE_MS / 30_000);
