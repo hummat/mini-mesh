@@ -33,7 +33,35 @@ so try the batch first.
 
 ## SfM registers few or no images
 
-Try these arguments to the `sfm` sub-command, in order:
+With COLMAP or GLOMAP, `sfm` reacts by itself when under half of the photos get a pose, and when a studio turntable set
+(ordered file names, one plain backdrop colour around every photo) gets poses that are not a turntable's: a camera off
+its step or under the object, or the object several times deeper than wide. It maps the matches again with
+the focal length fixed at 5 and 8 times the longer image side (studio turntable sets are often shot with a field of view
+of a few degrees), and if no result passes, it fits a turntable model. A result counts when at least 90% of the photos
+have a pose, the mean reprojection error is at most 1.5 px (at 800 px images, more for larger ones), and the cameras
+turn as a turntable's would. The turntable fit also needs 60% of the matches to agree and, where it can tell the two
+directions of turn apart, a clear winner. The log has a line for every attempt.
+
+Both need the photo order from the file names: `HH-AA` (ring and step, `02-07.jpg`) or one numbered sequence
+(`01.jpg`, `02.jpg`, ...). If the stage ends with `No usable camera poses`, check for a turntable set that:
+
+- every ring is a full turn in equal steps, with at least 8 photos, and no photo of another object in between;
+- zoom and focus stayed the same, and the camera only moved up or down between rings;
+- the camera was level with the object or above it;
+- the backdrop is plain. A textured backdrop that stays still while the object turns gives matches that say the camera
+  never moved.
+
+Of two single rings of 48 photos from a level camera, COLMAP alone placed every photo but turned one into a folded orbit
+and tilted the other by some 45°, which is what the check on studio sets is for. If it lets a wrong model through (or
+the backdrop is not plain), rerun with `sfm --overwrite --fallback always`.
+
+`Keeping COLMAP's poses, since the fallback found none it can trust` is a warning, not a failure. Several rings numbered
+straight through (`001.jpg` to `144.jpg` for three heights) or part of a turn cause it even when COLMAP's poses are
+right. Rename the photos to `HH-AA` to have such rings checked properly. If every ring is one full turn, the poses are
+wrong, and training on them wastes the run.
+
+For other captures, try these arguments to the `sfm` sub-command, in order (`--fallback none` keeps a partial model
+instead of failing):
 
 1. `--matcher exhaustive` (instead of sequential)
 2. `--method glomap` (instead of COLMAP)

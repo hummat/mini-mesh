@@ -1,0 +1,226 @@
+"""Tests for the turntable fallback of SfM (scripts/sfm_fallback.py)."""
+
+from __future__ import annotations
+
+import importlib.util
+import sqlite3
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import numpy as np
+import pytest
+from PIL import Image
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+
+
+def _load() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("sfm_fallback", SCRIPTS / "sfm_fallback.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses look their module up there
+    spec.loader.exec_module(module)
+    return module
+
+
+fallback = _load()
+
+SIZE = (800, 800)
+ELEVATIONS = (5.0, 35.0)
+
+
+def _names(rings: int, steps: int) -> list[str]:
+    return [f"{ring + 1:02}-{step + 1:02}.jpg" for ring in range(rings) for step in range(steps)]
+
+
+def _turntable(sign: int, points: int = 250) -> tuple:
+    """Two rings of 12 frames seen through a 7.6 degree lens: layout, frames, observations and
+    the true camera-to-world rotations."""
+    layout = fallback.ring_layout(_names(2, 12))
+    frames = np.array([layout.frames[name] for name in _names(2, 12)])
+    rng = np.random.default_rng(1)
+    params = np.r_[np.log(6000.0), 0.0, np.radians(ELEVATIONS), np.zeros(6)]
+    cloud = rng.uniform(-0.05, 0.05, (points, 3))
+    # Each point is seen from a run of five neighbouring steps in both rings.
+    first = rng.integers(0, 12, points)
+    seen = (frames[None, :, 1] - first[:, None]) % 12 < 5
+    point, frame = np.nonzero(seen)
+    rig = fallback.Rig(layout, frames, sign, np.array([400.0, 400.0]))
+    keypoint = np.arange(len(point))
+    blank = fallback.Observations(frame, point, np.zeros((len(point), 2)), keypoint)
+    uv = rig.residuals(params, cloud, blank) + rng.normal(0, 0.3, (len(point), 2))
+    obs = fallback.Observations(frame, point, uv, keypoint)
+    rotations, _ = fallback.ring_cameras(params, layout, frames, sign)
+    return layout, frames, obs, rotations
+
+
+def _poses(rotations: np.ndarray) -> dict[str, np.ndarray]:
+    return dict(zip(_names(2, 12), rotations, strict=True))
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_ring_fit_recovers_the_turntable_in_either_direction(sign: int) -> None:
+    layout, frames, obs, rotations = _turntable(sign)
+
+    fit = fallback.fit_ring(obs, layout, frames, SIZE, distortion=False)
+
+    assert fit.sign == sign
+    np.testing.assert_allclose(np.degrees(fit.params[2:4]), ELEVATIONS, atol=2)
+    fitted, _ = fallback.ring_cameras(fit.params, layout, frames, fit.sign)
+    np.testing.assert_allclose(fitted, rotations, atol=0.03)
+    share = fit.supported.mean()
+    assert fallback.refusals(share, fit.error, 1.0, fit.inlier_share, fit.margin) == []
+
+
+def test_ring_fit_refuses_photos_named_out_of_order() -> None:
+    layout, frames, obs, _ = _turntable(1)
+    order = np.random.default_rng(2).permutation(len(frames))
+    scrambled = fallback.Observations(order[obs.frame], obs.point, obs.uv, obs.keypoint)
+
+    fit = fallback.fit_ring(scrambled, layout, frames, SIZE, distortion=False)
+
+    assert fit is None or fallback.refusals(
+        fit.supported.mean(), fit.error, 1.0, fit.inlier_share, fit.margin
+    )
+
+
+def test_turntable_check_accepts_true_poses_and_finds_wrong_turns() -> None:
+    layout, frames, _, rotations = _turntable(-1)
+    assert fallback.turntable_faults(_poses(rotations), layout) == []
+
+    half_turn = np.diag([-1.0, -1.0, 1.0])
+    folded = rotations.copy()
+    folded[frames[:, 1] >= 6] = half_turn @ folded[frames[:, 1] >= 6]
+    assert fallback.turntable_faults(_poses(folded), layout)
+
+    # The second half of the lower ring turned back the way it came.
+    reversed_turn = rotations.copy()
+    lower = np.flatnonzero(frames[:, 0] == 0)
+    reversed_turn[lower[6:]] = rotations[lower[6:][::-1]]
+    assert fallback.turntable_faults(_poses(reversed_turn), layout)
+
+    upper_out_of_phase = rotations.copy()
+    upper_out_of_phase[frames[:, 0] == 1] = half_turn @ rotations[frames[:, 0] == 1]
+    assert fallback.turntable_faults(_poses(upper_out_of_phase), layout)
+
+
+def test_turntable_check_refuses_cameras_under_the_object() -> None:
+    layout, frames, _, _ = _turntable(1)
+    params = np.r_[np.log(6000.0), 0.0, np.radians([-20.0, -40.0]), np.zeros(6)]
+    rotations, _ = fallback.ring_cameras(params, layout, frames, 1)
+
+    assert fallback.turntable_faults(_poses(rotations), layout) == [
+        "a camera looks up at the object from 40 degrees below"
+    ]
+
+
+def test_layout_from_file_names() -> None:
+    rings = fallback.ring_layout(_names(4, 12))
+    assert (rings.rings, rings.steps, rings.frames["04-12.jpg"]) == (4, 12, (3, 11))
+    ring = fallback.ring_layout([f"image{i}.jpg" for i in range(1, 13)])
+    assert (ring.rings, ring.steps, ring.frames["image10.jpg"]) == (1, 12, (0, 9))
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        [f"{i:02}.jpg" for i in range(1, 7)],  # too few steps for a turn
+        [f"{i:02}.jpg" for i in (1, 2, 3, 4, 10, 11, 12, 13, 20)],  # numbers far apart
+        [f"20240728_{125900 + 7 * i}.jpg" for i in range(12)],  # phone time stamps
+        [f"{side}{i}.jpg" for side in ("left", "right") for i in range(8)],
+        ["cat.jpg", "dog.jpg"] * 4,
+    ],
+)
+def test_no_layout_from_other_names(names: list[str]) -> None:
+    assert fallback.ring_layout(names) is None
+
+
+def _photos(folder: Path, backgrounds: list[int | None]) -> list[Path]:
+    """A dark square on an even backdrop of each grey level, or on noise for None."""
+    rng = np.random.default_rng(0)
+    folder.mkdir()
+    files = []
+    for i, level in enumerate(backgrounds, 1):
+        pixels = rng.integers(0, 255, (96, 96, 3)) if level is None else np.full((96, 96, 3), level)
+        pixels[30:96, 30:60] = 40  # the object reaches the lower edge
+        files.append(folder / f"{i:02}.png")
+        Image.fromarray(pixels.astype(np.uint8)).save(files[-1])
+    return files
+
+
+@pytest.mark.parametrize(
+    ("backgrounds", "plain"),
+    [
+        ([250] * 12, True),
+        ([None] * 12, False),  # a cluttered room
+        ([60, 90, 120, 150] * 3, False),  # even walls, another one in view each time
+    ],
+)
+def test_backdrop(tmp_path: Path, backgrounds: list[int | None], plain: bool) -> None:
+    assert fallback.plain_backdrop(_photos(tmp_path / "photos", backgrounds)) is plain
+
+
+@pytest.mark.parametrize("wrong", [None, "folded", "stretched"])
+def test_a_registered_studio_set_goes_to_the_fallback_only_when_wrong(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wrong: str | None
+) -> None:
+    images = tmp_path / "images"
+    _photos(images, [250] * 24)
+    layout = fallback.ring_layout([f"{i:02}.png" for i in range(1, 25)])
+    frames = np.array([layout.frames[f"{i:02}.png"] for i in range(1, 25)])
+    # COLMAP's broken models keep consistent turns: the turntable comes out tilted and the object
+    # pulled far out along its axis, which the tilt turns into depth.
+    elevation = 45.0 if wrong == "stretched" else 5.0
+    params = np.r_[np.log(6000.0), 0.0, np.radians(elevation), np.zeros(3)]
+    rotations, centres = fallback.ring_cameras(params, layout, frames, 1)
+    if wrong == "folded":  # the second half turned back the way it came
+        rotations[12:], centres[12:] = rotations[11::-1], centres[11::-1]
+    cloud = np.random.default_rng(1).uniform(-0.05, 0.05, (500, 3))
+    if wrong == "stretched":
+        cloud[:, 2] *= 20
+    sparse = tmp_path / "sparse"
+    sparse.mkdir()
+    (sparse / "cameras.txt").write_text("1 SIMPLE_PINHOLE 800 800 6000 400 400\n")
+    poses = []
+    for i, (rotation, centre) in enumerate(zip(rotations, centres, strict=True), 1):
+        q = fallback.quaternion(rotation.T)
+        values = " ".join(str(v) for v in (*q, *(-rotation.T @ centre)))
+        poses.append(f"{i} {values} 1 {i:02}.png\n\n")
+    (sparse / "images.txt").write_text("".join(poses))
+    (sparse / "points3D.txt").write_text(
+        "".join(f"{i} {x} {y} {z} 0 0 0 0\n" for i, (x, y, z) in enumerate(cloud, 1))
+    )
+    handed_over = []
+    monkeypatch.setattr(fallback, "run", lambda *args: handed_over.append(args[3]) or 0)
+
+    assert fallback.verify(tmp_path / "database.db", images, sparse) == 0
+    assert bool(handed_over) is (wrong is not None)
+
+
+@pytest.mark.parametrize("wrong", [None, "a camera is 90 degrees off its turntable step"])
+def test_without_better_poses_only_a_model_of_enough_photos_stays(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], wrong: str | None
+) -> None:
+    names = [f"holiday-{word}.jpg" for word in ("a", "b", "c", "d", "e", "f", "g", "h")]
+    database = tmp_path / "database.db"
+    db = sqlite3.connect(database)
+    db.execute("CREATE TABLE images (image_id INTEGER, name TEXT)")
+    db.executemany("INSERT INTO images VALUES (?, ?)", list(enumerate(names, 1)))
+    db.commit()
+    db.close()
+    sparse = tmp_path / "sparse"
+    sparse.mkdir()
+    (sparse / "cameras.txt").write_text("1 SIMPLE_PINHOLE 800 800 900 400 400\n")
+    (sparse / "images.txt").write_text(
+        "".join(f"{i} 1 0 0 0 0 0 0 1 {name}\n\n" for i, name in enumerate(names[:2], 1))
+    )
+    (sparse / "points3D.txt").write_text("")
+
+    assert fallback.run(database, tmp_path, sparse, wrong) == (0 if wrong else 1)
+    assert sparse.exists() is bool(wrong)
+    message = capsys.readouterr().err
+    if wrong:
+        assert "Keeping COLMAP's poses" in message and wrong in message
+    else:
+        assert "registered 2 of 8 photos" in message and "name them HH-AA" in message
