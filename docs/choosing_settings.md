@@ -132,9 +132,45 @@ patch-warp loss.
 
 ## Export
 
-The defaults hold: marching cubes at 1024³ scored within 0.0011 of 2048³, and decimating to 50k faces cost at
-most 0.002 at 0.1 mm (up to 0.011 at 0.05 mm on warrior-horseback). Raise `export --target-num-faces` if you
-need the finest detail at 0.05 mm.
+Marching cubes at 1024³ scored within 0.0011 of 2048³, so that default holds.
+
+**Number of triangles.** The export keeps all of them. Up to version 0.7 it reduced the mesh to 50,000, and an earlier
+version of this page said that was enough, because F@0.1 mm hardly moved. As it turns out, that score does not notice the
+loss: pictures of the two meshes side by side differ clearly in the face, the chain and the seams. We therefore measured
+surface normals in held-out views of two rendered figures, tarian (32 mm) and warrior-horseback (55 mm), after cleanup
+and without a normal map. "Relief" is the correlation of the fine relief with the true one (1 is perfect); two equal
+runs differ by about 0.01.
+
+| `--target-num-faces` | Relief | Normal error | F@0.05 mm | F@0.02 mm | Web copy, geometry only |
+|---|---|---|---|---|---|
+| 0, keep all (default) | 0.603 / 0.707 | 14.0° / 7.7° | 0.821 / 0.815 | 0.663 / 0.516 | 7.1 / 8.8 MB |
+| 1,000,000 | 0.602 / 0.707 | 13.9° / 7.6° | 0.821 / 0.815 | 0.663 / 0.516 | 4.8 / 4.1 MB |
+| 500,000 | 0.602 / 0.705 | 13.9° / 7.6° | 0.821 / 0.816 | 0.663 / 0.515 | 2.7 / 2.3 MB |
+| 200,000 | 0.593 / 0.690 | 14.1° / 7.8° | 0.822 / 0.815 | 0.662 / 0.510 | 1.2 / 1.1 MB |
+| 50,000 (old default) | 0.523 / 0.590 | 16.5° / 9.7° | 0.821 / 0.807 | 0.647 / 0.476 | 0.4 / 0.4 MB |
+
+Each cell gives tarian / warrior-horseback, which have 1.66 and 2.67 million triangles before cleanup. Half a million
+triangles score like the full mesh, so `--target-num-faces 500000` is a good choice when a program struggles with
+millions; below 200,000 the loss becomes visible. Keeping all triangles made the export up to two and a half minutes
+longer and left its peak GPU memory below 10 GB. The plain files grow as well: `mesh.clean.glb` to about 60 MB and
+`mesh.obj` to about 300 MB on the larger figure.
+
+**Normal map.** It is baked with a step of 0.4% of the object's diagonal, which is coarser than the triangles of a full
+mesh. On tarian with a million triangles the map lowered the relief from 0.602 to 0.526 and on the full
+warrior-horseback from 0.707 to 0.622, i.e. most of the gain was gone again. The export therefore leaves the map out
+when the triangles are finer than the step.
+
+**The web copy.** `mesh.clean.web.glb` is made for web pages: 9.2 MB instead of 60 MB for the full warrior-horseback,
+with every triangle. It moves vertices by less than 0.001 mm and the normal error by 0.01°. On a desktop with an
+RTX 4070 the first picture appears 0.3 s after the download, and a frame takes under 3 ms. We compared:
+
+| Part | Choice | Alternatives |
+|---|---|---|
+| Geometry | Meshopt, 12.9 MB for 2.67M triangles, decoded in 0.06 s | Draco: 7.2 MB, decoded in 0.8 s |
+| Textures | AVIF at quality 60: LPIPS up by 0.0002 to 0.0006 | WebP 90: 0.4 MB larger; WebP 75: LPIPS up by 0.002 and faint blocks in shading; lossless WebP: no smaller than PNG; KTX2: about four times as large, a quarter of the GPU memory |
+
+`export --no-web-copy` skips the file. `gltf-transform optimize`, the usual one-line recipe, simplifies by default and
+left 0.56 of 1.73 million triangles; mini-mesh runs the compression steps without it.
 
 `export --retopo instant` is off by default because it trades accuracy for quads. We remeshed two extracted meshes,
 an armoured figure with a polearm (1.47M triangles) and a smooth thermos (2.78M), and measured the distance from
@@ -142,13 +178,13 @@ an armoured figure with a polearm (1.47M triangles) and a smooth thermos (2.78M)
 
 | Mesh | Triangles | Mean (mm) | 99th percentile (mm) | Largest (mm) |
 |------|-----------|-----------|----------------------|--------------|
-| Default simplification | 50,000 | 0.004 | 0.015 to 0.016 | 0.04 to 0.05 |
+| `--target-num-faces 50000` | 50,000 | 0.004 | 0.015 to 0.016 | 0.04 to 0.05 |
 | `--retopo-target 25000` | 49,000 | 0.009 to 0.011 | 0.073 | 0.27 to 0.41 |
 | `--retopo-target 50000` (default) | 98,000 | 0.005 to 0.006 | 0.036 | 0.19 to 0.30 |
 | `--retopo-target 200000` | 395,000 | 0.002 | 0.010 to 0.011 | 0.07 to 0.11 |
 
 At the default target 0.5% of the surface moves by more than 0.05 mm, almost all of it along sharp edges and
-creases, which come out rounded. The default simplification moves nothing that far. With 200,000 quads the 99th
+creases, which come out rounded. The simplification moves nothing that far. With 200,000 quads the 99th
 percentile drops below the simplification's, but the largest deviation is still about twice as large. Use
 retopology when you want to sculpt, unwrap or rig the mesh, and leave it off for a print or a viewer. On the figure
 96% of the faces are quads and the rest are triangles and pentagons. The result can have a few non-manifold edges,

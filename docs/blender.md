@@ -20,8 +20,9 @@ Engine is maintained and covers Blender 5.1 and 5.2 in version 5.1.0. We have no
 
 | File | What arrives in Blender | Orientation |
 |------|-------------------------|-------------|
-| `mesh.clean.glb` | Mesh and table cap with base colour, normal, occlusion, roughness and metallic maps | Lies on its side |
+| `mesh.clean.glb` | Mesh and table cap with base colour, occlusion, roughness and metallic maps, and a normal map if the mesh was reduced | Lies on its side |
 | `mesh.glb` | The same for the mesh before cleanup | Lies on its side |
+| `mesh.clean.web.glb` | A compressed copy for web pages | Not readable; use `mesh.clean.glb` |
 | `mesh.obj` | Base colour and normal map | Lies on its side with default options |
 | `mesh.ply`, `mesh_retopo.ply` | Geometry only; `mesh_retopo.ply` keeps its quads | Upright |
 

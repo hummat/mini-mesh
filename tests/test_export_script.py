@@ -1503,7 +1503,43 @@ class TestExportScriptSdfPostprocessing:
         quads = exp_path / "mesh_retopo.ply"
         assert len(retopo) == 1 and f"{exp_path / 'mesh.ply'} -o {quads} -f 700" in retopo[0]
         assert len(texture) == 1 and f"--input-mesh-filename {quads}" in texture[0]
-        assert texture[0].rindex("--target-num-faces None") > texture[0].rindex("9000")
+        assert "--target-num-faces None" in texture[0] and "9000" not in texture[0]
+
+    def test_every_triangle_is_kept_unless_a_number_is_given(self, tmp_path: Path) -> None:
+        header = "ply\nformat binary_little_endian 1.0\nelement face 1658674\nend_header\n"
+        for flags, passed, said in (
+            ([], "None", "Keeping all 1658674 triangles"),
+            (["--target-num-faces", "0"], "None", "Keeping all 1658674 triangles"),
+            (["--target-num-faces", "9000"], "9000", "Reducing the 1658674 triangles"),
+        ):
+            case = tmp_path / ("-".join(flags) or "default")
+            exp_path = case / "train" / "scene" / "neus-facto"
+            exp_path.mkdir(parents=True)
+            (exp_path / "dense.ply").write_text(header, encoding="utf-8")
+            texture_only = ["--texture-only", "--input-mesh-filename", str(exp_path / "dense.ply")]
+            result, lines, _ = self._run(case, [*texture_only, *flags])
+            assert result.returncode == 0, result.stderr
+            texture = next(line for line in lines if "sdf-texture-mesh" in line)
+            assert f"--target-num-faces {passed} " in f"{texture} "
+            assert said in result.stdout
+
+    def test_the_web_copy_is_made_from_the_final_mesh(self, tmp_path: Path) -> None:
+        exp_path = tmp_path / "train" / "scene" / "neus-facto"
+        exp_path.mkdir(parents=True)
+        for name in ("mesh.clean.glb", "mesh.clean.idarb.glb"):
+            (exp_path / name).write_text("glb\n", encoding="utf-8")
+        for flags, final in (
+            ([], "mesh.clean"),
+            (["--no-clean"], "mesh"),
+            (["--delight", "idarb"], "mesh.clean.idarb"),
+            (["--no-web-copy"], None),
+        ):
+            (tmp_path / "stub.log").unlink(missing_ok=True)
+            result, lines, _ = self._run(tmp_path, [*flags, "--overwrite"])
+            assert result.returncode == 0, result.stderr
+            calls = [line.split("web_copy.py ")[1] for line in lines if "web_copy.py" in line]
+            source, out = f"{exp_path}/{final}.glb", f"{exp_path}/{final}.web.glb"
+            assert calls == ([f"{source} --output {out}"] if final else [])
 
     def test_retopo_retextures_an_already_exported_run_once(self, tmp_path: Path) -> None:
         """mesh.obj from a plain export is not the retopologised one; a second run reuses both."""
