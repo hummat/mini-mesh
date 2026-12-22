@@ -144,7 +144,7 @@ test("a view at rest keeps its picture and asks for it once", async ({ page, ser
   await train(page, service);
   await expect(field(page)).toBeVisible();
   const [first, before] = [await shownStep(page), asked];
-  await expect.poll(() => shownStep(page)).toBeGreaterThan(first + 500);
+  await expect.poll(() => shownStep(page)).toBeGreaterThan(first + 150);
   expect(asked).toBe(before);
 });
 

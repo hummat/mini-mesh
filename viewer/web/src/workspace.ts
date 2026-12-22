@@ -298,7 +298,9 @@ export class Workspace implements Page {
     this.stopTheme = onThemeChange(() => this.view?.recolour?.());
     this.clock = window.setInterval(() => work.open && this.update(), 1000);
     this.photos.update();
-    this.show(view && this.entries.some((e) => e.view === view) ? view : this.preferred());
+    // Whoever looks at the step that runs wants to see how it goes on.
+    if (view !== null && view === this.active?.view) this.following = true;
+    this.show(view && !this.following && this.entries.some((e) => e.view === view) ? view : this.preferred());
     this.render();
   }
 
@@ -318,6 +320,7 @@ export class Workspace implements Page {
     this.scheduled = requestAnimationFrame(() => {
       this.scheduled = 0;
       this.photos.update();
+      if (this.shown === this.active?.view) this.following = true;
       if (this.following && this.ctx.work.live) this.show(this.preferred());
       if (this.view?.stale) this.reopen(this.shown!);
       this.view?.update();

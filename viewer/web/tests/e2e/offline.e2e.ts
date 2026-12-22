@@ -69,12 +69,12 @@ test("what is folded or put away stays so at other steps and after a reload", as
   const details = page.getByRole("complementary", { name: "Details" });
   const light = details.getByLabel("Brightness");
   await expect(light).toBeVisible();
-  await details.locator("summary", { hasText: /^Light/ }).click();
+  await details.getByText("Light", { exact: true }).click();
   await expect(light).toBeHidden();
   await page.click("[data-view=sfm]");
   await page.reload();
   await page.click("[data-view=result]");
-  await expect(details.locator("summary", { hasText: /^Light/ })).toBeVisible();
+  await expect(details.getByText("Light", { exact: true })).toBeVisible();
   await expect(light).toBeHidden();
   await page.keyboard.press("i");
   await expect(details).toBeHidden();
