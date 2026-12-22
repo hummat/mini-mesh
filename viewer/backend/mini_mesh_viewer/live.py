@@ -43,9 +43,11 @@ async def _to_trainer(websocket: WebSocket, writer: asyncio.StreamWriter) -> tup
         await writer.drain()
 
 
-async def relay(websocket: WebSocket, path: Path) -> None:
+async def relay(websocket: WebSocket, path: Path | None) -> None:
     """Connect the accepted WEBSOCKET with the trainer listening at PATH until either leaves."""
     try:
+        if path is None:
+            raise FileNotFoundError
         reader, writer = await asyncio.open_unix_connection(path)
     except OSError:
         await websocket.close(NOT_LIVE, "nothing trains with a live preview here")

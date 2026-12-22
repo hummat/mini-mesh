@@ -405,6 +405,8 @@ imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are stil
 - **Budget**: credit that comes in with the training time, holds at most 200 ms and may go into debt, instead of a 10 s
   window. A render or snapshot that takes longer than its credit is made up for before the next one. A paused
   training is not on the budget.
+- **The socket's folder** is `/tmp/mini-mesh-<uid>` without `XDG_RUNTIME_DIR`. If the folder is not a directory that only the
+  user can access, the run goes on without a preview and its log says so.
 - **Errors in a preview** switch the preview off for the attempt and show the reason. They do not stop the training,
   which may have run for hours.
 - **Mesh snapshots** evaluate the whole grid between two steps, so all of it shows the same weights. A process of its own

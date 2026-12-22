@@ -413,7 +413,7 @@ async def run_live(websocket: WebSocket) -> None:
         await websocket.close(live.NOT_LIVE, error.body.message)
         return
     folder = runs.live_dir(websocket.path_params["run"], int(attempt_dir.name))
-    await live.relay(websocket, folder / "live.sock")
+    await live.relay(websocket, folder / "live.sock" if folder else None)
 
 
 # ---- artifacts ----

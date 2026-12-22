@@ -272,6 +272,7 @@ def serve(port: int, seconds: float, hook: bool) -> None:
         private = {"XDG_STATE_HOME": str(work / "state"), "XDG_RUNTIME_DIR": str(work / "runtime")}
         private["PYTHONPATH"] = str(REPO / "viewer" / "backend")
         os.environ.update(private)
+        (work / "runtime").mkdir()
         restart = True
 
         def stop(number: int, _: object) -> None:
