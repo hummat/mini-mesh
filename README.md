@@ -409,6 +409,12 @@ the background rendered past the object's box, and shades with base colour, roug
 writes a base colour texture and an ORM texture (occlusion, roughness, metallic). [Choosing
 settings](docs/choosing_settings.md) gives the numbers behind each preset.
 
+With at most 20 photos, the `object` family starts the surface from the visual hull of the masks instead of a sphere,
+since from a sphere it often never finds the whole object. The log says so, and `train --pipeline.model.hull-init False`
+turns it off (`True` turns it on for more photos). This needs an sdfstudio fork newer than `v0.12.0`, the version
+mini-mesh pins; with an older one the run warns and starts from the sphere. In Docker, `MINI_MESH_SDFSTUDIO_SRC` can
+mount a newer checkout.
+
 A preset is a shell file in `config/`. A custom one needs a path with a `/`, such as `./my-preset.sh`, since a
 bare name never loads a file from the working directory; copy a bundled preset to start. `train --model NAME`
 instead trains that method with its own settings and no preset, e.g. `neus`, `neuralangelo` or

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -1682,6 +1683,54 @@ class TestTrainScript:
         assert (reports in log and "--live.snapshots periodic" in log) == hook
         assert ("--live" in log) == hook
         assert ("has no live hook" in result.stderr) != hook
+
+    @pytest.mark.parametrize(
+        ("photos", "masked", "fork_has_hull", "extra", "values"),
+        [
+            (20, True, True, [], ["True"]),
+            (21, True, True, [], []),
+            (16, False, True, [], []),
+            (16, True, True, ["--pipeline.model.hull-init", "False"], ["False"]),
+            (16, True, True, ["--pipeline.model.hull-init=False"], ["=False"]),
+            (16, True, False, [], []),
+        ],
+    )
+    def test_train_starts_few_masked_photos_from_the_hull(
+        self,
+        tmp_path: Path,
+        photos: int,
+        masked: bool,
+        fork_has_hull: bool,
+        extra: list[str],
+        values: list[str],
+    ) -> None:
+        """An older fork would refuse the option, so the run must go on without it."""
+        bin_dir, log_path, data = tmp_path / "bin", tmp_path / "train.log", tmp_path / "data"
+        data.mkdir()
+        (data / "transforms.json").write_text(
+            json.dumps({"fg_mask_from_alpha": masked, "frames": [{}] * photos}), encoding="utf-8"
+        )
+        self._make_train_stubs(bin_dir, log_path)
+        package = tmp_path / "site" / "sdfstudio" / "model_components"
+        package.mkdir(parents=True)
+        (package.parent / "__init__.py").touch()
+        (package / "__init__.py").touch()
+        if fork_has_hull:
+            (package / "visual_hull.py").touch()
+        result = _run_script(
+            Path(__file__).resolve().parents[1],
+            "scripts/train.sh",
+            ["neus-grid", "exp", str(data), "--preset", "preview", *extra],
+            {
+                "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                "PYTHONPATH": str(tmp_path / "site"),
+            },
+        )
+        assert result.returncode == 0, result.stderr
+        log = log_path.read_text(encoding="utf-8")
+        assert re.findall(r"--pipeline\.model\.hull-init ?(\S+)", log) == values
+        assert ("the surface starts from" in result.stdout) == (values == ["True"])
+        assert ("cannot start from" in result.stderr) != fork_has_hull
 
     def test_train_preset_sets_steps_and_schedule_ends(self, tmp_path: Path) -> None:
         result, log = self._train(tmp_path, ["neus-grid", "--preset", "object"])

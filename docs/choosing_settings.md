@@ -44,6 +44,19 @@ heights. On two rendered figures with known camera poses, one run each, `object`
 At 16 photos tarian loses her head and the raised arm. At 8 both meshes are a shapeless block. Your own photos
 also have to find their camera poses first, which gets harder with fewer of them and was not part of this test.
 
+These runs started the surface from a sphere, and with 16 photos that is a gamble. After 2000 steps, tarian was lost
+(F@0.1 below 0.3) in 2 of 4 seeds from the sphere and in none from the visual hull of the masks:
+
+| 16 photos, 2000 steps | Median F@0.1, sphere | Median F@0.1, hull |
+|-----------------------|----------------------|--------------------|
+| tarian, 4 seeds | 0.396 | 0.790 |
+| warrior-horseback, 2 seeds | 0.472 | 0.527 |
+
+So with at most 20 photos the object presets start from the hull, if the installed sdfstudio fork can (newer than
+`v0.12.0`). A part can still go missing: one of the two warrior-horseback runs from the hull lost the rider's upper
+body, and one of three earlier tarian runs her waist. The hull does not rescue 8 photos, and at 80 it changes nothing
+(0.913 against 0.917). The limit of 20 is a guess between the 16 and 80 photos we measured.
+
 **Lens distortion.** `sfm --undistort` turns the frames into pinhole frames after SfM, so every later step sees
 one camera model. On the same video, with mild distortion, it gained +0.005 / +0.007. One scene is too little
 to promise the gain for wider lenses, so it stays opt-in as well, recommended for phone video.

@@ -71,7 +71,8 @@ reasons are in [`viewer_design.md`](../viewer_design.md).
 
 ## Presets
 - Each `config/<name>.sh` other than `defaults.sh` is a use-case preset; the header of `config/object.sh`
-  documents its variables (PURPOSE, EVIDENCE, MODEL, MASKS, STEPS, SCHEDULE, PROCESS, CONFIG, EXPORT)
+  documents its variables (PURPOSE, EVIDENCE, MODEL, MASKS, STEPS, SCHEDULE, HULL_PHOTOS, PROCESS, CONFIG,
+  EXPORT)
 - `scripts/preset.sh` resolves and loads presets and scales SCHEDULE ends with `--steps`;
   `scripts/presets.py` prints them (`run.sh --list-presets [--json]`, read by the viewer)
 - `scripts/run.sh` picks the preset (`object` on masked data, `unmasked` otherwise) and adds its PROCESS and
