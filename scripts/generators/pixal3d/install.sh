@@ -69,7 +69,7 @@ if [[ ! -x "$env/bin/nvcc" ]]; then
   chmod +x "$target/bin/micromamba"
   MAMBA_ROOT_PREFIX="$target/mamba" "$target/bin/micromamba" create -y -q -p "$env" -c conda-forge \
     python=3.10 gcc=12 gxx=12 ninja cmake cuda-version=12.4 cuda-nvcc cuda-cudart-dev \
-    cuda-driver-dev cuda-nvrtc-dev cuda-profiler-api
+    cuda-driver-dev cuda-nvrtc-dev cuda-profiler-api libcurand-dev
   rm -rf "$target/mamba"
 fi
 # What activating the environment would set. Its scripts are not written for errexit and nounset.
@@ -104,7 +104,7 @@ extension cumesh CuMesh
 extension flex_gemm FlexGEMM
 extension o_voxel TRELLIS.2/o-voxel
 # Hundreds of files, but small ones.
-NATTEN_CUDA_ARCH="$arch" NATTEN_N_WORKERS="$((jobs * 2))" CMAKE_BUILD_PARALLEL_LEVEL="$((jobs * 2))" \
+NATTEN_CUDA_ARCH="$arch" NATTEN_N_WORKERS="$((jobs * 3))" CMAKE_BUILD_PARALLEL_LEVEL="$((jobs * 3))" \
   extension natten NATTEN
 
 step "Weights (27 GB, kept in the Hugging Face cache)"
