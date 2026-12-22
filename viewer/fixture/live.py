@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """The viewer with a pipeline that only pretends, to work on the live views without a GPU.
 
-    uv run python viewer/fixture/live.py [--port 8008] [--seconds 120] [--no-hook]
+    uv run python viewer/fixture/live.py [--port 8008] [--seconds 120] [--no-hook] [--gallery]
+        [--running]
 
 It serves a copy of the fixture dataset, prints the address to open, and every run started there
 trains for SECONDS: it reports metrics, evaluation images, checkpoints and mesh snapshots, and
 answers the live preview with pictures of the made-up object, whose tower grows. With --no-hook it
 only prints its steps, as a trainer without the live hook does. SIGHUP restarts the web service at
-the same port while the training goes on.
+the same port while the training goes on. --gallery serves the root of make_gallery.py instead,
+and with --running a run is already in progress.
 """
 
 from __future__ import annotations
@@ -44,7 +46,9 @@ from make import (
     write_eval,
     write_snapshot,
 )
+from make_gallery import SCORED, own, write_gallery
 from mini_mesh_viewer import registry, runs
+from mini_mesh_viewer.protocol import RunSpec
 from PIL import Image
 
 STEPS = 10_000
@@ -253,11 +257,21 @@ def train(root: Path, seconds: float, hook: bool) -> None:
     say("exit", code=0)
 
 
-def serve(port: int, seconds: float, hook: bool) -> None:
+def start_run(data: Path, repo: Path) -> None:
+    spec = RunSpec(
+        root="data", input="statue/images", mode="local", preset="unmasked", name="statue-live"
+    )
+    runs.create_run(spec, {"data": data}, repo, runs.load_catalogue(repo))
+
+
+def serve(port: int, seconds: float, hook: bool, gallery: bool, running: bool) -> None:
     with tempfile.TemporaryDirectory(prefix="mini-mesh-live-") as folder:
         work = Path(folder)
         root = work / "data" / "statue"
-        shutil.copytree(HERE / "data" / "statue", root)
+        if gallery:
+            write_gallery(work / "data")
+        else:
+            shutil.copytree(HERE / "data" / "statue", root)
         script = work / "repo" / "scripts" / "run.sh"
         script.parent.mkdir(parents=True)
         names = {"python": sys.executable, "live": __file__, "root": root}
@@ -273,6 +287,10 @@ def serve(port: int, seconds: float, hook: bool) -> None:
         private["PYTHONPATH"] = str(REPO / "viewer" / "backend")
         os.environ.update(private)
         (work / "runtime").mkdir()
+        if gallery:
+            own(work / "data", SCORED)
+        if running:
+            start_run(work / "data", work / "repo")
         restart = True
 
         def stop(number: int, _: object) -> None:
@@ -296,12 +314,14 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8008)
     parser.add_argument("--seconds", type=float, default=120, help="length of a training")
     parser.add_argument("--no-hook", dest="hook", action="store_false")
+    parser.add_argument("--gallery", action="store_true", help="serve make_gallery.py's root")
+    parser.add_argument("--running", action="store_true", help="start a training at once")
     parser.add_argument("--train", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.train:
         train(args.train, args.seconds, args.hook)
     else:
-        serve(args.port, args.seconds, args.hook)
+        serve(args.port, args.seconds, args.hook, args.gallery, args.running)
 
 
 if __name__ == "__main__":
