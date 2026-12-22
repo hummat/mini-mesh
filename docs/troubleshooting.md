@@ -33,7 +33,29 @@ so try the batch first.
 
 ## SfM registers few or no images
 
-Try these arguments to the `sfm` sub-command, in order:
+With COLMAP or GLOMAP, `sfm` reacts by itself when under half of the photos get a pose. It maps the matches again with
+the focal length fixed at 5 and 8 times the longer image side (studio turntable sets are often shot with a field of view
+of a few degrees), and if no result passes, it fits a turntable model. A result counts when at least 90% of the photos
+have a pose, the mean reprojection error is at most 1.5 px (at 800 px images, more for larger ones), and the cameras
+turn as a turntable's would. The turntable fit also needs 60% of the matches to agree and, where it can tell the two
+directions of turn apart, a clear winner. The log has a line for every attempt.
+
+Both need the photo order from the file names: `HH-AA` (ring and step, `02-07.jpg`) or one numbered sequence
+(`01.jpg`, `02.jpg`, ...). If the stage ends with `No usable camera poses`, check for a turntable set that:
+
+- every ring is a full turn in equal steps, with at least 8 photos, and no photo of another object in between;
+- zoom and focus stayed the same, and the camera only moved up or down between rings;
+- the camera was level with the object or above it;
+- the backdrop is plain. A textured backdrop that stays still while the object turns gives matches that say the camera
+  never moved.
+
+COLMAP can also place every photo of a long-lens turntable set and still be wrong, and then nothing starts by itself: of
+two single rings of 48 photos from a level camera, one came out with the cameras 36° too high and one as a folded
+orbit. Check the cameras in `prep.html` or the COLMAP GUI, and rerun with `sfm --overwrite --fallback always`, which
+replaces COLMAP's model whatever it placed (the second mapping fixed both).
+
+For other captures, try these arguments to the `sfm` sub-command, in order (`--fallback none` keeps a partial model
+instead of failing):
 
 1. `--matcher exhaustive` (instead of sequential)
 2. `--method glomap` (instead of COLMAP)

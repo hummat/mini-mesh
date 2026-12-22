@@ -192,6 +192,25 @@ exhaustive matching unless you pass `sfm --matcher sequential`. Training uses a
 preset (see [Presets](#presets)): `object` on masked data (`process --mask` other
 than `none`), `unmasked` without masks.
 
+Studio turntable sets taken with a very long lens (a field of view of a few
+degrees) defeat COLMAP, which starts far from the true focal length and places
+only a handful of the photos. When a COLMAP or GLOMAP run places under half of
+them, `sfm` maps the matches again with long focal lengths, and if no result
+passes its checks, it fits a turntable model (a still camera per ring while the
+object turns in equal steps). You set nothing and need no masks, but the set has
+to look like this:
+
+- photos named `HH-AA` (ring and step, e.g. `02-07.jpg`), or a single ring
+  numbered in shooting order (`01.jpg`, `02.jpg`, ...);
+- every ring a full turn in equal steps of at least 8 photos, all at one zoom;
+- the camera level with the object or above it, in front of a plain backdrop.
+
+If no poses pass, the stage stops and lists what it tried. A run that places half
+of the photos or more is left as it is, even when its poses are wrong; on the
+single level rings we tried, COLMAP sometimes placed all 48 photos with a tilt or
+focal length far off. `sfm --fallback always` replaces such a model and `sfm
+--fallback none` turns the fallback off.
+
 The browser viewer opens on a gallery of everything made so far, with the
 settings of each result, and compares any two. It starts the same pipeline: you
 say what you filmed, change any setting you like, and see the command it runs. It
@@ -646,6 +665,7 @@ Common issues and solutions:
 | Bad results | Improve input: 30-120s video, good lighting, cover all angles; then see [FAQ](docs/faq.md) |
 | CUDA OOM | Reduce `--pipeline.datamanager.train-num-rays-per-batch`; `--downscale-factor 2` fits too but costs accuracy |
 | Few SfM poses | Try `--matcher exhaustive`, `--method glomap`, or `--method hloc` |
+| `No usable camera poses` | Under half of the photos got a pose, and the turntable fallback found none it trusts; see [troubleshooting](docs/troubleshooting.md#sfm-registers-few-or-no-images) |
 | Training diverges | Check dataparser near/far logs; SDF defaults auto-derive bounds, but explicit `near-plane`/`far-plane` still override |
 | Wrong mesh scale | Adjust `--scale-factor` (default 2.5); masked runs scale the object from its mask hull to radius 0.8 of the SDF sphere, `--object-radius 0` restores the camera-based scale |
 

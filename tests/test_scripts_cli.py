@@ -1230,6 +1230,55 @@ esac
         assert not (sparse_dir / "0").exists()
         assert not (sparse_dir / "1").exists()
 
+    @pytest.mark.parametrize(
+        ("registered", "options", "runs_fallback"),
+        [
+            (5, [], False),
+            (4, [], True),
+            (0, [], True),  # the mapper found no first image pair
+            (10, ["--fallback", "always"], True),
+            (4, ["--fallback", "none"], False),
+        ],
+    )
+    def test_sfm_falls_back_only_below_half_of_the_photos(
+        self, tmp_path: Path, registered: int, options: list[str], runs_fallback: bool
+    ) -> None:
+        repo_root = Path(__file__).resolve().parents[1]
+        images_dir = tmp_path / "images"
+        images_dir.mkdir()
+        for i in range(10):
+            (images_dir / f"{i:02}.jpg").write_text("dummy", encoding="utf-8")
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        log_path = tmp_path / "python.log"
+        (bin_dir / "colmap").write_text(
+            "#!/usr/bin/env bash\n"
+            'if [ "$1" = mapper ]; then\n'
+            f"  [ {registered} -gt 0 ] || exit 1\n"
+            '  sparse="${@: -1}"\n'
+            '  mkdir -p "$sparse/0"\n'
+            '  touch "$sparse/0/cameras.bin" "$sparse/0/images.bin" "$sparse/0/points3D.bin"\n'
+            'elif [ "$1" = model_analyzer ]; then\n'
+            f'  echo "Registered images: {registered}"\n'
+            "fi\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "python3").write_text(
+            f'#!/usr/bin/env bash\necho "$*" >> "{log_path}"\n', encoding="utf-8"
+        )
+        for stub in bin_dir.iterdir():
+            stub.chmod(0o755)
+
+        result = _run_script(
+            repo_root,
+            "scripts/sfm.sh",
+            [str(images_dir), "--overwrite", *options],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert (log_path.is_file() and "sfm_fallback.py" in log_path.read_text()) is runs_fallback
+
 
 class TestDlSfmScript:
     """Tests for scripts/dl_sfm.sh with stubbed hloc / vggsfm."""
@@ -1943,7 +1992,7 @@ class TestRunScript:
                         '  echo "images" > "$output_path/0/images.bin"',
                         '  echo "points" > "$output_path/0/points3D.bin"',
                         'elif [ "$cmd" = "model_analyzer" ]; then',
-                        '  echo "Registered images: 1"',
+                        '  echo "Registered images: 100000"',
                         'elif [ "$cmd" = "model_converter" ]; then',
                         '  output_path="$(value_for --output_path "$@")"',
                         '  echo "# CAMERA_ID MODEL WIDTH HEIGHT" > "$output_path/cameras.txt"',

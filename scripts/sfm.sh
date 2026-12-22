@@ -22,6 +22,7 @@ CONVERT_TXT=false
 OVERWRITE=false
 USE_GLOMAP=false
 PAIR_PRIOR=none
+FALLBACK=auto
 
 NUM_THREADS=$(nproc --all)
 
@@ -61,6 +62,10 @@ canonicalize_sparse_model() {
   done
 
   if [[ ${#components[@]} -eq 0 ]]; then
+    # The fallback takes an empty result too; the pair prior's gated mapping has none.
+    if [ "${2:-}" = allow-empty ]; then
+      return
+    fi
     echo "[ERROR]: COLMAP did not produce a valid sparse model in $sparse_path" >&2
     exit 1
   fi
@@ -165,6 +170,9 @@ function show_help {
   echo "  --pair-prior <str>                Repair a folded orbit around an object that repeats around its axis: drop"
   echo "                                    false image pairs using camera poses predicted by mapanything (default: none)."
   echo "                                    Needs the full image or uv; 84 frames need a 16 GB GPU, 60 fit on 12 GB"
+  echo "  --fallback <str>                  Turntable fallback: map again with long focal lengths, then fit a ring model, or"
+  echo "                                    fail saying why. auto: when under half of the photos get a pose (default);"
+  echo "                                    always: replace COLMAP's model however many it placed; none: off"
   echo "  --num_threads <int>               Number of threads to use for feature extraction and matching (default: all available)"
   echo "  --help                            Show this help message and exit"
   echo
@@ -173,6 +181,12 @@ function show_help {
   echo "2. Feature matching"
   echo "3. Sparse mapping (3D reconstruction)"
   echo "4. Bundle adjustment"
+  echo
+  echo "Studio turntable photos taken with a very long lens defeat COLMAP's first guess of the focal length. The"
+  echo "fallback needs their order from the file names: HH-AA (ring-step, e.g. 02-07.jpg) or one numbered sequence"
+  echo "(01.jpg, 02.jpg, ...), each ring a full turn in equal steps of at least 8 photos, the camera level with the"
+  echo "object or above it, a plain backdrop. No masks are needed. Without such names, or when no result passes its"
+  echo "checks, the stage fails and leaves no sparse model."
   echo
   echo "With sfm --undistort, scripts/run.sh then undistorts the frames to pinhole cameras."
   echo
@@ -242,6 +256,10 @@ while [[ $# -gt 0 ]]; do
       PAIR_PRIOR="$2"
       shift 2
     ;;
+    --fallback)
+      FALLBACK="$2"
+      shift 2
+    ;;
     --help)
       show_help
     ;;
@@ -266,6 +284,14 @@ case "$PAIR_PRIOR" in
   ;;
   *)
     echo "[ERROR]: Unknown pair prior: $PAIR_PRIOR (mapanything or none)" >&2
+    exit 1
+  ;;
+esac
+
+case "$FALLBACK" in
+  auto|always|none) ;;
+  *)
+    echo "[ERROR]: Unknown fallback: $FALLBACK (auto, always or none)" >&2
     exit 1
   ;;
 esac
@@ -346,24 +372,54 @@ if [[ -n "${MINI_MESH_ATTEMPT_DIR:-}" && "$USE_GLOMAP" != true ]] \
   )
   watch_args=(--snapshots "$snapshot_dir")
 fi
+mapper_status=0
 # shellcheck disable=SC2086  # MAPPER_CMD is two words
 watched colmap mapping --total "$image_count" "${watch_args[@]}" -- $MAPPER_CMD \
   --database_path "$DB" \
   --image_path "$IMAGES" \
   --output_path "$SPARSE" \
-  "${snapshot_args[@]}"
+  "${snapshot_args[@]}" || mapper_status=$?
 
-canonicalize_sparse_model "$SPARSE"
+# The mapper fails when it finds no first image pair, which the fallback can still repair.
+replaced=false
+if [ "$FALLBACK" = none ]; then
+  if [ "$mapper_status" -ne 0 ]; then
+    exit "$mapper_status"
+  fi
+  canonicalize_sparse_model "$SPARSE"
+else
+  canonicalize_sparse_model "$SPARSE" allow-empty
+  registered=0
+  if valid_colmap_model "$SPARSE"; then
+    registered=$(registered_image_count "$SPARSE")
+  fi
+  # Under half of the photos is no use for reconstruction. From half up COLMAP's model stays, so that
+  # ordinary captures with some bad frames keep their result.
+  if [ "$FALLBACK" = always ] || ! valid_colmap_model "$SPARSE" || ((2 * registered < image_count)); then
+    echo "[WARN]: SfM registered $registered of $image_count photos; running the turntable fallback"
+    # run.sh takes an existing sparse directory for a finished SfM, so a failed fallback leaves none.
+    if ! python3 "$script_dir/sfm_fallback.py" "$DB" "$IMAGES" "$SPARSE"; then
+      rm -rf "$SPARSE"
+      exit 1
+    fi
+    replaced=true
+  else
+    echo "[INFO]: SfM registered $registered of $image_count photos; no fallback needed"
+  fi
+fi
 
-colmap bundle_adjuster \
-  --input_path "$SPARSE" \
-  --output_path "$SPARSE"
-
-if [ "$REFINE_PRINCIPAL_POINT" = true ]; then
+# The fallback's model is adjusted already, with a lens that another round would let drift.
+if [ "$replaced" = false ]; then
   colmap bundle_adjuster \
     --input_path "$SPARSE" \
-    --output_path "$SPARSE" \
-    --BundleAdjustment.refine_principal_point=true
+    --output_path "$SPARSE"
+
+  if [ "$REFINE_PRINCIPAL_POINT" = true ]; then
+    colmap bundle_adjuster \
+      --input_path "$SPARSE" \
+      --output_path "$SPARSE" \
+      --BundleAdjustment.refine_principal_point=true
+  fi
 fi
 
 if [ "$CONVERT_TXT" = true ]; then
