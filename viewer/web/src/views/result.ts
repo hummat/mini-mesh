@@ -7,6 +7,7 @@ import { FROM, firstChannel, frontOf } from "../render/model";
 import { homeOf, noGraphics, type OrbitView } from "../render/orbit";
 import { FrustumLines, frustum, matrix4 } from "../render/shapes";
 import type { SplatInfo, SplatLayer } from "../render/splats";
+import { Studio } from "../render/studio";
 import type { Viewport } from "../render/viewport";
 import { frustumPoints } from "../scene/cameras";
 import { IDENTITY, type Matrix } from "../scene/frames";
@@ -15,6 +16,7 @@ import { css, fill, h } from "../ui/dom";
 import { bytes, count } from "../ui/format";
 import { icon } from "../ui/icons";
 import type { Command } from "../ui/palette";
+import { theme } from "../ui/theme";
 import { Look } from "./look";
 import { StillPanel } from "./still";
 import { bigFacts, emptyNotice, factsTable, notice, problemOf, type View, type ViewContext } from "./view";
@@ -55,6 +57,7 @@ export class ResultView implements View {
   private readonly world = new THREE.Scene();
   private viewport: Viewport | null = null;
   private splats: SplatLayer | null = null;
+  private studio: Studio | null = null;
   private cameras: FrustumLines | null = null;
   private showCameras = false;
   private up = "+Y";
@@ -202,11 +205,18 @@ export class ResultView implements View {
     viewport.mount(this.scene, this.ctx.clear);
     fill(this.tools, kind === "mesh" && this.look.channels);
     this.look.light.hidden = kind !== "mesh";
-    await this.look.use([this.world]);
+    const around = kind === "mesh" && (await this.filmedFromInside(artifact, group));
+    if (signal.aborted) return;
+    if (kind === "mesh" && !around)
+      this.studio = new Studio(viewport.renderer, this.world, loaded.meshes, theme());
+    await this.look.use([this.world], this.studio);
+    if (signal.aborted) return;
     this.look.show(firstChannel(artifact, loaded));
     const positions = loaded.positions && transformed(loaded.positions, group.matrix);
-    const { centre, radius } = positions ? extent(positions) : extentOf(group);
+    const { centre, radius } = this.studio?.extent ?? (positions ? extent(positions) : extentOf(group));
     this.frame(viewport, centre, radius);
+    viewport.pick = (at) => pointUnder(viewport, group, at);
+    if (this.studio) viewport.circle();
     if (kind === "mesh") {
       this.still.show(viewport, this.world, artifact.resources[0].name);
       this.still.el.hidden = !this.ctx.still;
@@ -239,6 +249,21 @@ export class ResultView implements View {
     if (signal.aborted) return;
     this.frame(view, info.centre, info.radius);
     return { view, radius: info.radius, facts: splatFacts(info) };
+  }
+
+  /** Whether the photos were taken within OBJECT, as in a room: that is no thing to stand on a ground. */
+  private async filmedFromInside(artifact: Artifact, object: THREE.Object3D): Promise<boolean> {
+    const { work, files } = this.ctx;
+    if (!work.toDisplay(artifact.frame)) return false;
+    const source = work.having("sfm_model").findLast((a) => a.status === "ok" && work.toDisplay(a.frame));
+    if (!source) return false;
+    const { cameras } = await json<SfmScene>(files, source);
+    const to = matrix4(work.toDisplay(source.frame)!);
+    const box = new THREE.Box3().setFromObject(object);
+    const inside = cameras.filter(({ c2w }) =>
+      box.containsPoint(new THREE.Vector3(c2w[3], c2w[7], c2w[11]).applyMatrix4(to)),
+    );
+    return inside.length > cameras.length / 2;
   }
 
   get orbit(): OrbitView | null {
@@ -343,6 +368,9 @@ export class ResultView implements View {
     this.cameras?.removeFromParent();
     if (this.cameras) disposeTree(this.cameras);
     this.cameras = null;
+    this.studio?.dispose();
+    this.studio = null;
+    if (this.viewport) this.viewport.pick = null;
     disposeTree(this.world);
     this.world.clear();
   }
@@ -357,6 +385,7 @@ export class ResultView implements View {
 
   recolour(): void {
     this.cameras?.colour(() => new THREE.Color(css("--accent")));
+    this.studio?.tone(theme());
     this.orbit?.invalidate();
   }
 
@@ -368,6 +397,13 @@ export class ResultView implements View {
     this.viewport?.unmount();
     this.splats?.dispose();
   }
+}
+
+/** The point of OBJECT that VIEW shows at a place of its canvas. */
+function pointUnder(view: OrbitView, object: THREE.Object3D, at: THREE.Vector2): THREE.Vector3 | null {
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(at, view.camera);
+  return ray.intersectObject(object)[0]?.point ?? null;
 }
 
 function transformed(positions: Float32Array, matrix: THREE.Matrix4): Float32Array {

@@ -1,12 +1,13 @@
 import { icon, iconButton } from "./icons";
 
 const KEY = "mm-theme";
-type Theme = "dark" | "light";
+export type Theme = "dark" | "light";
 
 const system = matchMedia("(prefers-color-scheme: dark)");
 const listeners = new Set<() => void>();
 
-const theme = (): Theme =>
+/** What the page shows now. */
+export const theme = (): Theme =>
   (document.documentElement.dataset.theme as Theme | undefined) ?? (system.matches ? "dark" : "light");
 
 /** Apply the remembered theme, if any; without one the page follows the system. */

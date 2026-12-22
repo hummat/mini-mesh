@@ -187,7 +187,7 @@ export class StillPanel {
     const scene = new THREE.Scene();
     from.updateMatrixWorld();
     from.traverse((object) => {
-      if (!(object instanceof THREE.Mesh)) return;
+      if (!(object instanceof THREE.Mesh) || object.userData.staging) return;
       const mesh = new THREE.Mesh(object.geometry, object.material);
       mesh.matrixAutoUpdate = false;
       mesh.matrix.copy(object.matrixWorld);

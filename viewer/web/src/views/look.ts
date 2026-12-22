@@ -2,6 +2,7 @@ import type * as THREE from "three/webgpu";
 import { applyChannel, CHANNELS, type Channel, isLit } from "../render/channels";
 import type { Gpu } from "../render/gpu";
 import { LIGHTS, type Light, type Lighting } from "../render/lighting";
+import type { Studio } from "../render/studio";
 import type { Viewport } from "../render/viewport";
 import { h, segmented } from "../ui/dom";
 import { menu } from "../ui/menu";
@@ -25,8 +26,9 @@ export class Look {
   private viewport: Viewport | null = null;
   private lighting: Lighting | null = null;
   private scenes: THREE.Scene[] = [];
+  private studio: Studio | null = null;
   private channel: Channel = "lit";
-  private source: Light = "room";
+  private source: Light = "lamps";
   private rotation = 0;
   private follow = true;
   private exposure = 0;
@@ -102,14 +104,17 @@ export class Look {
     this.lighting = lighting;
     viewport.beforeDraw = () => {
       const camera = this.follow ? viewport.controls.getAzimuthalAngle() : 0;
-      for (const scene of this.scenes) scene.environmentRotation.y = (this.rotation * Math.PI) / 180 + camera;
+      const angle = (this.rotation * Math.PI) / 180 + camera;
+      for (const scene of this.scenes) scene.environmentRotation.y = angle;
+      if (this.studio?.turn(angle)) viewport.invalidate();
     };
     return viewport;
   }
 
-  /** Light and show these scenes. */
-  async use(scenes: THREE.Scene[]): Promise<void> {
+  /** Light and show these scenes; STUDIO is the one around the only scene. */
+  async use(scenes: THREE.Scene[], studio: Studio | null = null): Promise<void> {
     this.scenes = scenes;
+    this.studio = studio;
     this.show(this.channel);
     await this.relight();
   }
@@ -163,8 +168,11 @@ export class Look {
     const { source } = this;
     this.status.textContent = LIGHTS[source].url ? "Downloading the environment from Poly Haven…" : "";
     try {
-      const environment = await this.lighting.get(source);
-      if (source !== this.source) return;
+      const { studio } = this;
+      const keyed = studio !== null && source === "lamps";
+      const environment = await this.lighting.get(keyed ? "fill" : source);
+      if (source !== this.source || studio !== this.studio) return;
+      if (studio) studio.keyed = keyed;
       this.status.textContent = "";
       for (const scene of this.scenes) {
         scene.environment = environment;
@@ -175,6 +183,7 @@ export class Look {
       if (source !== this.source) return;
       this.status.textContent = "Poly Haven could not be reached; showing the built-in room.";
       const room = await this.lighting.get("room");
+      if (this.studio) this.studio.keyed = false;
       for (const scene of this.scenes) scene.environment = room;
       this.viewport?.invalidate();
     }

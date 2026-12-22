@@ -125,10 +125,10 @@ function channelMaterial(lit: THREE.MeshStandardMaterial, channel: Channel): THR
 type Materials = Partial<Record<Channel, THREE.Material>> & { lit: THREE.Material };
 const cache = new WeakMap<THREE.Mesh, Materials>();
 
-/** Show CHANNEL on every mesh below ROOT; materials are made once per mesh and keep its sidedness. */
+/** Show CHANNEL on every mesh below ROOT but the studio's ground; materials are made once per mesh and keep its sidedness. */
 export function applyChannel(root: THREE.Object3D, channel: Channel): void {
   root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return;
+    if (!(object instanceof THREE.Mesh) || object.userData.staging) return;
     const materials: Materials = cache.get(object) ?? { lit: object.material };
     cache.set(object, materials);
     // The ground truth itself, and a mesh without distances, stay clay.
