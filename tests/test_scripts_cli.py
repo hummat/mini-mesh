@@ -1191,6 +1191,45 @@ class TestDlSfmScript:
         # Non-exhaustive matcher should be rewritten to retrieval.
         assert "--pairs retrieval" in log
 
+    def test_hloc_keeps_largest_model(self, tmp_path: Path) -> None:
+        """A small HLoc model in sparse/ should give way to a larger one left in sparse/models/."""
+        repo_root = Path(__file__).resolve().parents[1]
+        (tmp_path / "images").mkdir()
+        log_path = tmp_path / "stub_colmap.log"
+        bin_dir = tmp_path / "bin"
+        TestSfmScript._make_colmap_multimodel_stub(bin_dir, log_path, merge_writes_model=False)
+        hloc = bin_dir / "hloc"
+        # HLoc moves the model it picks into sparse/, leaving that model's own folder empty.
+        hloc.write_text(
+            f"""#!/usr/bin/env bash
+set -e
+sparse="{tmp_path}/sparse"
+mkdir -p "$sparse/models/0" "$sparse/models/1"
+for name in cameras images points3D; do
+  printf "small-$name" > "$sparse/$name.bin"
+  printf "large-$name" > "$sparse/models/0/$name.bin"
+done
+touch "$sparse/database.db"
+""",
+            encoding="utf-8",
+        )
+        hloc.chmod(0o755)
+
+        result = _run_script(
+            repo_root,
+            "scripts/dl_sfm.sh",
+            [str(tmp_path / "images"), "--method", "hloc", "--overwrite"],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+
+        assert result.returncode == 0, result.stderr
+        sparse_dir = tmp_path / "sparse"
+        for name in ("cameras", "images", "points3D"):
+            assert (sparse_dir / f"{name}.bin").read_text(encoding="utf-8") == f"large-{name}"
+        assert (sparse_dir / "database.db").exists()
+        # HLoc bundle-adjusted only the model it picked.
+        assert "colmap bundle_adjuster" in log_path.read_text(encoding="utf-8")
+
     def test_vggsfm_uses_correct_binary_per_matcher(self, tmp_path: Path) -> None:
         """dl_sfm.sh vggsfm mode should pick vggsfm-video vs vggsfm-image."""
         repo_root = Path(__file__).resolve().parents[1]

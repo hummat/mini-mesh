@@ -4,6 +4,50 @@ set -e
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/env.sh
 source "$script_dir/env.sh"
+# shellcheck source=scripts/colmap_model.sh
+source "$script_dir/colmap_model.sh"
+
+# When mapping starts more than one model, HLoc can keep the wrong one in sparse/: it takes the index of the
+# largest model in creation order, while COLMAP numbers the folders in sparse/models/ by point count
+# (cvg/Hierarchical-Localization#422). Puts the model with the most registered images into sparse/.
+keep_largest_hloc_model() {
+  local sparse="$1"
+  local models=("$sparse")
+  local model
+  local count
+  local largest
+  local largest_count=-1
+
+  for model in "$sparse"/models/*; do
+    if valid_colmap_model "$model"; then
+      models+=("$model")
+    fi
+  done
+  if [ ${#models[@]} -eq 1 ]; then
+    return
+  fi
+
+  for model in "${models[@]}"; do
+    if ! count="$(registered_image_count "$model")"; then
+      echo "[ERROR]: Failed to inspect HLoc model $model" >&2
+      exit 1
+    fi
+    if (( count > largest_count )); then
+      largest="$model"
+      largest_count="$count"
+    fi
+  done
+  if [ "$largest" = "$sparse" ]; then
+    return
+  fi
+
+  echo "[WARN]: HLoc kept a smaller model; using $largest with $largest_count images"
+  cp -a "$largest"/. "$sparse"/
+  # HLoc has bundle-adjusted only the model it kept.
+  colmap bundle_adjuster --input_path "$sparse" --output_path "$sparse"
+  colmap bundle_adjuster --input_path "$sparse" --output_path "$sparse" \
+    --BundleAdjustment.refine_principal_point=true
+}
 
 function show_help {
   echo "Usage: $0 <path-to-images> [options]"
@@ -126,6 +170,7 @@ if [ "$METHOD" = hloc ]; then
        --matcher-weights "$HLOC_WEIGHTS" \
        --camera-model "$HLOC_CAMERA" \
        --num-threads "$NUM_THREADS"
+  keep_largest_hloc_model "$DIR/sparse"
 elif [ "$METHOD" = vggsfm ]; then
   if ! command -v vggsfm-video >/dev/null 2>&1 || ! command -v vggsfm-image >/dev/null 2>&1; then
     echo "[ERROR]: vggsfm-video or vggsfm-image not found in PATH"
