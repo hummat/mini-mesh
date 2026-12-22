@@ -14,7 +14,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
-from . import journal, runs
+from . import journal, registry, runs
 from .artifacts import IMAGES, Served, from_journal, mark_preferred
 from .datasets import Dataset, Library, dataset_id, find_datasets
 from .paths import inside
@@ -22,6 +22,7 @@ from .protocol import (
     ApiError,
     Artifact,
     AttemptState,
+    AttemptStatus,
     AttemptSummary,
     BrowseEntry,
     BrowseListing,
@@ -91,27 +92,46 @@ class Service:
 
     def state(self, attempt_dir: Path) -> AttemptState:
         """The attempt's snapshot, read again only when its journal has grown."""
+        run_dir = attempt_dir.parents[1]
         path = attempt_dir / "journal.jsonl"
-        size = path.stat().st_size if path.exists() else 0
-        cached = self.states.get(attempt_dir)
-        if cached is None or cached[0] != size:
-            cached = (size, journal.snapshot(attempt_dir.parents[1].name, attempt_dir))
-            self.states[attempt_dir] = cached
-        return runs.settle(cached[1], attempt_dir)
+        try:
+            if not runs.sound(run_dir):
+                raise ValueError(f"{run_dir} was damaged")
+            size = path.stat().st_size if path.exists() else 0
+            cached = self.states.get(attempt_dir)
+            if cached is None or cached[0] != size:
+                cached = (size, journal.snapshot(run_dir.name, attempt_dir))
+                self.states[attempt_dir] = cached
+            state = cached[1]
+        except (OSError, ValueError):
+            if runs.imported(run_dir):
+                raise
+            state = journal.nothing_yet(run_dir.name, int(attempt_dir.name))
+            state.status = "running"
+        return runs.settle(state, attempt_dir)
+
+    def stop(self, id: str, attempt: int) -> AttemptStatus:
+        """By the private records, so that no damage to the run's directory is in the way."""
+        shown = next((path for path in runs.find_runs(self.roots) if path.name == id), None)
+        if shown is None and not registry.launches(id):
+            raise Problem(404, "not_found", "there is no such run")
+        if shown is not None and runs.imported(shown):  # it may be a copy of one from here
+            raise runs.Imported
+        return runs.stop_run(id, attempt)
 
     def summary(self, run_dir: Path) -> RunSummary:
         record = runs.read_run(run_dir)
         dataset = runs.dataset_of(run_dir)
         numbers = runs.attempts(run_dir)
         last = run_dir / "attempts" / str(numbers[-1])
-        root = next(k for k, r in self.roots.items() if dataset.resolve().is_relative_to(r))
+        root = next(k for k, r in self.roots.items() if dataset.is_relative_to(r))
         return RunSummary(
             id=run_dir.name,
             title=record.spec.name or dataset.name,
             created=record.created,
             dataset_id=dataset_id(dataset),
             root=root,
-            path=str(dataset.resolve().relative_to(self.roots[root])),
+            path=str(dataset.relative_to(self.roots[root])),
             status=self.state(last).status,
             attempts=len(numbers),
             spec=record.spec,
@@ -126,7 +146,7 @@ class Service:
                 found.append(self.summary(run_dir))
             except (OSError, ValueError) as error:  # of another version, or damaged
                 log.warning("skipping %s: %s", run_dir, error)
-        datasets = [d.summary() for d in find_datasets(self.roots)]
+        datasets = [d.summary() for d in self.datasets()]
         datasets.sort(key=lambda d: d.modified, reverse=True)
         return RunIndex(runs=found, datasets=datasets)
 
@@ -177,8 +197,18 @@ class Service:
 
     # Datasets
 
+    def datasets(self) -> list[Dataset]:
+        """What a scan finds, and the datasets of runs where it does not look."""
+        found = {dataset.path: dataset for dataset in find_datasets(self.roots)}
+        for path in map(runs.dataset_of, runs.find_runs(self.roots)):
+            if path not in found and path.is_dir() and path.resolve() == path:
+                label, root = next((k, r) for k, r in self.roots.items() if path.is_relative_to(r))
+                relpath = str(path.relative_to(root))
+                found[path] = Dataset(dataset_id(path), "dataset", label, path, relpath)
+        return list(found.values())
+
     def dataset(self, id: str) -> Dataset:
-        for dataset in find_datasets(self.roots):
+        for dataset in self.datasets():
             if dataset.id == id:
                 return dataset
         raise Problem(404, "not_found", "there is no such dataset")
@@ -206,7 +236,7 @@ class Service:
                     except (OSError, ValueError) as error:  # as in `index`
                         log.warning("skipping %s: %s", attempt_dir, error)
         if (id, rev) not in self.artifacts:
-            for dataset in find_datasets(self.roots):
+            for dataset in self.datasets():
                 self.dataset_detail(dataset.id)
         if (id, rev) not in self.artifacts:
             raise Problem(404, "not_found", "there is no such artifact")

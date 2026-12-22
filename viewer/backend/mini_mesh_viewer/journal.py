@@ -134,16 +134,16 @@ def read_log(attempt_dir: Path, start: int = 0, limit: int = 65536) -> tuple[str
     return OVERWRITTEN.sub("", ANSI.sub("", text)), start + end
 
 
+def nothing_yet(run_id: str, attempt: int) -> AttemptState:
+    """The state of an attempt without events."""
+    stages = [StageStatus(stage=name, state="pending") for name in get_args(Stage)]
+    return AttemptState(run=run_id, attempt=attempt, seq=0, status="starting", stages=stages)
+
+
 def snapshot(run_id: str, attempt_dir: Path) -> AttemptState:
     """The attempt's committed events, reduced."""
-    stages = {name: StageStatus(stage=name, state="pending") for name in get_args(Stage)}
-    state = AttemptState(
-        run=run_id,
-        attempt=int(attempt_dir.name),
-        seq=0,
-        status="starting",
-        stages=list(stages.values()),
-    )
+    state = nothing_yet(run_id, int(attempt_dir.name))
+    stages = {stage.stage: stage for stage in state.stages}
     progress: dict[tuple[str, str], ProgressEvent] = {}
     artifacts: dict[str, Artifact] = {}
     for line in read_events(attempt_dir):

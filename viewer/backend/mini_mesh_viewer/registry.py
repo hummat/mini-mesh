@@ -41,6 +41,7 @@ class Launch(AttemptRecord):
     pid_start: int | None = None  # start time in clock ticks, which tells a reused PID apart
     problem: str | None = None  # why the attempt's end cannot be confirmed
     outcome: AttemptData | None = None
+    told: bool = False  # the journal has the outcome too
     train: str | None = None  # the state its training stage ended in; None if not reached
     # What its training wrote, relative to the dataset, as `identity` saw it when it ended.
     trained: dict[str, list[int]] = {}
@@ -79,28 +80,46 @@ def load(run: str, attempt: int) -> Launch:
     return Launch.model_validate_json(path.read_bytes())
 
 
-def _load(pattern: str) -> list[Launch]:
+class Unreadable(ValueError):
+    """A record that is damaged, or of another version."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(
+            f"the record {path} cannot be read, so its run may still use the GPU; repair it, or "
+            "delete it once no process and no container of that run is left"
+        )
+
+
+def launches(run: str = "*", skip: bool = False) -> list[Launch]:
+    """The attempts of RUN, or of all runs, in order. One that cannot be read raises Unreadable,
+    or with SKIP is left out."""
     found = []
-    for path in (state_dir() / "runs").glob(f"{pattern}/*.json"):
+    for path in (state_dir() / "runs").glob(f"{run}/*.json"):
         try:
             found.append(Launch.model_validate_json(path.read_bytes()))
-        except ValueError as error:  # of another version
-            log.warning("skipping %s: %s", path, error)
+        except (OSError, ValueError) as error:
+            if not skip:
+                raise Unreadable(path) from error
+            log.warning("skipping %s: it cannot be read", path)
     return sorted(found, key=lambda launch: (launch.run, launch.attempt))
-
-
-def launches() -> list[Launch]:
-    return _load("*")
 
 
 def launches_of(run_dir: Path) -> list[Launch]:
     """The attempts of the run in RUN_DIR, in order; none if it was imported."""
-    return [launch for launch in _load(run_dir.name) if launch.run_dir == run_dir]
+    return [launch for launch in launches(run_dir.name) if launch.run_dir == run_dir]
 
 
 def find(attempt_dir: Path) -> Launch | None:
     found = launches_of(attempt_dir.parents[1])
     return next((launch for launch in found if launch.attempt_dir == attempt_dir), None)
+
+
+def training_files(dataset: Path, experiment: str) -> list[str]:
+    """What loading EXPERIMENT may read that can run code: its configuration, and whatever lies
+    among its checkpoints. Relative to DATASET."""
+    folder = dataset / experiment
+    found = [path for pattern in ("config.yml", "*_models/*") for path in folder.glob(pattern)]
+    return sorted(str(path.relative_to(dataset)) for path in found)
 
 
 def identity(path: Path) -> list[int]:

@@ -12,6 +12,11 @@ REPO = Path(__file__).resolve().parents[1]
 INPUT = Path("/data/warrior/warrior.mp4")
 
 
+@pytest.fixture(autouse=True)
+def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+
+
 @pytest.fixture(scope="module")
 def catalogue() -> list[Preset]:
     return load_catalogue(REPO)
@@ -101,13 +106,13 @@ def test_the_input_and_its_directory_must_lie_in_the_root(
     (tmp_path / "outside").mkdir()
     for video in (root / "scene" / "a.mp4", tmp_path / "outside" / "b.mp4"):
         video.touch()
-    (root / "scene" / "link.mp4").symlink_to(tmp_path / "outside" / "b.mp4")
     (root / "scene" / "images").mkdir()
 
     def argv(path: str) -> list[str]:
         return preview(_spec(input=path), {"minis": root}, REPO, catalogue)
 
     assert argv("scene/a.mp4")[1] == str(root / "scene" / "a.mp4")
+    (root / "scene" / "link.mp4").symlink_to(tmp_path / "outside" / "b.mp4")
     for path in ("../outside/b.mp4", "scene/link.mp4", ".", "scene/none.mp4", "scene/images"):
         with pytest.raises(SpecError) as error:
             argv(path)

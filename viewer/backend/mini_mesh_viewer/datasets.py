@@ -120,9 +120,9 @@ def _images(folder: Path) -> list[Path]:
     return sorted(p for p in folder.iterdir() if p.suffix.lower() in IMAGES and p.is_file())
 
 
-def _files_key(paths: Iterable[Path]) -> str:
-    """Changes whenever one of the files at PATHS does."""
-    keys = [stat_key(path.stat()) for path in paths]
+def _files_key(paths: Iterable[Path], roots: Iterable[Path]) -> str:
+    """Changes whenever one of the files at PATHS does, or the ROOTS they may refer to."""
+    keys = [*(stat_key(path.stat()) for path in paths), *sorted(map(str, roots))]
     return hashlib.sha256("\n".join(keys).encode()).hexdigest()[:16]
 
 
@@ -238,7 +238,7 @@ class Library:
 
     def _sfm(self, dataset: Dataset, model: Path, total: int | None) -> Served:
         try:
-            out = cache_dir() / dataset.id / f"sfm-{_files_key(model_files(model))}"
+            out = cache_dir() / dataset.id / f"sfm-{_files_key(model_files(model), self.roots)}"
             if (out / "sfm.json").is_file():
                 scene = SfmScene.model_validate_json((out / "sfm.json").read_bytes())
             else:
@@ -300,7 +300,7 @@ class Library:
             return None
         folder = dataset.path / "images"
         watched = [transforms] + ([folder] if folder.is_dir() else [])
-        return cache_dir() / dataset.id / f"prep-{_files_key(watched)}"
+        return cache_dir() / dataset.id / f"prep-{_files_key(watched, self.roots)}"
 
     def _prep(self, dataset: Dataset) -> tuple[list[Served], str, str | None]:
         out = self._prep_dir(dataset)

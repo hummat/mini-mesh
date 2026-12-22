@@ -84,7 +84,12 @@ native renderer (P4, optional, C++): started by the web service on demand; WebRT
 - **One run at a time**: a run is admitted under `launch.lock` in the state directory, and only when every recorded
   attempt has an outcome. An attempt gets its outcome once its processes and its container are confirmed gone, so the
   death of a web service, a supervisor or a Docker client frees nothing. A second web service or a restarted one reads
-  the same records. Runs from the command line are not seen.
+  the same records. A record that cannot be read blocks admission with a message that names the file, since its run may
+  still use the GPU. Runs from the command line are not seen.
+- **Failed writes**: if the supervisor cannot write the private record after the pipeline has started, for example on a
+  full disk, it goes on supervising and tries again. The outcome goes into the private record first and then into the
+  journal, and the record notes that too. If the supervisor dies in between, the next one completes the journal, so a
+  connected browser still sees the end.
 
 ### 1.2 Runs, attempts, on-disk layout
 
@@ -120,8 +125,8 @@ $XDG_STATE_HOME/mini-mesh/          (~/.local/state/mini-mesh)
 (`run.sh:305–307`). The web service validates that this directory, not just the selected input, lies inside a
 configured `--root` (realpath, no symlink escape; `paths.py` holds the one check). Discovery scans
 `--root` for `.mini-mesh/runs/*/run.json`, including roots that are datasets themselves; nested roots are deduplicated by realpath. The scan skips
-stage outputs (`images*`, `masks*`, `sparse*`, `train`), so runs started here are listed from their records, whatever
-their dataset is called. A run directory that holds a symlink where a run writes none is not listed.
+stage outputs (`images*`, `masks*`, `sparse*`, `train`), so runs started here and their datasets are listed from the
+records, whatever the dataset is called. A finished run directory that holds a symlink where a run writes none is not listed.
 
 **Imported runs.** A run directory without a record, or in another place than its record says, was imported: copied
 from another machine, moved, or shipped with a dataset. It is shown read-only. It is never supervised, stopped or
@@ -305,8 +310,15 @@ What follows for run control:
 - Processes are signalled through a pidfd after the token in their environment, or their session with the recorded PID
   and start time, has been checked. A container is removed only if its label carries the token.
 - Files of an attempt are opened without following links, and directories that are links are refused.
-- What a producer writes can break what is shown, not the supervisor: a bad offer becomes a `broken` artifact, and
-  stopping does not depend on the journal.
+- What a producer writes can break what is shown, not the supervisor: a bad offer becomes a `broken` artifact.
+- Stopping finds the attempt by its private record, whatever became of the run's directory. An unfinished run stays
+  listed in any case.
+- Before a start or a resume, the dataset and the scene to score on are searched for links that lead out of the roots.
+  One is enough to refuse, because the stages write into these directories and over the files in them.
+- Loading a `config.yml` or a checkpoint can run code. The private records therefore hold inode, size, modification and
+  change time of every such file that a training started here wrote. If the experiment holds any other, a resume is
+  refused, and a new run must take another name or overwrite the training. This also covers trainings from the command
+  line and checkpoints restored from a backup.
 
 **RunSpec** (designed against #53):
 
@@ -335,11 +347,9 @@ What follows for run control:
   case that needs no answer from Docker is a client that ended by itself with status 125 and without a container ID: it
   creates and starts a container in two requests, so it started nothing.
 - **Resume**: new attempt from the run's spec with every `overwrite` cleared, skips that `run.sh:535–545` would reject
-  removed, and `train --resume[-step]`; the spec is checked against the current roots again, and the checkpoint and the
-  experiment's `config.yml` must be the files that this run's training wrote: their inode, size, modification and change
-  time are in the private record from the end of the attempt, because loading a checkpoint can run code. A checkpoint
-  that was restored from a backup is therefore refused. The exports are
-  written again. Resume is offered only for runs the
+  removed, and `train --resume[-step]`. The spec is checked against the current roots again, and the checkpoint and the
+  experiment's `config.yml` must be the files that this run's own training wrote (see the threat model), also when only
+  the export is left. The exports are written again. Resume is offered only for runs the
   viewer created; it never loads configs or checkpoints from uploaded or foreign datasets.
 - **Security, even on loopback** ([OWASP WebSocket cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html#origin-header-validation)):
   bind 127.0.0.1 by default; reject requests whose `Host` is not the bound name; check `Origin` on every state-changing
@@ -383,8 +393,8 @@ imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are stil
 - **SSE streams** stay open after the run has ended. New records are found by polling every 0.2 s.
 - **Uploads** are one streamed `POST /api/uploads?root=&name=` with a cap of 16 GiB, not chunks.
 - **Schemas**: `producer.schema.json` for the emitters and `schema.json` for the rest.
-- **Export** picks the best artifact of each kind instead of taking a selection. Preview mode recompresses GLB and
-  glTF meshes and splat PLYs; OBJ and PLY meshes stay as they are. Neither training scalars nor evaluation images are
+- **Export** picks the best artifact of each kind instead of taking a selection. Preview mode recompresses GLB
+  meshes and splat PLYs; other meshes stay as they are. mini-mesh writes no `.gltf`. Neither training scalars nor evaluation images are
   in it, because nothing records them before P2.
 - **`/live`** does not exist before P2; the handshake checks apply to any WebSocket already.
 - **`benchmark_viewer.py`** writes no links; `files.json` says where each file of the manifest is.

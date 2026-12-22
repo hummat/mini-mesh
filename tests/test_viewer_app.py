@@ -6,6 +6,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import os
 import re
 import shutil
 import threading
@@ -20,10 +21,11 @@ import pytest
 import uvicorn
 from mini_mesh_viewer import app as web
 from mini_mesh_viewer import artifacts, export, registry
-from mini_mesh_viewer.datasets import find_datasets
+from mini_mesh_viewer.datasets import Library, find_datasets
 from mini_mesh_viewer.protocol import (
     ArtifactEvent,
     ArtifactOffer,
+    DatasetDetail,
     ExportRequest,
     dump,
     parse_event,
@@ -63,11 +65,11 @@ def _attempt(root: Path) -> Path:
     return root / "statue" / ".mini-mesh" / "runs" / RUN / "attempts" / "1"
 
 
-def _started_here(root: Path) -> None:
+def _started_here(root: Path, dataset: str = "statue") -> None:
     """Record the fixture's run, which counts as imported, as one of this machine that goes on."""
     fields = json.loads((_attempt(root) / "attempt.json").read_text())
     spec = json.loads((_attempt(root).parents[1] / "run.json").read_text())["spec"]
-    own = {"dataset": str(root / "statue"), "spec": spec, "roots": [str(root)], "token": "t"}
+    own = {"dataset": str(root / dataset), "spec": spec, "roots": [str(root)], "token": "t"}
     registry.save(registry.Launch.model_validate(fields | own | {"experiment": "train"}))
 
 
@@ -510,6 +512,24 @@ def test_a_linked_sfm_model_is_not_converted(root: Path, client: TestClient, sec
     assert artifact.status == "broken" and "points3D.bin" in (artifact.problem or "")
 
 
+def test_narrower_roots_hide_what_wider_ones_converted(root: Path, client: TestClient) -> None:
+    photo = root / "statue" / "images" / sorted(os.listdir(root / "statue" / "images"))[0]
+    elsewhere = root.parent / "elsewhere"
+    elsewhere.mkdir()
+    linked = shutil.move(photo, elsewhere)
+    photo.symlink_to(linked)
+
+    def preview(*roots: Path) -> DatasetDetail:
+        labelled = {folder.name: folder for folder in roots}
+        library = Library(labelled, REPO)
+        statue = next(d for d in find_datasets(labelled) if d.path.name == "statue")
+        library.build_prep(statue, wait=True)
+        return library.scan(statue)[0]
+
+    assert preview(root, elsewhere).prep == "ready"
+    assert preview(root).prep == "failed"
+
+
 @pytest.mark.parametrize("way", ["frame", "link", "unposed", "points", "transforms"])
 def test_the_data_preview_reads_nothing_from_outside(
     root: Path, client: TestClient, secret: Path, way: str
@@ -577,6 +597,17 @@ def test_export_embeds_the_results_and_nothing_private(
 
     shared, _ = _page(client, with_gt=True)
     assert "scores" in {a["role"] for a in shared["detail"]["state"]["artifacts"]}
+
+
+def test_a_run_is_exported_whatever_its_dataset_is_called(
+    client: TestClient, root: Path, template: None
+) -> None:
+    _started_here(root, "train")
+    (root / "statue").rename(root / "train")  # a name that a scan for datasets skips
+    manifest, _ = _page(client)
+    assert manifest["dataset_artifacts"]
+    listed = client.get("/api/runs").json()
+    assert listed["runs"][0]["dataset_id"] in [d["id"] for d in listed["datasets"]]
 
 
 def test_export_embeds_only_what_a_download_would_give(
