@@ -890,6 +890,17 @@
   },
   "ComparePane": {
    "properties": {
+    "error": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/ArrayRef"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
     "gt": {
      "type": "boolean"
     },
@@ -928,7 +939,8 @@
     "matrix",
     "mb",
     "maps",
-    "scores"
+    "scores",
+    "error"
    ],
    "type": "object"
   },
@@ -962,6 +974,17 @@
     "scene": {
      "type": "string"
     },
+    "units": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
     "views": {
      "items": {
       "type": "string"
@@ -975,6 +998,7 @@
     "radius",
     "eye",
     "views",
+    "units",
     "panes"
    ],
    "type": "object"

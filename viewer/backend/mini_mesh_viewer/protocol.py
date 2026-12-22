@@ -206,6 +206,9 @@ class ComparePane(Model):
     mb: float
     maps: list[str]
     scores: dict[str, float]
+    # Distance of each vertex to the ground-truth surface, for meshes with one. The order is the
+    # file's: nodes by index, their primitives, the vertices of its POSITION accessor.
+    error: ArrayRef | None = None
 
 
 class CompareScene(Model):
@@ -214,6 +217,7 @@ class CompareScene(Model):
     radius: float
     eye: Vec3
     views: list[str]  # resource names of the input photos
+    units: str | None = None  # of the errors
     panes: list[ComparePane]  # ground truth first
 
 

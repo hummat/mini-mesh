@@ -5,8 +5,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 const REPO = resolve(import.meta.dirname, "../../../..");
 const RUN = "20261221T120000Z-0f1c7e5a";
-const SIZE = "1920x1080";
-/** Root mean square difference from the reference over the object, of 1; measured 0.004 and 0.002. */
+/** Root mean square difference from the reference over the object, of 1; measured 0.0028 to 0.0066. */
 const THRESHOLD = 0.01;
 
 let server: ChildProcess;
@@ -27,7 +26,6 @@ test.afterAll(() => server.kill("SIGINT"));
 
 async function still(page: Page, samples: string, denoise: boolean): Promise<string> {
   const panel = page.locator(".still");
-  await panel.getByLabel("Size").selectOption(SIZE);
   await panel.getByLabel("Samples").selectOption(samples);
   await panel.getByLabel("Remove remaining noise").setChecked(denoise);
   await panel.getByRole("button", { name: "Render" }).click();

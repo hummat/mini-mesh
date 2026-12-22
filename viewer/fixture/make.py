@@ -8,7 +8,7 @@ a scale and a shift, so a transform that is left out shows.
 
 The data is committed; run this again only when a format changes:
 
-    uv run python viewer/fixture/make.py
+    uv run --with "open3d>=0.19" python viewer/fixture/make.py
 """
 
 from __future__ import annotations
@@ -417,7 +417,7 @@ def write_comparison(out: Path, dataset: Path, work: Path) -> None:
         {"name": name, "c2w": move_pose(to_mm, pose).tolist()}
         for name, pose in zip(names, poses, strict=True)
     ]
-    (reference / "scene.json").write_text(json.dumps({"frames": frames}))
+    (reference / "scene.json").write_text(json.dumps({"frames": frames, "units": "mm"}))
     views = names[:12:3]
     (given / "views.json").write_text(json.dumps({"4": views}))
     for name in views:

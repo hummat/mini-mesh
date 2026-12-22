@@ -103,9 +103,11 @@ export interface CompareScene {
   panes: ComparePane[];
   radius: number;
   scene: string;
+  units: string | null;
   views: string[];
 }
 export interface ComparePane {
+  error: ArrayRef | null;
   gt: boolean;
   maps: string[];
   matrix: number[];
@@ -115,6 +117,14 @@ export interface ComparePane {
   scores: {
     [k: string]: number;
   };
+}
+/**
+ * A little-endian binary array in a resource of the same artifact.
+ */
+export interface ArrayRef {
+  dtype: "f32" | "u8";
+  name: string;
+  shape: number[];
 }
 /**
  * A dataset processed from the command line, or a benchmark comparison. Lists what is
@@ -382,14 +392,6 @@ export interface Bound {
    */
   half_extents: [number, number, number];
   radius: number;
-}
-/**
- * A little-endian binary array in a resource of the same artifact.
- */
-export interface ArrayRef {
-  dtype: "f32" | "u8";
-  name: string;
-  shape: number[];
 }
 export interface PrepFrame {
   border: number | null;

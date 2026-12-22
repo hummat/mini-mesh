@@ -126,6 +126,8 @@ def _preview(served: Served, repo: Path, work: Path) -> dict[str, Source] | None
     name = served.artifact.resources[0].name
     kind = served.artifact.role, Path(name).suffix.lower()
     if kind[0] == "scores":
+        # The errors belong to the vertices of the scored files, which compression rearranges.
+        files = {name: source for name, source in files.items() if not name.endswith(".f32")}
         for name in files:
             if name.lower().endswith(".glb") and (small := compress(name, ".glb")):
                 files[name] = small
