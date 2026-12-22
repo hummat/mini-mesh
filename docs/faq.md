@@ -34,6 +34,11 @@ Not through a preset. On polished metal the plain colour head broke the surface 
 0.015 F@0.1 mm. MoGe-3's weights are for non-commercial use only; `marigold` (CreativeML Open RAIL++-M) allows
 commercial use under its use restrictions.
 
+**What do dense match points do, and may I use them commercially?**
+`train --dense-points roma` finds matching pixels between the training photos, turns them into 3D points and pulls
+the surface to them. It helped recesses on one of the two figures we measured (+0.013 F@0.1 mm). RoMa v2 is MIT code
+with a DINOv3 backbone, whose licence allows commercial use but bars military, nuclear, espionage and weapons uses.
+
 **My GPU runs out of memory.**
 Lower `--pipeline.datamanager.train-num-rays-per-batch` first. `--downscale-factor 2` also fits, but half the
 resolution cost about 0.05 F@0.1 mm on the figures we measured.

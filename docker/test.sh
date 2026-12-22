@@ -172,6 +172,7 @@ check "torch and CUDA" cpu_run "$image_id" python /qa/image_checks.py versions
 check "sdfstudio tests" check_fork_tests
 $full && check "imports" cpu_run "$image_id" python /qa/image_checks.py imports
 $full && check "imports (IDArb)" cpu_run "$image_id" /opt/idarb/bin/python /qa/image_checks.py idarb-imports
+$full && check "imports (RoMa v2)" cpu_run "$image_id" python /qa/image_checks.py roma-imports
 check "shared libraries" cpu_run "$image_id" python /qa/image_checks.py libs --variant "$checks_variant"
 cpu_failed=${#failed[@]}
 [[ $cpu_failed -eq 0 ]] && record cpu

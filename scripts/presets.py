@@ -138,6 +138,16 @@ OVERRIDES: list[dict[str, Any]] = [
         "help": "Steps between checkpoints: a stopped run resumes from the last one",
     },
     {
+        "context": "train",
+        "name": "dense_points",
+        "flag": "--dense-points",
+        "type": "choice",
+        "trainers": ["sdf"],
+        "masked": True,
+        "choices": ["roma"],
+        "help": "3D points from dense image matches as a surface loss (masked data)",
+    },
+    {
         "context": "export",
         "name": "resolution",
         "flag": "--resolution",

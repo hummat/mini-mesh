@@ -33,6 +33,7 @@ Pixal3D is not part of mini-mesh (see [Later](#later)).
 | masks a few pixels off | neither; fix the masks | masks 14 px too small or too large drop NeuS on the vase from 0.80 to 0.49 and 0.62, Pixal3D from 1.00 to 0.83 and 0.76 |
 | poses from mini-mesh's own SfM | NeuS; check the poses first if the object's pattern repeats around its axis ([folded cameras](troubleshooting.md#all-frames-register-but-the-cameras-stack-up-on-one-side)) | Chamfer on knight-polearm 0.27 mm with SfM poses against 0.26 with the true ones; on the glazed vase 1.09 against 0.37 mm |
 | more fine detail from NeuS on masked data | `train --normal-prior moge3` | F@0.1 mm +0.011 and +0.015 on two sculpts, +0.003 on a glossy real capture (item 5) |
+| recesses at the wrong depth in a NeuS mesh | `train --dense-points roma` | F@0.1 mm +0.013 and +0.011 on warrior-horseback (two seeds), +0.004 on tarian, within noise; no gain shown at 0.05 mm |
 
 For materials, the numbers are base-colour PSNR on the seven lit synthetic objects, after one
 brightness scale per run, since no method can know how bright the light was.

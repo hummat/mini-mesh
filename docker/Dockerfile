@@ -381,6 +381,20 @@ RUN --mount=type=bind,from=requirements,source=/requirements/priors.txt,target=/
     fi
 ENV MONO_PRIORS_PYTHON=/opt/priors/bin/python
 
+# RoMa v2 (train --dense-points roma, the sdfstudio fork's dense_points.py), imported from
+# ROMAV2_ROOT by the system Python. Its package metadata asks for torchvision 0.23 and a CUDA
+# extension built for one torch version, but the code runs without either, and einops, rich and
+# tqdm come with the full image's packages. Its weights and the DINOv3 code come from torch.hub
+# at run time, so the image holds nothing under the DINOv3 licence.
+ARG ROMAV2_REF=95c9968145c8906b7b59383258e9f73b02853d89
+RUN if [ "$INSTALL_OPTIONAL_DEPS" = "ON" ]; then \
+    git init -q /opt/git/RoMaV2 && \
+    git -C /opt/git/RoMaV2 fetch -q --depth 1 https://github.com/Parskatt/RoMaV2.git "${ROMAV2_REF}" && \
+    git -C /opt/git/RoMaV2 checkout -q FETCH_HEAD && \
+    rm -rf /opt/git/RoMaV2/.git ; \
+    fi
+ENV ROMAV2_ROOT=/opt/git/RoMaV2
+
 # Nothing above moved the base image's torch stack, and the environment is consistent.
 RUN --mount=type=bind,from=requirements,source=/requirements/base-pins.txt,target=/tmp/req/base-pins.txt \
     pip install --no-deps --no-index -r /tmp/req/base-pins.txt && \

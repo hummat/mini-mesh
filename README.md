@@ -415,6 +415,30 @@ torch 2.6 and numpy 2; the slim image does not have it.
 A local install runs the script with `uv run --script`, which builds that environment from the script's inline
 metadata.
 
+**Dense match points (`train --dense-points roma`, SDF models on masked data):** before training, matches every
+training frame with its neighbours using [RoMa v2](https://github.com/Parskatt/RoMaV2) and turns the pixels on
+whose depth three views agree into 3D points (the sdfstudio fork's `scripts/datasets/dense_points.py`). Training
+pulls the surface to them at a constant weight of 0.1, which `--pipeline.model.sparse-points-sdf-loss-mult` in the
+train args overrides. The points are kept until the frames, poses or split change, and `process --overwrite`
+deletes them. On warrior-horseback, a rendered sculpt with reference geometry, F@0.1 mm rose by 0.013 and 0.011
+(two seeds, 10 000 steps), mostly because recesses that the photos alone left up to a millimetre off moved to the
+right depth. On tarian it rose by 0.004, about the noise between runs. At 0.05 mm we could not show a gain (+0.007
+and -0.011 on warrior-horseback). `--normal-prior moge3` gained as much on warrior-horseback and more on tarian. We
+have not trained with both. Matching 84 frames takes about 4 minutes and 7.6 GB on an RTX 4070, after a 1.1 GB
+download on first use.
+
+The option needs an sdfstudio fork newer than `v0.12.0`, the version mini-mesh pins, and stops before the first
+stage if the installed one lacks it. In Docker, `MINI_MESH_SDFSTUDIO_SRC` can mount a newer checkout; the full
+image has RoMa's source, the slim image does not. A local install runs the script with `uv run --script`.
+
+RoMa's code is [MIT](https://github.com/Parskatt/RoMaV2/blob/main/LICENSE). Its weights contain Meta's DINOv3
+backbone and it runs DINOv3's code, both under the
+[DINOv3 License](https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md). Commercial use is allowed. The
+licence forbids military, nuclear and espionage uses, work on guns or illegal weapons, anything subject to ITAR, and
+reverse engineering, and it excludes users who are targets of trade sanctions. Publications of research that used it
+must acknowledge DINOv3, and whoever passes on the model or a derivative must do so under the same licence and
+include a copy. mini-mesh ships neither the weights nor the DINOv3 code; both download at run time.
+
 <details markdown="1">
 <summary><strong>Export methods</strong></summary>
 

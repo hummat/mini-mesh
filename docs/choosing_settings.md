@@ -101,6 +101,18 @@ and Marigold's are CreativeML Open RAIL++-M. So the prior stays opt-in. A prior 
 (-0.024 / -0.060 and -0.088 / -0.180 for Marigold), since every estimator is off by 36 to 44° inside deep
 recesses.
 
+**Dense match points.** `train --dense-points roma` matches the training frames with RoMa v2, triangulates points on
+the object and pulls the surface to them throughout the run (weight 0.1). Try it when the default mesh has recesses
+or folds at the wrong depth. On warrior-horseback it gained +0.013 / +0.007 and +0.011 / -0.011 (seeds 42 and 7), on
+tarian +0.004 / +0.008. Runs of the same settings differ by up to 0.003 at 0.1 mm and 0.02 at 0.05 mm, so only the
+gain at 0.1 mm on warrior-horseback is certain. There the share of recessed surface more than 0.25 mm off fell from
+25% to 21%. Plain, evenly painted areas are no reason to turn it on: the default surface was already more accurate
+there than the points. `--normal-prior moge3` gained about the same on warrior-horseback (+0.015 / +0.026) and more
+on tarian (+0.011 / +0.014), so try that first unless its non-commercial licence rules it out. The two have not been
+tested together. The points take about 4 minutes for 84 frames, need an sdfstudio fork newer than v0.12.0, and come
+from weights under the DINOv3 License, which allows commercial use but bars military, nuclear, espionage and weapons
+uses (see the [README](../README.md)).
+
 **What is fixed.** Some settings have no option because the alternatives lost: a learning rate of 0.01, an
 eikonal weight of 0.1, no camera optimisation (refining SfM poses with SO3xR3 cost -0.18 to -0.25 at 0.1 mm
 when the poses were exact), all hash-grid levels from the start (coarse-to-fine lost -0.011 to -0.037) and no

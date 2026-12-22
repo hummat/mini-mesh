@@ -84,6 +84,7 @@ echo
 : "${NVDIFFRAST_REF:=253ac4fcea7de5f396371124af597e6cc957bfae}"
 : "${GSPLAT_VERSION:=1.4.0}"
 : "${IDARB_REF:=df26b90e6ea47b803e1281fd9eed63cf00bb11a4}"
+: "${ROMAV2_REF:=95c9968145c8906b7b59383258e9f73b02853d89}"
 
 if [ "${INSTALL_SYSTEM_DEPS}" = "ON" ]; then
   echo "=== Step 0: install build dependencies (Dockerfile builder stage) ==="
@@ -345,6 +346,13 @@ if [ "${INSTALL_PYTHON_DEPS}" = "ON" ]; then
       "${WORKDIR}/priors/bin/pip" install --no-deps -r "${REQ}/priors-vcs.txt"
     run_step 10l "pip check (priors venv)" "${WORKDIR}/priors/bin/pip" check
     echo "priors: MONO_PRIORS_PYTHON=${WORKDIR}/priors/bin/python"
+
+    echo "=== Step 10m: RoMa v2 ==="
+    rm -rf RoMaV2
+    git init -q RoMaV2
+    run_step 10m "fetch RoMa v2 ${ROMAV2_REF}" git -C RoMaV2 fetch -q --depth 1 https://github.com/Parskatt/RoMaV2.git "${ROMAV2_REF}"
+    git -C RoMaV2 checkout -q FETCH_HEAD
+    echo "RoMa v2: ROMAV2_ROOT=${WORKDIR}/git/RoMaV2"
   else
     echo "=== Step 9-10: SKIPPED (INSTALL_OPTIONAL_DEPS=${INSTALL_OPTIONAL_DEPS}) ==="
   fi
