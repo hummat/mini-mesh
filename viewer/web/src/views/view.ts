@@ -7,6 +7,7 @@ import type { Stage } from "../state/reduce";
 import type { Work } from "../state/work";
 import { h } from "../ui/dom";
 import { duration } from "../ui/format";
+import type { Command } from "../ui/palette";
 
 export type ViewName = "capture" | "sfm" | "prep" | "train" | "result" | "compare";
 
@@ -62,6 +63,8 @@ export interface View {
   readonly stale?: boolean;
   /** The run or dataset changed. */
   update(): void;
+  /** What the view can do, for the search over everything. */
+  commands?(): Command[];
   /** Returns true when the view used the key. */
   key?(event: KeyboardEvent): boolean;
   /** The theme changed: colours drawn from script need setting again. */

@@ -8,6 +8,7 @@ import { matrix4 } from "../render/shapes";
 import type { Viewport } from "../render/viewport";
 import { fill, h } from "../ui/dom";
 import { bytes, score } from "../ui/format";
+import type { Command } from "../ui/palette";
 import { ErrorLegend } from "./errors";
 import { Look } from "./look";
 import { emptyNotice, notice, problemOf, type View, type ViewContext } from "./view";
@@ -285,6 +286,10 @@ export class CompareView implements View {
       pane.label.remove();
     }
     this.panes = [];
+  }
+
+  commands(): Command[] {
+    return this.look.commands();
   }
 
   key(event: KeyboardEvent): boolean {

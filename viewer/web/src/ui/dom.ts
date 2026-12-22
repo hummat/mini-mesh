@@ -1,4 +1,4 @@
-type Child = Node | string | number | null | undefined | false;
+export type Child = Node | string | number | null | undefined | false;
 
 /** An element with properties and children; `class` and `data-*`/`aria-*` keys become attributes. */
 export function h<K extends keyof HTMLElementTagNameMap>(

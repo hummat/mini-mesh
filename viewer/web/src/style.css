@@ -540,8 +540,8 @@ kbd {
   text-wrap: balance;
 }
 .task > .body,
-.task > .body > *,
-.task > .body > * > div,
+.task > .body > :is(div, section),
+.task > .body > div > div,
 .drawer section,
 .task section {
   display: grid;
@@ -1200,75 +1200,205 @@ details > .curves {
   white-space: nowrap;
 }
 
-.launcher form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 28px;
-  align-items: start;
-}
-.form {
-  display: grid;
-  gap: 20px;
-}
-fieldset {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-  display: grid;
-  gap: 8px;
-}
-legend {
-  padding: 0;
-  margin-bottom: 8px;
-  font-size: 18px;
-  font-weight: 650;
-}
-.row {
-  display: grid;
-  grid-template-columns: 170px minmax(0, 1fr);
-  gap: 2px 12px;
-  align-items: center;
-}
-.row .value {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.row .hint {
+/* ---- a new scan ---- */
+
+/* The scene's place holds pages of paper. */
+.beside {
   grid-column: 2;
+  grid-row: 2 / -1;
+  overflow: auto;
+  margin: 0 0 -16px 16px;
+  padding: 0 4px 24px;
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  justify-items: center;
 }
-.row.invalid {
-  outline: 2px solid var(--bad);
-  outline-offset: 4px;
+.beside .sheet {
+  width: min(680px, 100%);
+  padding: 20px 24px 24px;
+  max-height: none;
+}
+.film {
+  width: 100%;
+  display: grid;
+  justify-items: center;
+}
+.film video {
+  max-width: 100%;
+  max-height: 52dvh;
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+.film ul {
+  padding-left: 20px;
+}
+.drop {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 18px;
+  border: 2px dashed var(--edge);
+  border-radius: 14px;
+  background: var(--field);
+}
+.drop > .icon svg {
+  width: 30px;
+  height: 30px;
+  color: var(--accent);
+}
+.unseen {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+label:has(.unseen:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .browser {
-  max-height: 210px;
+  max-height: 250px;
   overflow: auto;
   border: 1px solid var(--line);
   border-radius: 9px;
 }
 .browser button {
-  justify-content: space-between;
   width: 100%;
   border: 0;
+  border-radius: 0;
   background: none;
 }
-.presets label {
-  display: grid;
-  grid-template-columns: 17px 1fr;
-  gap: 8px;
-  padding: 6px 8px;
+.browser button:focus-visible {
+  outline-offset: -2px;
 }
-.presets label span > span {
+.browser button > span:nth-child(2) {
+  flex: 1;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.browser > .hint {
+  padding: 10px 12px;
+}
+.picked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+}
+.picked b {
+  flex: 1 1 140px;
+  overflow-wrap: anywhere;
+}
+.options {
+  display: grid;
+  gap: 7px;
+}
+.option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 7px 13px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.option:hover {
+  background: var(--hover);
+}
+.option:has(:checked) {
+  background: var(--select);
+  color: var(--on-select);
+  border-color: var(--accent);
+}
+.option:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.option b,
+.option small {
   display: block;
 }
-.launch {
-  position: sticky;
-  top: 16px;
+.option small {
+  font-size: 13.5px;
+  line-height: 1.3;
+}
+.options.kinds {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.kinds .option {
+  padding: 5px 10px;
+  gap: 9px;
+  line-height: 1.2;
+}
+details > .hint {
+  padding-top: 6px;
+}
+.settings {
   display: grid;
-  gap: 10px;
+}
+.settings details {
+  border-top: 1px solid var(--line);
+}
+.settings summary {
+  padding: 11px 0;
+}
+.changed {
+  float: right;
+  padding: 1px 9px;
+  border-radius: 99px;
+  background: var(--select);
+  color: var(--on-select);
+  font-weight: 500;
+  font-size: 13.5px;
+}
+.settings .warn {
+  padding: 4px 0;
+}
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 9px 0 13px;
+}
+.row label {
+  font-weight: 500;
+}
+.row.set label::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.row .value,
+.row .hint {
+  grid-column: 1 / -1;
+}
+.row .value > :is(input:not([type="checkbox"]), select) {
+  width: 100%;
+}
+.row .hint {
+  font-size: 13.5px;
+  line-height: 1.35;
+}
+.reset {
+  min-height: 26px;
+  padding: 0 9px;
+  color: var(--accent);
+}
+code {
+  font: 12px var(--mono);
+  overflow-wrap: anywhere;
+}
+.invalid {
+  outline: 2px solid var(--bad);
+  outline-offset: 5px;
+  border-radius: 5px;
 }
 
 /* ---- dialogs ---- */
@@ -1303,6 +1433,40 @@ dialog form > div[role="status"]:empty {
 }
 dialog .buttons {
   margin-top: 8px;
+}
+
+.palette {
+  width: min(600px, calc(100vw - 32px));
+  margin-top: 12dvh;
+  padding: 10px;
+}
+.palette input {
+  width: 100%;
+  min-height: 44px;
+  font-size: 17px;
+}
+.palette > div {
+  max-height: 50dvh;
+  overflow: auto;
+  margin-top: 8px;
+}
+.palette [role="option"] {
+  display: grid;
+  padding: 8px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.palette [aria-selected="true"] {
+  background: var(--select);
+  color: var(--on-select);
+}
+.palette [aria-selected="true"] small {
+  color: inherit;
+}
+.palette small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (min-width: 1900px) {
@@ -1391,6 +1555,20 @@ dialog .buttons {
   .drawer {
     scroll-margin-top: 8px;
   }
+  .beside {
+    grid-column: 1;
+    grid-row: auto;
+    margin: 0;
+    padding: 0 0 16px;
+    overflow: visible;
+  }
+  .workspace.starting {
+    grid-template: none / minmax(0, 1fr);
+    grid-auto-flow: row;
+  }
+  .starting > * {
+    grid-area: auto;
+  }
   .rail {
     position: sticky;
     bottom: 0;
@@ -1403,12 +1581,6 @@ dialog .buttons {
   .rail button {
     flex: 1 0 56px;
   }
-  .launcher form {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .launch {
-    position: static;
-  }
 }
 @media (max-width: 560px) {
   .step /* two fingers do it */ {
@@ -1416,12 +1588,6 @@ dialog .buttons {
   }
   .elapsed {
     display: none;
-  }
-  .row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .row .hint {
-    grid-column: 1;
   }
 }
 @media (prefers-reduced-motion: reduce) {

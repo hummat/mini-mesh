@@ -46,14 +46,14 @@ def record_run(
     (attempt / "producers").mkdir(parents=True)
     spec = RunSpec(
         root="data",
-        input="statue/images_orig",
+        input="statue/images",
         mode="local",
         preset="unmasked",
         name=name,
         overrides={"export": {"target_num_faces": faces}},
     )
     (run_dir / "run.json").write_text(dump(RunRecord(run=run, created=start, spec=spec)))
-    argv = ["/opt/mini-mesh/scripts/run.sh", "/data/statue/images_orig", "train", "--preset"]
+    argv = ["/opt/mini-mesh/scripts/run.sh", "/data/statue/images", "train", "--preset"]
     argv += ["unmasked", "--name", name, "export", "--target-num-faces", str(faces)]
     record = AttemptRecord(
         run=run,
@@ -133,10 +133,11 @@ def own(root: Path, run: str) -> None:
 def write_gallery(out: Path) -> None:
     shutil.copytree(HERE / "data", out, dirs_exist_ok=True)
     statue = out / "statue"
-    # The fixture's run names a preset that is none, so its settings would be bare.
+    # The fixture's run names a preset that is none and an input run.sh would refuse.
     run_dir = statue / ".mini-mesh" / "runs" / FIRST
     for path in (run_dir / "run.json", run_dir / "attempts" / "1" / "attempt.json"):
-        path.write_text(path.read_text().replace("object-draft", "unmasked"))
+        text = path.read_text().replace("object-draft", "unmasked")
+        path.write_text(text.replace("statue/images_orig", "statue/images"))
     (statue / "train" / "statue" / "splatfacto" / "run" / "config.yml").write_text(
         "method_name: splatfacto\nmax_num_iterations: 30000\nsteps_per_save: 2000\n"
     )

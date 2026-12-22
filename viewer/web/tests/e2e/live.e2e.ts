@@ -65,6 +65,14 @@ async function train(page: Page, service: Service): Promise<void> {
   await page.goto(`${address.origin}/#/run/${run}/train`);
 }
 
+/** Open PATH of the service, signed in. */
+async function open(page: Page, service: Service, path: string): Promise<void> {
+  const address = new URL(await service.opened());
+  await page.goto(address.href);
+  await expect(page).toHaveURL(`${address.origin}/`);
+  await page.goto(`${address.origin}/${path}`);
+}
+
 const field = (page: Page) => page.locator(".field-layer.shown");
 
 /** Whether the red and blue sides of the box are in the picture. */
@@ -201,4 +209,37 @@ test("splats from during a training are shown at the chosen step", async ({ page
   await page.getByRole("slider", { name: "Step" }).press("ArrowLeft");
   await expect(page.getByText("5,000 (2 of 3)")).toBeVisible();
   await expect(stage).toHaveText("");
+});
+
+test("a scan starts from a goal, and shows and resets what differs from its preset", async ({
+  page,
+  service,
+}) => {
+  await open(page, service, "#/new");
+  await page.getByRole("button", { name: "statue" }).click();
+  await page.getByRole("button", { name: /^images\b/ }).click();
+  const command = page.getByLabel("Command");
+  await expect(command).toContainText("--preset object ");
+  await page.getByRole("radio", { name: "Finest detail" }).check();
+  await expect(command).toContainText("--preset object-best");
+
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("faces after");
+  await page.keyboard.press("Enter");
+  const faces = page.getByLabel("Target num faces");
+  await expect(faces).toBeFocused();
+  await faces.fill("9000");
+  await faces.press("Tab");
+  const row = page.locator(".row.set");
+  await expect(row).toHaveCount(1);
+  await expect(command).toContainText("--target-num-faces 9000");
+  await row.getByRole("button", { name: "Reset" }).click();
+  await expect(row).toHaveCount(0);
+  await expect(command).not.toContainText("--target-num-faces");
+
+  await page.getByText("Run", { exact: true }).click();
+  await page.getByRole("button", { name: "Local tools" }).click();
+  await expect(command).toContainText("scripts/run.sh");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Building the shape" })).toBeVisible();
 });

@@ -5,6 +5,7 @@ import { LIGHTS, type Light, type Lighting } from "../render/lighting";
 import type { Viewport } from "../render/viewport";
 import { h, segmented } from "../ui/dom";
 import { menu } from "../ui/menu";
+import type { Command } from "../ui/palette";
 
 const STORED = "mm-light";
 
@@ -132,6 +133,12 @@ export class Look {
     for (const scene of this.scenes) applyChannel(scene, channel);
     this.tone();
     this.onChannel?.();
+  }
+
+  commands(): Command[] {
+    return this.choices
+      .filter((c) => c.key !== this.missing)
+      .map((c) => ({ label: `Show ${c.label}`, hint: c.title, run: () => this.show(c.key) }));
   }
 
   key(event: KeyboardEvent): boolean {

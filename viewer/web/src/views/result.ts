@@ -13,6 +13,7 @@ import { meta } from "../state/work";
 import { css, fill, h } from "../ui/dom";
 import { bytes, count } from "../ui/format";
 import { icon } from "../ui/icons";
+import type { Command } from "../ui/palette";
 import { Look } from "./look";
 import { StillPanel } from "./still";
 import { bigFacts, emptyNotice, factsTable, notice, problemOf, type View, type ViewContext } from "./view";
@@ -341,6 +342,10 @@ export class ResultView implements View {
     this.cameras = null;
     disposeTree(this.world);
     this.world.clear();
+  }
+
+  commands(): Command[] {
+    return this.look.light.hidden ? [] : this.look.commands();
   }
 
   key(event: KeyboardEvent): boolean {

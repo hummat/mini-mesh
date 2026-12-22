@@ -160,8 +160,9 @@ def test_who_may_not_store_a_picture(client: TestClient, root: Path) -> None:
     refused = client.put(f"/api/results/{FIRST}/picture", content=strip(), headers=PNG)
     assert (refused.status_code, refused.json()["error"]) == (409, "imported")
     assert not by_name["statue-c"]["upload"]
+    # The second leaves /api, where a built client answers only GET.
     for id in ("0" * 20, "..%2F..%2Fstate"):
-        assert client.put(f"/api/results/{id}/picture", content=strip()).status_code in (404, 415)
+        assert client.put(f"/api/results/{id}/picture", content=strip()).status_code in (404, 405, 415)
     assert files(root) == before
 
 

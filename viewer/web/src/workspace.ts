@@ -7,7 +7,9 @@ import { dialog } from "./ui/dialog";
 import { fill, h, redraw } from "./ui/dom";
 import { duration } from "./ui/format";
 import { icon, iconButton } from "./ui/icons";
-import { onThemeChange, themeButton } from "./ui/theme";
+import type { Command } from "./ui/palette";
+import { onThemeChange } from "./ui/theme";
+import { topBar } from "./ui/top";
 import { CaptureView } from "./views/capture";
 import { CompareView } from "./views/compare";
 import { LogView } from "./views/log";
@@ -149,6 +151,8 @@ export interface Actions {
   resume?: () => void;
   /** Write a page that opens without the service. */
   share?: () => void;
+  /** Open the form with this run's settings. */
+  again?: () => void;
 }
 
 interface Options {
@@ -238,23 +242,12 @@ export class Workspace {
       "div",
       { class: "workspace" },
       this.stage,
-      h(
-        "header",
-        { class: "top" },
-        h(
-          "div",
-          { class: "whose" },
-          api && h("a", { href: "#/", class: "brand" }, icon("home"), h("span", null, "mini-mesh")),
-          this.name,
-        ),
+      topBar(
+        api !== null,
+        this.name,
         this.steps,
-        h(
-          "div",
-          { class: "end" },
-          this.status,
-          themeButton(),
-          iconButton("keyboard", "Keys (?)", () => this.shortcuts()),
-        ),
+        this.status,
+        iconButton("keyboard", "Keys (?)", () => this.shortcuts()),
       ),
       h(
         "section",
@@ -503,9 +496,16 @@ export class Workspace {
     this.renderNext(step, state);
   }
 
+  /** Whether the run failed before its first step. */
+  private get unstarted(): boolean {
+    const { run } = this.ctx.work;
+    return run?.state.status === "failed" && run.state.stages.every((s) => s.state === "pending");
+  }
+
   /** How the open step stands; the check of a dataset's photos, which no run makes, counts as one. */
   private stateOf({ view, stage }: Step): StageState {
     const { work } = this.ctx;
+    if (this.unstarted) return "failed";
     if (work.run || view !== "prep" || !work.prep) return stageState(work, stage);
     const { state } = work.prep;
     return state === "failed" ? "failed" : state === "ready" ? null : "running";
@@ -535,8 +535,8 @@ export class Workspace {
         ];
       case "failed":
         return [
-          line("bad", "circle-alert", "This step failed"),
-          title(`${step.doing} did not work`),
+          line("bad", "circle-alert", this.unstarted ? "The run failed" : "This step failed"),
+          title(this.unstarted ? "The run did not start" : `${step.doing} did not work`),
           h("p", { class: "problem", role: "alert" }, reason || "The log has the details."),
         ];
       case "skipped":
@@ -555,7 +555,7 @@ export class Workspace {
 
   private renderChoices(step: Step, state: StageState): void {
     const { work, api } = this.ctx;
-    const share = this.options.actions?.(work).share;
+    const { share, again } = this.options.actions?.(work) ?? {};
     const log = api !== null && work.run !== null && (state === "failed" || state === "stopped");
     const picture = step.view === "result" && this.available("picture");
     const files = step.view === "result" && this.available("files");
@@ -567,6 +567,7 @@ export class Workspace {
         log && choice("terminal", "Read the log", () => this.reveal("log")),
         picture && choice("aperture", "Take a picture", () => this.reveal("picture")),
         files && choice("file-box", "Other files", () => this.reveal("files")),
+        files && again && choice("refresh-cw", "Run again with changes", again),
         share && closing && choice("share-2", "Share as a web page", share, "export"),
       ];
     });
@@ -574,12 +575,13 @@ export class Workspace {
 
   private renderNext(step: Step, state: StageState): void {
     const { work, api } = this.ctx;
-    const { stop, stopping, resume } = this.options.actions?.(work) ?? {};
+    const { stop, stopping, resume, again } = this.options.actions?.(work) ?? {};
     const elsewhere = api !== null && work.run?.summary.imported === true;
     const back = work.live && !this.following && state !== "running";
     const result = !work.live && step.view !== "result" && work.having(...ROLES.result).length > 0;
     const own = this.view?.next?.children.length ? this.view.next : null;
-    const key = [work.live, back, stop, stopping, resume, result, elsewhere, own && step.view].map(Boolean);
+    const retry = state === "failed" || state === "stopped" ? again : undefined;
+    const key = [work.live, back, stop, stopping, resume, retry, result, elsewhere].map(Boolean);
     redraw(this.next, `${key}|${own ? step.view : ""}`, () => {
       const button = (
         text: string,
@@ -605,6 +607,8 @@ export class Workspace {
           }),
         resume &&
           button("Go on with training", "play", resume, { "data-action": "resume", class: "primary" }),
+        retry &&
+          button("Run again with changes", "refresh-cw", retry, { class: resume || result ? "" : "primary" }),
         result &&
           button("Open the model", "box", () => this.choose("result"), { class: resume ? "" : "primary" }),
         own,
@@ -770,6 +774,26 @@ export class Workspace {
 
   // ---- keys ----
 
+  /** What the search over everything finds here. */
+  commands(): Command[] {
+    const { stop, resume, share, again } = this.options.actions?.(this.ctx.work) ?? {};
+    const action = (label: string, run: (() => void) | undefined, hint?: string) =>
+      run ? [{ label, hint, run }] : [];
+    return [
+      ...this.entries.map(({ view, label }) => ({ label, hint: "step", run: () => this.choose(view) })),
+      ...(Object.keys(DRAWERS) as DrawerName[])
+        .filter((name) => this.available(name))
+        .map((name) => ({ label: DRAWERS[name].label, hint: "drawer", run: () => this.reveal(name) })),
+      ...(this.view?.commands?.() ?? []),
+      ...action("Stop the run", stop),
+      ...action("Go on with training", resume),
+      ...action("Share as a web page", share),
+      ...action("Run again with changes", again),
+      ...action("Only the scene", () => this.toggleBare(), "H"),
+      ...action("Keys", () => this.shortcuts(), "?"),
+    ];
+  }
+
   private toggleBare(on = !this.bare): void {
     this.bare = on;
     this.el.classList.toggle("alone", on);
@@ -784,6 +808,7 @@ export class Workspace {
       ["H", "only the scene, or everything"],
       ["drag", "turn the view; right button or two fingers move it, wheel zooms"],
       ["click a camera", "choose its photo"],
+      ["Ctrl K", "search settings and actions"],
       ["?", "this list"],
     ];
     dialog(

@@ -8,7 +8,9 @@ import { Work } from "./state/work";
 import { dialog } from "./ui/dialog";
 import { fill, h } from "./ui/dom";
 import { bytes } from "./ui/format";
-import { initTheme, themeButton } from "./ui/theme";
+import { type Command, palette } from "./ui/palette";
+import { initTheme } from "./ui/theme";
+import { topBar } from "./ui/top";
 import { HomeView } from "./views/home";
 import { LauncherView } from "./views/launcher";
 import { notice, type ViewName } from "./views/view";
@@ -20,7 +22,7 @@ const api = new Api();
 const files = new ServedFiles();
 const gpu = new Gpu(new URLSearchParams(location.search).has("webgl"));
 
-/** What the address asks for: #/, #/new, #/run/<id>/<view> or #/dataset/<id>/<view>. */
+/** What the address asks for: #/, #/new, #/new/<run to repeat>, #/run/<id>/<view> or #/dataset/<id>/<view>. */
 interface Route {
   kind: "home" | "new" | "run" | "dataset";
   id: string;
@@ -29,7 +31,7 @@ interface Route {
 
 function route(): Route {
   const [kind = "", id = "", view] = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
-  if (kind === "new") return { kind, id: "", view: null };
+  if (kind === "new") return { kind, id, view: null };
   if ((kind === "run" || kind === "dataset") && id)
     return { kind, id, view: (view as ViewName | undefined) ?? null };
   return { kind: "home", id: "", view: null };
@@ -38,6 +40,8 @@ function route(): Route {
 let close: () => void = () => {};
 let current = "";
 let workspace: Workspace | null = null;
+/** What Ctrl+K searches on the open page. */
+let commands: () => Command[] = () => [];
 
 async function navigate(force = false): Promise<void> {
   const { kind, id, view } = route();
@@ -52,26 +56,16 @@ async function navigate(force = false): Promise<void> {
   current = key;
   document.title = "mini-mesh viewer";
   if (kind === "run" || kind === "dataset") return openWork(kind, id, view, key);
-  const page =
-    kind === "new"
-      ? new LauncherView(api, (run) => {
-          location.hash = `#/run/${run}`;
-        })
-      : home();
-  fill(
-    app,
-    h(
-      "div",
-      { class: "plain-page" },
-      h(
-        "header",
-        { class: "top" },
-        h("strong", null, "mini-mesh"),
-        h("div", { class: "end" }, themeButton()),
-      ),
-      h("main", null, page.el),
-    ),
-  );
+  if (kind === "new") {
+    const page = new LauncherView(api, id || null, (run) => {
+      go(`#/run/${run}`);
+    });
+    commands = () => page.commands();
+    close = () => page.dispose();
+    return fill(app, page.el);
+  }
+  commands = () => [];
+  fill(app, h("div", { class: "plain-page" }, topBar(true, null, null), h("main", null, home().el)));
 }
 
 function home(): HomeView {
@@ -187,6 +181,7 @@ async function openWork(
     actions: (w) => actions(w, reopen),
   });
   workspace = shown;
+  commands = () => shown.commands();
   document.title = `${work.title} · mini-mesh`;
   fill(app, shown.el);
   close = () => {
@@ -211,6 +206,10 @@ function actions(work: Work, reopen: (attempt?: number) => void): Actions {
     stopping: stopping === work.id,
     resume: may && !work.open && run.summary.resumable ? () => askResume(work, reopen) : undefined,
     share: () => askExport(work),
+    again:
+      run && !work.open && api.session.launcher
+        ? () => go(`#/new/${encodeURIComponent(run.summary.id)}`)
+        : undefined,
   };
 }
 
@@ -371,9 +370,23 @@ function tell(error: Error): void {
 
 // ---- start ----
 
+function go(hash: string): void {
+  location.hash = hash;
+}
+
 initTheme();
 addEventListener("hashchange", () => void navigate());
-addEventListener("keydown", (e) => workspace?.key(e));
+addEventListener("keydown", (e) => {
+  if (e.key === "k" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    if (document.querySelector("dialog[open]")) return;
+    palette([
+      ...commands(),
+      { label: "Everything made so far", hint: "page", run: () => go("#/") },
+      ...(api.session?.launcher ? [{ label: "New scan", hint: "page", run: () => go("#/new") }] : []),
+    ]);
+  } else workspace?.key(e);
+});
 api.open().then(
   () => navigate(),
   (error: Error) => {
