@@ -42,7 +42,10 @@ let workspace: Workspace | null = null;
 async function navigate(force = false): Promise<void> {
   const { kind, id, view } = route();
   const key = `${kind}/${id}`;
-  if (key === current && !force) return; // only the view changed, and the workspace knows
+  if (key === current && !force) {
+    if (view) workspace?.visit(view);
+    return;
+  }
   close();
   close = () => {};
   workspace = null;
@@ -130,8 +133,8 @@ async function openWork(
     stopEvents();
     if (!work.open || !work.run) return;
     const { state } = work.run;
-    stopEvents = api.events(id, state.attempt, state.seq, {
-      connected: (on) => workspace?.setConnected(on),
+    stopEvents = api.events(id, state.attempt, () => state.seq, {
+      connected: (connection) => workspace?.setConnection(connection),
       message: (event) => {
         const outcome = work.apply(event);
         if (outcome === "gap" || (outcome === "applied" && event.type === "attempt")) void refreshRun();
@@ -170,6 +173,7 @@ async function openWork(
     gpu,
     api,
     view,
+    still: () => import("./render/still"),
     pickAttempt: reopen,
     opened: (name) => history.replaceState(null, "", `#/${kind}/${encodeURIComponent(id)}/${name}`),
     buildPrep: () => {
@@ -304,6 +308,9 @@ function askExport(work: Work): void {
   const comparison = work.dataset?.dataset.kind === "benchmark";
   const truth = h("input", { type: "checkbox", required: comparison });
   const preview = h("input", { type: "checkbox" });
+  const snapshots = h("input", { type: "checkbox" });
+  const more =
+    work.having("mesh_snapshot", "splat_snapshot").length > 0 || work.having("eval_image").length > 1;
   const out = h("div", { role: "status" });
   const go = h("button", { type: "submit", class: "primary" }, "Make the file");
   const submit = async (e: Event) => {
@@ -316,6 +323,7 @@ function askExport(work: Work): void {
         attempt: work.run?.state.attempt ?? null,
         mode: preview.checked ? "preview" : "fidelity",
         with_gt: truth.checked,
+        with_snapshots: snapshots.checked,
         max_mb: null,
       });
       const name = done.artifact.resources[0].name;
@@ -353,6 +361,13 @@ function askExport(work: Work): void {
           comparison
             ? "Include the ground-truth meshes, which a comparison needs. Check that you may share them."
             : "Include the ground-truth meshes. Check that you may share them.",
+        ),
+      more &&
+        h(
+          "label",
+          { class: "check" },
+          snapshots,
+          "Include the snapshots and evaluation images from during training, not only the last images.",
         ),
       api.session.preview_export &&
         h(

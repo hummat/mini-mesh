@@ -9,6 +9,9 @@ import json
 import os
 import re
 import shutil
+import socket
+import struct
+import tempfile
 import threading
 import time
 from collections.abc import Iterator
@@ -20,7 +23,7 @@ import httpx
 import pytest
 import uvicorn
 from mini_mesh_viewer import app as web
-from mini_mesh_viewer import artifacts, export, registry
+from mini_mesh_viewer import artifacts, export, registry, runs
 from mini_mesh_viewer.datasets import Library, find_datasets
 from mini_mesh_viewer.protocol import (
     ArtifactEvent,
@@ -32,11 +35,13 @@ from mini_mesh_viewer.protocol import (
 )
 from mini_mesh_viewer.service import Service
 from starlette.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 REPO = Path(__file__).resolve().parents[1]
 FIXTURE = REPO / "viewer" / "fixture" / "data"
 RUN = "20261221T120000Z-0f1c7e5a"
 ORIGIN = "http://127.0.0.1:8008"
+LIVE = f"ws://127.0.0.1:8008/api/runs/{RUN}/live"
 
 
 @pytest.fixture
@@ -107,12 +112,12 @@ def test_reads_are_refused(client: TestClient, path: str, reason: str) -> None:
 
 @pytest.mark.parametrize("reason", [*REFUSALS, "no origin"])
 def test_websocket_handshakes_are_refused(client: TestClient, reason: str) -> None:
-    def close_code(change: dict[str, str]) -> int:
+    def answers(change: dict[str, str]) -> list[tuple[str, int | None]]:
         cookie = "; ".join(f"{k}={v}" for k, v in client.cookies.items())
         headers = {"Host": "127.0.0.1:8008", "Origin": ORIGIN, "Cookie": cookie, **change}
         raw = [(k.lower().encode(), v.encode()) for k, v in headers.items()]
         scope = {"type": "websocket", "path": "/api/runs/x/live", "headers": raw}
-        sent = []
+        sent: list[Any] = []
 
         async def receive() -> dict[str, str]:
             return {"type": "websocket.connect"}
@@ -121,10 +126,51 @@ def test_websocket_handshakes_are_refused(client: TestClient, reason: str) -> No
             sent.append(message)
 
         asyncio.run(client.app(scope, receive, send))
-        return sent[0]["code"]
+        return [(message["type"], message.get("code")) for message in sent]
 
-    assert close_code({}) == 1000  # let in; there is nothing at the address
-    assert close_code(REFUSALS[reason][0] if reason in REFUSALS else {"Origin": ""}) == 4403
+    # Let in, and then told that there is no such run.
+    assert answers({}) == [("websocket.accept", None), ("websocket.close", 4404)]
+    refused = answers(REFUSALS[reason][0] if reason in REFUSALS else {"Origin": ""})
+    assert refused == [("websocket.close", 4403)]
+
+
+@pytest.fixture
+def trainer(monkeypatch: pytest.MonkeyPatch) -> Iterator[socket.socket]:
+    """The listening end of the live preview, as the hook in the trainer has it."""
+    with tempfile.TemporaryDirectory() as folder, socket.socket(socket.AF_UNIX) as server:
+        server.settimeout(10)
+        server.bind(f"{folder}/live.sock")
+        server.listen()
+        monkeypatch.setattr(runs, "live_dir", lambda run, attempt: Path(folder))
+        yield server
+
+
+def test_live_messages_pass_between_browser_and_trainer(
+    client: TestClient, trainer: socket.socket
+) -> None:
+    with client.websocket_connect(LIVE, headers={"Origin": ORIGIN}) as browser:
+        connection, _ = trainer.accept()
+        with connection, connection.makefile("rb") as commands:
+            browser.send_text('{"type": "credit"}')
+            assert json.loads(commands.readline()) == {"type": "credit"}
+            for message in (b"first", b"\0" * 100_000):
+                connection.sendall(struct.pack("<I", len(message)) + message)
+            assert browser.receive_bytes() == b"first"
+            assert len(browser.receive_bytes()) == 100_000
+        with pytest.raises(WebSocketDisconnect) as closed:
+            browser.receive_bytes()
+        assert closed.value.code == 1000
+
+
+def test_a_bad_live_command_ends_the_connection(client: TestClient, trainer: socket.socket) -> None:
+    with client.websocket_connect(LIVE, headers={"Origin": ORIGIN}) as browser:
+        connection, _ = trainer.accept()
+        with connection, connection.makefile("rb") as commands:
+            browser.send_text('{"type": "field.pause", "ttl_s": 1e9}')
+            with pytest.raises(WebSocketDisconnect) as closed:
+                browser.receive_bytes()
+            assert closed.value.code == 4400
+            assert commands.read() == b""  # the trainer never saw it
 
 
 @pytest.mark.parametrize(
@@ -597,6 +643,19 @@ def test_export_embeds_the_results_and_nothing_private(
 
     shared, _ = _page(client, with_gt=True)
     assert "scores" in {a["role"] for a in shared["detail"]["state"]["artifacts"]}
+
+
+def test_export_shows_the_training_and_on_request_all_of_its_images_and_meshes(
+    client: TestClient, template: None
+) -> None:
+    def steps(role: str, **request: Any) -> list[int]:
+        state = _page(client, **request)[0]["detail"]["state"]
+        assert state["scalars"], "the curves are always in"
+        return sorted(a["meta"]["step"] for a in state["artifacts"] if a["role"] == role)
+
+    assert (steps("eval_image"), steps("mesh_snapshot")) == ([10000], [])
+    assert steps("eval_image", with_snapshots=True) == [2500, 5000, 7500, 10000]
+    assert steps("mesh_snapshot", with_snapshots=True) == [2500, 5000, 10000]
 
 
 def test_a_run_is_exported_whatever_its_dataset_is_called(

@@ -34,6 +34,7 @@ dataset=$(dirname "$1")
 trap 'code=$?; emit exit "code:=$code"' EXIT
 trap 'exit 143' TERM
 echo "pipeline $*"
+echo "live directory: ${{MINI_MESH_LIVE_DIR:-none}}"
 for stage in {" ".join(STAGES)}; do
   emit stage stage=$stage state=running
   if [ $stage = video ]; then
@@ -144,6 +145,7 @@ def catalogue() -> list[Preset]:
 
 @pytest.fixture
 def fake(tmp_path: Path, monkeypatch, catalogue: list[Preset]) -> Iterator[Runs]:
+    (tmp_path / "runtime").mkdir()
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "runtime"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     yield Runs(tmp_path, catalogue)
@@ -245,6 +247,35 @@ def test_a_run_executes_its_command_and_reports_a_failure(fake: Runs) -> None:
     assert [s.state for s in state.stages[:4]] == ["done", "done", "failed", "pending"]
     command = f"pipeline {fake.dataset}/video.mp4 process --mask sam3 train --preset"
     assert command in read_log(attempt)[0]
+
+
+@pytest.mark.parametrize("folder", ["ours", "open to others", "a link"])
+def test_the_live_preview_needs_a_folder_that_is_ours_alone(
+    fake: Runs, tmp_path: Path, folder: str
+) -> None:
+    """Without XDG_RUNTIME_DIR the folder is in /tmp, where another user may have made it first."""
+    parent = tmp_path / "runtime" / "mini-mesh"
+    if folder == "open to others":
+        parent.mkdir()
+        parent.chmod(0o777)
+    elif folder == "a link":
+        (tmp_path / "elsewhere").mkdir(mode=0o700)
+        parent.symlink_to(tmp_path / "elsewhere")
+    fake.hold("sfm")
+    attempt = fake.start()
+    fake.wait_held()
+    live = runs.live_dir(attempt.parents[1].name, 1)  # where the web service connects
+    log = read_log(attempt)[0]
+    if folder == "ours":
+        assert live is not None and f"live directory: {live}\n" in log
+        assert [path.stat().st_mode & 0o777 for path in (parent, live)] == [0o700, 0o700]
+    else:
+        assert live is None and "live directory: none\n" in log and not list(parent.iterdir())
+        assert f"No live preview: {parent} is not" in log
+    fake.release()
+    finish(attempt)
+    assert_complete(attempt)
+    assert not list(parent.iterdir())
 
 
 def test_a_stage_transition_is_committed_within_a_second(fake: Runs) -> None:

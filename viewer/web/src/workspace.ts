@@ -1,4 +1,4 @@
-import type { Api } from "./net/api";
+import type { Api, Connection } from "./net/api";
 import type { Files } from "./net/files";
 import type { Gpu } from "./render/gpu";
 import { activeStage, type Stage } from "./state/reduce";
@@ -42,6 +42,7 @@ const ROLES: Partial<Record<ViewName, string[]>> = {
   capture: ["frames"],
   sfm: ["sfm_model"],
   prep: ["prep"],
+  train: ["eval_image", "mesh_snapshot", "splat_snapshot"],
   result: ["mesh", "point_cloud", "splat"],
   compare: ["scores"],
 };
@@ -67,6 +68,7 @@ interface Options {
   opened?: (view: ViewName) => void;
   pickAttempt?: (attempt: number) => void;
   buildPrep?: () => void;
+  still?: ViewContext["still"];
 }
 
 /** One run or dataset: its stages on the left, the open stage's view in the rest of the window. */
@@ -81,7 +83,7 @@ export class Workspace {
   private view: View | null = null;
   private name: ViewName | null = null;
   private following: boolean;
-  private connected = true;
+  private connection: Connection = "on";
   private scheduled = 0;
   private readonly clock: number;
   private readonly stopTheme: () => void;
@@ -98,6 +100,7 @@ export class Workspace {
       selection: { frame: null },
       open: (name) => this.choose(name),
       buildPrep: options.buildPrep,
+      still: options.still,
     };
     this.el = h(
       "div",
@@ -114,6 +117,11 @@ export class Workspace {
     this.render();
   }
 
+  /** Open the view that someone typed into the address, if this work has it. */
+  visit(name: ViewName): void {
+    if (this.entries.some((e) => e.view === name)) this.choose(name);
+  }
+
   /** The run or dataset changed; redraws at most once per frame. */
   update(): void {
     if (this.scheduled) return;
@@ -125,8 +133,8 @@ export class Workspace {
     });
   }
 
-  setConnected(on: boolean): void {
-    this.connected = on;
+  setConnection(connection: Connection): void {
+    this.connection = connection;
     this.update();
   }
 
@@ -156,6 +164,7 @@ export class Workspace {
     const { work, api } = this.ctx;
     return ENTRIES.filter(({ view, stage }) => {
       if (work.having(...(ROLES[view] ?? [])).length) return true;
+      if (view === "train" && work.run?.state.train) return true;
       if (view === "log") return work.run !== null && api !== null;
       if (!api) return false;
       if (work.run) return stage !== "score" || work.run.summary.spec.benchmark !== null;
@@ -328,7 +337,14 @@ export class Workspace {
     const error = work.run?.state.errors.at(-1);
     fill(
       this.foot,
-      api && !this.connected && h("span", { class: "bad" }, "Connection lost, trying again"),
+      api && this.connection === "lost" && h("span", { class: "bad" }, "Connection lost, trying again"),
+      api &&
+        this.connection === "signed out" &&
+        h(
+          "span",
+          { class: "bad" },
+          "The viewer was restarted. Open the address it printed in another tab; this page then goes on.",
+        ),
       error && h("span", { class: "bad", title: error.message }, `${error.producer}: ${error.message}`),
       work.open && !work.live && h("span", null, work.run?.state.reason),
       last &&
@@ -348,8 +364,8 @@ export class Workspace {
 
   private shortcuts(): void {
     const rows: [string, string][] = [
-      ["1 … 8", "texture channel (Result, Compare)"],
-      ["← →", "previous and next frame (Capture, SfM, Prep)"],
+      ["1 … 9", "channel (Result, Compare)"],
+      ["← →", "previous and next frame (Capture, SfM, Prep) or step (Train)"],
       ["[ ]", "previous and next stage"],
       ["drag", "turn the view; right button or two fingers move it, wheel zooms"],
       ["click a camera", "choose its frame"],
@@ -378,7 +394,7 @@ export class Workspace {
       (v): v is [string, string] => v[1] !== null,
     );
     const abilities = h("div", null, h("p", { class: "hint" }, "Checking…"));
-    void this.ctx.gpu.capabilities().then((rows) => {
+    void this.ctx.gpu.capabilities(this.ctx.still !== undefined).then((rows) => {
       fill(abilities, table(rows.map((r) => [r.feature, r.state === "off" ? `off: ${r.detail}` : r.detail])));
     });
     dialog(

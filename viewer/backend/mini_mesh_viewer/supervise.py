@@ -29,7 +29,7 @@ from . import registry
 from .journal import Sequencer, now, open_plain, snapshot
 from .protocol import AttemptData, ErrorData, ErrorEvent
 from .registry import Launch
-from .runs import sound
+from .runs import live_dir, live_parent, sound
 
 POLL = 0.2  # seconds
 GRACE = 5.0  # seconds processes get to end by themselves
@@ -187,9 +187,11 @@ class Supervisor:
             command = [score, launch.score_scene, experiment, "--", *command]
         if stdbuf := shutil.which("stdbuf"):  # log lines as they come, not in blocks
             command = [stdbuf, "-oL", "-eL", *command]
+        live = live_dir(launch.run, launch.attempt, create=True)
         environment = os.environ | {
             "MINI_MESH_ATTEMPT_DIR": str(self.dir),
             "MINI_MESH_RUN_TOKEN": launch.token,
+            "MINI_MESH_LIVE_DIR": str(live or ""),
             "PYTHONUNBUFFERED": "1",
         }
         if launch.mode == "docker":
@@ -203,6 +205,10 @@ class Supervisor:
         with (self.dir / "log.txt").open("xb") as log:
             if not self.save(spawned=True):  # so that no other supervisor starts it again
                 raise OSError("the run's private record cannot be written")
+            if live is None:
+                reason = f"{live_parent()} is not a directory that only you can access"
+                log.write(f"[WARN] No live preview: {reason}\n".encode())
+                log.flush()
             self.child = subprocess.Popen(
                 command,
                 stdin=subprocess.DEVNULL,
@@ -395,6 +401,8 @@ class Supervisor:
                 train, trained = self.training()
             except (OSError, ValueError):
                 traceback.print_exc()
+        if live := live_dir(self.launch.run, self.launch.attempt):
+            shutil.rmtree(live, ignore_errors=True)
         # This frees the GPU: whoever sees the outcome in the journal may start the next run.
         self.save(outcome=data, problem=None, train=train, trained=trained)
         while not self.saved:

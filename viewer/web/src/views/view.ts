@@ -22,6 +22,8 @@ export interface ViewContext {
   /** The web service; null in an export. */
   api: Api | null;
   open: (view: ViewName) => void;
+  /** Loads the path tracer; absent in an export, which leaves it out for its size. */
+  still?: () => Promise<typeof import("../render/still")>;
   /** Have the service build the dataset's preview. */
   buildPrep?: () => void;
 }

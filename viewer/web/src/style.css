@@ -531,6 +531,30 @@ kbd {
 .overlay:empty {
   display: none;
 }
+.picture {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--view);
+}
+.viewport .picture canvas {
+  object-fit: contain;
+}
+.still .actions {
+  margin-left: 0;
+}
+.errors .ramp {
+  height: 12px;
+  border: 1px solid var(--line);
+}
+.errors .ends {
+  display: flex;
+  justify-content: space-between;
+  margin: 2px 0 8px;
+}
+.still progress {
+  width: 100%;
+}
 
 .facts {
   padding: 7px 12px;
@@ -685,6 +709,79 @@ kbd {
   padding: 4px 12px;
   color: var(--muted);
 }
+/* Training: the trainer's picture lies over the local scene and lets the pointer through to it. */
+.viewport .field-layer {
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+}
+.viewport .field-layer.shown {
+  opacity: 1;
+  transition: opacity 0.15s;
+}
+.field-notes {
+  position: absolute;
+  z-index: 2;
+  left: 8px;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  pointer-events: none;
+}
+.field-notes > * {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 4px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.field-notes > :empty {
+  display: none;
+}
+.field-notes button {
+  pointer-events: auto;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.viewbar > :empty {
+  display: none;
+}
+.scrub {
+  padding: 6px 12px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+.scrub label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.curves {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.curve figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+.curve .swatch {
+  margin-right: 5px;
+}
+details > .curves {
+  margin-top: 12px;
+}
+
 .chart {
   padding: 8px 12px;
   background: var(--panel);

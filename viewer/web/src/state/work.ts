@@ -21,6 +21,9 @@ const STAGE_OF_ROLE: Record<string, Stage> = {
   object_bound: "process",
   transforms: "process",
   prep: "process",
+  eval_image: "train",
+  mesh_snapshot: "train",
+  splat_snapshot: "train",
   mesh: "export",
   point_cloud: "export",
   splat: "export",
@@ -89,7 +92,9 @@ export class Work {
   }
 
   get edges(): FrameEdge[] {
-    return this.all.flatMap((a) => a.edges);
+    const edges = this.all.flatMap((a) => a.edges);
+    const training = this.run?.state.train?.edge;
+    return training ? [...edges, training] : edges;
   }
 
   /** The artifacts with one of ROLES. */

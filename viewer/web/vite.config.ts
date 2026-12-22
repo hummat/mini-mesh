@@ -10,7 +10,9 @@ export default defineConfig(({ mode }) => {
   return {
     base: "./",
     plugins: single ? [viteSingleFile({ removeViteModuleLoader: true })] : [],
+    publicDir: single ? false : "public",
     build: {
+      license: single ? false : { fileName: "licenses.md" },
       target: "es2023",
       outDir: OUT,
       emptyOutDir: !single,
@@ -19,7 +21,10 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       proxy: Object.fromEntries(
-        ["/api", "/artifacts"].map((path) => [path, { target: "http://127.0.0.1:8008", changeOrigin: true }]),
+        ["/api", "/artifacts"].map((path) => [
+          path,
+          { target: "http://127.0.0.1:8008", changeOrigin: true, ws: true },
+        ]),
       ),
     },
     test: { include: ["tests/unit/**/*.test.ts"] },

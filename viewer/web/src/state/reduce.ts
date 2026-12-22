@@ -1,7 +1,10 @@
-import type { Artifact, AttemptState, Event, ProgressEvent, StageStatus } from "../protocol.gen";
+import type { Artifact, AttemptState, Event, ProgressEvent, Series, StageStatus } from "../protocol.gen";
 
 export type Stage = StageStatus["stage"];
 export const STAGES: Stage[] = ["video", "sfm", "process", "train", "export", "score"];
+
+/** Points a curve may reach before it is thinned to half of that, evenly, as the service does. */
+export const MAX_POINTS = 4000;
 
 /** What `reduce` did: `gap` means events are missing and the caller must fetch the state again. */
 export type Outcome = "applied" | "ignored" | "gap";
@@ -56,11 +59,43 @@ export function reduce(state: AttemptState, event: Event): Outcome {
     case "versions":
       Object.assign(state.versions, event.data);
       break;
+    case "train.config":
+      state.train = event.data;
+      break;
+    case "scalars":
+      for (const [name, value] of Object.entries(event.data.values)) {
+        let series = state.scalars.find((s) => s.name === name);
+        if (!series) {
+          series = { name, steps: [], values: [] };
+          state.scalars.push(series);
+        }
+        series.steps.push(event.data.step);
+        series.values.push(value);
+        if (series.steps.length > MAX_POINTS) thin(series, MAX_POINTS / 2);
+      }
+      break;
+    case "checkpoint": {
+      const at = state.checkpoints.findIndex((c) => c.step === event.data.step);
+      if (at < 0) state.checkpoints.push(event.data);
+      else state.checkpoints[at] = event.data;
+      break;
+    }
+    case "snapshot.skipped":
+      state.snapshots_skipped.push(event.data);
+      break;
     case "producer.error":
       state.errors.push(event.data);
       break;
   }
   return "applied";
+}
+
+/** Leave COUNT points of SERIES, the first and the last among them. */
+function thin(series: Series, count: number): void {
+  const last = series.steps.length - 1;
+  const keep = Array.from({ length: count }, (_, i) => Math.round((i * last) / (count - 1)));
+  series.steps = keep.map((i) => series.steps[i]);
+  series.values = keep.map((i) => series.values[i]);
 }
 
 export function supersede(artifacts: Artifact[], id: string, rev: number): void {

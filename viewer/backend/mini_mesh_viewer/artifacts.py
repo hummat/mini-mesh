@@ -26,14 +26,32 @@ from PIL import Image
 
 from . import gltf
 from .colmap_model import read_model
-from .frames import camera_up, display_edge, model_cameras, train_edge, transforms_edges
+from .frames import (
+    camera_up,
+    dataparser_edge,
+    display_edge,
+    model_cameras,
+    train_edge,
+    transforms_edges,
+)
 from .gltf import bundle
 from .paths import allowed, inside
-from .protocol import ArrayRef, Artifact, ArtifactOffer, FrameEdge, Resource, SfmScene, dump
+from .protocol import (
+    ArrayRef,
+    Artifact,
+    ArtifactOffer,
+    FrameEdge,
+    Resource,
+    SfmScene,
+    TrainConfig,
+    TrainOffer,
+    dump,
+)
 
 HASH_LIMIT = 256 << 20  # bytes in an artifact; the files of a larger one are known by their stat
 COPY_LIMIT = 64 << 20  # bytes; larger files are kept only when no bytes have to be copied
 GEOMETRY = ("mesh", "splat", "point_cloud")
+SNAPSHOTS = ("mesh_snapshot", "splat_snapshot")
 IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp")
 EXPERIMENT = re.compile(r"^train/(?P<name>[^/]+)/(?P<model>[^/]+)/")
 FICLONE = 0x40049409  # linux/fs.h
@@ -185,6 +203,11 @@ def export_meta(role: str, main: Path, relpath: str, roots: Sequence[Path]) -> d
     return meta
 
 
+def read_transforms(dataset: Path, roots: Sequence[Path]) -> dict[str, Any] | None:
+    path = dataset / "transforms.json"
+    return json.loads(allowed(path, roots).read_text(encoding="utf-8")) if path.is_file() else None
+
+
 def geometry_frame(
     relpath: str, dataset: Path, roots: Sequence[Path]
 ) -> tuple[str | None, list[FrameEdge]]:
@@ -194,12 +217,29 @@ def geometry_frame(
     if match is None:
         return None, []
     frame = f"train/{match['name']}/{match['model']}"
-    transforms = dataset / "transforms.json"
-    data = None
-    if transforms.is_file():
-        data = json.loads(allowed(transforms, roots).read_text(encoding="utf-8"))
+    data = read_transforms(dataset, roots)
     found = train_edge((dataset / relpath).parent, frame, data, roots)
     return frame, [found] if found else []
+
+
+def train_config(offer: TrainOffer, dataset: Path) -> TrainConfig:
+    """What the live hook OFFERs about its training, with the frame it trains in."""
+    match = EXPERIMENT.match(f"{offer.run}/")
+    if match is None:
+        raise ValueError(f"{offer.run} is not an experiment's directory")
+    frame = f"train/{match['name']}/{match['model']}"
+    found = None
+    if offer.transform is not None:
+        data = read_transforms(dataset, [dataset.resolve()])
+        found = dataparser_edge(offer.transform, offer.scale_factor, frame, data)
+    config = TrainConfig(
+        experiment=match["name"],
+        model=match["model"],
+        frame=frame,
+        edge=found,
+        **offer.model_dump(exclude={"run", "transform", "scale_factor"}),
+    )
+    return TrainConfig.model_validate_json(dump(config))  # as in _register: no NaN gets through
 
 
 # ---- the SfM model in a form the browser reads ----
@@ -310,11 +350,12 @@ def register(
     attempt: int,
     previous: Artifact | None = None,
     roots: Sequence[Path] = (),
+    train: TrainConfig | None = None,
 ) -> Artifact:
     """The artifact for what a producer offered: files checked, kept, identified and described.
-    PREVIOUS is the last revision with the same key. The files lie in the dataset; what a
-    comparison lists may also lie in one of the ROOTS. Whatever the files hold, this returns: a
-    bad offer gives a `broken` artifact."""
+    PREVIOUS is the last revision with the same key, TRAIN the attempt's training, whose frame
+    snapshots are in. The files lie in the dataset; what a comparison lists may also lie in one of
+    the ROOTS. Whatever the files hold, this returns: a bad offer gives a `broken` artifact."""
     id = artifact_id(run_id, attempt, offer_key(offer))
     rev = previous.rev + 1 if previous else 1
     main_name = offer.main or offer.files[0]
@@ -332,7 +373,7 @@ def register(
         if store.exists():  # left by a sequencer that died before it committed this revision
             shutil.rmtree(store)
         return _register(
-            offer, dataset, roots, attempt_dir.resolve(), store, files, id, rev, attempt
+            offer, dataset, roots, attempt_dir.resolve(), store, files, id, rev, attempt, train
         )
     except Exception as error:  # parsers meet untrusted files here, and the run must go on
         return broken(offer, id, rev, attempt, f"{main_name}: {error or type(error).__name__}")
@@ -348,6 +389,7 @@ def _register(
     id: str,
     rev: int,
     attempt: int,
+    train: TrainConfig | None,
 ) -> Artifact:
     meta, frame, edges = dict(offer.meta), None, []
     main = files[0]
@@ -363,7 +405,10 @@ def _register(
         listed = comparison_files(main, [dataset, *(root.resolve() for root in roots)])
         named = {name: _keep(path, store / name) for name, path in listed.items()}
     else:
-        if offer.role in ("mesh", "splat", "point_cloud", "mesh_snapshot", "splat_snapshot"):
+        if offer.role in SNAPSHOTS and train is not None:
+            meta = {"stage": "train", "experiment": train.experiment, "model": train.model} | meta
+            frame, edges = train.frame, [train.edge] if train.edge else []
+        elif offer.role in GEOMETRY:
             meta = export_meta(offer.role, main, relpath, [dataset]) | meta
             frame, edges = geometry_frame(relpath, dataset, [dataset])
             extra, problem = bundle(main)

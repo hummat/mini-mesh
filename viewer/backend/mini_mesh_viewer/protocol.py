@@ -1,9 +1,10 @@
 """The viewer's wire protocol: the one source for the JSON schemas and the TypeScript types.
 
-Three groups of models:
+Four groups of models:
 
 - producer records, one JSON line each in `producers/<name>.<pid>.jsonl`, written by the pipeline;
 - committed events, one JSON line each in `journal.jsonl` and one SSE message each;
+- live messages, between the browser and the training process over the WebSocket /live;
 - the HTTP API's requests and responses, and the files artifacts carry (prep.json, sfm.json, ...).
 
 Conventions: matrices are flat lists of 16 numbers, row-major, acting on column vectors; times are
@@ -121,6 +122,7 @@ class ArtifactMeta(Model):
     final: bool | None = None  # sfm_model: the last revision
     registered: int | None = None  # sfm_model: images with a pose
     total: int | None = None  # sfm_model: images given to SfM
+    step: int | None = None  # eval_image, mesh_snapshot: training steps done
 
 
 class ArrayRef(Model):
@@ -206,6 +208,9 @@ class ComparePane(Model):
     mb: float
     maps: list[str]
     scores: dict[str, float]
+    # Distance of each vertex to the ground-truth surface, for meshes with one. The order is the
+    # file's: nodes by index, their primitives, the vertices of its POSITION accessor.
+    error: ArrayRef | None = None
 
 
 class CompareScene(Model):
@@ -214,6 +219,7 @@ class CompareScene(Model):
     radius: float
     eye: Vec3
     views: list[str]  # resource names of the input photos
+    units: str | None = None  # of the errors
     panes: list[ComparePane]  # ground truth first
 
 
@@ -290,6 +296,51 @@ class ExitData(Model):
     code: int
 
 
+Channel = Literal["rgb", "depth", "normal", "accumulation", "base_color", "roughness", "metallic"]
+Snapshots = Literal["off", "on-demand", "periodic"]
+
+
+class _Training(Model):
+    start_step: int  # above 0 when the attempt resumed
+    steps: int  # the run's length, counted from step 0
+    train_share: float  # live work gets 1 - train_share seconds per second of training
+    channels: list[Channel]  # what the live preview can show; empty without a preview
+    snapshots: Snapshots
+    snapshot_every: int  # steps, when periodic
+
+
+class TrainOffer(_Training):
+    """What the live hook says about the training that starts."""
+
+    run: str  # the experiment's directory, relative to the dataset root
+    transform: list[Annotated[list[float], Field(min_length=4, max_length=4)]] | None = None
+    scale_factor: float = 1.0  # x_train = scale_factor * (transform @ x), as in mesh_frame.json
+
+
+class TrainConfig(_Training):
+    experiment: str
+    model: str
+    frame: str  # train/<experiment>/<model>, in which the live cameras are given
+    edge: FrameEdge | None  # to `frame`; null when the trainer reported no transform
+
+
+class ScalarsData(Model):
+    """The latest values of a training's scalars, at most twice a second."""
+
+    step: int
+    values: dict[str, float | None]  # null: not finite
+
+
+class Checkpoint(Model):
+    step: int
+    present: bool  # false: the trainer deleted it
+
+
+class SnapshotSkipped(Model):
+    step: int
+    reason: str
+
+
 class _Producer(Model):
     pv: Literal[1]
     producer: str
@@ -327,6 +378,26 @@ class VersionsRecord(_Producer):
     data: dict[str, str | None]
 
 
+class TrainRecord(_Producer):
+    type: Literal["train.config"]
+    data: TrainOffer
+
+
+class ScalarsRecord(_Producer):
+    type: Literal["scalars"]
+    data: ScalarsData
+
+
+class CheckpointRecord(_Producer):
+    type: Literal["checkpoint"]
+    data: Checkpoint
+
+
+class SnapshotSkippedRecord(_Producer):
+    type: Literal["snapshot.skipped"]
+    data: SnapshotSkipped
+
+
 class ExitRecord(_Producer):
     """run.sh's last line. The sequencer takes the outcome from it; it is not committed."""
 
@@ -341,6 +412,10 @@ ProducerRecord = Annotated[
     | ArtifactRecord
     | SupersededRecord
     | VersionsRecord
+    | TrainRecord
+    | ScalarsRecord
+    | CheckpointRecord
+    | SnapshotSkippedRecord
     | ExitRecord,
     Field(discriminator="type"),
 ]
@@ -408,6 +483,26 @@ class VersionsEvent(_Event):
     data: dict[str, str | None]
 
 
+class TrainEvent(_Event):
+    type: Literal["train.config"] = "train.config"
+    data: TrainConfig
+
+
+class ScalarsEvent(_Event):
+    type: Literal["scalars"] = "scalars"
+    data: ScalarsData
+
+
+class CheckpointEvent(_Event):
+    type: Literal["checkpoint"] = "checkpoint"
+    data: Checkpoint
+
+
+class SnapshotSkippedEvent(_Event):
+    type: Literal["snapshot.skipped"] = "snapshot.skipped"
+    data: SnapshotSkipped
+
+
 class ErrorEvent(_Event):
     type: Literal["producer.error"] = "producer.error"
     data: ErrorData
@@ -421,6 +516,10 @@ Event = Annotated[
     | SupersededEvent
     | AttemptEvent
     | VersionsEvent
+    | TrainEvent
+    | ScalarsEvent
+    | CheckpointEvent
+    | SnapshotSkippedEvent
     | ErrorEvent,
     Field(discriminator="type"),
 ]
@@ -435,6 +534,124 @@ def parse_event(line: bytes | str | dict[str, Any]) -> Event:
 def dump(model: BaseModel) -> str:
     """MODEL as one line of JSON, as journals and the API write it."""
     return model.model_dump_json(by_alias=True)
+
+
+# ---- live messages ----
+#
+# The browser sends each command as one JSON text message. The trainer answers with binary
+# messages: u32 little-endian header length, header (JSON), payload. Nothing here is recorded.
+
+
+class FieldCameraCommand(Model):
+    """Show the field from here; replaces a camera that waits."""
+
+    type: Literal["field.camera"]
+    rev: int  # counts up; a frame names the one it shows
+    width: Annotated[int, Field(ge=1, le=8192)]  # of the view, for the aspect ratio and a limit
+    height: Annotated[int, Field(ge=1, le=8192)]
+    fx: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    fy: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    cx: Annotated[float, Field(allow_inf_nan=False)]
+    cy: Annotated[float, Field(allow_inf_nan=False)]
+    c2w: Annotated[  # OpenCV axes, no scale, in TrainConfig.frame
+        list[Annotated[float, Field(allow_inf_nan=False)]], Field(min_length=16, max_length=16)
+    ]
+
+
+class FieldSettingsCommand(Model):
+    type: Literal["field.settings"]
+    rev: int
+    channel: Channel = "rgb"
+    depth: bool = False  # send a depth buffer too
+
+
+class FieldPauseCommand(Model):
+    """Hold training for TTL_S seconds from now, or go on with 0. Leaving also ends the hold."""
+
+    type: Literal["field.pause"]
+    ttl_s: Annotated[float, Field(ge=0, le=60)]
+
+
+class FieldCreditCommand(Model):
+    """The browser has shown a frame, or is ready for the first: one more may come."""
+
+    type: Literal["credit"]
+
+
+class FieldSnapshotCommand(Model):
+    """Take a mesh snapshot now, in a run whose snapshots are not off."""
+
+    type: Literal["field.snapshot"]
+
+
+LiveCommand = Annotated[
+    FieldCameraCommand
+    | FieldSettingsCommand
+    | FieldPauseCommand
+    | FieldCreditCommand
+    | FieldSnapshotCommand,
+    Field(discriminator="type"),
+]
+_command: TypeAdapter[LiveCommand] = TypeAdapter(LiveCommand)
+
+
+def parse_command(text: str) -> LiveCommand:
+    """A browser's live message; ValueError when it is malformed or unknown."""
+    return _command.validate_json(text)
+
+
+class FieldImage(Model):
+    """The part of a frame's payload with its picture."""
+
+    format: Literal["jpeg", "png"]
+    offset: int
+    length: int
+
+
+class DepthBuffer(Model):
+    """w * h little-endian u16, deflated (raw). z = near + value / 65534 * (far - near), along the
+    camera's axis in the units of TrainConfig.frame; 65535: background."""
+
+    near: float
+    far: float
+    offset: int
+    length: int
+
+
+class FieldFrame(Model):
+    v: Literal[1] = 1
+    type: Literal["field.frame"] = "field.frame"
+    step: int
+    cam_rev: int
+    settings_rev: int
+    w: int
+    h: int
+    passes: int  # above 1: refined while training was held
+    render_ms: float
+    color: FieldImage
+    depth: DepthBuffer | None = None
+
+
+class FieldStatus(Model):
+    """Sent on connecting and whenever something in it but the step changes."""
+
+    v: Literal[1] = 1
+    type: Literal["field.status"] = "field.status"
+    step: int
+    state: Literal["training", "paused"]
+    max_height: int  # of a frame; halved each time the GPU runs out of memory
+    problem: str | None = None  # why there are no frames
+
+
+class FieldBye(Model):
+    """The last message. `replaced`: another window took over; do not reconnect by itself."""
+
+    v: Literal[1] = 1
+    type: Literal["field.bye"] = "field.bye"
+    reason: Literal["replaced", "ended"]
+
+
+LiveMessage = Annotated[FieldFrame | FieldStatus | FieldBye, Field(discriminator="type")]
 
 
 # ---- runs ----
@@ -545,6 +762,14 @@ class StageStatus(Model):
     ended: int | None = None
 
 
+class Series(Model):
+    """One scalar over training, thinned to at most 2000 points."""
+
+    name: str
+    steps: list[int]
+    values: list[float | None]
+
+
 class AttemptState(Model):
     """An attempt's events up to `seq`, reduced. Continue it with the events after `seq`."""
 
@@ -560,6 +785,10 @@ class AttemptState(Model):
     artifacts: list[Artifact] = []  # the latest revision of each
     versions: dict[str, str | None] = {}
     errors: list[ErrorData] = []
+    train: TrainConfig | None = None
+    scalars: list[Series] = []
+    checkpoints: list[Checkpoint] = []
+    snapshots_skipped: list[SnapshotSkipped] = []
 
 
 class RunSummary(Model):
@@ -703,6 +932,7 @@ class ExportRequest(Model):
     attempt: int | None = None
     mode: Literal["fidelity", "preview"] = "fidelity"
     with_gt: bool = False
+    with_snapshots: bool = False  # all evaluation images and mesh snapshots, not only the last
     max_mb: Annotated[float, Field(gt=0)] | None = None
 
 
@@ -745,6 +975,8 @@ class Viewer(Model):
     """Everything the browser reads or writes; exists only to root the schema."""
 
     event: Event
+    live_command: LiveCommand
+    live_message: LiveMessage
     artifact_meta: ArtifactMeta
     sfm: SfmScene
     prep: PrepScene
@@ -788,7 +1020,8 @@ def schemas() -> dict[str, dict[str, Any]]:
     be left out), `schema.json` for what the browser reads (every field is present)."""
     viewer = _readable(Viewer.model_json_schema(mode="serialization"))
     viewer["title"] = "Viewer"
-    viewer["properties"]["event"]["title"] = "Event"
+    for name in ("event", "live_command", "live_message"):
+        viewer["properties"][name]["title"] = "".join(map(str.title, name.split("_")))
     producer = _readable(Producer.model_json_schema(mode="validation"))
     return {"producer.schema.json": producer, "schema.json": viewer}
 

@@ -17,6 +17,8 @@ export interface TextureInfo {
 /** What a mesh or point cloud file holds. */
 export interface Loaded {
   object: THREE.Object3D;
+  /** Its meshes in the order the file lists them; for a glTF by node, then by primitive. */
+  meshes: THREE.Mesh[];
   kind: "mesh" | "points";
   vertices: number;
   triangles: number;
@@ -111,7 +113,19 @@ async function loadGltf(bytes: ArrayBuffer, manager: ArtifactManager): Promise<L
       object.material.flatShading = false;
     }
   });
-  return describe(gltf.scene);
+  const loaded = describe(gltf.scene);
+  const { associations } = gltf.parser;
+  const place = (mesh: THREE.Object3D): number[] => {
+    let node: THREE.Object3D | null = mesh;
+    while (node && associations.get(node)?.nodes === undefined) node = node.parent;
+    return [node ? associations.get(node)!.nodes! : 0, associations.get(mesh)?.primitives ?? 0];
+  };
+  const places = new Map(loaded.meshes.map((mesh) => [mesh, place(mesh)]));
+  loaded.meshes.sort((a, b) => {
+    const [p, q] = [places.get(a)!, places.get(b)!];
+    return p[0] - q[0] || p[1] - q[1];
+  });
+  return loaded;
 }
 
 async function loadObj(files: Files, artifact: Artifact, name: string, bytes: ArrayBuffer): Promise<Loaded> {
@@ -190,7 +204,7 @@ export function srgbBytes(colour: THREE.BufferAttribute): Uint8Array {
 
 function pointsLoaded(object: THREE.Object3D, vertices: number, coloured: boolean): Loaded {
   const colour = coloured ? "vertex colours" : "none";
-  return { object, kind: "points", vertices, triangles: 0, textures: [], colour, unlit: true };
+  return { object, meshes: [], kind: "points", vertices, triangles: 0, textures: [], colour, unlit: true };
 }
 
 function greyMaterial(vertexColors = false): THREE.MeshStandardMaterial {
@@ -209,9 +223,11 @@ function describe(object: THREE.Object3D): Loaded {
   let triangles = 0;
   let unlit = false;
   let vertexColours = false;
+  const meshes: THREE.Mesh[] = [];
   const textures = new Map<THREE.Texture, TextureInfo>();
   object.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
+    meshes.push(o);
     const { index, attributes } = o.geometry;
     vertices += attributes.position.count;
     triangles += (index?.count ?? attributes.position.count) / 3;
@@ -234,7 +250,7 @@ function describe(object: THREE.Object3D): Loaded {
     : vertexColours
       ? "vertex colours"
       : "one colour";
-  return { object, kind: "mesh", vertices, triangles, textures: maps, colour, unlit };
+  return { object, meshes, kind: "mesh", vertices, triangles, textures: maps, colour, unlit };
 }
 
 /** Centre and radius of the box that holds all but the outermost 2 percent of the points on each axis. */

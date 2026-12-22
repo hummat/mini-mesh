@@ -8,7 +8,7 @@ a scale and a shift, so a transform that is left out shows.
 
 The data is committed; run this again only when a format changes:
 
-    uv run python viewer/fixture/make.py
+    uv run --with "open3d>=0.19" python viewer/fixture/make.py
 """
 
 from __future__ import annotations
@@ -103,11 +103,20 @@ def cameras() -> list[np.ndarray]:
 
 def render(c2w: np.ndarray, boxes: tuple = (BLOCK, TOWER)) -> tuple[np.ndarray, np.ndarray]:
     """RGB image and the index of the box each pixel shows (-1: none)."""
-    v, u = np.mgrid[0:H, 0:W] + 0.5
-    rays = np.stack([(u - CX) / F, (v - CY) / F, np.ones_like(u)], -1) @ c2w[:3, :3].T
+    rgb, shown, _ = render_view(c2w, boxes, W, H, (F, F, CX, CY))
+    return rgb, shown
+
+
+def render_view(
+    c2w: np.ndarray, boxes: tuple, width: int, height: int, intrinsics: tuple
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """As render, from any pinhole camera (fx, fy, cx, cy), and the depth along its axis."""
+    fx, fy, cx, cy = intrinsics
+    v, u = np.mgrid[0:height, 0:width] + 0.5
+    rays = np.stack([(u - cx) / fx, (v - cy) / fy, np.ones_like(u)], -1) @ c2w[:3, :3].T
     eye = c2w[:3, 3]
-    nearest, shown = np.full((H, W), np.inf), np.full((H, W), -1)
-    rgb = np.empty((H, W, 3))
+    nearest, shown = np.full((height, width), np.inf), np.full((height, width), -1)
+    rgb = np.empty((height, width, 3))
     rgb[:] = (150, 156, 160)
     for index, (lo, hi) in enumerate(boxes):
         a, b = (np.array(lo) - eye) / rays, (np.array(hi) - eye) / rays
@@ -119,7 +128,7 @@ def render(c2w: np.ndarray, boxes: tuple = (BLOCK, TOWER)) -> tuple[np.ndarray, 
         checks = np.floor(point * 4 + 1e-6).sum(-1) % 2
         colour = FACE_COLOURS[2 * axis + (direction > 0)] * (0.8 + 0.2 * checks)[..., None]
         rgb[hit], nearest[hit], shown[hit] = colour[hit], near[hit], index
-    return rgb.astype(np.uint8), shown
+    return rgb.astype(np.uint8), shown, nearest
 
 
 def quads(boxes: tuple) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -417,7 +426,7 @@ def write_comparison(out: Path, dataset: Path, work: Path) -> None:
         {"name": name, "c2w": move_pose(to_mm, pose).tolist()}
         for name, pose in zip(names, poses, strict=True)
     ]
-    (reference / "scene.json").write_text(json.dumps({"frames": frames}))
+    (reference / "scene.json").write_text(json.dumps({"frames": frames, "units": "mm"}))
     views = names[:12:3]
     (given / "views.json").write_text(json.dumps({"4": views}))
     for name in views:
@@ -458,6 +467,60 @@ def write_comparison(out: Path, dataset: Path, work: Path) -> None:
         shutil.copyfile(built / target, out / name)
     shutil.copyfile(built / "manifest.json", out / "manifest.json")
     (out / "files.json").write_text(json.dumps({name: name for name in listed}, indent=1))
+
+
+def train_offer(root: Path, run: str) -> dict:
+    """What the live hook says first about the training in RUN."""
+    frame = json.loads((root / run / "mesh_frame.json").read_text())
+    return {
+        "run": run,
+        "start_step": 0,
+        "steps": 10000,
+        "train_share": 0.9,
+        "channels": ["rgb", "depth", "normal", "accumulation"],
+        "snapshots": "periodic",
+        "snapshot_every": 2500,
+        "transform": frame["transform"],
+        "scale_factor": frame["scale_factor"],
+    }
+
+
+def scalars_at(step: int) -> dict[str, float | None]:
+    """Made-up curves under the names the trainer uses."""
+    fall, wave = float(np.exp(-step / 2500)), 0.02 * float(np.sin(step / 90))
+    values: dict[str, float | None] = {
+        "Train Loss": 0.05 + 0.4 * fall + wave * fall,
+        "Train Loss Dict/rgb_loss": 0.02 + 0.3 * fall + wave * fall,
+        "Train Loss Dict/eikonal_loss": 0.03 + 0.1 * fall if step != 900 else None,
+        "Train Metrics Dict/psnr": 31 - 17 * fall + 20 * wave,
+        "Train Rays / Sec": 60000 + 3e5 * wave,
+        "learning_rate/fields": 5e-4 * min(1.0, step / 500) * (0.95 * fall + 0.05),
+    }
+    if step and step % 2500 == 0:
+        values["Eval Images Metrics/psnr"] = 29 - 15 * fall
+    return values
+
+
+def write_eval(folder: Path, step: int) -> list[Path]:
+    """The evaluation images of STEP, truth beside prediction, which sharpens over training."""
+    folder.mkdir(parents=True)
+    view = cameras()[step // 2500]
+    truth, shown = render(view)
+    small = Image.fromarray(truth).resize((W * step // 10000, H * step // 10000))
+    pair = np.concatenate([truth, np.asarray(small.resize((W, H)))], 1)
+    paths = [folder / "img.jpg", folder / "accumulation.jpg"]
+    Image.fromarray(pair).save(paths[0], quality=85)
+    Image.fromarray((255 * (shown >= 0)).astype(np.uint8)).save(paths[1], quality=85)
+    return paths
+
+
+def write_snapshot(path: Path, step: int) -> None:
+    """The mesh at STEP: the tower grows until the end."""
+    low, high = TOWER
+    height = low[2] + (high[2] - low[2]) * step / 10000
+    vertices, faces = triangles((BLOCK, (low, (*high[:2], height))))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_ply(path, xyz_columns(move(TO_TRAIN, vertices)), faces)
 
 
 def record_run(root: Path, comparison: Path) -> None:
@@ -539,11 +602,27 @@ def record_run(root: Path, comparison: Path) -> None:
     offer("prep", prep / "prep.json", *others)
     say("stage", 2, stage="process", state="done")
     say("stage", 0.1, stage="train", state="running")
-    for step in (2500, 5000, 7500, 10000):
-        say("progress", 150, stage="train", task="Training", done=step, total=10001, unit="steps")
+    run = root / "train" / "statue" / "neus-facto" / "run"
+    say("train.config", 5, **train_offer(root, str(run.relative_to(root))))
+    for step in range(100, 10001, 100):
+        say("scalars", 6, step=step, values=scalars_at(step))
+        if step % 500 == 0:
+            say("progress", 0, stage="train", task="Training", done=step, total=10000, unit="steps")
+        if step % 2500:
+            continue
+        if step > 2500:
+            say("checkpoint", 0, step=step - 2500, present=False)
+        say("checkpoint", 0.1, step=step, present=True)
+        pictures = write_eval(attempt / "artifacts" / "eval" / f"{step:06d}", step)
+        offer("eval_image", *pictures, key=f"eval/{step}", step=step)
+        if step == 7500:
+            say("snapshot.skipped", 0.1, step=step, reason="the last one was not finished")
+        else:
+            snapshot = attempt / "artifacts" / "snapshots" / f"mesh_{step:06d}.ply"
+            write_snapshot(snapshot, step)
+            offer("mesh_snapshot", snapshot, key=f"snapshot/{step // 2500}", step=step)
     say("stage", 5, stage="train", state="done")
     say("stage", 0.1, stage="export", state="running")
-    run = root / "train" / "statue" / "neus-facto" / "run"
     offer("mesh_frame", run / "mesh_frame.json")
     offer("mesh", run / "mesh.obj", run / "mesh.mtl", run / "texture.png")
     offer("mesh", run / "mesh.glb")
@@ -565,7 +644,7 @@ def record_run(root: Path, comparison: Path) -> None:
     sequencer.close()
     for path in (early, attempt / "artifacts" / "scores"):  # the registry keeps its own copies
         shutil.rmtree(path)
-    said = [r for r in records if r["type"] != "artifact"]
+    said = [r for r in records if r["type"] not in ("artifact", "scalars")]
     log = [f"[{r['type']}] {json.dumps(r['data'])[:100]}" for r in said]
     (attempt / "log.txt").write_text("\n".join(log) + "\n")
 

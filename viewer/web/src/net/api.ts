@@ -18,6 +18,8 @@ import type {
   UploadResult,
 } from "../protocol.gen";
 
+const RETRY_MS = 2000;
+
 /** A request the server refused, with its reason and the form field it concerns. */
 export class Refused extends Error {
   readonly code: string;
@@ -89,23 +91,52 @@ export class Api {
     });
   }
 
-  /** Follow a run's events after SINCE; the browser reconnects and resumes by itself. */
-  events(id: string, attempt: number, since: number, on: StreamHandlers<Event>): () => void {
-    const query = new URLSearchParams({ attempt: String(attempt), since: String(since) });
-    return this.stream(`/api/runs/${encodeURIComponent(id)}/events?${query}`, on);
+  /** Follow a run's events after SINCE(). */
+  events(id: string, attempt: number, since: () => number, on: StreamHandlers<Event>): () => void {
+    return this.stream(
+      () => `/api/runs/${encodeURIComponent(id)}/events?attempt=${attempt}&since=${since()}`,
+      on,
+    );
   }
 
-  log(id: string, attempt: number, from: number, on: StreamHandlers<LogDelta>): () => void {
-    const query = new URLSearchParams({ attempt: String(attempt), from: String(from) });
-    return this.stream(`/api/runs/${encodeURIComponent(id)}/log?${query}`, on);
+  log(id: string, attempt: number, from: () => number, on: StreamHandlers<LogDelta>): () => void {
+    return this.stream(() => `/api/runs/${encodeURIComponent(id)}/log?attempt=${attempt}&from=${from()}`, on);
   }
 
-  private stream<T>(url: string, { message, connected }: StreamHandlers<T>): () => void {
-    const source = new EventSource(url);
-    source.onmessage = (e) => message(JSON.parse(e.data) as T);
-    source.onopen = () => connected(true);
-    source.onerror = () => connected(false);
-    return () => source.close();
+  /**
+   * The browser reconnects by itself while the service is only out of reach. It gives up when the service
+   * refuses it, as a restarted one does: that needs a new session, which opening the new start-up address in any
+   * window gives to this one too.
+   */
+  private stream<T>(url: () => string, { message, connected }: StreamHandlers<T>): () => void {
+    let source: EventSource;
+    let timer = 0;
+    let closed = false;
+    const open = () => {
+      source = new EventSource(url());
+      source.onmessage = (e) => message(JSON.parse(e.data) as T);
+      source.onopen = () => connected("on");
+      source.onerror = () => {
+        connected("lost");
+        if (source.readyState === EventSource.CLOSED) timer = window.setTimeout(retry, RETRY_MS);
+      };
+    };
+    const retry = async () => {
+      try {
+        this.session = await this.get<Session>("/api/session");
+        if (!closed) open();
+      } catch (error) {
+        if (closed) return;
+        connected(error instanceof Refused && error.status === 401 ? "signed out" : "lost");
+        timer = window.setTimeout(retry, RETRY_MS);
+      }
+    };
+    open();
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+      source.close();
+    };
   }
 
   private async get<T>(url: string): Promise<T> {
@@ -125,7 +156,10 @@ export class Api {
   }
 }
 
+/** `signed out`: the service was restarted and no longer knows this browser. */
+export type Connection = "on" | "lost" | "signed out";
+
 export interface StreamHandlers<T> {
   message: (data: T) => void;
-  connected: (on: boolean) => void;
+  connected: (state: Connection) => void;
 }

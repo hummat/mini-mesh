@@ -8,7 +8,14 @@ export type Event =
   | SupersededEvent
   | AttemptEvent
   | VersionsEvent
+  | TrainEvent
+  | ScalarsEvent
+  | CheckpointEvent
+  | SnapshotSkippedEvent
   | ErrorEvent;
+export type LiveCommand =
+  FieldCameraCommand | FieldSettingsCommand | FieldPauseCommand | FieldCreditCommand | FieldSnapshotCommand;
+export type LiveMessage = FieldFrame | FieldStatus | FieldBye;
 
 /**
  * Everything the browser reads or writes; exists only to root the schema.
@@ -23,6 +30,8 @@ export interface Viewer {
   event: Event;
   export_request: ExportRequest;
   export_result: ExportResult;
+  live_command: LiveCommand;
+  live_message: LiveMessage;
   log: LogDelta;
   prep: PrepScene;
   presets: Preset[];
@@ -59,6 +68,7 @@ export interface ArtifactMeta {
   radiance: boolean | null;
   registered: number | null;
   stage: ("video" | "sfm" | "process" | "train" | "export" | "score") | null;
+  step: number | null;
   total: number | null;
 }
 /**
@@ -103,9 +113,11 @@ export interface CompareScene {
   panes: ComparePane[];
   radius: number;
   scene: string;
+  units: string | null;
   views: string[];
 }
 export interface ComparePane {
+  error: ArrayRef | null;
   gt: boolean;
   maps: string[];
   matrix: number[];
@@ -115,6 +127,14 @@ export interface ComparePane {
   scores: {
     [k: string]: number;
   };
+}
+/**
+ * A little-endian binary array in a resource of the same artifact.
+ */
+export interface ArrayRef {
+  dtype: "f32" | "u8";
+  name: string;
+  shape: number[];
 }
 /**
  * A dataset processed from the command line, or a benchmark comparison. Lists what is
@@ -304,6 +324,79 @@ export interface VersionsEvent {
   type: "versions";
   v: 1;
 }
+export interface TrainEvent {
+  attempt: number;
+  data: TrainConfig;
+  producer: string;
+  run: string;
+  seq: number;
+  src: Source | null;
+  t: number;
+  type: "train.config";
+  v: 1;
+}
+export interface TrainConfig {
+  channels: ("rgb" | "depth" | "normal" | "accumulation" | "base_color" | "roughness" | "metallic")[];
+  edge: FrameEdge | null;
+  experiment: string;
+  frame: string;
+  model: string;
+  snapshot_every: number;
+  snapshots: "off" | "on-demand" | "periodic";
+  start_step: number;
+  steps: number;
+  train_share: number;
+}
+export interface ScalarsEvent {
+  attempt: number;
+  data: ScalarsData;
+  producer: string;
+  run: string;
+  seq: number;
+  src: Source | null;
+  t: number;
+  type: "scalars";
+  v: 1;
+}
+/**
+ * The latest values of a training's scalars, at most twice a second.
+ */
+export interface ScalarsData {
+  step: number;
+  values: {
+    [k: string]: number | null;
+  };
+}
+export interface CheckpointEvent {
+  attempt: number;
+  data: Checkpoint;
+  producer: string;
+  run: string;
+  seq: number;
+  src: Source | null;
+  t: number;
+  type: "checkpoint";
+  v: 1;
+}
+export interface Checkpoint {
+  present: boolean;
+  step: number;
+}
+export interface SnapshotSkippedEvent {
+  attempt: number;
+  data: SnapshotSkipped;
+  producer: string;
+  run: string;
+  seq: number;
+  src: Source | null;
+  t: number;
+  type: "snapshot.skipped";
+  v: 1;
+}
+export interface SnapshotSkipped {
+  reason: string;
+  step: number;
+}
 export interface ErrorEvent {
   attempt: number;
   data: ErrorData;
@@ -325,6 +418,7 @@ export interface ExportRequest {
   mode: "fidelity" | "preview";
   source: string;
   with_gt: boolean;
+  with_snapshots: boolean;
 }
 export interface ExportResult {
   artifact: Artifact;
@@ -334,6 +428,95 @@ export interface ExportResult {
 export interface ExportSection {
   bytes: number;
   name: string;
+}
+/**
+ * Show the field from here; replaces a camera that waits.
+ */
+export interface FieldCameraCommand {
+  c2w: number[];
+  cx: number;
+  cy: number;
+  fx: number;
+  fy: number;
+  height: number;
+  rev: number;
+  type: "field.camera";
+  width: number;
+}
+export interface FieldSettingsCommand {
+  channel: "rgb" | "depth" | "normal" | "accumulation" | "base_color" | "roughness" | "metallic";
+  depth: boolean;
+  rev: number;
+  type: "field.settings";
+}
+/**
+ * Hold training for TTL_S seconds from now, or go on with 0. Leaving also ends the hold.
+ */
+export interface FieldPauseCommand {
+  ttl_s: number;
+  type: "field.pause";
+}
+/**
+ * The browser has shown a frame, or is ready for the first: one more may come.
+ */
+export interface FieldCreditCommand {
+  type: "credit";
+}
+/**
+ * Take a mesh snapshot now, in a run whose snapshots are not off.
+ */
+export interface FieldSnapshotCommand {
+  type: "field.snapshot";
+}
+export interface FieldFrame {
+  cam_rev: number;
+  color: FieldImage;
+  depth: DepthBuffer | null;
+  h: number;
+  passes: number;
+  render_ms: number;
+  settings_rev: number;
+  step: number;
+  type: "field.frame";
+  v: 1;
+  w: number;
+}
+/**
+ * The part of a frame's payload with its picture.
+ */
+export interface FieldImage {
+  format: "jpeg" | "png";
+  length: number;
+  offset: number;
+}
+/**
+ * w * h little-endian u16, deflated (raw). z = near + value / 65534 * (far - near), along the
+ * camera's axis in the units of TrainConfig.frame; 65535: background.
+ */
+export interface DepthBuffer {
+  far: number;
+  length: number;
+  near: number;
+  offset: number;
+}
+/**
+ * Sent on connecting and whenever something in it but the step changes.
+ */
+export interface FieldStatus {
+  max_height: number;
+  problem: string | null;
+  state: "training" | "paused";
+  step: number;
+  type: "field.status";
+  v: 1;
+}
+/**
+ * The last message. `replaced`: another window took over; do not reconnect by itself.
+ */
+export interface FieldBye {
+  reason: "replaced" | "ended";
+  type: "field.bye";
+  v: 1;
 }
 /**
  * SSE data of /api/runs/{run}/log; its id is `to`.
@@ -382,14 +565,6 @@ export interface Bound {
    */
   half_extents: [number, number, number];
   radius: number;
-}
-/**
- * A little-endian binary array in a resource of the same artifact.
- */
-export interface ArrayRef {
-  dtype: "f32" | "u8";
-  name: string;
-  shape: number[];
 }
 export interface PrepFrame {
   border: number | null;
@@ -529,18 +704,30 @@ export interface BenchmarkTarget {
 export interface AttemptState {
   artifacts: Artifact[];
   attempt: number;
+  checkpoints: Checkpoint[];
   errors: ErrorData[];
   exit_code: number | null;
   probe: VideoProbe | null;
   progress: ProgressEvent[];
   reason: string | null;
   run: string;
+  scalars: Series[];
   seq: number;
+  snapshots_skipped: SnapshotSkipped[];
   stages: StageStatus[];
   status: "starting" | "running" | "cleaning" | "succeeded" | "failed" | "cancelled" | "unfinished";
+  train: TrainConfig | null;
   versions: {
     [k: string]: string | null;
   };
+}
+/**
+ * One scalar over training, thinned to at most 2000 points.
+ */
+export interface Series {
+  name: string;
+  steps: number[];
+  values: (number | null)[];
 }
 export interface StageStatus {
   ended: number | null;

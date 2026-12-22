@@ -1707,6 +1707,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "starlette" },
     { name = "uvicorn" },
+    { name = "websockets" },
 ]
 
 [package.optional-dependencies]
@@ -1797,6 +1798,7 @@ requires-dist = [
     { name = "transformers", marker = "extra == 'sam3'", specifier = "==5.17.0" },
     { name = "uvicorn", specifier = ">=0.34" },
     { name = "vggsfm", marker = "extra == 'vggsfm'", git = "https://github.com/hummat/vggsfm.git?rev=d597df629a312a662544006ac3bdbc2782b82834" },
+    { name = "websockets", specifier = ">=13" },
 ]
 provides-extras = ["core", "rembg", "nerf", "splat", "sam3", "vggsfm", "hloc", "local"]
 

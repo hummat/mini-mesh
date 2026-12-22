@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, BinaryIO, get_args
 
-from .artifacts import artifact_id, offer_key, register
+from .artifacts import artifact_id, offer_key, register, train_config
 from .protocol import (
     VERSION,
     Artifact,
@@ -28,17 +28,25 @@ from .protocol import (
     AttemptData,
     AttemptEvent,
     AttemptState,
+    Checkpoint,
+    CheckpointEvent,
     ErrorData,
     ErrorEvent,
     ExitRecord,
     ProducerRecord,
     ProgressEvent,
+    ScalarsEvent,
+    Series,
+    SnapshotSkippedEvent,
     Source,
     Stage,
     StageEvent,
     StageRecord,
     StageStatus,
     SupersededEvent,
+    TrainConfig,
+    TrainEvent,
+    TrainRecord,
     VersionsEvent,
     VideoProbeEvent,
     dump,
@@ -51,6 +59,7 @@ OVERWRITTEN = re.compile(r"[^\r\n]*\r(?!\n)")  # what a progress bar drew before
 # A record is held back until every producer was read after it was written. Producers' clocks are
 # the host's own; one that is further ahead than this does not hold up the journal.
 MAX_WAIT = 1000  # ms
+MAX_POINTS = 2000  # of a scalar in a snapshot
 
 
 def now() -> int:
@@ -134,6 +143,19 @@ def read_log(attempt_dir: Path, start: int = 0, limit: int = 65536) -> tuple[str
     return OVERWRITTEN.sub("", ANSI.sub("", text)), start + end
 
 
+def thin(series: Series) -> Series:
+    """SERIES at no more than MAX_POINTS points, evenly spread, the first and last among them."""
+    last = len(series.steps) - 1
+    if last < MAX_POINTS:
+        return series
+    keep = [round(i * last / (MAX_POINTS - 1)) for i in range(MAX_POINTS)]
+    return Series(
+        name=series.name,
+        steps=[series.steps[i] for i in keep],
+        values=[series.values[i] for i in keep],
+    )
+
+
 def nothing_yet(run_id: str, attempt: int) -> AttemptState:
     """The state of an attempt without events."""
     stages = [StageStatus(stage=name, state="pending") for name in get_args(Stage)]
@@ -146,6 +168,8 @@ def snapshot(run_id: str, attempt_dir: Path) -> AttemptState:
     stages = {stage.stage: stage for stage in state.stages}
     progress: dict[tuple[str, str], ProgressEvent] = {}
     artifacts: dict[str, Artifact] = {}
+    scalars: dict[str, Series] = {}
+    checkpoints: dict[int, Checkpoint] = {}
     for line in read_events(attempt_dir):
         event = parse_event(line)
         state.seq = event.seq
@@ -172,10 +196,23 @@ def snapshot(run_id: str, attempt_dir: Path) -> AttemptState:
                 old.status = "superseded"
         elif isinstance(event, VersionsEvent):
             state.versions |= event.data
+        elif isinstance(event, TrainEvent):
+            state.train = event.data
+        elif isinstance(event, ScalarsEvent):
+            for name, value in event.data.values.items():
+                series = scalars.setdefault(name, Series(name=name, steps=[], values=[]))
+                series.steps.append(event.data.step)
+                series.values.append(value)
+        elif isinstance(event, CheckpointEvent):
+            checkpoints[event.data.step] = event.data
+        elif isinstance(event, SnapshotSkippedEvent):
+            state.snapshots_skipped.append(event.data)
         else:
             state.errors.append(event.data)
     state.progress = list(progress.values())
     state.artifacts = list(artifacts.values())
+    state.scalars = [thin(series) for series in scalars.values()]
+    state.checkpoints = list(checkpoints.values())
     return state
 
 
@@ -221,6 +258,7 @@ class Sequencer:
         self.producers: dict[str, _Producer] = {}
         self.refused: set[str] = set()  # producer files that cannot be read
         self.artifacts: dict[str, Artifact] = {}
+        self.train: TrainConfig | None = None
         self.journal = open_plain(attempt_dir / "journal.jsonl", append=True)
         self.journal.seek(0)
         data = self.journal.read()
@@ -234,6 +272,8 @@ class Sequencer:
                 self.producers[event.src.file] = _Producer(event.src.end, event.src.pseq)
             if isinstance(event, ArtifactEvent):
                 self.artifacts[event.data.id] = event.data
+            elif isinstance(event, TrainEvent):
+                self.train = event.data
             elif isinstance(event, AttemptEvent):
                 self.started = True
                 self.ended = event.data.state not in ("started", "cleaning")
@@ -317,9 +357,18 @@ class Sequencer:
                 self.attempt,
                 self.artifacts.get(id),
                 self.roots,
+                train=self.train,
             )
             self.artifacts[id] = artifact
             self.commit(ArtifactEvent, record.producer, artifact, record.t, src)
+        elif isinstance(record, TrainRecord):
+            try:
+                self.train = train_config(record.data, self.dataset)
+            except Exception as error:  # it reads the dataset's transforms.json
+                problem = ErrorData(producer=record.producer, message=str(error))
+                self.commit(ErrorEvent, "supervisor", problem, record.t, src)
+                return
+            self.commit(TrainEvent, record.producer, self.train, record.t, src)
         else:
             kinds = {
                 "stage": StageEvent,
@@ -327,6 +376,9 @@ class Sequencer:
                 "video.probe": VideoProbeEvent,
                 "artifact.superseded": SupersededEvent,
                 "versions": VersionsEvent,
+                "scalars": ScalarsEvent,
+                "checkpoint": CheckpointEvent,
+                "snapshot.skipped": SnapshotSkippedEvent,
             }
             self.commit(kinds[record.type], record.producer, record.data, record.t, src)
 

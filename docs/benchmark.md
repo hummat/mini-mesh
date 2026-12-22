@@ -469,9 +469,14 @@ the ground truth where the scene has one, named after the method's `name` and `v
 sits where the alignment of `score` put it, and all panes share one camera, so dragging in any pane
 orbits all of them about the cameras' mean up, starting from the front input view. The table lists
 the scores (F@0.25, F@0.25 vis, F@0.1 vis, Chamfer, `N>30°` as `off>30°`, IoU, PSNR and LPIPS), with
-the best of each column in bold; its checkboxes hide panes. Keys 1 to 8 switch every pane between
+the best of each column in bold; its checkboxes hide panes. Keys 1 to 9 switch every pane between
 the lit mesh, base colour, metalness, roughness and normal map as stored values (unlit), a grey clay
-render with and without the normal map, and the normals.
+render with and without the normal map, the normals, and the distance to the ground truth.
+
+That last channel, "GT error", colours each vertex by its distance to the nearest point of the ground-truth surface, on
+one scale for all panes, to show where a mesh is off. It is a diagnostic, not a score: the scores sample the
+surface by area and also measure from the ground truth to the mesh. `benchmark_viewer.py` writes the distances to
+`--out/errors/`. A mesh with compressed or quantised positions has none, and the script says so.
 
 To share a comparison, write it as one file. The scores and ground truth only go in with
 `--with-gt`, because a ground-truth mesh may come with a licence that forbids passing it on:
@@ -482,6 +487,7 @@ uv run mini-mesh-viewer export compare --root runs --root /data/benchmark/scenes
 ```
 
 As in the viewer, `--root` names the places the comparison may refer to; it reads no file elsewhere.
+GT error needs an export without `--mode preview`, whose compression moves the vertices that were measured.
 
 `--mode preview` recompresses the meshes with some loss, which took one scene with three runs from
 190 to 28 MB; the scores still describe the originals.

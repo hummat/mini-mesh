@@ -32,8 +32,8 @@ export class Gpu {
     return this.made;
   }
 
-  /** What runs in this browser, feature by feature. */
-  async capabilities(): Promise<Capability[]> {
+  /** What runs in this browser, feature by feature; STILLS says whether this page can make them. */
+  async capabilities(stills: boolean): Promise<Capability[]> {
     const rows: Capability[] = [];
     try {
       const { viewport } = await this.get();
@@ -48,6 +48,16 @@ export class Gpu {
       const detail = `No WebGPU and no WebGL 2: ${(error as Error).message}`;
       rows.push({ feature: "Meshes, points and cameras", state: "off", detail });
     }
+    if (stills)
+      rows.push(
+        this.ready?.backend === "WebGPU"
+          ? {
+              feature: "Path-traced pictures",
+              state: "ok",
+              detail: "on the same device, noise removed by OIDN",
+            }
+          : { feature: "Path-traced pictures", state: "off", detail: "Needs WebGPU" },
+      );
     const gl = document.createElement("canvas").getContext("webgl2");
     rows.push(
       gl

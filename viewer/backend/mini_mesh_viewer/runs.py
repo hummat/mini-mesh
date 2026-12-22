@@ -20,12 +20,13 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import time
 import zipfile
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast, get_args
@@ -330,6 +331,36 @@ def preview(
 ) -> list[str]:
     """The command SPEC would run, after every check that starting it makes."""
     return _check_new(spec, roots, repo, catalogue)[1]
+
+
+# ---- the live preview ----
+
+
+def live_parent() -> Path:
+    """The folder of the live directories: outside the datasets, and short, since the path of a
+    socket holds 107 bytes."""
+    base = os.environ.get("XDG_RUNTIME_DIR")
+    return Path(base) / "mini-mesh" if base else Path(f"/tmp/mini-mesh-{os.getuid()}")
+
+
+def live_dir(run: str, attempt: int, create: bool = False) -> Path | None:
+    """Where the trainer of an attempt puts its socket live.sock; exists while the attempt runs,
+    whose supervisor CREATEs it. None unless only this user can get into the folder above: anyone
+    may have made that one in /tmp."""
+    parent = live_parent()
+    folder = parent / f"{run}-{attempt}"
+    try:
+        if create:
+            with suppress(FileExistsError):
+                parent.mkdir(mode=0o700)
+        found = parent.lstat()
+        if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.getuid() or found.st_mode & 0o077:
+            return None
+        if create:
+            folder.mkdir(mode=0o700, exist_ok=True)
+    except OSError:
+        return None
+    return folder
 
 
 # ---- starting ----

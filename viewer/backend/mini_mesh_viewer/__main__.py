@@ -67,7 +67,13 @@ def serve(args: argparse.Namespace) -> None:
         print(f"[INFO]: open {address}/?token={access.token}", flush=True)
     # Event streams never end by themselves, so a stop does not wait for them.
     uvicorn.run(
-        app, host=args.host, port=args.port, log_level="warning", timeout_graceful_shutdown=2
+        app,
+        host=args.host,
+        port=args.port,
+        log_level="warning",
+        timeout_graceful_shutdown=2,
+        ws_max_size=1 << 14,  # bytes of a browser's message
+        ws_per_message_deflate=False,  # frames are compressed already
     )
 
 
@@ -87,6 +93,7 @@ def write_export(args: argparse.Namespace) -> None:
         attempt=args.attempt,
         mode=args.mode,
         with_gt=args.with_gt,
+        with_snapshots=args.with_snapshots,
         max_mb=args.max_mb,
     )
     try:
@@ -133,6 +140,12 @@ def export_parser() -> argparse.ArgumentParser:
         "--with-gt",
         action="store_true",
         help="include scores and ground-truth meshes, whose licence may forbid sharing",
+    )
+    parser.add_argument(
+        "--with-snapshots",
+        action="store_true",
+        help="include the mesh snapshots and all evaluation images of the training, not only the "
+        "last ones",
     )
     parser.add_argument("--max-mb", type=float, help="fail when the file would be larger")
     parser.add_argument("--repo", type=Path, help="mini-mesh checkout")

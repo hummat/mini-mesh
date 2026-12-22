@@ -27,8 +27,9 @@
 Writes OUT/manifest.json and OUT/files.json, which says where the files the manifest names are.
 The manifest holds, per scene, the ground truth and every run given, each with the 4x4 matrix
 that places its mesh in the scene frame (the alignment `benchmark.py score` fitted, moved from
-Blender's z-up into glTF's y-up), its scores and the texture maps it carries. Nothing is copied
-into OUT; only a ground truth that exists as gt_mesh.npz alone is written there as a GLB.
+Blender's z-up into glTF's y-up), its scores, the texture maps it carries and, for a scene with a
+ground-truth mesh, each vertex's distance to it. Meshes are not copied into OUT; only the distances
+and a ground truth that exists as gt_mesh.npz alone are written there.
 
 The script header matches scripts/benchmark.py's, so both share one environment.
 """
@@ -36,16 +37,23 @@ The script header matches scripts/benchmark.py's, so both share one environment.
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import json
 import os
 import struct
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 import numpy as np
 
-sys.path.append(str(Path(__file__).resolve().parents[1] / "viewer" / "backend"))
-from mini_mesh_viewer.gltf import bundle, maps  # noqa: E402
+sys.path += [
+    str(Path(__file__).resolve().parent),
+    str(Path(__file__).resolve().parents[1] / "viewer" / "backend"),
+]
+from benchmark import apply, surface_distance  # noqa: E402
+from mini_mesh_viewer.gltf import bundle, document, maps  # noqa: E402
 
 GLTF_TO_ZUP = np.array([[1.0, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]])
 ZUP_TO_GLTF = np.linalg.inv(GLTF_TO_ZUP)
@@ -103,6 +111,89 @@ def gt_glb(npz: Path, out: Path) -> Path:
         f.write(struct.pack("<II", len(js), 0x4E4F534A) + js)  # JSON chunk
         f.write(struct.pack("<II", len(blob), 0x004E4942) + blob)  # BIN chunk (float32, 4-aligned)
     return out
+
+
+def buffer(doc: dict, mesh: Path, index: int) -> bytes:
+    """The contents of a buffer of the glTF file MESH, whose JSON is DOC."""
+    uri = doc["buffers"][index].get("uri")
+    if uri is None:  # the GLB's own, after the JSON chunk and the header of its chunk
+        data = mesh.read_bytes()
+        return data[28 + struct.unpack_from("<I", data, 12)[0] :]
+    if uri.startswith("data:"):
+        return base64.b64decode(uri.partition(",")[2])
+    return (mesh.parent / unquote(uri)).read_bytes()
+
+
+def local_matrix(node: dict) -> np.ndarray:
+    if "matrix" in node:
+        return np.reshape(node["matrix"], (4, 4)).T
+    x, y, z, w = node.get("rotation", (0, 0, 0, 1))
+    turn = [
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ]
+    m = np.eye(4)
+    m[:3, :3] = np.array(turn) * node.get("scale", (1, 1, 1))
+    m[:3, 3] = node.get("translation", (0, 0, 0))
+    return m
+
+
+def positions(mesh: Path) -> np.ndarray:
+    """Every vertex of the glTF file MESH, placed by its node: nodes by index, their primitives, the
+    vertices of each POSITION accessor as stored. The viewer finds a vertex's value by this order.
+    ValueError for a file that stores positions other than as plain floats."""
+    doc = document(mesh)
+    nodes = doc.get("nodes", [])
+    scene = doc["scenes"][doc.get("scene", 0)]
+    world, queue = {}, [(i, np.eye(4)) for i in scene.get("nodes", [])]
+    while queue:
+        i, parent = queue.pop()
+        world[i] = parent @ local_matrix(nodes[i])
+        queue += [(child, world[i]) for child in nodes[i].get("children", [])]
+    buffers: dict[int, bytes] = {}
+    out = []
+    for i in sorted(i for i in world if "mesh" in nodes[i]):
+        for primitive in doc["meshes"][nodes[i]["mesh"]]["primitives"]:
+            accessor = doc["accessors"][primitive["attributes"]["POSITION"]]
+            view = doc["bufferViews"][accessor["bufferView"]] if "bufferView" in accessor else {}
+            packed = "KHR_draco_mesh_compression" in primitive.get("extensions", {})
+            if accessor["componentType"] != 5126 or "sparse" in accessor or packed or not view:
+                raise ValueError(f"{mesh.name} does not store its positions as plain floats")
+            if view.get("extensions"):
+                raise ValueError(f"{mesh.name} is compressed")
+            if view["buffer"] not in buffers:
+                buffers[view["buffer"]] = buffer(doc, mesh, view["buffer"])
+            start = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+            shape, strides = (accessor["count"], 3), (view.get("byteStride", 12), 4)
+            out.append(
+                apply(world[i], np.ndarray(shape, "<f4", buffers[view["buffer"]], start, strides))
+            )
+    return np.concatenate(out)
+
+
+def write_error(pane: dict, mesh: Path, gt: Path, out: Path) -> Path | None:
+    """The distance of every vertex of PANE's MESH, placed in the scene, to the ground truth GT, as
+    a file below OUT that PANE then names; None, after printing why, if there is none."""
+    try:
+        import open3d  # noqa: F401
+    except ImportError:
+        print(f"no errors for {mesh}: open3d is not installed here", file=sys.stderr)
+        return None
+    try:
+        points = apply(GLTF_TO_ZUP @ np.reshape(pane["matrix"], (4, 4)), positions(mesh))
+    except ValueError as problem:
+        print(f"no errors for {mesh}: {problem}", file=sys.stderr)
+        return None
+    truth = np.load(gt)
+    error = surface_distance(truth["vertices"], truth["faces"], points)
+    data = error.astype("<f4").tobytes()
+    path = out / "errors" / f"{hashlib.sha256(data).hexdigest()[:16]}.f32"
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(data)
+    name = str(Path(pane["mesh"]).with_name("error.f32"))
+    pane["error"] = {"name": name, "dtype": "f32", "shape": [len(error)]}
+    return path
 
 
 def label(method: dict) -> str:
@@ -196,11 +287,15 @@ def build(paths: list[Path], scenes: Path, out: Path) -> dict:
     assets = []
     for scene, panes in sorted(by_scene.items()):
         ref = scenes / scene / "reference"
-        frames = json.loads((ref / "scene.json").read_text())["frames"]
+        described = json.loads((ref / "scene.json").read_text())
+        frames = described["frames"]
         c2w = np.array([f["c2w"] for f in frames])
         up = -c2w[:, :3, 1].mean(0)
         if (ref / "gt_mesh.npz").exists():
             v = np.load(ref / "gt_mesh.npz")["vertices"]
+            for p in panes:
+                if error := write_error(p, files[p["mesh"]], ref / "gt_mesh.npz", out):
+                    files[p["error"]["name"]] = error
             if (ref / "gt_mesh.glb").exists():
                 glb = ref / "gt_mesh.glb"
             else:
@@ -237,6 +332,7 @@ def build(paths: list[Path], scenes: Path, out: Path) -> dict:
                 "radius": float(np.linalg.norm(hi - lo) / 2),
                 "eye": (R @ c2w[[f["name"] for f in frames].index(views["4"][0]), :3, 3]).tolist(),
                 "views": list(images),
+                "units": described.get("units"),
                 "panes": panes,
             }
         )

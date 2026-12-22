@@ -1,6 +1,6 @@
 # Viewer design
 
-Status: phases P1a and P1b are built (December 2026); P2 to P4 are design only. "Built differently" at the end of
+Status: phases P1a, P1b, P2 and P3 are built (December 2026); P4 is design only. "Built differently" at the end of
 section 1 lists where the code departs from the text.
 
 Today you watch a reconstruction through three separate things: the Gradio web UI (`webui.py`) that starts it, the
@@ -394,9 +394,35 @@ imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are stil
 - **Uploads** are one streamed `POST /api/uploads?root=&name=` with a cap of 16 GiB, not chunks.
 - **Schemas**: `producer.schema.json` for the emitters and `schema.json` for the rest.
 - **Export** picks the best artifact of each kind instead of taking a selection. Preview mode recompresses GLB
-  meshes and splat PLYs; other meshes stay as they are. mini-mesh writes no `.gltf`. Neither training scalars nor evaluation images are
-  in it, because nothing records them before P2.
-- **`/live`** does not exist before P2; the handshake checks apply to any WebSocket already.
+  meshes and splat PLYs; other meshes stay as they are. mini-mesh writes no `.gltf`. The training curves and the last evaluation images
+  are always in it, `--with-snapshots` adds the earlier ones and the mesh snapshots.
+- **Live hook**: in `sdfstudio/engine/live.py`, `live_preview.py` and `live_snapshots.py`, next to the trainer that calls
+  it, and in the same places in the nerfstudio fork. `--live.attempt-dir` turns the reports on and `--live.socket` the
+  preview; there is no separate switch. A trainer from before the hook shows the log and the exports only.
+- **Splat snapshots** (`splat_snapshot`, splatfacto only) hold the visible Gaussians with their base colour, without the
+  view-dependent part, which would make up three quarters of the file.
+- **Drafts**: every frame before the still renders NeuS with 48 samples per ray instead of 128.
+- **Budget**: credit that comes in with the training time, holds at most 200 ms and may go into debt, instead of a 10 s
+  window. Everything the hook does between two steps is charged to it, the reports too. A render or snapshot that takes
+  longer than its credit is made up for before the next one. A paused training is not on the budget.
+- **Moving frames** of the nerfstudio fork come at most 15 times per second. What a higher rate would cost goes into
+  their size, which follows from the measured time of whole frames, encoding included.
+- **The socket's folder** is `/tmp/mini-mesh-<uid>` without `XDG_RUNTIME_DIR`. If the folder is not a directory that only the
+  user can access, the run goes on without a preview and its log says so.
+- **Errors in a preview** switch the preview off for the attempt and show the reason. They do not stop the training,
+  which may have run for hours.
+- **Mesh snapshots** evaluate the whole grid between two steps, so all of it shows the same weights. A process of its own
+  does the marching cubes, because on a thread they would hold up the training's Python code. A snapshot that is due
+  while the one before it is not finished is skipped.
+- **Refined stills** go to full size in steps and then add 15 jittered passes to the first; their depth is that of the
+  first pass.
+- **Train view**: asks for a picture once the view has rested for 80 ms and leaves the training's time alone while it
+  moves; until then the SfM points and the last mesh are seen. It closes the socket when the page or the field is out
+  of sight, and after a minute without movement (five while the training is held). It draws the field on top of the
+  scene and asks for no depth, so nothing hides behind it. Splat snapshots have a view of their own next to it. One
+  browser window at a time has the preview; the newest takes it over.
+- **After a restart of the web service** an open page says that it needs the new address, and goes on when that has been
+  opened in any tab of the browser. The training is not affected.
 - **`benchmark_viewer.py`** writes no links; `files.json` says where each file of the manifest is.
 
 ---
@@ -409,14 +435,15 @@ imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are stil
 r188 imports that backend statically, and the on-demand loading PR is still open
 ([PR #34334](https://github.com/mrdoob/three.js/pull/34334), [r188 source](https://github.com/mrdoob/three.js/blob/r188/src/renderers/webgpu/WebGPURenderer.js#L1-L5)).
 Spark 2.4 (MIT) needs a real `WebGLRenderer` ([SparkRenderer docs](https://sparkjs.dev/docs/spark-renderer/);
-[spark#394](https://github.com/sparkjsdev/spark/issues/394), open). The browser path tracer and `@pmndrs/upscaler` are
+[spark#394](https://github.com/sparkjsdev/spark/issues/394), open). The browser path tracer is
 WebGPU only ([three-gpu-pathtracer README](https://github.com/gkjohnson/three-gpu-pathtracer/blob/main/README.md),
-"not yet stable"; [upscaler README](https://github.com/pmndrs/upscaler), "no WebGL fallback").
+"not yet stable").
 
 **Two viewport kinds, one scene description.**
 
-- **Main viewport** (`WebGPURenderer`): meshes, point clouds, frusta, hull voxels, field layer, mesh snapshots, path
-  tracer, upscaling.
+- **Main viewport** (`WebGPURenderer`): meshes, point clouds, frusta, hull voxels, field layer, mesh snapshots. The path
+  tracer draws on its own canvas and GPU device, so the main viewport stays responsive and closing the picture frees
+  its memory.
 - **Splat viewport** (`WebGLRenderer` + Spark): splats with the same overlays. The views share geometry *descriptions*
   (typed arrays, transforms, styles); each renderer builds its own GPU objects.
 - `SplatLayer` interface (load, camera, dispose, pick) so Radix or a Spark WebGPU backend can replace Spark later.
@@ -434,7 +461,6 @@ row in the status panel:
 |---|---|---|
 | Meshes, points, frusta, field layer, compare | WebGPU or WebGL2 backend | n/a |
 | Splats | a WebGL2 context | message in the splat pane |
-| Temporal upscaling | WebGPU | MSAA at native resolution |
 | Path tracer, OIDN | WebGPU (+ shader-f16 for OIDN speed, unverified) | button disabled with the reason; native mode if available |
 | GPU frame timing | `timestamp-query` ([GPUTimer returns null without it](https://threejs.org/docs/pages/GPUTimer.html)) | rolling CPU frame-time estimate |
 
@@ -443,13 +469,29 @@ WebGPU on Linux: Chrome ships it by default on Intel Gen12+ (144) and NVIDIA wit
 ([gpuweb implementation status](https://github.com/gpuweb/gpuweb/wiki/Implementation-Status)). The reference machine
 (RTX 4070, driver 620.85.02, Wayland) is in the supported set.
 
-**One temporal solution first.** `@pmndrs/upscaler` (MIT, three r186+; FSR1 EASU/RCAS and an FSR 2/3-style temporal
-path) covers both anti-aliasing and upscaling with one history buffer. three's `TRAANode`/`TAAUNode` are not stacked on
-top. History resets on camera cuts, material or channel changes, scene revisions (new snapshot, SfM revision) and
-resizes. The WebGL2 path uses MSAA.
+**MSAA at native resolution, no temporal upscaler.** The plan was `@pmndrs/upscaler` (FSR 2/3-style temporal path) for
+both anti-aliasing and speed. Measured with 0.6.2 on the reference machine, it helps with neither:
 
-**Render on invalidation.** Frames are drawn only when the camera, scene or a loader changes, or while temporal
-accumulation converges; Spark's `onDirty` drives the splat pane ([on-demand rendering](https://sparkjs.dev/docs/on-demand-rendering/)).
+- *Speed.* Native resolution already holds 60 fps. During a drag at 2560×1440, a 12.9M-triangle mesh takes 2 to 6 ms
+  per frame. At 3840×2160 a 50k-triangle GLB takes 3.3 ms (median), a benchmark comparison of four panes 2.1 ms, and
+  four panes with 37M triangles between them 9.8 ms, with 16.8 ms between frames at the 95th percentile, all while
+  another job kept the GPU about 90% busy. In a test scene at 3840×2160, a frame takes 4.3 ms with MSAA, 9.4 ms with
+  the upscaler at native resolution and 6.8 ms from 67%.
+- *Quality.* PSNR in dB at 900×600 against 64 samples per pixel, after 64 still frames and, in brackets, while the
+  camera orbits by 1° per frame:
+
+  | Scene | MSAA ×4 | three's `TRAANode` | upscaler, native | upscaler, from 67% |
+  |---|---|---|---|---|
+  | wires, fine print and a checkerboard | 30.2 (30.1) | 23.8 (19.7) | 26.6 (19.1) | 21.2 (17.5) |
+  | reconstructed toy, GLB | 49.5 (49.4) | 49.8 (43.7) | 46.9 (42.6) | 45.5 (39.8) |
+  | reconstructed goblets, GLB | 40.5 (40.7) | 40.6 (35.7) | 37.3 (33.6) | 35.0 (31.2) |
+
+  In motion the temporal methods smear thin wires and break up edges in front of a bright ground; a still view keeps
+  shimmering slightly, where MSAA is constant. The best still view gains 0.3 dB, which is not visible.
+
+FSR sharpening of stills went with it. Look at this again if a later view is too slow at native resolution.
+
+**Render on invalidation.** Frames are drawn only when the camera, scene or a loader changes; Spark's `onDirty` drives the splat pane ([on-demand rendering](https://sparkjs.dev/docs/on-demand-rendering/)).
 Adaptive device-pixel ratio, a texture memory budget, at most four concurrent downloads, cancellation of stale
 downloads when a newer revision arrives, virtualised thumbnail grids, explicit `dispose()`.
 
@@ -461,17 +503,20 @@ the app follows the active stage until the user opens an earlier one):
 - **Prep** (parity with `prep.html`): hull voxels, box, sphere, frusta coloured by worst flag, frames worst-first with
   filters, mask and hull outline, look through a camera, warnings; SAM tracking progress while masks are pending.
 - **Train**: scalar charts, eval images with a step slider, field layer (2.2) over a local proxy (SfM points, hull or
-  latest snapshot), mesh/splat snapshots when enabled, the hook's measured cost and field latency.
+  latest snapshot), mesh/splat snapshots when enabled, each picture's step, size, render time and latency.
 - **Result**: every export artifact (GLB, OBJ, PLY meshes, point clouds, splats), channels 1–8, IBL from the Poly Haven
   HDRIs or `RoomEnvironment`, sizes and maps present.
 - **Compare** (parity with `benchmark_viewer`): GT and runs in panes, shared camera, alignment and scores from the
-  `scores` artifact. GT error view (P3): unsigned prediction-to-GT surface distance in scene units, computed per vertex
-  with `benchmark.py`'s `surface_distance()` (`:897–906`) in the scoring environment and registered as an artifact. It
+  `scores` artifact. GT error channel (key 9): unsigned prediction-to-GT surface distance in scene units, computed per
+  vertex by `benchmark_viewer.py` with `benchmark.py`'s `surface_distance()` and stored next to the manifest as float32,
+  ordered by node, primitive and vertex of the glTF. The colour scale is shared by all panes; by default it ends at
+  the distance three in four vertices stay below, rounded up. Meshes with packed or quantised positions have none. It
   is labelled as a diagnostic: the scored numbers come from area-weighted surface samples (`:975–1000`), not vertices.
-- **Render** (P3): `WebGPUPathTracer` still of the current view, BVH built in a worker, sample budget, cancel/reset,
+- **Render** (in the Result view of the running viewer): `WebGPUPathTracer` still of the current view, BVH built in a worker, sample budget, stop,
   OIDN denoise (`oidn-webgpu`, MIT code, Apache-2.0 OIDN weights, bundled with a pinned weight set and documented colour
-  space), optional FSR upscale ([API](https://github.com/gkjohnson/three-gpu-pathtracer/blob/main/src/webgpu/API.md)),
-  PNG at a chosen size and spp.
+  space; [API](https://github.com/gkjohnson/three-gpu-pathtracer/blob/main/src/webgpu/API.md)), PNG at a chosen size
+  and spp. On the reference machine a 50k-triangle mesh at 972×789 takes 3 s with 64 spp and 4 s with 256; 3840×2160
+  with 64 spp takes 7 s and 1.3 GB of GPU memory; a 12.9M-triangle mesh takes 27 s, 21 of them for the BVH.
 
 ### 2.2 Server-streamed live neural field
 
@@ -578,7 +623,7 @@ Whether NGX loads inside the container is a spike.
 6. A `viewer/native/NOTICE` records the above; P4 does not start before the maintainer signs off on it.
 
 **Fallback**: without an RTX GPU, NVENC, the SDK, or a working spike, native mode reports itself unavailable with the
-reason; the browser path (WebGPU path tracer, upscaler) remains. There is no automatic proprietary fallback.
+reason; the browser path (WebGPU path tracer) remains. There is no automatic proprietary fallback.
 
 ---
 
@@ -608,8 +653,8 @@ offline by double-click in Chromium and Firefox (WebGL2 path; WebGPU used when p
   ≤40k points; training scalars decimated to ≤2k points per series and the final eval images; the chosen result
   artifacts by role and revision (not by filename ranking); scores and GT only with `--with-gt` (GT meshes can be
   licence-restricted); `RoomEnvironment` lighting (HDRIs only when online).
-- **Not included**: logs, checkpoints, full-resolution frames, live field, snapshots (opt-in `--with-snapshots`), OIDN
-  weights.
+- **Not included**: logs, checkpoints, full-resolution frames, live field, snapshots (opt-in `--with-snapshots`), the
+  path tracer and OIDN weights.
 - **Size**: the export reports its size broken down by section, accounting for base64's 4/3 expansion and the ~2–3 MB
   app bundle (estimate); `--max-mb` fails with that breakdown. 30 MB is the target for the fixture run, not a bound.
 - `run.sh`'s end-of-`process` `prep.html` becomes this export with the capture, prep and SfM sections; if the template
@@ -655,7 +700,7 @@ was installed from in editable mode, else `MINI_MESH_HOME`), and refuses to star
   clean venv and starts it against a fixture root.
 - **Web**: npm with a lockfile (Node LTS in `.nvmrc`), Vite 8, TypeScript, Biome, Vitest 5, Playwright 1.66
   (Chromium and Firefox). Exact pins for the GPU stack as one tested set: `three` 0.188, `@sparkjsdev/spark` 2.4.0,
-  `three-gpu-pathtracer` 0.0.31, `three-mesh-bvh` 0.10.1, `@pmndrs/upscaler` 0.6.2, `oidn-webgpu` 0.7.1 plus its weight
+  `three-gpu-pathtracer` 0.0.31, `three-mesh-bvh` 0.10.1, `oidn-webgpu` 0.7.1 plus its weight
   files; versions from the npm registry on 2026-12-21.
 - **Make**: the dev bootstrap (`uv sync …` in the README) gains `npm ci --prefix viewer/web`; `make web` builds
   `static/`; `make protocol` regenerates; `make check` stays non-mutating (protocol diff in a temp dir, `npm run
@@ -768,17 +813,50 @@ Acceptance (measured on the reference machine, fixed seed, wall clock):
   240 px, which needs ~15 M preview rays/s within a 10% share), and time to a refined still under a pause lease.
 - Snapshots, when enabled, stay within the same budget and report skips.
 
+Measured before the reports were charged to the budget, with the `object` preset (`neus-grid`) on an RTX 4070, steps 200 to 1200, fixed seed, three rounds. The wall
+clock of equal runs varied by 5 to 9 % because other work shared the CPU, which hides a 1 % effect, so the overhead is
+the time spent in the hook divided by the time spent outside it:
+
+| Run | Wall clock, mean and deviation | In the hook | Peak allocated / reserved |
+|---|---|---|---|
+| hook off | 144.9 ± 12.2 s | none | 4.58 / 5.89 GB |
+| no client | 140.5 ± 6.8 s | 0.06 to 0.10 % | 4.58 / 6.04 GB |
+| camera moving, `train_share` 0.9 | 160.9 ± 13.8 s | 9.8 to 10.0 % | 4.58 / 6.04 GB |
+| snapshot every 200 steps | 143.6 s (one run) | 0.5 %, none skipped | 4.58 / 6.04 GB |
+
+Scalars came every 0.54 s, at most 1.2 s apart. While the camera moves a frame is 120 px high, comes every 4.5 to 6 s
+and shows the camera of 0.4 to 0.6 s before. The model renders 35,000 rays/s with all samples and 68,000 as a draft
+(45.7 dB against the full render), so the 15 M rays/s above are out of reach. With training held, a 1280 x 720 view
+shows 237 px after 2 s, 478 px after 8 s and the first full-size pass after 35 s. All 16 passes would take about seven
+minutes and were not measured.
+
+With everything on the budget, one run each with the camera moving and without a client: 9.9 % and 0.06 % in the hook,
+at the same memory.
+
+The `splat` preset (`splatfacto-mcmc`, 2 rounds, steps 500 to 2500, everything on the budget) on the same machine:
+
+| Run | Wall clock | In the hook | Peak allocated / reserved |
+|---|---|---|---|
+| hook off | 16.0, 16.1 s | none | 0.43 / 0.47 GB |
+| no client | 16.0, 16.2 s | 0.23, 0.27 % | 0.43 / 0.52 GB |
+| camera moving, `train_share` 0.9 | 17.5, 18.3 s | 10.05, 10.04 % | 0.43 / 0.52 GB |
+
+As a share of all the time, which is what `train_share` limits, a moving camera takes 9.1 %. By the wall clock these two
+runs were 9 and 14 % slower than those without the hook. All 25 evaluation images arrived, five of five snapshots were
+made, and scalars were at most 1.0 s apart. Moving frames came 10 to 11 times per second, half of them at least 490 px
+high, with the camera of 0.03 s before. A held 1280 x 720 view had its 16 passes after 0.14 s.
+
 Before #53: telemetry relay and Train view against recorded fixtures; the hook merges after fork v0.12.0.
 
 ### P3: quality
 
-Scope: Render view (path tracer, OIDN, FSR), upscaler in the main viewport, GT error view.
+Scope: Render view (path tracer, OIDN), GT error view. The upscaler was measured and left out (2.1).
 
 Acceptance:
 - Fixed reference scenes with fixed lighting, materials and output settings; a path-traced still at a set spp budget
-  is compared against a 16× spp reference (error threshold set at the first measurement) plus a visual review.
-- Upscaled interaction holds 60 fps at 1440p on a 1M-triangle mesh where native resolution does not; a still camera
-  converges without shimmer; history resets on cuts.
+  is compared against a 16× spp reference plus a visual review. `npm run quality` in `viewer/web` does this for 256
+  spp, lit and clay, on a machine with WebGPU. First measurement: RMSE 0.0066 and 0.0061 raw, 0.0048 and 0.0028
+  denoised, of a display range of 1; the threshold is 0.01.
 - GT error colours match `surface_distance()` on fixture vertices.
 - In a WebGL2-only browser every P1/P2 feature works and P3 controls state why they are off.
 
