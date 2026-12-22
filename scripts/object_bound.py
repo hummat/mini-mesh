@@ -29,6 +29,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+import events
 import numpy as np
 from mesh_frame import project, read_mask
 from PIL import Image
@@ -312,6 +313,11 @@ def main(argv: list[str] | None = None) -> None:
     bound, count = object_bound(voxels, step), len(voxels)
     meta["object_bound"] = bound
     path.write_text(json.dumps(meta, indent=4), encoding="utf-8")
+    if (attempt := events.attempt_dir()) is not None:
+        copy = attempt / "artifacts" / "object_bound.json"
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_text(json.dumps(bound), encoding="utf-8")
+        events.offer("object_bound", [copy])
 
     centre, half = np.array(bound["center"]), np.array(bound["half_extents"])
     shares = np.array([silhouette(v, centre - half, centre + half) for v in views])

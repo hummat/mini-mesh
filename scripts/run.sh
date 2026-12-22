@@ -10,6 +10,8 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$script_dir/env.sh"
 # shellcheck source=scripts/preset.sh
 source "$script_dir/preset.sh"
+# shellcheck source=scripts/events.sh
+source "$script_dir/events.sh"
 
 if [ "${1:-}" = --list-presets ]; then
   shift
@@ -21,11 +23,20 @@ name="unknown"
 mail_addr=""
 logfile=""
 original_command=("$0" "$@")
+pipeline_stage=""  # the stage whose banner came last: video, sfm, process, train, export
+stage_state=""     # its last reported state
 
 finish_script() {
   local exit_code=$?
   local status; status=$([ "$exit_code" -eq 0 ] && echo "SUCCESS" || echo "FAILED")
-  # webui.py's StageTracker keys on the FINISHED line and on "Job '<name>': <status>"
+  if [ "$exit_code" -ne 0 ] && ! [ -e "${MINI_MESH_ATTEMPT_DIR:-}/stop" ]; then
+    if [ "$stage_state" = running ]; then
+      stage_event failed "exit $exit_code"
+    else
+      emit stage stage:=null state=failed reason="exit $exit_code"
+    fi
+  fi
+  emit exit "code:=$exit_code"
   echo "============================="
   echo "          FINISHED           "
   echo "          $status (exit $exit_code)"
@@ -42,6 +53,23 @@ finish_script() {
 }
 
 trap finish_script EXIT
+if [ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]; then
+  # Without this the EXIT trap of a terminated shell sees the last command's status, often 0.
+  trap 'exit 143' TERM
+fi
+
+# stage_event STATE [REASON]: tell the viewer about the current stage, once per state.
+stage_event() {
+  if [ "$stage_state" != "$1" ]; then
+    stage_state="$1"
+    emit stage "stage=$pipeline_stage" "state=$1" ${2:+"reason=$2"}
+  fi
+}
+
+enter_stage() {
+  pipeline_stage="$1"
+  stage_state=""
+}
 
 verbose_echo() {
   if [ "$verbose" = true ]; then
@@ -63,6 +91,7 @@ shell_join() {
 
 stage_run() {
   echo "[INFO]: Running $1 stage"
+  stage_event running
 }
 
 stage_skip() {
@@ -71,10 +100,12 @@ stage_skip() {
   else
     echo "[INFO]: $1 stage skipped: $2"
   fi
+  stage_event skipped "$2"
 }
 
 output_skip() {
   echo "[INFO]: $1 output $2 already exists; skipping (use --overwrite to rerun)"
+  stage_event skipped "$(basename "$2") already exists"
 }
 
 count_sfm_images() {
@@ -122,11 +153,15 @@ apply_sfm_auto_defaults() {
   fi
 }
 
-# Run a command, logging it first if verbose mode is enabled
-run_cmd() {
+show_cmd() {
   if [ "$verbose" = true ]; then
     echo "[CMD]: $*"
   fi
+}
+
+# Run a command, logging it first if verbose mode is enabled
+run_cmd() {
+  show_cmd "$@"
   "$@"
 }
 
@@ -712,6 +747,8 @@ else
   echo "Command: $(shell_join "${original_command[@]}")"
 fi
 echo "Global args: ${global_args[*]}"
+mini_mesh_event versions
+enter_stage video
 echo "============================="
 echo "          1. VIDEO           "
 echo "============================="
@@ -738,11 +775,13 @@ elif [ -f "$input_path" ]; then
       rm -rf "$input_dir/images" "$input_dir/images_orig" "$input_dir/images_distorted" "$input_dir/sparse_distorted" "$input_dir/masks_distorted"
     fi
     run_cmd "$script_dir"/ffmpeg.sh "$input_path" "${video_args[@]}"
+    stage_event "done"
   else
     output_skip "Video" "$input_dir/images"
   fi
 fi
 
+enter_stage sfm
 echo "============================="
 echo "          2. SfM             "
 echo "============================="
@@ -783,11 +822,15 @@ else
         exit 1
         ;;
     esac
+    mini_mesh_event offer-model "$input_dir/sparse" --total "$(count_sfm_images "$input_dir/images")"
     # Pinhole frames give every later step one camera model: masks, the object bound, crops,
     # transforms.json, training rays and the texture bake.
     if [ "$sfm_undistort" = true ]; then
+      sfm_total=$(count_sfm_images "$input_dir/images")
       run_cmd "$script_dir"/undistort.sh "$input_dir"
+      mini_mesh_event offer-model "$input_dir/sparse" --total "$sfm_total"
     fi
+    stage_event "done"
   else
     output_skip "SfM" "$input_dir/sparse"
   fi
@@ -799,6 +842,7 @@ if [ "$show" = true ]; then
              --image_path "$input_dir/images"
 fi
 
+enter_stage process
 echo "============================="
 echo "     3. DATA PROCESSING      "
 echo "============================="
@@ -835,8 +879,12 @@ else
     if [ "$mask" != none ]; then
       echo "Masking images using $mask"
       if [ "$mask" = rembg ]; then
-        run_cmd rembg p "$input_dir/images_orig" "$input_dir/masks"
+        rembg_cmd=(rembg p "$input_dir/images_orig" "$input_dir/masks")
+        show_cmd "${rembg_cmd[@]}"
+        watched files process masks "$input_dir/masks" --progress-only \
+          --total "$(count_sfm_images "$input_dir/images_orig")" -- "${rembg_cmd[@]}"
         restore_photo_under_masks "$input_dir/images_orig" "$input_dir/masks"
+        offer masks --key masks/1 "$input_dir"/masks/*
       elif [ "$mask" = sam3 ]; then
         sam3_args=()
         if [ ${#mask_prompts[@]} -gt 0 ]; then
@@ -844,7 +892,9 @@ else
         fi
         run_cmd python "$script_dir/sam3_masks.py" "$input_dir/images_orig" "$input_dir/masks" \
           "${sam3_args[@]}"
-      elif [ "$mask" != true ]; then
+      elif [ "$mask" = true ]; then
+        offer masks --key masks/1 "$input_dir"/masks/*
+      else
         echo "[ERROR]: Unsupported mask method '$mask'"
         exit 1
       fi
@@ -879,15 +929,28 @@ EOF
       # The object's bound from its mask hull; the fork's dataparser centres and scales the object by it.
       run_cmd python3 "$script_dir/object_bound.py" "$input_dir/transforms.json"
     fi
-    # One HTML file with the poses, SfM points, masks and their hull, to check before training.
-    if ! run_cmd python3 "$script_dir/prep_viewer.py" "$input_dir/transforms.json"; then
-      echo "[WARN]: data preview failed; processing goes on without it"
+    offer transforms "$input_dir/transforms.json"
+    # The poses, SfM points, masks and their hull, to check before training: for the viewer that
+    # started this run, or as one HTML file.
+    if [ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]; then
+      prep_dir="$MINI_MESH_ATTEMPT_DIR/artifacts/prep"
+      prep_cmd=(python3 "$script_dir/prep_viewer.py" "$input_dir/transforms.json" --out-dir "$prep_dir")
+    else
+      prep_cmd=(env "PYTHONPATH=$script_dir/../viewer/backend${PYTHONPATH:+:$PYTHONPATH}"
+        python3 -m mini_mesh_viewer export "$input_dir" -o "$input_dir/prep.html" --inputs-only)
     fi
+    if ! run_cmd "${prep_cmd[@]}"; then
+      echo "[WARN]: data preview failed; processing goes on without it"
+    elif [ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]; then
+      offer prep "$prep_dir"/{prep.json,*,thumbs/*}
+    fi
+    stage_event "done"
   else
     output_skip "Data processing" "$input_dir/transforms.json"
   fi
 fi
 
+enter_stage train
 echo "============================="
 echo "          4. TRAIN           "
 echo "============================="
@@ -947,11 +1010,13 @@ else
     fi
     run_cmd "$script_dir"/train.sh "$model" "$name" "$input_dir" "${preset_args[@]}" \
       "${train_args[@]}" --timestamp run
+    stage_event "done"
   else
     output_skip "Train" "$exp_path/config.yml"
   fi
 fi
 
+enter_stage export
 echo "============================="
 echo "         5. EXPORT           "
 echo "============================="
@@ -975,4 +1040,5 @@ else
     export_cmd_args+=("--overwrite")
   fi
   run_cmd "$script_dir"/export.sh "$exp_path" "${export_cmd_args[@]}"
+  stage_event "done"
 fi

@@ -65,7 +65,7 @@ Manual bump in `pyproject.toml`:
 | `ci:` | CI configuration | Patch bump |
 | `revert:` | Revert previous commit | Depends |
 
-**Scope** (optional): Component affected, e.g., `fix(export):`, `feat(webui):`
+**Scope** (optional): Component affected, e.g., `fix(export):`, `feat(viewer):`
 
 **Breaking changes:** Add `!` after type or include `BREAKING CHANGE:` in body:
 ```
@@ -80,7 +80,7 @@ feat: Add new texturing options to export script
 fix(export): Handle missing argument values gracefully
 docs: Update installation instructions
 chore: Bump sdfstudio to v0.9.0
-refactor(webui): Simplify config loading
+refactor(viewer): Simplify config loading
 ci: Fix shellcheck to follow sourced files
 ```
 

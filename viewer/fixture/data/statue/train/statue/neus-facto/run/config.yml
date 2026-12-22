@@ -1,0 +1,5 @@
+trainer:
+  max_num_iterations: 10001
+pipeline:
+  model:
+    appearance: pbr

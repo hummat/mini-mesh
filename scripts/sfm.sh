@@ -6,6 +6,8 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$script_dir/env.sh"
 # shellcheck source=scripts/colmap_model.sh
 source "$script_dir/colmap_model.sh"
+# shellcheck source=scripts/events.sh
+source "$script_dir/events.sh"
 
 if ! command -v colmap &> /dev/null; then
   echo "[ERROR]: COLMAP binary could not be found."
@@ -259,7 +261,8 @@ fi
 
 echo "[INFO]: Using $NUM_THREADS threads for feature extraction and matching."
 
-colmap feature_extractor \
+image_count=$(find "$IMAGES" -maxdepth 1 -type f | wc -l)
+watched colmap features -- colmap feature_extractor \
   --database_path "$DB" \
   --image_path "$IMAGES" \
   --ImageReader.camera_model "$CAMERA_MODEL" \
@@ -269,16 +272,32 @@ colmap feature_extractor \
   --FeatureExtraction.use_gpu="$USE_GPU" \
   --FeatureExtraction.num_threads="$NUM_THREADS"
 
-colmap "${MATCHER}_matcher" \
+watched colmap matching -- colmap "${MATCHER}_matcher" \
   --database_path "$DB" \
   --FeatureMatching.guided_matching="$EXTRA" \
   --FeatureMatching.use_gpu="$USE_GPU" \
   --FeatureMatching.num_threads="$NUM_THREADS"
 
-$MAPPER_CMD \
+# For the viewer COLMAP's mapper writes the model it has so far about every 15th of the frames;
+# writing it changes nothing in the reconstruction. GLOMAP solves all cameras at once.
+snapshot_args=()
+watch_args=()
+if [[ -n "${MINI_MESH_ATTEMPT_DIR:-}" && "$USE_GLOMAP" != true ]] \
+  && [[ "$(colmap mapper -h 2>&1)" == *--Mapper.snapshot_path* ]]; then
+  snapshot_dir="$MINI_MESH_ATTEMPT_DIR/snapshots"
+  mkdir -p "$snapshot_dir"
+  snapshot_args=(
+    --Mapper.snapshot_path "$snapshot_dir"
+    --Mapper.snapshot_frames_freq "$((image_count > 75 ? image_count / 15 : 5))"
+  )
+  watch_args=(--snapshots "$snapshot_dir")
+fi
+# shellcheck disable=SC2086  # MAPPER_CMD is two words
+watched colmap mapping --total "$image_count" "${watch_args[@]}" -- $MAPPER_CMD \
   --database_path "$DB" \
   --image_path "$IMAGES" \
-  --output_path "$SPARSE"
+  --output_path "$SPARSE" \
+  "${snapshot_args[@]}"
 
 canonicalize_sparse_model "$SPARSE"
 

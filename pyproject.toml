@@ -37,7 +37,17 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Scientific/Engineering :: Image Processing",
 ]
-dependencies = ["gradio>=4.0.0"]
+# What the browser viewer (viewer/backend) needs.
+dependencies = [
+    "numpy>=1.26",
+    "pillow>=10",
+    "pydantic>=2.11",
+    "starlette>=0.45",
+    "uvicorn>=0.34",
+]
+
+[project.scripts]
+mini-mesh-viewer = "mini_mesh_viewer.__main__:main"
 
 [project.optional-dependencies]
 # Core pipeline deps. scripts/build.sh and docker/Dockerfile prebuild the CUDA
@@ -97,6 +107,7 @@ dev = [
     "pytest>=9.0.0",
     "pytest-cov>=7.0.0",
     "pytest-mock>=3.14.0",
+    "httpx>=0.28",  # starlette's test client
     "ruff>=0.14.0",
     "pyright>=1.1.0",
     "scipy>=1.11",  # scripts/sam3_masks.py, whose tests run without the sam3 extra
@@ -131,7 +142,7 @@ python_functions = ["test_*"]
 addopts = [
     "--strict-markers",
     "--strict-config",
-    "--cov=webui",
+    "--cov=mini_mesh_viewer",
     "--cov-report=term-missing",
     "--cov-report=html",
 ]
@@ -139,7 +150,15 @@ markers = ["unit: Unit tests", "integration: Integration tests"]
 
 [tool.coverage.run]
 source = ["."]
-omit = ["tests/*", "*/test_*", ".venv/*", "venv/*"]
+omit = [
+    "tests/*",
+    "*/test_*",
+    ".venv/*",
+    "venv/*",
+    # Run in processes of their own: test_supervise.py and scripts/check_wheel.sh.
+    "*/mini_mesh_viewer/supervise.py",
+    "*/mini_mesh_viewer/__main__.py",
+]
 
 [tool.coverage.report]
 fail_under = 80
@@ -155,11 +174,17 @@ exclude_lines = [
 [tool.hatch.metadata]
 allow-direct-references = true
 
+[tool.hatch.build]
+# `make web` builds static/, which git ignores.
+artifacts = ["viewer/backend/mini_mesh_viewer/static/**"]
+dev-mode-dirs = [".", "viewer/backend"]
+
 [tool.hatch.build.targets.wheel]
-packages = ["webui.py"]
+packages = ["viewer/backend/mini_mesh_viewer"]
 
 [tool.pyright]
-include = ["webui.py", "tests"]
+include = ["viewer/backend", "tests"]
+extraPaths = ["viewer/backend"]
 exclude = ["**/__pycache__", ".venv", "venv"]
 pythonVersion = "3.11"
 typeCheckingMode = "basic"

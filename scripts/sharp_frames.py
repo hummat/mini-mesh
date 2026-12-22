@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
 """Pick the sharpest frame of each time window of a video, for `video` (scripts/ffmpeg.sh).
 
-    python3 scripts/sharp_frames.py VIDEO --windows N [--time_slice START,END]
+    python3 scripts/sharp_frames.py VIDEO --windows N [--time_slice START,END] [--scores FILE]
 
 ffmpeg decodes every frame of the video, or of the slice between START and END seconds, as a grey
 image at most 1600 px on its long side. The frames split into N windows of consecutive frames,
 equal in length, and the sharpest frame of each window (`sharpness`) is printed as its index in
 decoding order, one per line, which ffmpeg's select filter takes as `n`. A hand-held video blurs
 some frames by motion; neighbours within a window show nearly the same view, so taking the
-sharpest one loses no coverage.
+sharpest one loses no coverage. `--scores` writes every frame's score, the windows and the picks
+as JSON, and offers the file to the viewer.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 from collections.abc import Iterator, Sequence
 from itertools import pairwise
+from pathlib import Path
 from typing import BinaryIO
 
 import numpy as np
@@ -52,6 +55,15 @@ def pick_sharpest(scores: Sequence[float], windows: int) -> list[int]:
     (at most one run per score)."""
     edges = np.linspace(0, len(scores), min(windows, len(scores)) + 1).round().astype(int)
     return [int(a + np.argmax(scores[a:b])) for a, b in pairwise(edges)]
+
+
+def frame_rate(video: str) -> float | None:
+    """The average frame rate of VIDEO, if ffprobe can tell."""
+    command = ["ffprobe", "-v", "error", "-select_streams", "v:0"]
+    command += ["-show_entries", "stream=avg_frame_rate", "-of", "csv=p=0", video]
+    out = subprocess.run(command, capture_output=True, text=True, check=False).stdout
+    frames, _, seconds = out.strip().rstrip(",").partition("/")
+    return float(frames) / float(seconds) if seconds.strip("0") and frames else None
 
 
 def fps_mode_option() -> str:
@@ -99,10 +111,13 @@ def frame_scores(video: str, time_slice: tuple[float, float] | None) -> list[flo
 
 
 def main(argv: list[str] | None = None) -> None:
+    import events
+
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("video")
     parser.add_argument("--windows", type=int, required=True, help="frames to pick")
     parser.add_argument("--time_slice", help="START,END in seconds")
+    parser.add_argument("--scores", type=Path, help="write the scores, windows and picks here")
     args = parser.parse_args(argv)
     time_slice = None
     if args.time_slice:
@@ -114,6 +129,12 @@ def main(argv: list[str] | None = None) -> None:
     picked = pick_sharpest(scores, args.windows)
     # The window's middle frame stands for the frame a fixed time step would have taken.
     edges = np.linspace(0, len(scores), len(picked) + 1).round().astype(int)
+    if args.scores is not None:
+        args.scores.parent.mkdir(parents=True, exist_ok=True)
+        windows = [[int(a), int(b)] for a, b in pairwise(edges)]
+        found = {"fps": frame_rate(args.video), "scores": scores, "windows": windows}
+        args.scores.write_text(json.dumps(found | {"picks": picked}), encoding="utf-8")
+        events.offer("sharpness", [args.scores])
     middle = np.array([scores[(a + b - 1) // 2] for a, b in pairwise(edges)])
     best = np.array([scores[i] for i in picked])
     ratio = middle / np.maximum(best, 1e-12)

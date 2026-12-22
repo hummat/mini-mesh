@@ -4,6 +4,8 @@ set -e
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/env.sh
 source "$script_dir/env.sh"
+# shellcheck source=scripts/events.sh
+source "$script_dir/events.sh"
 # shellcheck source=config/defaults.sh
 if ! source "$script_dir/../config/defaults.sh"; then
   echo "[ERROR]: Failed to source config/defaults.sh"
@@ -213,6 +215,12 @@ orbit_frames_output_path() {
   echo "$exp_path/orbit_frames"
 }
 
+# Offer what texturing wrote to the viewer: the OBJ with its material and maps, and the GLB.
+offer_textured_mesh() {
+  offer mesh "$1/mesh.obj" "$1"/*.mtl "$1"/*.png
+  offer mesh "$1/mesh.glb"
+}
+
 infer_data_path() {
   local candidate="$1"
 
@@ -368,7 +376,7 @@ function show_help {
   echo "Arguments:"
   echo "  <exp_path>                Path to the experiment directory (must contain config.yml)"
   echo "  [export_args...]          Additional options for export:"
-  echo "                              --resolution <int>                        Marching cubes resolution (default: 1024)"
+  echo "                              --resolution <int>                        Marching cubes resolution, a multiple of 512 (default: 1024)"
   echo "                              --bounding-box-min <float float float>    Minimum bounding box (default: -1 -1 -1)"
   echo "                              --bounding-box-max <float float float>    Maximum bounding box (default: 1 1 1)"
   echo "                              --marching-cube-threshold <float>         Isosurface threshold (default: 0.0)"
@@ -730,6 +738,9 @@ if [ -f "$exp_path/config.yml" ]; then
         clean_splat_output "$nerf_output_path"
         sog_output "$nerf_output_path"
       fi
+      for splat in "$nerf_output_path" "${nerf_output_path%.ply}.clean.ply" "${nerf_output_path%.ply}.sog"; do
+        offer splat "$splat"
+      done
       if [ "$orbit_frames_requested" = true ]; then
         run_nerfstudio_orbit_frames_export "$exp_path"
       fi
@@ -763,6 +774,15 @@ if [ -f "$exp_path/config.yml" ]; then
               "${nerf_args[@]}"
           fi
         fi
+        case "$method" in
+          pointcloud) offer point_cloud "$nerf_output_path" ;;
+          tsdf) offer mesh "$nerf_output_path" ;;
+          *)
+            offer mesh "$nerf_output_path"
+            offer point_cloud "$exp_path/point_cloud.ply"
+            ;;
+        esac
+        offer_textured_mesh "$exp_path"
       done
       if [ "$orbit_frames_requested" = true ]; then
         run_nerfstudio_orbit_frames_export "$exp_path"
@@ -823,10 +843,12 @@ if [ -f "$exp_path/config.yml" ]; then
           --output-path "$default_mesh_path" \
           "${extract_mesh_args[@]}"
       fi
+      offer mesh "$default_mesh_path"
       mesh_path="$default_mesh_path"
       if [ "$retopo" != off ] && [ -f "$default_mesh_path" ]; then
         mesh_path="$exp_path/mesh_retopo.ply"
         retopo_sdf_mesh "$default_mesh_path" "$mesh_path"
+        offer mesh "$mesh_path"
         # Simplifying the quads again would undo them.
         texture_mesh_args+=(--target-num-faces None)
       fi
@@ -847,11 +869,19 @@ if [ -f "$exp_path/config.yml" ]; then
       fi
     fi
     if [ "$mesh_only" != true ]; then
+      offer_textured_mesh "$exp_path"
       postprocess_sdf_mesh "$exp_path"
+      for final_mesh in mesh.clean.glb mesh.idarb.glb mesh.clean.idarb.glb; do
+        offer mesh "$exp_path/$final_mesh"
+      done
+      offer mesh_frame "$exp_path/mesh_frame.json"
     fi
     if [ "$orbit_frames_requested" = true ]; then
       run_sdf_orbit_frames_export "$exp_path"
     fi
+  fi
+  if [ "$orbit_frames_requested" = true ]; then
+    offer orbit_frames --key orbit_frames "$(orbit_frames_output_path "$exp_path")"/*
   fi
 else
   echo "[ERROR]: Config file $exp_path/config.yml not found"

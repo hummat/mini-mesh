@@ -21,7 +21,8 @@ make test        # run tests (pytest)
 # Direct uv commands (when you need specific options)
 uv run pytest tests/ -v               # verbose output
 uv run pytest tests/ -k test_name     # run specific tests
-uv run pytest tests/ --cov=webui --cov-report=term-missing
+uv run pytest tests/ --cov-report=term-missing
+npm test --prefix viewer/web           # the viewer's web client
 ```
 
 ## Package Management
@@ -33,16 +34,22 @@ uv run <command>             # run in uv environment
 ```
 
 ## Test Organization
-- Tests are in `tests/test_webui.py` (≈100 tests)
-- Tests cover command construction/validation for `webui.py`
-- `conftest.py` contains shared fixtures
+- One file per script or viewer module: `tests/test_<name>.py`; the web client's tests are under `viewer/web/`
 - Core CI installs only the default/dev dependency set. Tests that need optional
   ML packages such as Torch must import them lazily with `pytest.importorskip`
   inside the specific test or fixture, never at module import time.
 
+## Viewer Test Data
+- `viewer/fixture/data/` is a small rendered dataset with a recorded run and a comparison; `viewer/fixture/make.py`
+  writes it, so change the script and regenerate rather than editing the files
+- `make web-check` tests the web client; `npm run e2e --prefix viewer/web` opens exports of the test data in Chromium
+  and Firefox with the network off
+- `scripts/check_wheel.sh` installs the wheel into an empty environment, serves the test data and exports it
+
 ## What Gets Tested
-- `webui.py` command line argument construction
-- Validation that `webui.py` arguments align with `scripts/run.sh` contexts/defaults/flags
+- The commands that `run.sh`, the Docker wrappers and the viewer build, up to the start of the real tools
+- The run lifecycle (`tests/test_supervise.py`): a stand-in pipeline whose web service, supervisor or container
+  dies or is stopped, with no event lost or doubled and no process left
 - NOT the underlying 3D reconstruction pipeline (that's integration territory)
 
 ## Integration Validation
@@ -52,10 +59,10 @@ To validate the end-to-end pipeline:
    - `images/`, `sparse/`, `transforms.json`, `train/<exp>/<model>/run/config.yml` created
    - `mesh.ply` and textures written in experiment directory
 
-## When You Touch `webui.py`
-- MUST add tests for new functionality in `tests/test_webui.py`
-- Run `make check` locally before commit
-- Verify arguments still line up with `scripts/run.sh`
+## When You Touch What the Pipeline Reports
+- Records from `scripts/events.py` must validate against `viewer/backend/mini_mesh_viewer/protocol.py`
+  (`tests/test_events.py`); after a protocol change run `make protocol`
+- Without `MINI_MESH_ATTEMPT_DIR` the scripts must behave as before
 
 ## When You Touch Bash/Docker
 - Test both `scripts/run.sh` and `docker/run.sh` where relevant

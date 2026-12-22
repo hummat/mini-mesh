@@ -7,7 +7,7 @@ upstream can absorb.
 ## Dependency Map
 
 ```
-mini-mesh (scripts/*.sh, webui.py)
+mini-mesh (scripts/, viewer/)
 ├── hummat/sdfstudio ........... neural surface reconstruction (sdf-train, sdf-extract-mesh, sdf-texture-mesh)
 │   └── tiny-cuda-nn .......... multi-resolution hash encoding (built from source)
 ├── hummat/nerfstudio .......... NeRF/splat methods (ns-train, ns-export)
@@ -192,7 +192,7 @@ merged, not actively pursued. Preserved on remote for reference.
 - Modifies `scripts/train.sh` and `scripts/export.sh` with NeuS2 dispatch
 - Treats NeuS2 as an external binary (`NEUS2_ROOT` env var), not an sdfstudio
   model
-- Includes Dockerfile additions, tests, and webui changes
+- Includes Dockerfile additions, tests, and viewer changes
 - 688 lines across 9 files
 
 If reviving NeuS2 support, this branch is the starting point — but it would

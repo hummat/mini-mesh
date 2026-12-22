@@ -52,7 +52,9 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.append(str(Path(__file__).resolve().parents[1] / "viewer" / "backend"))
 import mesh_frame  # noqa: E402
+from mini_mesh_viewer.colmap_model import read_points  # noqa: E402
 
 KEEP_SHARE = 0.05
 SAMPLES = 200
@@ -186,27 +188,6 @@ def footprint(xyz: np.ndarray, kept: np.ndarray) -> np.ndarray:
     lo, hi = kept.min(0), kept.max(0)
     margin = FOOTPRINT_MARGIN * np.linalg.norm(hi - lo)
     return xyz[((xyz >= lo - margin) & (xyz <= hi + margin)).all(1)]
-
-
-def read_points3d(sparse: Path) -> np.ndarray:
-    """XYZ of a COLMAP model's points3D.bin (or .txt)."""
-    path = sparse / "points3D.bin"
-    if path.exists():
-        buf = path.read_bytes()
-        count, off = int(np.frombuffer(buf, np.uint64, 1)[0]), 8
-        xyz = np.empty((count, 3))
-        for i in range(
-            count
-        ):  # id u64, xyz 3 f64, rgb 3 u8, error f64, track length u64, (u32, u32)s
-            xyz[i] = np.frombuffer(buf, np.float64, 3, off + 8)
-            off += 51 + 8 * int(np.frombuffer(buf, np.uint64, 1, off + 43)[0])
-        return xyz
-    rows = [
-        line.split()[1:4]
-        for line in (sparse / "points3D.txt").read_text(encoding="utf-8").splitlines()
-        if line and not line.startswith("#")
-    ]
-    return np.asarray(rows, dtype=float).reshape(-1, 3)
 
 
 # ---- steps that need open3d / scikit-image / scipy ----
@@ -470,7 +451,7 @@ def clean(mesh_path: Path, frame_path: Path, sparse: Path | None, output: Path) 
     else:
         kept = v[np.unique(fk)]
         kunit = float(np.linalg.norm(kept.max(0) - kept.min(0)))
-        xyz = footprint(mesh_frame.sfm_to_mesh(read_points3d(sparse), frame), kept)
+        xyz = footprint(mesh_frame.sfm_to_mesh(read_points(sparse)[0], frame), kept)
         if len(xyz):
             import open3d as o3d
 

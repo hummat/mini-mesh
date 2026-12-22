@@ -33,6 +33,8 @@ _FIELDS = 6
 # Overrides for every preset, or only for presets of the listed trainers ("sdf", "splat", "nerf"),
 # or (masked) only for presets that need masks. Types:
 # bool (flag alone when true), int, float, choice, string_list (the flag once per item).
+# `excludes` names overrides of the same context that cannot be combined with this one, `requires`
+# the values it needs others of the context to have.
 OVERRIDES: list[dict[str, Any]] = [
     {
         "context": "video",
@@ -51,6 +53,7 @@ OVERRIDES: list[dict[str, Any]] = [
         "type": "int",
         "min": 1,
         "max": 5000,
+        "excludes": ["fps"],
         "help": "About this many frames over the video, instead of fps",
     },
     {
@@ -99,6 +102,7 @@ OVERRIDES: list[dict[str, Any]] = [
         "name": "mask_prompt",
         "flag": "--mask-prompt",
         "type": "string_list",
+        "requires": {"mask": "sam3"},
         "help": "Objects SAM 3 keeps (mask sam3): the object first, then parts it holds",
     },
     {
@@ -112,14 +116,35 @@ OVERRIDES: list[dict[str, Any]] = [
         "help": "Monocular normal prior, decayed to 0 by step 5000 (masked data)",
     },
     {
+        "context": "train",
+        "name": "save_every",
+        "flag": "--trainer.steps-per-save",
+        "type": "int",
+        "trainers": ["sdf"],
+        "min": 100,
+        "max": 1000000,
+        "default": 20000,
+        "help": "Steps between checkpoints: a stopped run resumes from the last one",
+    },
+    {
+        "context": "train",
+        "name": "save_every",
+        "flag": "--steps-per-save",
+        "type": "int",
+        "trainers": ["splat", "nerf"],
+        "min": 100,
+        "max": 1000000,
+        "default": 2000,
+        "help": "Steps between checkpoints: a stopped run resumes from the last one",
+    },
+    {
         "context": "export",
         "name": "resolution",
         "flag": "--resolution",
-        "type": "int",
+        "type": "choice",
         "trainers": ["sdf"],
-        "min": 128,
-        "max": 2048,
-        "default": 1024,
+        "choices": ["512", "1024", "1536", "2048"],  # sdf-extract-mesh wants multiples of 512
+        "default": "1024",
         "help": "Marching cubes resolution",
     },
     {
@@ -132,6 +157,29 @@ OVERRIDES: list[dict[str, Any]] = [
         "max": 2000000,
         "default": 50000,
         "help": "Faces after decimation",
+    },
+    {
+        "context": "export",
+        "name": "retopo",
+        "flag": "--retopo",
+        "type": "choice",
+        "trainers": ["sdf"],
+        "choices": ["off", "instant"],
+        "default": "off",
+        "excludes": ["target_num_faces"],
+        "help": "Rebuild the mesh from quads with Instant Meshes, for editing; loses fine detail",
+    },
+    {
+        "context": "export",
+        "name": "retopo_target",
+        "flag": "--retopo-target",
+        "type": "int",
+        "trainers": ["sdf"],
+        "min": 1000,
+        "max": 1000000,
+        "default": 50000,
+        "requires": {"retopo": "instant"},
+        "help": "Quads (retopo instant), about twice as many triangles",
     },
     {
         "context": "export",

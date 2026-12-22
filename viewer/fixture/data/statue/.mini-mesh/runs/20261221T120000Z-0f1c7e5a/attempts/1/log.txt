@@ -1,0 +1,22 @@
+[versions] {"mini-mesh": "v0.0.0-fixture", "sdfstudio": "0.12.0"}
+[stage] {"stage": "video", "state": "running"}
+[video.probe] {"duration": 12.0, "fps": 10.0, "width": 160, "height": 120, "frames": 120}
+[progress] {"stage": "video", "task": "Extracting frames", "done": 24, "total": 24, "unit": "frames"}
+[stage] {"stage": "video", "state": "done"}
+[stage] {"stage": "sfm", "state": "running"}
+[progress] {"stage": "sfm", "task": "Mapping", "done": 8, "total": 24, "unit": "images"}
+[progress] {"stage": "sfm", "task": "Mapping", "done": 23, "total": 24, "unit": "images"}
+[stage] {"stage": "sfm", "state": "done"}
+[stage] {"stage": "process", "state": "running"}
+[stage] {"stage": "process", "state": "done"}
+[stage] {"stage": "train", "state": "running"}
+[progress] {"stage": "train", "task": "Training", "done": 2500, "total": 10001, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 5000, "total": 10001, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 7500, "total": 10001, "unit": "steps"}
+[progress] {"stage": "train", "task": "Training", "done": 10000, "total": 10001, "unit": "steps"}
+[stage] {"stage": "train", "state": "done"}
+[stage] {"stage": "export", "state": "running"}
+[stage] {"stage": "export", "state": "done"}
+[stage] {"stage": "score", "state": "running"}
+[stage] {"stage": "score", "state": "done"}
+[exit] {"code": 0}

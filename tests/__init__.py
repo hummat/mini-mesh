@@ -1,1 +1,1 @@
-"""Test suite for mini-mesh webui."""
+"""Test suite for mini-mesh."""

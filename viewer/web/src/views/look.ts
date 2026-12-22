@@ -1,0 +1,165 @@
+import type * as THREE from "three/webgpu";
+import { applyChannel, CHANNELS, type Channel, isLit } from "../render/channels";
+import type { Gpu } from "../render/gpu";
+import { LIGHTS, type Light, type Lighting } from "../render/lighting";
+import type { Viewport } from "../render/viewport";
+import { css, h, segmented } from "../ui/dom";
+
+const STORED = "mm-light";
+
+/** Channel and light controls for scenes of meshes, shared by the Result and Compare views. */
+export class Look {
+  readonly channels: HTMLElement;
+  readonly light: HTMLElement;
+  private readonly setChannel: (channel: Channel) => void;
+  private readonly status = h("p", { class: "hint", role: "status" });
+  private viewport: Viewport | null = null;
+  private lighting: Lighting | null = null;
+  private scenes: THREE.Scene[] = [];
+  private channel: Channel = "lit";
+  private source: Light = "room";
+  private rotation = 0;
+  private follow = true;
+  private exposure = 0;
+
+  constructor(online: boolean) {
+    const { el, set } = segmented(
+      "Channel",
+      CHANNELS.map((c, i) => ({ ...c, hint: String(i + 1) })),
+      this.channel,
+      (channel) => this.show(channel),
+    );
+    this.channels = el;
+    this.setChannel = set;
+    const stored = localStorage.getItem(STORED);
+    if (online && stored && stored in LIGHTS) this.source = stored as Light;
+    this.light = h(
+      "section",
+      { class: "light" },
+      h("h3", null, "Light"),
+      online &&
+        h(
+          "label",
+          { class: "field" },
+          h("span", null, "Environment"),
+          h(
+            "select",
+            { onchange: (e: Event) => this.choose((e.target as HTMLSelectElement).value as Light) },
+            Object.entries(LIGHTS).map(([key, { label }]) =>
+              h("option", { value: key, selected: key === this.source }, label),
+            ),
+          ),
+        ),
+      this.slider("Rotate", 0, 360, 1, "°", (v) => {
+        this.rotation = v;
+      }),
+      this.slider("Exposure", -2, 2, 0.1, " stops", (v) => {
+        this.exposure = v;
+        this.tone();
+      }),
+      h(
+        "label",
+        { class: "check" },
+        h("input", {
+          type: "checkbox",
+          checked: true,
+          onchange: (e: Event) => {
+            this.follow = (e.target as HTMLInputElement).checked;
+            this.viewport?.invalidate();
+          },
+        }),
+        "Light follows the camera",
+      ),
+      this.status,
+    );
+  }
+
+  async attach(gpu: Gpu): Promise<Viewport> {
+    const { viewport, lighting } = await gpu.get();
+    this.viewport = viewport;
+    this.lighting = lighting;
+    viewport.beforeDraw = () => {
+      const camera = this.follow ? viewport.controls.getAzimuthalAngle() : 0;
+      for (const scene of this.scenes) scene.environmentRotation.y = (this.rotation * Math.PI) / 180 + camera;
+    };
+    return viewport;
+  }
+
+  /** Light and show these scenes. */
+  async use(scenes: THREE.Scene[]): Promise<void> {
+    this.scenes = scenes;
+    this.show(this.channel);
+    await this.relight();
+  }
+
+  show(channel: Channel): void {
+    this.channel = channel;
+    this.setChannel(channel);
+    for (const scene of this.scenes) applyChannel(scene, channel);
+    this.tone();
+  }
+
+  key(event: KeyboardEvent): boolean {
+    const channel = CHANNELS[Number(event.key) - 1];
+    if (!channel) return false;
+    this.show(channel.key);
+    return true;
+  }
+
+  private tone(): void {
+    this.viewport?.setToneMapping(isLit(this.channel), this.exposure);
+    this.viewport?.setBackground(css("--view"));
+  }
+
+  private choose(light: Light): void {
+    this.source = light;
+    localStorage.setItem(STORED, light);
+    void this.relight();
+  }
+
+  private async relight(): Promise<void> {
+    if (!this.lighting) return;
+    const { source } = this;
+    this.status.textContent = LIGHTS[source].url ? "Downloading the environment from Poly Haven…" : "";
+    try {
+      const environment = await this.lighting.get(source);
+      if (source !== this.source) return;
+      this.status.textContent = "";
+      for (const scene of this.scenes) {
+        scene.environment = environment;
+        scene.environmentIntensity = LIGHTS[source].intensity;
+      }
+      this.viewport?.invalidate();
+    } catch {
+      if (source !== this.source) return;
+      this.status.textContent = "Poly Haven could not be reached; showing the built-in room.";
+      const room = await this.lighting.get("room");
+      for (const scene of this.scenes) scene.environment = room;
+      this.viewport?.invalidate();
+    }
+  }
+
+  private slider(
+    label: string,
+    min: number,
+    max: number,
+    step: number,
+    unit: string,
+    set: (v: number) => void,
+  ) {
+    const text = h("output", null, `0${unit}`);
+    const oninput = (e: Event) => {
+      const value = Number((e.target as HTMLInputElement).value);
+      text.textContent = `${value}${unit}`;
+      set(value);
+      this.viewport?.invalidate();
+    };
+    return h(
+      "label",
+      { class: "field range" },
+      h("span", null, label),
+      h("input", { type: "range", min, max, step, value: "0", oninput }),
+      text,
+    );
+  }
+}

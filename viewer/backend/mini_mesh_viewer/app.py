@@ -1,0 +1,548 @@
+"""The web service: commands, event streams and artifacts over HTTP, for one user's browser.
+
+It runs commands and serves files, so every request passes `Guard`: even on loopback, any web page
+the user visits could otherwise reach it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import json
+import logging
+import re
+import secrets
+import shlex
+import shutil
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from http.cookies import CookieError, SimpleCookie
+from pathlib import Path
+from typing import TypeVar
+
+from pydantic import BaseModel, ValidationError
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import Response, StreamingResponse
+from starlette.routing import Route
+from starlette.staticfiles import StaticFiles
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from . import export, journal, registry, runs
+from .artifacts import IMAGES, Gone, thumbnail
+from .service import VIDEOS, Problem, Service, package_version
+from .protocol import (
+    ApiError,
+    CommandPreview,
+    ExportRequest,
+    LogDelta,
+    Preset,
+    ResumeRequest,
+    Root,
+    RunRef,
+    RunSpec,
+    Session,
+    StopRequest,
+    UploadResult,
+    dump,
+)
+
+STATIC = Path(__file__).with_name("static")
+UPLOAD_LIMIT = 16 << 30  # bytes
+BODY_LIMIT = 1 << 20  # bytes of a JSON request
+CHUNK = 1 << 20  # bytes read at a time
+POLL = 0.2  # seconds between looks at a growing journal or log
+KEEP_ALIVE = 15  # seconds after which a quiet stream sends a comment
+THUMB_LIMIT = 2048  # pixels
+HDRIS = "https://dl.polyhaven.org"
+HEADERS = {
+    "Content-Security-Policy": (
+        f"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; "
+        f"style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: {HDRIS}; "
+        f"connect-src 'self' blob: data: {HDRIS}; object-src 'none'; base-uri 'none'; "
+        f"form-action 'none'; frame-ancestors 'none'"
+    ),
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+}
+TYPES = {
+    ".glb": "model/gltf-binary",
+    ".gltf": "model/gltf+json",
+    ".json": "application/json",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".txt": "text/plain; charset=utf-8",
+}
+
+log = logging.getLogger("mini_mesh_viewer")
+M = TypeVar("M", bound=BaseModel)
+
+
+def reply(model: BaseModel, status: int = 200) -> Response:
+    return Response(dump(model), status, media_type="application/json")
+
+
+# ---- security ----
+
+
+@dataclass
+class Access:
+    """Who may use the service: browsers on one of the ORIGINS that opened the start-up address."""
+
+    origins: list[str]  # scheme://host[:port]
+    token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
+    session: str = field(default_factory=lambda: secrets.token_urlsafe(32))
+    csrf: str = field(default_factory=lambda: secrets.token_urlsafe(32))
+
+    @property
+    def cookie(self) -> str:
+        # Cookies ignore the port, so two viewers on one host need names of their own.
+        return f"mini_mesh_{self.origins[0].rpartition(':')[2].strip('/')}"
+
+    def refusal(self, scope: Scope) -> tuple[int, str] | None:
+        """Why the request of SCOPE is refused, with its status; None when it may go on."""
+        headers = Headers(scope=scope)
+        socket = scope["type"] == "websocket"
+        changes = socket or scope["method"] not in ("GET", "HEAD")
+        # DNS rebinding makes a foreign page same-origin; its Host still names the foreign site.
+        if headers.get("host") not in [o.partition("://")[2] for o in self.origins]:
+            return 421, "the request names another host"
+        origin = headers.get("origin")
+        if (origin or changes) and origin not in self.origins:
+            return 403, "the request comes from another site"
+        if not (socket or scope["path"].startswith(("/api/", "/artifacts/"))):
+            return None  # the app's own code, the same for everyone
+        if headers.get("sec-fetch-site") in ("cross-site", "same-site"):
+            return 403, "the request comes from another site"
+        if scope["path"] == "/api/session" and not changes:
+            return None  # checks the token itself
+        if not self.has_session(headers):
+            return 401, "open the address that mini-mesh-viewer printed when it started"
+        csrf = headers.get("x-csrf-token", "")
+        if changes and not socket and not hmac.compare_digest(csrf.encode(), self.csrf.encode()):
+            return 403, "the request lacks its CSRF token"
+        return None
+
+    def has_session(self, headers: Headers) -> bool:
+        try:
+            cookie = SimpleCookie(headers.get("cookie", "")).get(self.cookie)
+        except CookieError:
+            return False
+        value = cookie.value if cookie else ""
+        return hmac.compare_digest(value.encode(), self.session.encode())
+
+
+class Guard:
+    """Applies `Access` to every request and WebSocket handshake, and adds the security headers."""
+
+    def __init__(self, app: ASGIApp, access: Access) -> None:
+        self.app = app
+        self.access = access
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_guarded(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for name, value in HEADERS.items():
+                    headers.setdefault(name, value)
+            await send(message)
+
+        refused = self.access.refusal(scope)
+        if refused is None:
+            await self.app(scope, receive, send_guarded)
+        elif scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 4403, "reason": refused[1]})
+        else:
+            error = "session" if refused[0] == 401 else "forbidden"
+            response = reply(ApiError(error=error, message=refused[1]), refused[0])
+            await response(scope, receive, send_guarded)
+
+
+# ---- handlers ----
+
+
+async def body(request: Request, model: type[M]) -> M:
+    data = b""
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > BODY_LIMIT:
+            raise Problem(413, "too_large", "the request is too large")
+    return model.model_validate_json(data)
+
+
+def number(request: Request, key: str) -> int | None:
+    value = request.query_params.get(key)
+    if value is None:
+        return None
+    if not re.fullmatch(r"\d{1,18}", value):
+        raise Problem(400, "invalid", f"{key} must be a number", key)
+    return int(value)
+
+
+async def session(request: Request) -> Response:
+    access: Access = request.app.state.access
+    service: Service = request.app.state.service
+    token = request.query_params.get("token", "")
+    fresh = hmac.compare_digest(token.encode(), access.token.encode())
+    if not fresh and not access.has_session(request.headers):
+        message = "open the address that mini-mesh-viewer printed when it started"
+        raise Problem(401, "session", message)
+    response = reply(
+        Session(
+            csrf=access.csrf,
+            version=package_version(),
+            roots=[Root(label=label, name=path.name) for label, path in service.roots.items()],
+            launcher=bool(service.catalogue),
+            preview_export=export.tools(service.repo) is not None,
+            upload_limit=UPLOAD_LIMIT,
+        )
+    )
+    if fresh:
+        response.set_cookie(access.cookie, access.session, httponly=True, samesite="strict")
+    return response
+
+
+async def presets(request: Request) -> Response:
+    items = [json.loads(dump(p)) for p in request.app.state.service.catalogue]
+    return Response(json.dumps(items), media_type="application/json")
+
+
+async def run_index(request: Request) -> Response:
+    return reply(await run_in_threadpool(request.app.state.service.index))
+
+
+async def run_start(request: Request) -> Response:
+    service: Service = request.app.state.service
+    spec = await body(request, RunSpec)
+    run_dir, attempt = await run_in_threadpool(
+        runs.create_run, spec, service.roots, service.repo, service.catalogue
+    )
+    return reply(RunRef(run=run_dir.name, attempt=attempt), 201)
+
+
+async def run_preview(request: Request) -> Response:
+    service: Service = request.app.state.service
+    spec = await body(request, RunSpec)
+    argv = await run_in_threadpool(
+        runs.preview, spec, service.roots, service.repo, service.catalogue
+    )
+    return reply(CommandPreview(command=shlex.join(argv), argv=argv))
+
+
+async def run_detail(request: Request) -> Response:
+    service: Service = request.app.state.service
+    id, attempt = request.path_params["run"], number(request, "attempt")
+    return reply((await run_in_threadpool(service.run_detail, id, attempt))[0])
+
+
+async def run_stop(request: Request) -> Response:
+    service: Service = request.app.state.service
+    asked = await body(request, StopRequest)
+    status = await run_in_threadpool(service.stop, request.path_params["run"], asked.attempt)
+    if status in ("running", "cleaning"):
+        raise Problem(504, "stopping", "the run has not ended yet; it is still being stopped")
+    return reply(RunRef(run=request.path_params["run"], attempt=asked.attempt))
+
+
+async def run_resume(request: Request) -> Response:
+    service: Service = request.app.state.service
+    asked = await body(request, ResumeRequest)
+    run_dir = await run_in_threadpool(service.run_dir, request.path_params["run"])
+    attempt = await run_in_threadpool(
+        runs.resume_run, run_dir, service.roots, service.repo, service.catalogue, asked.step
+    )
+    return reply(RunRef(run=run_dir.name, attempt=attempt), 201)
+
+
+async def dataset_detail(request: Request) -> Response:
+    service: Service = request.app.state.service
+    return reply((await run_in_threadpool(service.dataset_detail, request.path_params["id"]))[0])
+
+
+async def dataset_prep(request: Request) -> Response:
+    service: Service = request.app.state.service
+    dataset = await run_in_threadpool(service.dataset, request.path_params["id"])
+    await run_in_threadpool(service.library.build_prep, dataset)
+    return reply((await run_in_threadpool(service.dataset_detail, dataset.id))[0], 202)
+
+
+async def browse(request: Request) -> Response:
+    query = request.query_params
+    listing = await run_in_threadpool(
+        request.app.state.service.browse, query.get("root", ""), query.get("path", "")
+    )
+    return reply(listing)
+
+
+async def upload(request: Request) -> Response:
+    """Stream the request's body into a new dataset directory; it appears there only complete."""
+    service: Service = request.app.state.service
+    label, name = request.query_params.get("root", ""), request.query_params.get("name", "")
+    root = service.inside_root(label, "")
+    suffix = Path(name).suffix.lower()
+    if suffix not in VIDEOS:
+        raise Problem(400, "invalid", f"a video must end in one of {', '.join(VIDEOS)}", "name")
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(name).stem).lstrip("._-")[:60] or "video"
+    room = shutil.disk_usage(root).free
+    size = int(request.headers.get("content-length") or 0)
+    if size > min(UPLOAD_LIMIT, room):
+        raise Problem(413, "too_large", "the file is too large for the upload limit or the disk")
+    temporary = root / f".upload-{secrets.token_hex(8)}"
+    try:
+        with temporary.open("xb") as f:
+            async for chunk in request.stream():
+                if f.tell() + len(chunk) > UPLOAD_LIMIT:
+                    raise Problem(413, "too_large", "the file exceeds the upload limit")
+                await run_in_threadpool(f.write, chunk)
+            if f.tell() == 0 or f.tell() != size:
+                raise Problem(400, "incomplete", "the upload ended early")
+        for i in range(1, 1000):
+            folder = root / (stem if i == 1 else f"{stem}-{i}")
+            try:
+                folder.mkdir()
+                break
+            except FileExistsError:
+                continue
+        else:
+            raise Problem(409, "exists", f"{stem} exists too often already")
+        temporary.rename(folder / f"{folder.name}{suffix}")
+    finally:
+        temporary.unlink(missing_ok=True)
+    input = f"{folder.name}/{folder.name}{suffix}"
+    return reply(UploadResult(root=label, input=input), 201)
+
+
+async def make_export(request: Request) -> Response:
+    service: Service = request.app.state.service
+    result = await run_in_threadpool(
+        export.for_browser, service, await body(request, ExportRequest)
+    )
+    return reply(result)
+
+
+# ---- streams ----
+
+
+async def follow(read: Callable[[], list[tuple[str, str]]]) -> AsyncIterator[str]:
+    """Server-sent events of what READ returns, (id, data) pairs, until the client leaves."""
+    yield "retry: 1000\n\n"
+    quiet = 0.0
+    while True:  # the response ends this when the client is gone
+        messages = await run_in_threadpool(read)
+        if messages:
+            yield "".join(f"id: {id}\ndata: {data}\n\n" for id, data in messages)
+            quiet = 0.0
+        elif quiet >= KEEP_ALIVE:
+            yield ":\n\n"
+            quiet = 0.0
+        await asyncio.sleep(POLL)
+        quiet += POLL
+
+
+def stream(read: Callable[[], list[tuple[str, str]]]) -> Response:
+    headers = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
+    return StreamingResponse(follow(read), media_type="text/event-stream", headers=headers)
+
+
+async def run_events(request: Request) -> Response:
+    service: Service = request.app.state.service
+    asked = number(request, "attempt")
+    attempt_dir = await run_in_threadpool(service.attempt_dir, request.path_params["run"], asked)
+    since = number(request, "since") or 0
+    seen = re.fullmatch(r"(\d{1,9}):(\d{1,18})", request.headers.get("last-event-id", ""))
+    if seen and seen[1] == attempt_dir.name:  # a browser that reconnects by itself
+        since = int(seen[2])
+    tail = journal.Tail(attempt_dir, since)
+    sound = await run_in_threadpool(runs.sound, attempt_dir.parents[1])
+
+    def read() -> list[tuple[str, str]]:
+        if not sound:
+            return []
+        return [
+            (f"{line['attempt']}:{line['seq']}", service.event(attempt_dir, line))
+            for line in tail.read()
+        ]
+
+    return stream(read)
+
+
+async def run_log(request: Request) -> Response:
+    service: Service = request.app.state.service
+    asked = number(request, "attempt")
+    attempt_dir = await run_in_threadpool(service.attempt_dir, request.path_params["run"], asked)
+    seen = request.headers.get("last-event-id", "")
+    position = int(seen) if re.fullmatch(r"\d{1,18}", seen) else number(request, "from") or 0
+    sound = await run_in_threadpool(runs.sound, attempt_dir.parents[1])
+
+    def read() -> list[tuple[str, str]]:
+        nonlocal position
+        if not sound:
+            return []
+        text, end = journal.read_log(attempt_dir, position)
+        if end == position:
+            return []
+        delta = LogDelta.model_validate({"from": position, "to": end, "text": text})
+        position = end
+        return [(str(end), dump(delta))]
+
+    return stream(read)
+
+
+# ---- artifacts ----
+
+
+def byte_range(header: str | None, size: int) -> tuple[int, int] | None:
+    """The one range [start, end) that HEADER asks for; None for the whole file."""
+    match = re.fullmatch(r"bytes=(\d*)-(\d*)", header or "")
+    if match is None or match[0] == "bytes=-":
+        return None
+    if not match[1]:
+        start, end = max(0, size - int(match[2])), size
+    else:
+        start, end = int(match[1]), min(size, int(match[2]) + 1) if match[2] else size
+    if start >= end:
+        raise Problem(416, "range", f"the file has {size} bytes")
+    return start, end
+
+
+async def artifact(request: Request) -> Response:
+    service: Service = request.app.state.service
+    id, rev, name = (request.path_params[key] for key in ("id", "rev", "name"))
+    entry = await run_in_threadpool(service.entry, id, rev)
+    known = entry.served.entry(name)
+    if known is None:
+        raise Problem(404, "not_found", f"the artifact has no {name}")
+    try:
+        file = await run_in_threadpool(entry.served.open, name)
+    except Gone as error:
+        await run_in_threadpool(service.report_superseded, entry)
+        raise Problem(410, "superseded", str(error)) from error
+
+    streaming = False
+    try:
+        side = number(request, "thumb")
+        suffix = Path(name).suffix.lower()
+        as_thumb = side is not None and suffix in IMAGES
+        etag = f'"{known.identity}{f"-{side}" if as_thumb else ""}"'
+        headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers=headers)
+        if as_thumb and side is not None:
+            small = await run_in_threadpool(thumbnail, file, max(16, min(side, THUMB_LIMIT)))
+            return Response(small, media_type="image/jpeg", headers=headers)
+        media_type = TYPES.get(suffix, "application/octet-stream")
+        if media_type == "application/octet-stream":  # never rendered, whatever it holds
+            headers["Content-Disposition"] = "attachment"
+            headers["Content-Security-Policy"] = "sandbox"
+        headers["Accept-Ranges"] = "bytes"
+        part = byte_range(request.headers.get("range"), known.size)
+        start, end = part or (0, known.size)
+        headers["Content-Length"] = str(end - start)
+        if part:
+            headers["Content-Range"] = f"bytes {start}-{end - 1}/{known.size}"
+        if request.method == "HEAD":
+            return Response(headers=headers, media_type=media_type)
+
+        async def chunks() -> AsyncIterator[bytes]:
+            try:
+                file.seek(start)
+                left = end - start
+                while left and (chunk := await run_in_threadpool(file.read, min(CHUNK, left))):
+                    left -= len(chunk)
+                    yield chunk
+            finally:
+                file.close()
+
+        streaming = True
+        return StreamingResponse(chunks(), 206 if part else 200, headers, media_type)
+    finally:
+        if not streaming:
+            file.close()
+
+
+# ---- the app ----
+
+
+async def refuse(_: Request, error: Exception) -> Response:
+    """Every error a handler raises on purpose, as `ApiError`."""
+    if isinstance(error, Problem):
+        return reply(error.body, error.status)
+    if isinstance(error, ValidationError):
+        first = error.errors()[0]
+        where = ".".join(str(part) for part in first["loc"]) or None
+        return reply(ApiError(error="invalid", message=first["msg"], field=where), 400)
+    if isinstance(error, runs.SpecError):
+        return reply(ApiError(error="invalid", message=str(error), field=error.field), 400)
+    if isinstance(error, HTTPException):
+        return reply(ApiError(error="http", message=error.detail), error.status_code)
+    if isinstance(error, runs.Refused):
+        return reply(ApiError(error=error.code, message=str(error)), 409)
+    if isinstance(error, registry.Unreadable):
+        return reply(ApiError(error="record", message=str(error)), 409)
+    code = "too_large" if isinstance(error, export.TooLarge) else "export"
+    return reply(ApiError(error=code, message=str(error)), 409)
+
+
+async def watch_supervisors() -> None:
+    """Give attempts whose supervisor died a new one, now and while the service runs."""
+    while True:
+        try:
+            await run_in_threadpool(runs.ensure_supervisors)
+        except Exception:  # one damaged run must not end the watch over the others
+            log.exception("could not check the runs' supervisors")
+        await asyncio.sleep(5)
+
+
+def create_app(
+    roots: Mapping[str, Path], repo: Path, catalogue: Sequence[Preset], access: Access
+) -> Starlette:
+    service = Service(roots, repo, catalogue)
+
+    @asynccontextmanager
+    async def lifespan(_: Starlette) -> AsyncIterator[None]:
+        watch = asyncio.create_task(watch_supervisors())
+        yield
+        watch.cancel()
+
+    routes = [
+        Route("/api/session", session),
+        Route("/api/presets", presets),
+        Route("/api/runs", run_index),
+        Route("/api/runs", run_start, methods=["POST"]),
+        Route("/api/runs/preview", run_preview, methods=["POST"]),
+        Route("/api/runs/{run}", run_detail),
+        Route("/api/runs/{run}/events", run_events),
+        Route("/api/runs/{run}/log", run_log),
+        Route("/api/runs/{run}/stop", run_stop, methods=["POST"]),
+        Route("/api/runs/{run}/resume", run_resume, methods=["POST"]),
+        Route("/api/datasets/{id}", dataset_detail),
+        Route("/api/datasets/{id}/prep", dataset_prep, methods=["POST"]),
+        Route("/api/browse", browse),
+        Route("/api/uploads", upload, methods=["POST"]),
+        Route("/api/exports", make_export, methods=["POST"]),
+        Route("/artifacts/{id}/{rev:int}/{name:path}", artifact),
+    ]
+    if STATIC.is_dir():
+        routes.append(Route("/{path:path}", StaticFiles(directory=STATIC, html=True)))
+    problems = (
+        Problem, ValidationError, HTTPException,
+        runs.SpecError, runs.Refused, registry.Unreadable, export.ExportError,
+    )  # fmt: skip
+    app = Starlette(
+        routes=routes, lifespan=lifespan, exception_handlers={kind: refuse for kind in problems}
+    )
+    app.add_middleware(Guard, access=access)
+    app.state.service, app.state.access = service, access
+    return app

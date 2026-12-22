@@ -1,15 +1,18 @@
-.PHONY: help deps build fmt fmt-check lint type test check clean release
+.PHONY: help deps build web web-check protocol protocol-check fmt fmt-check lint type test check clean release
 
 help:
 	@echo "Targets:"
 	@echo "  deps    Install frozen dev dependencies and git hooks"
-	@echo "  build   Build local pipeline dependencies for webui local mode"
+	@echo "  build   Build local pipeline dependencies for runs without Docker"
+	@echo "  web     Build the viewer's web app and export template (needs Node)"
+	@echo "  web-check Lint, type-check and test the web app (needs Node)"
+	@echo "  protocol Regenerate the viewer's schemas and TypeScript types (needs Node)"
 	@echo "  fmt     Format (ruff)"
 	@echo "  fmt-check Check formatting without changing files (ruff)"
 	@echo "  lint    Lint (shellcheck + ruff)"
 	@echo "  type    Type check (pyright)"
 	@echo "  test    Tests (pytest)"
-	@echo "  check   fmt-check + lint + type + test (modifies no files)"
+	@echo "  check   fmt-check + lint + type + web-check + protocol-check + test (modifies no files)"
 	@echo "  release Run checks and push release tag (VERSION optional)"
 
 deps:
@@ -21,6 +24,21 @@ build:
 	else \
 		bash scripts/build.sh; \
 	fi
+
+web: viewer/web/node_modules
+	@npm run build --prefix viewer/web
+
+web-check: viewer/web/node_modules
+	@npm run check --prefix viewer/web
+
+protocol: viewer/web/node_modules
+	@viewer/protocol/generate.sh
+
+protocol-check: viewer/web/node_modules
+	@viewer/protocol/generate.sh --check
+
+viewer/web/node_modules: viewer/web/package-lock.json
+	@npm ci --prefix viewer/web && touch viewer/web/node_modules
 
 fmt:
 	@uv run ruff format .
@@ -38,7 +56,7 @@ type:
 test:
 	@uv run pytest
 
-check: fmt-check lint type test
+check: fmt-check lint type web-check protocol-check test
 
 clean:
 	@rm -rf dist/ htmlcov/ .pytest_cache/ .ruff_cache/

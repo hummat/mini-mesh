@@ -22,12 +22,13 @@
 # url = "https://download.pytorch.org/whl/cpu"
 # explicit = true
 # ///
-"""Side-by-side 3D viewer of scored benchmark runs (docs/benchmark.md, "Viewing results").
+"""Lay out scored benchmark runs for the browser viewer (docs/benchmark.md, "Viewing results").
 
-Writes OUT/index.html and OUT/manifest.json: per scene, the ground truth and every run given, each
-with the 4x4 matrix that places its mesh in the scene frame (the alignment `benchmark.py score`
-fitted, moved from Blender's z-up into glTF's y-up), its scores and the texture maps it carries.
-Meshes are linked into OUT, not copied; serve it with `python -m http.server -d OUT`.
+Writes OUT/manifest.json and OUT/files.json, which says where the files the manifest names are.
+The manifest holds, per scene, the ground truth and every run given, each with the 4x4 matrix
+that places its mesh in the scene frame (the alignment `benchmark.py score` fitted, moved from
+Blender's z-up into glTF's y-up), its scores and the texture maps it carries. Nothing is copied
+into OUT; only a ground truth that exists as gt_mesh.npz alone is written there as a GLB.
 
 The script header matches scripts/benchmark.py's, so both share one environment.
 """
@@ -37,34 +38,18 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import struct
 import sys
 from pathlib import Path
-from urllib.parse import quote
 
 import numpy as np
 
-PAGE = Path(__file__).with_name("benchmark_viewer.html")
+sys.path.append(str(Path(__file__).resolve().parents[1] / "viewer" / "backend"))
+from mini_mesh_viewer.gltf import bundle, maps  # noqa: E402
+
 GLTF_TO_ZUP = np.array([[1.0, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1]])
 ZUP_TO_GLTF = np.linalg.inv(GLTF_TO_ZUP)
 FIRST = ("GT", "mini-mesh")  # panes whose name starts with these come first, in this order
-
-
-def maps(mesh: Path) -> list[str]:
-    """Texture maps the materials of a .glb or .gltf file carry."""
-    with mesh.open("rb") as f:
-        if mesh.suffix.lower() == ".glb":
-            doc = json.loads(f.read(struct.unpack_from("<I", f.read(20), 12)[0]))
-        else:
-            doc = json.load(f)
-    found = set()
-    for m in doc.get("materials", []):
-        pbr = m.get("pbrMetallicRoughness", {})
-        found |= {"base"} if "baseColorTexture" in pbr else set()
-        found |= {"metal-rough"} if "metallicRoughnessTexture" in pbr else set()
-        found |= {"normal"} if "normalTexture" in m else set()
-    return sorted(found)
 
 
 def gt_glb(npz: Path, out: Path) -> Path:
@@ -140,7 +125,7 @@ def disambiguate(names: list[str], dirs: list[Path]) -> list[str]:
     return out
 
 
-def pane(name: str, url: str, mesh: Path, to_scene: np.ndarray, metrics: dict | None) -> dict:
+def pane(name: str, file: str, mesh: Path, to_scene: np.ndarray, metrics: dict | None) -> dict:
     m = ZUP_TO_GLTF @ to_scene @ GLTF_TO_ZUP
     geo, img = (metrics or {}).get("geometry", {}), (metrics or {}).get("images", {})
     scores = {
@@ -155,7 +140,8 @@ def pane(name: str, url: str, mesh: Path, to_scene: np.ndarray, metrics: dict | 
     }
     return {
         "name": name,
-        "url": url,
+        "mesh": file,  # its name in files.json
+        "gt": metrics is None,
         "matrix": m.ravel().tolist(),  # row-major
         "mb": round(mesh.stat().st_size / 2**20, 1),
         "maps": maps(mesh),
@@ -163,14 +149,9 @@ def pane(name: str, url: str, mesh: Path, to_scene: np.ndarray, metrics: dict | 
     }
 
 
-def link(target: Path, at: Path) -> None:
-    at.parent.mkdir(parents=True, exist_ok=True)
-    at.symlink_to(target, target_is_directory=target.is_dir())
-
-
-def run_panes(paths: list[Path], out: Path) -> dict[str, list[dict]]:
-    """Panes of the runs whose metrics.json are PATHS, by scene; each run's mesh directory is
-    linked as OUT/runs/<scene>/<i>, so .gltf files keep their textures."""
+def run_panes(paths: list[Path], files: dict[str, Path]) -> dict[str, list[dict]]:
+    """Panes of the runs whose metrics.json are PATHS, by scene. Adds their meshes, and
+    the files .gltf meshes refer to, to FILES as runs/<scene>/<i>/<name>."""
     runs: dict[str, list[tuple[Path, dict, Path]]] = {}
     for path in dict.fromkeys(p.resolve() for p in paths):
         metrics = json.loads(path.read_text())
@@ -182,6 +163,8 @@ def run_panes(paths: list[Path], out: Path) -> dict[str, list[dict]]:
             )
         elif not mesh.exists():
             print(f"skipping {path}: mesh {mesh} not found", file=sys.stderr)
+        elif problem := bundle(mesh)[1]:
+            print(f"skipping {path}: {problem}", file=sys.stderr)
         else:
             runs.setdefault(metrics["scene"], []).append((path, metrics, mesh))
     by_scene = {}
@@ -191,10 +174,11 @@ def run_panes(paths: list[Path], out: Path) -> dict[str, list[dict]]:
         )
         by_scene[scene] = []
         for i, (name, (_, metrics, mesh)) in enumerate(zip(names, rows, strict=True)):
-            link(mesh.parent, out / "runs" / scene / str(i))
-            url = f"runs/{quote(scene)}/{i}/{quote(mesh.name)}"
+            folder = f"runs/{scene}/{i}"
+            for file in bundle(mesh)[0]:
+                files[f"{folder}/{os.path.relpath(file, mesh.parent)}"] = file
             matrix = np.array(metrics["alignment"]["matrix"])
-            by_scene[scene].append(pane(name, url, mesh, matrix, metrics))
+            by_scene[scene].append(pane(name, f"{folder}/{mesh.name}", mesh, matrix, metrics))
     return by_scene
 
 
@@ -204,19 +188,13 @@ def order(p: dict) -> tuple:
 
 
 def build(paths: list[Path], scenes: Path, out: Path) -> dict:
-    """Write OUT/index.html and OUT/manifest.json for the runs whose metrics.json are PATHS, whose
+    """Write OUT/manifest.json and OUT/files.json for the runs whose metrics.json are PATHS, whose
     scenes are SCENES/<scene>; return the manifest."""
     out.mkdir(parents=True, exist_ok=True)
-    stale = [d for d in (out / "runs", out / "scenes") if d.exists()]
-    if stale and not (out / "manifest.json").exists():
-        names = " and ".join(f"{d.name}/" for d in stale)
-        raise SystemExit(f"{out} holds {names} that no viewer build wrote; pick another --out")
-    for d in stale:  # the links of an earlier build; rmtree removes links without following them
-        shutil.rmtree(d)
-    by_scene = run_panes(paths, out)
+    files: dict[str, Path] = {}  # by the name the manifest uses
+    by_scene = run_panes(paths, files)
     assets = []
     for scene, panes in sorted(by_scene.items()):
-        link((scenes / scene).resolve(), out / "scenes" / scene)
         ref = scenes / scene / "reference"
         frames = json.loads((ref / "scene.json").read_text())["frames"]
         c2w = np.array([f["c2w"] for f in frames])
@@ -224,13 +202,11 @@ def build(paths: list[Path], scenes: Path, out: Path) -> dict:
         if (ref / "gt_mesh.npz").exists():
             v = np.load(ref / "gt_mesh.npz")["vertices"]
             if (ref / "gt_mesh.glb").exists():
-                glb, url = ref / "gt_mesh.glb", f"scenes/{quote(scene)}/reference/gt_mesh.glb"
+                glb = ref / "gt_mesh.glb"
             else:
-                glb, url = (
-                    gt_glb(ref / "gt_mesh.npz", out / "gt" / f"{scene}.glb"),
-                    f"gt/{quote(scene)}.glb",
-                )
-            panes.append(pane("GT", url, glb, np.eye(4), None))
+                glb = gt_glb(ref / "gt_mesh.npz", out / "gt" / f"{scene}.glb")
+            files[f"gt/{scene}.glb"] = glb
+            panes.append(pane("GT", f"gt/{scene}.glb", glb, np.eye(4), None))
         else:  # real scene without a ground-truth mesh: the object's SfM points
             import open3d as o3d
 
@@ -248,19 +224,26 @@ def build(paths: list[Path], scenes: Path, out: Path) -> dict:
             p["matrix"] = (L @ np.reshape(p["matrix"], (4, 4))).ravel().tolist()
         panes.sort(key=order)
         views = json.loads((scenes / scene / "input" / "views.json").read_text())
+        images = {
+            f"scenes/{scene}/{n}.png": scenes / scene / "input" / "images" / f"{n}.png"
+            for n in views["4"]
+        }
+        images = {name: path for name, path in images.items() if path.exists()}
+        files |= images
         assets.append(
             {
                 "scene": scene,
                 "center": (R @ ((lo + hi) / 2)).tolist(),
                 "radius": float(np.linalg.norm(hi - lo) / 2),
                 "eye": (R @ c2w[[f["name"] for f in frames].index(views["4"][0]), :3, 3]).tolist(),
-                "views": [f"scenes/{quote(scene)}/input/images/{quote(n)}.png" for n in views["4"]],
+                "views": list(images),
                 "panes": panes,
             }
         )
     manifest = {"assets": assets}
+    real = {name: os.path.relpath(path.resolve(), out.resolve()) for name, path in files.items()}
+    (out / "files.json").write_text(json.dumps(real, indent=1))
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
-    shutil.copyfile(PAGE, out / "index.html")
     return manifest
 
 
@@ -275,7 +258,10 @@ def main(argv: list[str] | None = None) -> int:
         "--scenes", type=Path, required=True, help="directory holding the <scene> directories"
     )
     parser.add_argument(
-        "--out", type=Path, required=True, help="directory to write the viewer into"
+        "--out",
+        type=Path,
+        required=True,
+        help="directory to write into, below a --root of the viewer",
     )
     args = parser.parse_args(argv)
     assets = build(args.metrics, args.scenes, args.out)["assets"]

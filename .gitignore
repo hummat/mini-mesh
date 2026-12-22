@@ -61,6 +61,12 @@ pytestdebug.log
 .local/
 outputs/
 
+# Viewer (viewer/web): dependencies and what `make web` builds
+node_modules/
+viewer/backend/mini_mesh_viewer/static/
+viewer/web/test-results/
+viewer/web/playwright-report/
+
 # Docker build records (docker/build.sh, docker/test.sh)
 .docker-build/
 

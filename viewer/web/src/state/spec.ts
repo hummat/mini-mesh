@@ -1,0 +1,64 @@
+import type { Override, Preset, RunSpec } from "../protocol.gen";
+import type { Stage } from "./reduce";
+
+export type Value = boolean | number | string | string[];
+
+/** The launcher's form as data; `values` holds only the overrides the user changed. */
+export interface Draft {
+  root: string;
+  input: string;
+  preset: Preset;
+  mode: "local" | "docker";
+  steps: number | null;
+  name: string;
+  values: Map<string, Value>;
+  stages: Map<Stage, "skip" | "overwrite">;
+  scene: string;
+}
+
+export const overrideKey = (o: Override): string => `${o.context}.${o.name}`;
+
+/** An override's current value: what the user set, else the preset's default. */
+export const currentValue = (draft: Draft, o: Override): Value | null =>
+  draft.values.get(overrideKey(o)) ?? o.default;
+
+/** Why an override cannot be set now, given the others; null when it can. */
+export function blockedBy(draft: Draft, override: Override): string | null {
+  const flagOf = (name: string) =>
+    draft.preset.overrides.find((o) => o.context === override.context && o.name === name);
+  for (const name of override.excludes) {
+    const other = flagOf(name);
+    if (other && draft.values.has(overrideKey(other))) return `not together with ${other.flag}`;
+  }
+  for (const [name, wanted] of Object.entries(override.requires)) {
+    const other = flagOf(name);
+    if (other && String(currentValue(draft, other)) !== wanted) return `needs ${other.flag} ${wanted}`;
+  }
+  return null;
+}
+
+export function specOf(draft: Draft): RunSpec {
+  const overrides: RunSpec["overrides"] = {};
+  for (const o of draft.preset.overrides) {
+    const set = draft.values.get(overrideKey(o));
+    // Where the masks come from decides the result, so a preset that needs them names the source it shows.
+    const explicit = draft.preset.needs_masks && o.context === "process" && o.name === "mask";
+    const value = set ?? (explicit ? o.default : null);
+    if (value === null || blockedBy(draft, o)) continue;
+    overrides[o.context] = { ...overrides[o.context], [o.name]: value };
+  }
+  const stages = (action: "skip" | "overwrite") =>
+    [...draft.stages].filter(([, a]) => a === action).map(([s]) => s);
+  return {
+    root: draft.root,
+    input: draft.input,
+    mode: draft.mode,
+    preset: draft.preset.name,
+    steps: draft.steps,
+    name: draft.name.trim() || null,
+    overrides,
+    skip: stages("skip"),
+    overwrite: stages("overwrite"),
+    benchmark: draft.scene.trim() ? { scene: draft.scene.trim() } : null,
+  };
+}

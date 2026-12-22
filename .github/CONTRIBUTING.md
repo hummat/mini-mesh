@@ -53,7 +53,7 @@ make type        # type check (pyright)
 
 - 4-space indentation
 - Type hints for function signatures
-- Follow existing patterns in `webui.py`
+- Follow the patterns of the file you edit
 - Run `ruff check` and `pyright` before committing
 
 ### Configuration Files
@@ -74,7 +74,7 @@ Before making changes, read the architecture docs:
 `scripts/run.sh` is the canonical reference for the pipeline. When adding flags:
 
 1. Add to `scripts/run.sh` first
-2. Update `webui.py` to expose in the UI
+2. Add it to the catalogue in `scripts/presets.py` if the browser viewer should offer it
 3. Update `docker/run.sh` if needed
 4. Update `README.md` documentation
 
@@ -106,7 +106,7 @@ type(scope): description
 **Examples:**
 ```
 feat(export): Add glTF compression option
-fix(webui): Handle missing video file gracefully
+fix(viewer): Handle missing video file gracefully
 docs: Update installation instructions
 chore: Bump sdfstudio to v0.8.0
 ```

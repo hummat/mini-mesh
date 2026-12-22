@@ -776,7 +776,7 @@ class TestSceneScript:
         docker_dir = scene_repo / "docker"
         scripts_dir.mkdir(parents=True)
         docker_dir.mkdir()
-        for script_name in ("scene.sh", "ffmpeg.sh", "env.sh"):
+        for script_name in ("scene.sh", "ffmpeg.sh", "env.sh", "events.sh"):
             script_path = scripts_dir / script_name
             script_path.write_text(
                 (source_repo / "scripts" / script_name).read_text(encoding="utf-8"),

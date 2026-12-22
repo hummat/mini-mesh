@@ -4,6 +4,8 @@ set -e
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/env.sh
 source "$script_dir/env.sh"
+# shellcheck source=scripts/events.sh
+source "$script_dir/events.sh"
 
 if ! command -v ffmpeg &> /dev/null; then
   echo "[ERROR] ffmpeg could not be found"
@@ -144,6 +146,21 @@ else
   mkdir -p "$IMAGES"
 fi
 
+# The video's properties, for the viewer; a field ffprobe cannot tell stays null.
+probe_video() {
+  ffprobe -v error -select_streams v:0 -of default=noprint_wrappers=1 \
+    -show_entries stream=width,height,avg_frame_rate,nb_frames:format=duration "$VIDEO_IN" |
+    awk -F= '
+      $1 == "avg_frame_rate" { split($2, r, "/"); if (r[2] > 0) print "fps:=" r[1] / r[2]; next }
+      $2 !~ /^[0-9.]+$/ { next }
+      $1 == "nb_frames" { print "frames:=" $2; next }
+      { print $1 ":=" $2 }'
+}
+if [[ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]] && command -v ffprobe &> /dev/null; then
+  mapfile -t probe < <(probe_video)
+  emit video.probe "${probe[@]}"
+fi
+
 if [[ -n "$FRAMES_TARGET" || -n "$MAX_FRAMES" || "$SHARPEST" = true ]]; then
   duration=""
   if [[ -n "$TIME_SLICE" ]]; then
@@ -207,6 +224,9 @@ else
     sharp_args+=(--time_slice "$start,$end")
     frame_filter="select='between(t,$start,$end)',"
   fi
+  if [[ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]]; then
+    sharp_args+=(--scores "$MINI_MESH_ATTEMPT_DIR/artifacts/sharpness.json")
+  fi
   picked="$(python3 "$script_dir/sharp_frames.py" "${sharp_args[@]}")"
   # select's n counts the frames reaching it, which is sharp_frames.py's decoding order. Two
   # picked frames can share a timestamp in a variable-rate video, and vfr would drop one of them;
@@ -227,4 +247,5 @@ fps_mode=-vsync
 if ffmpeg -hide_banner -h long 2>/dev/null | grep -q -- "-fps_mode"; then
   fps_mode=-fps_mode
 fi
-ffmpeg -i "$VIDEO_IN" -q:v 1 -qmin 1 "$fps_mode" vfr -vf "$frame_filter$hdr_to_sdr" "$IMAGES/%04d.jpg"
+watched files video frames "$IMAGES" ${windows:+--total "$windows"} -- \
+  ffmpeg -i "$VIDEO_IN" -q:v 1 -qmin 1 "$fps_mode" vfr -vf "$frame_filter$hdr_to_sdr" "$IMAGES/%04d.jpg"
