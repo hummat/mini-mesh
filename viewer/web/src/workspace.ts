@@ -225,6 +225,7 @@ export class Workspace {
       asked: options.asked ?? null,
       selection: { frame: null },
       open: (name) => this.choose(name),
+      ground: (colour) => this.ground(colour),
       reveal: (name) => this.reveal(name),
       changed: () => this.update(),
       buildPrep: options.buildPrep,
@@ -364,9 +365,20 @@ export class Workspace {
     this.render();
   }
 
+  /** Text right on the scene takes the theme that reads on COLOUR. */
+  private ground(colour: number[] | null): void {
+    this.el.style.background = colour ? `rgb(${colour.join(" ")})` : "";
+    if (!colour) delete this.el.dataset.ground;
+    else {
+      const [r, g, b] = colour;
+      this.el.dataset.ground = 0.299 * r + 0.587 * g + 0.114 * b > 120 ? "light" : "dark";
+    }
+  }
+
   private show(name: ViewName): void {
     if (name === this.shown) return;
     this.view?.dispose();
+    this.ground(null);
     this.shown = name;
     this.view = STEPS.find((e) => e.view === name)!.make(this.ctx);
     fill(this.stage, this.view.scene);
@@ -448,7 +460,8 @@ export class Workspace {
     const { entries } = this;
     this.steps.hidden = entries.length < 2;
     const focused = (document.activeElement as HTMLElement | null)?.dataset.view;
-    const states = entries.map((e) => stageState(work, e.stage));
+    // What a dataset without a run has was made by something else.
+    const states = entries.map((e) => (work.run ? stageState(work, e.stage) : (this.stateOf(e) ?? "done")));
     redraw(this.steps, JSON.stringify([entries.map((e) => e.label), states, this.shown]), () =>
       entries.map(({ view, label }, i) => {
         const state = states[i];
@@ -528,6 +541,8 @@ export class Workspace {
           h("p", null, work.live ? `This step comes later. ${step.why}` : "The run ended before this step."),
         ];
       case "running":
+        if (!work.run)
+          return [title("Checking the photos"), h("p", null, "This looks for photos with a wrong cut-out.")];
         return [title(step.doing), h("p", null, step.why)];
       case "stopped":
         return [

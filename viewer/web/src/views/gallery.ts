@@ -349,8 +349,8 @@ export class GalleryView {
     return [h("span", { class: `status ${card.status}` }, `${STATUS[card.status]}${at}`)];
   }
 
-  private pick({ result, name, status }: Card): HTMLElement | null {
-    if (status !== "done") return h("span");
+  private pick({ result, name, artifact }: Card): HTMLElement {
+    if (!artifact) return h("span");
     const onchange = () => {
       if (this.picked.includes(result)) this.picked = this.picked.filter((r) => r !== result);
       else this.picked = [...this.picked, result].slice(-2);

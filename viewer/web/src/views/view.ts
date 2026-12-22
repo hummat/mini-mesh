@@ -31,6 +31,8 @@ export interface ViewContext {
   open: (view: ViewName) => void;
   /** The part of the window that no panel covers. A view centres its scene in it. */
   clear: HTMLElement;
+  /** Paint the whole window in COLOUR (r, g, b) behind the scene, or as usual. */
+  ground: (colour: number[] | null) => void;
   /** Open a drawer of this view. */
   reveal: (drawer: DrawerName) => void;
   /** The view changed what it offers: a drawer, the camera or the next step. */

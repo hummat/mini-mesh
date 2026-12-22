@@ -60,6 +60,7 @@ const VIEW = fieldView(
   40,
   400,
   300,
+  { x: 0, y: 0, width: 400, height: 300 },
 );
 let frames: FieldFrame[];
 let states: FieldState[];
@@ -166,7 +167,12 @@ describe("fieldView", () => {
     const toDisplay = [2, 0, 0, 0, 0, 0, 2, 0, 0, -2, 0, 0, 0, 0, 0, 1];
     // The camera is 4 in front of the origin and looks at it.
     const world = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 4, 0, 0, 0, 1];
-    const { c2w, fx, cx } = fieldView(toDisplay, world, 90, 400, 200);
+    const { c2w, fx, cx } = fieldView(toDisplay, world, 90, 400, 200, {
+      x: 100,
+      y: 0,
+      width: 300,
+      height: 200,
+    });
     const [right, down, forward, at] = [0, 1, 2, 3].map((k) =>
       [c2w[k], c2w[4 + k], c2w[8 + k]].map((v) => +v.toFixed(9) + 0),
     );
@@ -177,6 +183,6 @@ describe("fieldView", () => {
       at: [0, -2, 0],
     });
     expect(fx).toBeCloseTo(100);
-    expect(cx).toBe(200);
+    expect(cx).toBe(250);
   });
 });

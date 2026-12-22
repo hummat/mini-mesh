@@ -63,6 +63,8 @@ interface Pose {
   turn: THREE.Quaternion;
   width: number;
   height: number;
+  /** The part that no panel covers: x, y, width, height. */
+  free: number[];
 }
 
 /** A training that reports its values: curves, evaluation images, meshes, and the field while it trains. */
@@ -83,10 +85,10 @@ export class Training implements View {
     role: "region",
     "aria-label": "The splats in training",
   });
-  readonly scene = h("div", null, this.stage, this.cloud);
+  readonly scene = h("div", null, this.stage, this.cloud, this.field);
   private readonly note = h("div");
   private readonly picture = h("figure", { class: "sheet" });
-  readonly over = h("div", null, this.field, this.picture, this.note);
+  readonly over = h("div", null, this.picture, this.note);
   private readonly reading = h("p", { class: "reading num" });
   private readonly scrub = h("div", { class: "scrub" });
   readonly below = h("div", null, this.reading, this.scrub);
@@ -129,6 +131,8 @@ export class Training implements View {
   private waiting = 0;
   private late = false;
   private frame: FieldFrame | null = null;
+  /** What the field looks like at the edge of its picture; the window keeps it while the view moves. */
+  private edge: number[] | null = null;
   /** A picture of the field that shows something has come; the first ones of a masked object are black. */
   private begun = false;
   private channel: FieldChannel = "rgb";
@@ -602,17 +606,20 @@ export class Training implements View {
     const { viewport } = this;
     if (!viewport || !this.home || this.mode !== "field" || document.hidden) return;
     const { camera, free } = viewport;
+    const density = window.devicePixelRatio;
     const now: Pose = {
       position: camera.position.clone(),
       turn: camera.quaternion.clone(),
-      width: Math.round(free.width * window.devicePixelRatio),
-      height: Math.round(free.height * window.devicePixelRatio),
+      width: Math.round(this.stage.clientWidth * density),
+      height: Math.round(this.stage.clientHeight * density),
+      free: [free.x, free.y, free.width, free.height].map((v) => v * density),
     };
     const reach = camera.position.distanceTo(viewport.controls.target);
     const same = (a: Pose | null) =>
       a !== null &&
       a.width === now.width &&
       a.height === now.height &&
+      a.free.join() === now.free.join() &&
       a.position.distanceTo(now.position) < SAME * reach &&
       a.turn.angleTo(now.turn) < SAME;
     if (same(this.asked)) return;
@@ -625,7 +632,9 @@ export class Training implements View {
       if (this.disposed) return;
       this.asked = now;
       const world = camera.matrixWorld.clone().transpose().toArray();
-      this.live?.look(fieldView(this.placement, world, camera.fov, now.width, now.height));
+      const [x, y, width, height] = now.free;
+      const middle = { x, y, width, height };
+      this.live?.look(fieldView(this.placement, world, camera.fov, now.width, now.height, middle));
       this.await();
     }, REST_MS);
   }
@@ -645,7 +654,8 @@ export class Training implements View {
     const { live, field } = this;
     try {
       const image = await createImageBitmap(picture);
-      this.begun ||= !blank(image);
+      const { blank, edge } = summary(image);
+      this.begun ||= !blank;
       if (!this.begun) {
         this.late = false;
         clearTimeout(this.waiting);
@@ -654,6 +664,8 @@ export class Training implements View {
         [field.width, field.height] = [header.w, header.h];
         field.getContext("2d")!.drawImage(image, 0, 0);
         field.classList.add("shown");
+        this.edge = edge;
+        this.ctx.ground(edge);
         const fresh =
           this.frame?.cam_rev !== header.cam_rev || this.frame.settings_rev !== header.settings_rev;
         if (fresh) this.delay = performance.now() - this.askedAt;
@@ -673,6 +685,7 @@ export class Training implements View {
     const { live, frame, mode } = this;
     const { work } = this.ctx;
     this.field.hidden = mode !== "field";
+    this.ctx.ground(mode === "field" ? this.edge : null);
     this.reading.hidden = mode !== "field";
     this.reading.textContent = "";
     if (mode !== "field" || !live)
@@ -739,11 +752,13 @@ export class Training implements View {
   }
 }
 
-/** Whether IMAGE has one colour all over, as before the field has any shape. */
-function blank(image: ImageBitmap): boolean {
+/** Whether IMAGE has one colour all over, as before the field has any shape, and the mean colour of its corners. */
+function summary(image: ImageBitmap): { blank: boolean; edge: number[] } {
   const size = 24;
   const context = new OffscreenCanvas(size, size).getContext("2d")!;
   context.drawImage(image, 0, 0, size, size);
   const { data } = context.getImageData(0, 0, size, size);
-  return data.every((v, i) => Math.abs(v - data[i % 4]) < 8);
+  const corners = [0, size - 1, size * (size - 1), size * size - 1];
+  const mean = (k: number) => Math.round(corners.reduce((sum, at) => sum + data[4 * at + k], 0) / 4);
+  return { blank: data.every((v, i) => Math.abs(v - data[i % 4]) < 8), edge: [0, 1, 2].map(mean) };
 }

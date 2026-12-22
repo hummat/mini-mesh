@@ -61,6 +61,7 @@ async function navigate(force = false): Promise<void> {
   }
   close();
   close = () => {};
+  for (const box of document.querySelectorAll("dialog")) box.close(); // it was about the page that is left
   workspace = null;
   current = key;
   document.title = "mini-mesh viewer";

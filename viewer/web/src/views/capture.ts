@@ -98,8 +98,14 @@ export class CaptureView implements View {
     }
     const url = this.ctx.files.url(frame.artifact, frame.file, 1600);
     const img = this.photo.querySelector("img");
-    if (img?.getAttribute("src") !== url)
-      fill(this.photo, largeImage(url, `Frame ${name}`), h("figcaption", null, frame.file));
+    if (img?.getAttribute("src") !== url) {
+      const image = largeImage(url, `Frame ${name}`);
+      // The cards show the whole photo too, in the shape that all of them have.
+      image.addEventListener("load", () =>
+        this.cards.style.setProperty("--shape", image.style.getPropertyValue("--shape")),
+      );
+      fill(this.photo, image, h("figcaption", null, frame.file));
+    }
     this.plot?.redraw();
   }
 
