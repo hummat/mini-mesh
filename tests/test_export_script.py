@@ -1266,12 +1266,15 @@ class TestExportScriptNerfWorkflow:
         log = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
         return result, log
 
-    def test_splat_export_cleans_the_exported_splat_by_default(self, tmp_path: Path) -> None:
-        """A splat export should hand its output to clean_splat.py without being asked."""
+    def test_splat_export_keeps_every_gaussian_by_default(self, tmp_path: Path) -> None:
+        """Pruning can show, and an old filtered copy must not pass as this export."""
+        stale = tmp_path / "train" / "scene" / "splatfacto" / "run" / "splat.clean.ply"
+        stale.parent.mkdir(parents=True)
+        stale.write_text("old", encoding="utf-8")
         result, log = self._run_splat_export_with_cleanup(tmp_path, [])
         assert result.returncode == 0, result.stderr
-        assert "clean_splat.py" in log
-        assert "splat.ply" in log
+        assert "clean_splat.py" not in log
+        assert not stale.exists()
 
     def test_no_clean_skips_the_cleanup_step(self, tmp_path: Path) -> None:
         """--no-clean should leave the exported splat exactly as nerfstudio wrote it."""

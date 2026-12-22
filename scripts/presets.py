@@ -220,8 +220,8 @@ OVERRIDES: list[dict[str, Any]] = [
         "trainers": ["splat"],
         "min": 0,
         "max": 1,
-        "default": 0.05,
-        "help": "Drop Gaussians below this opacity",
+        "default": 0,
+        "help": "Drop Gaussians below this opacity; 0.05 saves space but can show",
     },
     {
         "context": "export",

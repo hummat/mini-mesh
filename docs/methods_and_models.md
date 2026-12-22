@@ -556,8 +556,7 @@ also carries an `uncropped/splat.ply`, use the uncropped file as the input to an
 OBB-cropped export into a second automatic crop removes geometry twice, which is rarely what you want.
 
 For object-centric captures followed by a manual editing pass, the safe automatic default is crop-only:
-`--crop-quantile 0.95 --opacity 0` through `scripts/clean_sog.sh`. The explicit zero matters because
-`clean_splat.py` otherwise enables its 0.05 opacity stage. In the evaluated captures, SOR selected locally
+`--crop-quantile 0.95` through `scripts/clean_sog.sh`. In the evaluated captures, SOR selected locally
 isolated splats that often had no surviving coverage in their own footprint, while the scale quantile removed
 large surface splats that bridged gaps. Both showed up as holes. A manual editor can remove the remaining noise;
 it cannot recover an automatically deleted splat.

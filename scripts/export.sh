@@ -88,13 +88,18 @@ nerfstudio_python() {
 
 clean_splat_output() {
   local output_path="$1"
-  if [ "$clean_splat" != true ] || [ ! -f "$output_path" ]; then
+  local clean_path="${output_path%.ply}.clean.ply"
+  if [ "$clean_splat" != true ] || [ "${#clean_splat_args[@]}" -eq 0 ]; then
+    run_cmd rm -f "$clean_path" # filtered from the export this one replaces
+    return 0
+  fi
+  if [ ! -f "$output_path" ]; then
     return 0
   fi
   # Never touch the raw checkpoint: removed Gaussians cannot be recovered, so
   # the cleaned result goes to a sibling file and splat.ply stays pristine.
   run_cmd "$(nerfstudio_python)" "$script_dir/clean_splat.py" "$output_path" \
-    -o "${output_path%.ply}.clean.ply" "${clean_splat_args[@]}"
+    -o "$clean_path" "${clean_splat_args[@]}"
 }
 
 sog_output() {
@@ -405,8 +410,8 @@ function show_help {
   echo "                                                                        None bakes the analytic gradient (default: 0.004)"
   echo "                              --delight <none|idarb>                    SDF only: bake IDArb's albedo, roughness and metallic onto the mesh"
   echo "                                                                        (needs masked data and a GPU; writes mesh[.clean].idarb.glb; default: none)"
-  echo "                              --no-clean                                Skip splat cleanup and SDF mesh cleanup (mesh.clean.glb) after export"
-  echo "                              --clean-opacity <float>                   Drop Gaussians below this opacity (default: 0.05)"
+  echo "                              --no-clean                                Skip SDF mesh cleanup (mesh.clean.glb) and any --clean-* splat filter after export"
+  echo "                              --clean-opacity <float>                   Drop Gaussians below this opacity, e.g. 0.05 (default: off)"
   echo "                              --clean-crop-quantile <float>             Keep Gaussians within this distance quantile of the subject (default: off)"
   echo "                              --clean-crop-radius <float>               Explicit crop radius, overrides the quantile"
   echo "                              --clean-crop-centre <x,y,z>               Explicit crop centre (default: median of visible Gaussians)"

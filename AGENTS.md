@@ -45,7 +45,7 @@ Key flows:
 - `sfm` → structure from motion (COLMAP/GLOMAP/HLoc/VGGSfM)
 - `process` → prepare data for training
 - `train` → neural surface reconstruction (sdfstudio)
-- `export` → extract and texture mesh (`--retopo instant`: quad remesh to `mesh_retopo.ply` first, off by default); splat exports are filtered by `clean_splat.py`, SDF meshes cleaned by `clean_mesh.py` (`--no-clean` skips both)
+- `export` → extract and texture mesh (`--retopo instant`: quad remesh to `mesh_retopo.ply` first, off by default); splat exports are filtered by `clean_splat.py` when a `--clean-*` flag asks for it, SDF meshes cleaned by `clean_mesh.py` (`--no-clean` skips both)
 
 ## Commands
 

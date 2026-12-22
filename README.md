@@ -451,27 +451,17 @@ ignores a partial triplet, so one flag has to supply all three. The box spans ±
 frame the dataparser produced by auto-scaling the cameras, which is not a frame you can guess: pick the numbers by
 looking at the result rather than by reasoning about the capture.
 
-**Splat cleanup:** every exported splat PLY goes through `scripts/clean_splat.py` before it lands on disk. Only the
-opacity filter runs by default, dropping Gaussians below 0.05. What that saves depends on the capture rather than on
-the settings: across 15 splatfacto-mcmc exports it removed between 4.9% and 62% of the Gaussians, median 28%. Object
-captures sit at the top of that range because the model fills the empty space around the subject with faint
-Gaussians, and outdoor walkthroughs where every direction has content sit at the bottom. The threshold comes from
-pruning checkpoints at several values and testing matched pairs frame by frame: at 0.05 the paired LPIPS change is
-+0.0007 on a cluttered outdoor capture and +0.0059 on a sharp object capture, with the sign holding on every frame
-of both, and at 0.1 it is +0.0042 and +0.0373. Scored against the unpruned render at the same poses instead of
-against photographs, 0.05 moves the image by 0.0032 and 0.0078 LPIPS (43 and 42 dB) and 0.1 by 0.020 and 0.054
-(around 32 dB). Those are measured changes in objective metrics and not established perceptual costs. 0.05 is a
-provisional default: what is established is the shape of the tradeoff rather than the right point on it, since
-moving to 0.1 removes a further 18 to 30 percentage points of Gaussians and multiplies the deviation from the
-unpruned render by six to seven. Picking a point on that curve needs a viewer study or an acceptance bound set in
-advance, and there is neither. Earlier guidance here called 0.1 free on the outdoor capture, which compared the
-effect to the per-image spread rather than to its own paired noise and so buried a small consistent regression.
-See `docs/evaluation.md`.
+**Splat cleanup:** an exported splat keeps all its Gaussians unless you ask for a filter. `--clean-opacity 0.05`
+drops the nearly transparent ones and writes `splat.clean.ply` next to the untouched `splat.ply`; a SOG file is then
+made from the filtered splat. Across 15 splatfacto-mcmc exports 0.05 removed between 4.9% and 62% of the Gaussians,
+median 28%. It was the default until a blind comparison on three scenes. On the scene that lost 62% the unpruned
+splat looked better in the video and both stills. On the two that lost 5% and 28% the videos looked the same. At 0.1
+the loss showed on two of the three. So use it when file size matters, and look at the result. The numbers are in
+`docs/evaluation.md`.
 
-Use `export --no-clean` to keep the raw output, `--clean-opacity <float>` to move the threshold, and
-`--clean-max-scale-quantile <q>`, `--clean-max-anisotropy <ratio>`, or `--clean-sor` to switch on the size, needle,
-and outlier filters. Those three stay off until someone measures them, and the needle filter in particular is not the
-free win it looks like: an axis ratio of 20 would take 46% of the Gaussians out of that same export, and a thin
+`--clean-max-scale-quantile <q>`, `--clean-max-anisotropy <ratio>` and `--clean-sor` switch on the size, needle, and
+outlier filters. Nobody has measured those three, and the needle filter in particular is not the
+free win it looks like: an axis ratio of 20 would take 46% of the Gaussians out of one export, and a thin
 Gaussian is how a splat represents thin structure. The script also works on an existing PLY, so you can try settings
 without re-exporting:
 

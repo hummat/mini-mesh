@@ -6,27 +6,16 @@ to a rendered view: near-transparent blobs, a few enormous ones covering half th
 scene, and needle-shaped slivers. They cost file size and viewer performance
 without earning it back in quality.
 
-Only the opacity stage is on by default, because it is the only one whose cost has
-been measured. Matched pairs tested frame by frame put the LPIPS change at 0.05 at
-+0.0007 on a cluttered outdoor capture and +0.0059 on a sharp object capture, with
-the sign holding on every frame of both; at 0.10 it is +0.0042 and +0.0373. Those
-are changes in an objective metric, not measured perceptual costs.
+Every stage is off by default. The opacity stage was on at 0.05 until a blind
+comparison showed its cost: on a scene where it removed 62% of the Gaussians the
+unpruned splat won the video and both stills. On two scenes that lost 5% and 28%
+the videos looked the same. One viewer judged three scenes; docs/evaluation.md
+has the table and the metrics measured before it.
 
-0.05 is provisional, not validated. What the measurements establish is the shape
-of the tradeoff rather than the right point on it: moving from 0.05 to 0.10
-removes a further 18 to 30 percentage points of Gaussians and multiplies the
-deviation from the unpruned render by six to seven (0.0032 and 0.0078 LPIPS at
-0.05, 0.020 and 0.054 at 0.10). Choosing a point needs a viewer study or an
-objective acceptance bound set in advance, and there is neither. An earlier
-version of this note called 0.10 free on the outdoor capture, which compared it
-to the per-image spread instead of to its own paired noise; see
-docs/evaluation.md and hummat/mini-mesh#34.
+The scale, anisotropy and outlier stages are implemented but have not been
+measured; see hummat/mini-mesh#30.
 
-The scale, anisotropy and outlier stages are implemented but off until they have
-been measured the same way; see hummat/mini-mesh#30.
-
-The crop stage is likewise off by default, and for the same reason: it has not
-been measured. It exists for object-centric captures, where a shell of
+The crop stage has not been measured either. It exists for object-centric captures, where a shell of
 background and reconstruction noise is as opaque and as compact as the subject,
 so no per-Gaussian statistic separates the two and a spatial crop is the only
 stage that removes the shell. The stage masks are each computed on the
@@ -308,8 +297,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--opacity",
         type=float,
-        default=0.05,
-        help="drop Gaussians below this opacity, 0 disables the stage (default: 0.05)",
+        default=0.0,
+        help="drop Gaussians below this opacity, e.g. 0.05 (default: off)",
     )
     parser.add_argument(
         "--max-scale-quantile",

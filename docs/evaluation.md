@@ -118,8 +118,25 @@ sensitivity, not a known change in what anyone sees. What is established is that
 3DGS-QA measured content-blind random pruning at 25/50/75% and found it degrades
 MOS smoothly. Our filter is attribute-based, targeting Gaussians the model
 itself marked nearly transparent, which should cost less than random pruning at
-the same rate. Nobody has measured that, and the 62% scenes remain the ones to
-worry about.
+the same rate.
+
+A blind comparison in December 2026 settled the default. One viewer compared
+unpruned, 0.05 and 0.1 on three scenes, each pair as a looping flight along the
+capture path and as two stills at training resolution, with sides and order
+shuffled. A cell names the version that looked better, first in the video, then
+in the stills.
+
+| Scene | Removed at 0.05 / 0.1 | Unpruned or 0.05 | Unpruned or 0.1 | 0.05 or 0.1 |
+|---|---|---|---|---|
+| `gaudi_window` | 4.9% / 18.7% | same; same, 0.05 | same; same, same | 0.05; same, same |
+| `gaudi_office` | 28.2% / 58.7% | same; unpruned, same | unpruned; unpruned twice | 0.05; 0.05 twice |
+| `gaudi_phone` | 62.5% / 89.6% | unpruned; unpruned twice | unpruned; unpruned twice | 0.05; 0.05 twice |
+
+The more pruned version won one of 27 answers, a still. The share removed
+predicts the harm: 62% was visible every time, 5% never in the video. So the
+filter is off by default, which costs 7 to 36% of the SOG size on these scenes.
+The renders came from the PLY through gsplat, so SOG's quantisation is not part
+of the comparison.
 
 **The container choice.** SPZ against SOG is a quantisation decision applied to
 a fixed set of Gaussians. Measured on one cleaned 250k export (`gaudi_ceiling`,
@@ -988,10 +1005,11 @@ Pruning at 0.1 leaves 446k and 324k, cuts of 55% and 68%, and moves it by 0.020
 and 0.054 at around 32 dB.
 
 The fine rungs come out very small indeed: 61 dB on gaudi and 68 dB on r2d2 at
-0.01. That says nothing about the threshold actually being shipped. The step
+0.01. That says nothing about 0.05, the default at the time. The step
 from 0.01 to 0.05 is where almost all of the deviation and almost all of the
 size saving happen, and 0.0032 and 0.0078 LPIPS at 42 dB is a magnitude, not a
-verdict. What this replaces is the previous state of affairs, where the number
+verdict. The blind comparison near the top of this page gives the verdict on
+other scenes. What this replaces is the previous state of affairs, where the number
 was unmeasured and the threshold was set by assertion. Whether it is small
 enough to ship is still the study's question, now asked about a known
 quantity.
