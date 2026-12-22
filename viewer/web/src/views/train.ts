@@ -1,124 +1,88 @@
 import { fill, h } from "../ui/dom";
 import { count } from "../ui/format";
-import { LogView } from "./log";
-import { Training } from "./training";
-import { elapsed, progressBars, stageNotice, stageState, type View, type ViewContext } from "./view";
+import { emptyNotice, stageState, type View, type ViewContext } from "./view";
 
-/** A training that reports its values, or how far one is above its console output; for a dataset, which
- * experiments it holds. */
+/** A training that reports no values, with its console output beside it; for a dataset, which experiments it
+ * holds. `Training` takes over once the trainer reports. */
 export class TrainView implements View {
-  readonly el = h("div", { class: "view-body" });
+  readonly scene = h("div");
+  readonly over = h("div");
+  readonly task = h("div");
+  readonly starts: View["starts"];
   private readonly ctx: ViewContext;
-  private state: HTMLElement = this.el;
-  private log: LogView | null = null;
-  private training: Training | null = null;
 
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
-    if (ctx.work.run && ctx.api && !ctx.work.run.state.train) {
-      this.state = h("div", { class: "above-log" });
-      this.log = new LogView(ctx, false);
-      this.el.append(this.state, this.log.el);
-    }
+    if (ctx.work.run && ctx.api) this.starts = "log";
     this.update();
+  }
+
+  get stale(): boolean {
+    return Boolean(this.ctx.work.run?.state.train);
   }
 
   update(): void {
     const { work } = this.ctx;
-    if (work.run?.state.train) {
-      if (!this.training) {
-        this.log?.dispose();
-        this.log = null;
-        this.training = new Training(this.ctx);
-        fill(this.el, this.training.el);
-      }
-      return this.training.update();
-    }
     const state = stageState(work, "train");
-    const status = work.stage("train");
-    if (work.run && status && (state === "done" || state === "running")) {
-      const done = state === "done";
+    if (work.run && (state === "done" || state === "running")) {
+      fill(this.over, emptyNotice(work, "train", "No pictures from this training"));
       return fill(
-        this.state,
+        this.task,
         h(
-          "div",
-          { class: "page" },
-          h("h2", null, done ? "Training finished" : "Training"),
-          done && h("p", null, `It took ${elapsed(status)}. The exported files are under Result.`),
-          progressBars(work, "train"),
-          h(
-            "p",
-            { class: "hint" },
-            done
-              ? "This training reported no curves or images: its trainer has no connection to the viewer. "
-              : "No curves or previews so far. They start once the trainer is ready. ",
-            "Images with an older trainer have none; the output below shows how far it is.",
-          ),
-          done && h("button", { type: "button", onclick: () => this.ctx.open("result") }, "Open the result"),
+          "p",
+          { class: "hint" },
+          state === "done"
+            ? "This training reported no curves or images: its trainer has no connection to the viewer. "
+            : "No curves or previews so far. They start once the trainer is ready. ",
+          "Images with an older trainer have none; the log shows how far it is.",
         ),
       );
     }
     const experiments = work.dataset?.experiments ?? [];
-    if (!experiments.length)
-      return fill(this.state, stageNotice(this.ctx, "train", "No training runs found", this.log === null));
     fill(
-      this.state,
-      h(
-        "div",
-        { class: "page" },
-        h("h2", null, "Experiments"),
-        h(
-          "div",
-          { class: "table-scroll" },
-          h(
-            "table",
-            { class: "list" },
+      this.over,
+      experiments.length === 0
+        ? emptyNotice(work, "train", "No training runs found")
+        : h(
+            "div",
+            { class: "sheet table-scroll" },
             h(
-              "thead",
-              null,
+              "table",
+              { class: "list" },
               h(
-                "tr",
+                "thead",
                 null,
-                ["Experiment", "Model", "Steps", "Last checkpoint", "State"].map((t) =>
-                  h("th", { scope: "col" }, t),
-                ),
-              ),
-            ),
-            h(
-              "tbody",
-              null,
-              experiments.map((e) =>
                 h(
                   "tr",
                   null,
-                  h("th", { scope: "row" }, e.name),
-                  h("td", null, e.model),
-                  h("td", { class: "num" }, e.steps === null ? "–" : count(e.steps)),
-                  h("td", { class: "num" }, e.last_checkpoint === null ? "none" : count(e.last_checkpoint)),
+                  ["Experiment", "Model", "Steps", "Last checkpoint", "State"].map((t) =>
+                    h("th", { scope: "col" }, t),
+                  ),
+                ),
+              ),
+              h(
+                "tbody",
+                null,
+                experiments.map((e) =>
                   h(
-                    "td",
+                    "tr",
                     null,
-                    e.complete ? "finished" : e.complete === false ? "stopped early" : "not known",
+                    h("th", { scope: "row" }, e.name),
+                    h("td", null, e.model),
+                    h("td", { class: "num" }, e.steps === null ? "–" : count(e.steps)),
+                    h("td", { class: "num" }, e.last_checkpoint === null ? "none" : count(e.last_checkpoint)),
+                    h(
+                      "td",
+                      null,
+                      e.complete ? "finished" : e.complete === false ? "stopped early" : "not known",
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-      ),
     );
   }
 
-  key(event: KeyboardEvent): boolean {
-    return this.training?.key(event) ?? false;
-  }
-
-  recolour(): void {
-    this.training?.recolour();
-  }
-
-  dispose(): void {
-    this.log?.dispose();
-    this.training?.dispose();
-  }
+  dispose(): void {}
 }

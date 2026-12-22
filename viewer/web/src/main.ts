@@ -8,11 +8,11 @@ import { Work } from "./state/work";
 import { dialog } from "./ui/dialog";
 import { fill, h } from "./ui/dom";
 import { bytes } from "./ui/format";
-import { initTheme, toggleTheme } from "./ui/theme";
+import { initTheme, themeButton } from "./ui/theme";
 import { HomeView } from "./views/home";
 import { LauncherView } from "./views/launcher";
 import { notice, type ViewName } from "./views/view";
-import { Workspace } from "./workspace";
+import { type Actions, Workspace } from "./workspace";
 
 const POLL_MS = 2000;
 const app = document.getElementById("app")!;
@@ -67,7 +67,7 @@ async function navigate(force = false): Promise<void> {
         "header",
         { class: "top" },
         h("strong", null, "mini-mesh"),
-        h("div", { class: "actions" }, h("button", { type: "button", onclick: toggleTheme }, "Theme")),
+        h("div", { class: "end" }, themeButton()),
       ),
       h("main", null, page.el),
     ),
@@ -203,32 +203,15 @@ async function openWork(
 
 let stopping = "";
 
-function actions(work: Work, reopen: (attempt?: number) => void): (HTMLElement | false)[] {
+function actions(work: Work, reopen: (attempt?: number) => void): Actions {
   const { run } = work;
-  const may = api.session.launcher && !run?.summary.imported;
-  return [
-    may &&
-      work.open &&
-      h(
-        "button",
-        {
-          type: "button",
-          "data-action": "stop",
-          disabled: stopping === work.id,
-          onclick: () => confirmStop(work, run!.state.attempt),
-        },
-        stopping === work.id ? "Stopping…" : "Stop",
-      ),
-    may &&
-      !work.open &&
-      Boolean(run?.summary.resumable) &&
-      h(
-        "button",
-        { type: "button", "data-action": "resume", onclick: () => askResume(work, reopen) },
-        "Resume",
-      ),
-    h("button", { type: "button", "data-action": "export", onclick: () => askExport(work) }, "Export page"),
-  ];
+  const may = run !== null && api.session.launcher && !run.summary.imported;
+  return {
+    stop: may && work.open ? () => confirmStop(work, run.state.attempt) : undefined,
+    stopping: stopping === work.id,
+    resume: may && !work.open && run.summary.resumable ? () => askResume(work, reopen) : undefined,
+    share: () => askExport(work),
+  };
 }
 
 function confirmStop(work: Work, attempt: number): void {
@@ -287,7 +270,7 @@ function askResume(work: Work, reopen: (attempt?: number) => void): void {
     }
   };
   const box = dialog(
-    "Resume training",
+    "Go on with training",
     h(
       "form",
       { onsubmit: go },
@@ -298,7 +281,7 @@ function askResume(work: Work, reopen: (attempt?: number) => void): void {
       ),
       h("label", { class: "field" }, h("span", null, "Checkpoint step"), step),
       problem,
-      h("div", { class: "buttons" }, h("button", { type: "submit", class: "primary" }, "Resume")),
+      h("div", { class: "buttons" }, h("button", { type: "submit", class: "primary" }, "Go on")),
     ),
   );
 }
@@ -348,7 +331,7 @@ function askExport(work: Work): void {
     go.disabled = false;
   };
   dialog(
-    "Export page",
+    "Share as a web page",
     h(
       "form",
       { onsubmit: submit },

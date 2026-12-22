@@ -3,14 +3,14 @@ import { floats, json } from "../net/files";
 import type { Artifact, CompareManifest, ComparePane, CompareScene } from "../protocol.gen";
 import { disposeTree, setErrors } from "../render/channels";
 import { kindOf, loadFile } from "../render/load";
-import { homeOf } from "../render/orbit";
+import { homeOf, type Rect } from "../render/orbit";
 import { matrix4 } from "../render/shapes";
-import type { Rect, Viewport } from "../render/viewport";
-import { css, fill, h } from "../ui/dom";
+import type { Viewport } from "../render/viewport";
+import { fill, h } from "../ui/dom";
 import { bytes, score } from "../ui/format";
 import { ErrorLegend } from "./errors";
 import { Look } from "./look";
-import { notice, problemOf, stageNotice, type View, type ViewContext } from "./view";
+import { emptyNotice, notice, problemOf, type View, type ViewContext } from "./view";
 
 const FOV = 30;
 const LOWER_IS_BETTER = /^(cd|chamfer|off|lpips|error|rmse|mae)|distance/i;
@@ -27,20 +27,23 @@ interface Pane {
 
 /** The benchmark's meshes side by side under one camera, with their scores. */
 export class CompareView implements View {
-  readonly el = h("div", { class: "view-body" });
   private readonly ctx: ViewContext;
   private readonly look: Look;
-  private readonly grid = h("div", {
+  readonly scene = h("div", {
     class: "viewport panes",
     role: "region",
     "aria-label": "Meshes side by side",
   });
-  private readonly photos = h("div", { class: "photos" });
-  private readonly table = h("div", { class: "scores" });
-  private readonly picker = h("div", { class: "viewbar" });
+  private readonly note = h("div");
+  readonly over = h("div", null, this.note);
+  readonly below = h("div", { class: "scores", hidden: true });
+  readonly tools = h("div");
+  private readonly picker = h("div");
   private readonly status = h("p", { class: "hint", role: "status" });
   private readonly errors = new ErrorLegend(() => this.viewport?.invalidate());
-  private readonly body: HTMLElement;
+  readonly task = h("div", null, this.picker, this.status, this.errors.el);
+  private readonly photos = h("section", { class: "photos", hidden: true });
+  readonly drawers: View["drawers"];
   private viewport: Viewport | null = null;
   private panes: Pane[] = [];
   private shown = "";
@@ -51,25 +54,19 @@ export class CompareView implements View {
     this.ctx = ctx;
     this.look = new Look(ctx.api !== null, true);
     this.look.onChannel = () => this.renderErrors();
-    this.body = h(
-      "div",
-      { class: "split wide-side" },
-      h("div", { class: "main" }, this.picker, this.grid, this.photos),
-      h(
-        "aside",
-        { class: "side", "aria-label": "Scores and light" },
-        this.table,
-        this.status,
-        this.errors.el,
-        this.look.light,
-      ),
-    );
+    this.look.light.hidden = this.errors.el.hidden = true;
+    this.drawers = { photos: this.photos, light: this.look.light };
     this.update();
+  }
+
+  get orbit() {
+    return this.viewport;
   }
 
   update(): void {
     const artifact = this.ctx.work.having("scores").at(-1);
-    if (!artifact) return fill(this.el, stageNotice(this.ctx, "score", "Nothing has been scored here"));
+    if (!artifact)
+      return fill(this.note, emptyNotice(this.ctx.work, "score", "Nothing has been compared here"));
     const id = `${artifact.id}:${artifact.rev}:${artifact.status}`;
     if (id === this.shown) return;
     this.shown = id;
@@ -78,17 +75,18 @@ export class CompareView implements View {
 
   private async open(artifact: Artifact): Promise<void> {
     const problem = problemOf(artifact);
-    if (problem) return fill(this.el, problem);
-    fill(this.el, notice("busy", "Loading the comparison"));
+    if (problem) return fill(this.note, problem);
+    fill(this.note, notice("busy", "Loading the comparison"));
     try {
       const { assets } = await json<CompareManifest>(this.ctx.files, artifact);
       this.viewport = await this.look.attach(this.ctx.gpu);
       if (!this.shown.startsWith(`${artifact.id}:${artifact.rev}:`)) return;
-      if (!assets.length) return fill(this.el, notice("empty", "The comparison lists no scenes"));
+      if (!assets.length) return fill(this.note, notice("empty", "The comparison lists no scenes"));
       this.artifact = artifact;
-      fill(this.el, this.body);
-      this.viewport.layout = (width, height) => this.layout(width, height);
-      this.viewport.mount(this.grid);
+      fill(this.note);
+      this.viewport.layout = () => this.layout();
+      this.viewport.mount(this.scene, this.ctx.clear);
+      this.look.light.hidden = this.below.hidden = false;
       const scenes = h(
         "select",
         { onchange: (e: Event) => this.show(assets[(e.target as HTMLSelectElement).selectedIndex]) },
@@ -98,12 +96,15 @@ export class CompareView implements View {
         this.picker,
         assets.length > 1
           ? h("label", { class: "field" }, h("span", null, "Scene"), scenes)
-          : h("strong", null, assets[0].scene),
-        this.look.channels,
+          : h("h3", null, assets[0].scene),
       );
+      fill(this.tools, this.look.channels);
       await this.show(assets[0]);
     } catch (error) {
-      fill(this.el, notice("failed", "The comparison did not load", h("p", null, (error as Error).message)));
+      fill(
+        this.note,
+        notice("failed", "The comparison did not load", h("p", null, (error as Error).message)),
+      );
     }
   }
 
@@ -120,12 +121,13 @@ export class CompareView implements View {
       label: h("div", { class: "pane-label" }),
       state: "loading",
     }));
-    this.grid.append(...this.panes.map((p) => p.label));
+    this.over.append(...this.panes.map((p) => p.label));
     fill(
       this.photos,
       asset.views.map((name) => this.photo(artifact, name)),
     );
     this.photos.hidden = !asset.views.length;
+    this.ctx.changed();
     this.renderTable();
     const reason = noErrors(artifact, asset);
     this.look.allowErrors(!reason);
@@ -219,33 +221,23 @@ export class CompareView implements View {
         pane.shown = (e.target as HTMLInputElement).checked;
         this.viewport?.setPanes(this.panes);
       };
-      // The name gets a line of its own, so that every score fits beside the panes.
       return h(
-        "tbody",
+        "tr",
         null,
         h(
-          "tr",
-          null,
-          h(
-            "th",
-            { scope: "rowgroup", colSpan: Math.max(1, metrics.length) },
-            h("label", { class: "check" }, h("input", { type: "checkbox", checked: true, onchange }), name),
-          ),
+          "th",
+          { scope: "row" },
+          h("label", { class: "check" }, h("input", { type: "checkbox", checked: true, onchange }), name),
         ),
-        Object.keys(scores).length > 0 &&
-          h(
-            "tr",
-            null,
-            metrics.map((m) => {
-              const value = scores[m];
-              if (value === undefined) return h("td", null, "–");
-              return h("td", { class: !gt && value === best.get(m) ? "best" : undefined }, score(value));
-            }),
-          ),
+        metrics.map((m) => {
+          const value = scores[m];
+          if (value === undefined) return h("td", null, "–");
+          return h("td", { class: !gt && value === best.get(m) ? "best" : undefined }, score(value));
+        }),
       );
     };
     fill(
-      this.table,
+      this.below,
       h(
         "table",
         null,
@@ -255,20 +247,23 @@ export class CompareView implements View {
           h(
             "tr",
             null,
+            h("td", { class: "hint" }, best.size > 0 && "Bold is best"),
             metrics.map((m) => h("th", { scope: "col" }, m)),
           ),
         ),
-        this.panes.map(row),
+        h("tbody", null, this.panes.map(row)),
       ),
-      best.size > 0 && h("p", { class: "hint" }, "Bold: best in its column. Untick a mesh to hide it."),
     );
   }
 
-  /** A grid whose panes come out as square as the space allows, each below a strip for its label. */
-  private layout(width: number, height: number): void {
+  /** The grid that leaves the meshes the most room, each pane below a strip for its label. */
+  private layout(): void {
+    const { x: left, y: top, width, height } = this.viewport!.free;
     const visible = this.panes.filter((p) => p.shown);
     const n = visible.length;
-    const columns = Math.min(n, Math.max(1, Math.round(Math.sqrt((n * width) / height))));
+    const side = (columns: number) => Math.min(width / columns, height / Math.ceil(n / columns));
+    let columns = 1;
+    for (let more = 2; more <= n; more++) if (side(more) > side(columns)) columns = more;
     const [w, h] = [Math.floor(width / columns), Math.floor(height / Math.ceil(n / columns))];
     for (const pane of this.panes) {
       const i = visible.indexOf(pane);
@@ -280,7 +275,7 @@ export class CompareView implements View {
     const strip = Math.min(h / 2, Math.max(0, ...visible.map((p) => p.label.offsetHeight)));
     visible.forEach((pane, i) => {
       const [x, y] = [(i % columns) * w, Math.floor(i / columns) * h + strip];
-      pane.rect = { x, y, width: w - 1, height: h - 1 - strip };
+      pane.rect = { x: left + x, y: top + y, width: w - 1, height: h - 1 - strip };
     });
   }
 
@@ -294,10 +289,6 @@ export class CompareView implements View {
 
   key(event: KeyboardEvent): boolean {
     return this.look.key(event);
-  }
-
-  recolour(): void {
-    this.viewport?.setBackground(css("--view"));
   }
 
   dispose(): void {

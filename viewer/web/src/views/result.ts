@@ -12,9 +12,10 @@ import { IDENTITY, type Matrix } from "../scene/frames";
 import { meta } from "../state/work";
 import { css, fill, h } from "../ui/dom";
 import { bytes, count } from "../ui/format";
+import { icon } from "../ui/icons";
 import { Look } from "./look";
 import { StillPanel } from "./still";
-import { notice, problemOf, stageNotice, type View, type ViewContext } from "./view";
+import { bigFacts, emptyNotice, factsTable, notice, problemOf, type View, type ViewContext } from "./view";
 
 const GROUPS = [
   { role: "mesh", label: "Meshes" },
@@ -37,17 +38,19 @@ interface Shown {
 
 /** One exported file at a time: meshes with their texture channels, point clouds and splats. */
 export class ResultView implements View {
-  readonly el = h("div", { class: "view-body" });
   private readonly ctx: ViewContext;
   private readonly look: Look;
   private readonly still: StillPanel;
-  private readonly stage = h("div", { class: "viewport", role: "region", "aria-label": "Result" });
-  private readonly bar = h("div", { class: "viewbar" });
+  readonly scene = h("div", { class: "viewport", role: "region", "aria-label": "Result" });
+  private readonly note = h("div");
+  readonly over = h("div", null, this.note);
+  readonly tools = h("div");
+  readonly task = h("div");
+  readonly next = h("div");
   private readonly list = h("nav", { class: "files", "aria-label": "Exported files" });
   private readonly details = h("section", { class: "details" });
-  private readonly overlay = h("div", { class: "overlay" });
-  private readonly body: HTMLElement;
-  private readonly scene = new THREE.Scene();
+  readonly drawers: View["drawers"];
+  private readonly world = new THREE.Scene();
   private viewport: Viewport | null = null;
   private splats: SplatLayer | null = null;
   private cameras: FrustumLines | null = null;
@@ -62,21 +65,13 @@ export class ResultView implements View {
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
     this.look = new Look(ctx.api !== null);
-    this.stage.append(this.overlay);
-    this.still = new StillPanel(ctx, this.look, this.stage);
-    this.body = h(
-      "div",
-      { class: "split" },
-      h("div", { class: "main" }, this.bar, this.stage),
-      h(
-        "aside",
-        { class: "side", "aria-label": "Exported files and their details" },
-        this.list,
-        this.details,
-        this.look.light,
-        this.still.el,
-      ),
-    );
+    this.still = new StillPanel(ctx, this.look, this.over);
+    this.drawers = {
+      files: h("section", null, this.list, this.details),
+      light: this.look.light,
+      picture: this.still.el,
+    };
+    this.look.light.hidden = this.still.el.hidden = true;
     this.update();
   }
 
@@ -86,12 +81,12 @@ export class ResultView implements View {
 
   update(): void {
     const files = this.files;
+    this.drawers!.files!.hidden = !files.length;
     if (!files.length)
-      return fill(this.el, stageNotice(this.ctx, "export", "This dataset has no exported results"));
+      return fill(this.note, emptyNotice(this.ctx.work, "export", "This dataset has no finished model"));
     const listed = files.map((a) => id(a) + a.status).join();
     if (listed === this.listed) return;
     this.listed = listed;
-    if (!this.body.isConnected) fill(this.el, this.body);
     this.renderList();
     if (this.picked && files.some((a) => id(a) === this.opened)) return;
     const first =
@@ -141,13 +136,14 @@ export class ResultView implements View {
     this.abort.abort();
     this.abort = new AbortController();
     const { signal } = this.abort;
-    fill(this.details);
+    for (const part of [this.details, this.task, this.next]) fill(part);
     this.clear();
+    this.ctx.changed();
     const problem = problemOf(artifact);
-    if (problem) return fill(this.overlay, problem);
+    if (problem) return fill(this.note, problem);
     const name = artifact.resources[0].name;
     const bar = h("progress", { max: 1, value: 0, "aria-label": `Loading ${name}` });
-    fill(this.overlay, notice("busy", `Loading ${name}`, bar));
+    fill(this.note, notice("busy", `Loading ${name}`, bar));
     try {
       const data = await this.ctx.files.bytes(artifact, name, {
         signal,
@@ -168,10 +164,10 @@ export class ResultView implements View {
       if (!shown) return;
       this.describe(artifact, shown.facts, placed !== null);
       if (placed) await this.addCameras(shown.view, shown.radius, signal);
-      if (!signal.aborted) fill(this.overlay);
+      if (!signal.aborted) fill(this.note);
     } catch (error) {
       if (!signal.aborted)
-        fill(this.overlay, notice("failed", `${name} did not open`, h("p", null, (error as Error).message)));
+        fill(this.note, notice("failed", `${name} did not open`, h("p", null, (error as Error).message)));
     }
   }
 
@@ -192,26 +188,23 @@ export class ResultView implements View {
     const group = new THREE.Group().add(object);
     group.matrixAutoUpdate = false;
     group.matrix.copy(matrix4(matrix));
-    this.scene.add(group);
-    viewport.layout = (width, height) => {
-      pane.rect = { x: 0, y: 0, width, height };
-    };
-    const pane = {
-      scene: this.scene,
-      rect: null as { x: number; y: number; width: number; height: number } | null,
-    };
-    viewport.setPanes([pane]);
-    viewport.mount(this.stage);
-    fill(this.bar, kind === "mesh" && this.look.channels);
+    this.world.add(group);
+    viewport.layout = null;
+    viewport.setPanes([{ scene: this.world, rect: null }]);
+    viewport.mount(this.scene, this.ctx.clear);
+    fill(this.tools, kind === "mesh" && this.look.channels);
     this.look.light.hidden = kind !== "mesh";
-    await this.look.use([this.scene]);
+    await this.look.use([this.world]);
     // Colour that already holds the light of the capture, or points, must not be lit again.
     const captured = meta(artifact).radiance && loaded.colour !== "one colour";
     this.look.show(kind === "points" || loaded.unlit || captured ? "base" : "lit");
     const positions = loaded.positions && transformed(loaded.positions, group.matrix);
     const { centre, radius } = positions ? extent(positions) : extentOf(group);
     this.frame(viewport, centre, radius);
-    if (kind === "mesh") this.still.show(viewport, this.scene, artifact.resources[0].name);
+    if (kind === "mesh") {
+      this.still.show(viewport, this.world, artifact.resources[0].name);
+      this.still.el.hidden = !this.ctx.still;
+    }
     return { view: viewport, radius, facts: meshFacts(loaded) };
   }
 
@@ -233,9 +226,8 @@ export class ResultView implements View {
     this.viewport?.unmount();
     this.viewport = null;
     const { view } = this.splats;
-    view.mount(this.stage);
-    this.splats.setBackground(css("--view"));
-    fill(this.bar);
+    view.mount(this.scene, this.ctx.clear);
+    fill(this.tools);
     this.look.light.hidden = true;
     const info = await this.splats.load(name, data, matrix4(matrix));
     if (signal.aborted) return;
@@ -243,7 +235,7 @@ export class ResultView implements View {
     return { view, radius: info.radius, facts: splatFacts(info) };
   }
 
-  private get view(): OrbitView | null {
+  get orbit(): OrbitView | null {
     return this.viewport ?? this.splats?.view ?? null;
   }
 
@@ -273,31 +265,34 @@ export class ResultView implements View {
     lines.colour(() => new THREE.Color(css("--accent")));
     lines.visible = this.showCameras;
     this.cameras = lines;
-    (this.viewport ? this.scene : this.splats!.overlays).add(lines);
-    const onchange = (e: Event) => {
-      this.showCameras = (e.target as HTMLInputElement).checked;
+    (this.viewport ? this.world : this.splats!.overlays).add(lines);
+    const onclick = () => {
+      this.showCameras = !this.showCameras;
       lines.visible = this.showCameras;
+      button.setAttribute("aria-pressed", String(this.showCameras));
       view.invalidate();
     };
-    this.bar.append(
-      h(
-        "label",
-        { class: "check" },
-        h("input", { type: "checkbox", checked: this.showCameras, onchange }),
-        "Cameras",
-      ),
+    const button = h(
+      "button",
+      { type: "button", "aria-pressed": String(this.showCameras), onclick },
+      icon("camera"),
+      "Cameras",
     );
+    this.tools.append(button);
     view.invalidate();
   }
 
   private describe(artifact: Artifact, facts: [string, string][], placed: boolean): void {
     const { radiance, experiment } = meta(artifact);
+    const [{ name }] = artifact.resources;
     if (radiance != null && !facts.some(([, value]) => value === "one colour"))
       facts.push(["colour holds", radiance ? "light and material together" : "material only"]);
-    const rows = facts.map(([k, v]) => h("tr", null, h("th", { scope: "row" }, k), h("td", null, v)));
+    const size = artifact.resources.reduce((sum, r) => sum + r.size, 0);
+    fill(this.task, bigFacts([facts[0], ["size", bytes(size)]]));
     fill(
       this.details,
-      h("table", { class: "facts-table" }, rows),
+      h("h3", null, name),
+      factsTable(facts),
       !placed &&
         h(
           "p",
@@ -324,26 +319,28 @@ export class ResultView implements View {
             ),
           ),
         ),
+    );
+    fill(
+      this.next,
       this.ctx.api &&
         h(
           "a",
-          {
-            class: "button",
-            href: this.ctx.files.url(artifact, artifact.resources[0].name),
-            download: artifact.resources[0].name,
-          },
-          "Download",
+          { class: "button primary", href: this.ctx.files.url(artifact, name), download: name },
+          icon("download"),
+          `Download ${name}`,
         ),
     );
+    this.ctx.changed();
   }
 
   private clear(): void {
     this.still.show(null, null, "");
+    this.still.el.hidden = true;
     this.cameras?.removeFromParent();
     if (this.cameras) disposeTree(this.cameras);
     this.cameras = null;
-    disposeTree(this.scene);
-    this.scene.clear();
+    disposeTree(this.world);
+    this.world.clear();
   }
 
   key(event: KeyboardEvent): boolean {
@@ -351,10 +348,8 @@ export class ResultView implements View {
   }
 
   recolour(): void {
-    this.viewport?.setBackground(css("--view"));
-    this.splats?.setBackground(css("--view"));
     this.cameras?.colour(() => new THREE.Color(css("--accent")));
-    this.view?.invalidate();
+    this.orbit?.invalidate();
   }
 
   dispose(): void {

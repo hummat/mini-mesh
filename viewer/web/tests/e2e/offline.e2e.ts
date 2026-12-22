@@ -32,12 +32,13 @@ async function expectDrawn(page: Page, stage: Locator): Promise<void> {
 test("every exported file of a run opens and draws", async ({ page }) => {
   await page.goto(pageOf("run"));
   await page.click("[data-view=result]");
+  await page.click("[data-drawer=files]");
   const files = page.locator(".files button");
   await expect(files).not.toHaveCount(0);
   for (const file of await files.all()) {
     await file.click();
     await expect(file).toHaveAttribute("aria-current", "true");
-    await expect(page.locator(".viewport .notice")).toHaveCount(0);
+    await expect(page.locator(".clear .notice")).toHaveCount(0);
     await expectDrawn(page, page.locator(".viewport"));
   }
 });
@@ -45,22 +46,40 @@ test("every exported file of a run opens and draws", async ({ page }) => {
 test("channel keys change how a mesh is drawn", async ({ page }) => {
   await page.goto(pageOf("run"));
   await page.click("[data-view=result]");
+  await page.click("[data-drawer=files]");
   await page.locator(".files button", { hasText: /glb/i }).first().click();
   const stage = page.locator(".viewport");
-  await expect(stage.locator(".notice")).toHaveCount(0);
+  await expect(page.locator(".clear .notice")).toHaveCount(0);
   await expectDrawn(page, stage);
   const lit = await stage.screenshot();
   await page.keyboard.press("8");
-  await expect(page.locator(".viewbar button[aria-pressed=true]")).toContainText("normals");
+  await expect(page.locator(".tools summary")).toHaveText("Show: normals");
   await expect(async () => expect((await stage.screenshot()).equals(lit)).toBe(false)).toPass();
 });
 
 test("a training shows its curves and its last evaluation image", async ({ page }) => {
   await page.goto(pageOf("run"));
   await page.click("[data-view=train]");
+  await page.click("[data-drawer=numbers]");
   await expect(page.getByRole("group", { name: "Loss" }).locator("canvas")).toBeVisible();
   const image = page.getByRole("img", { name: /^Evaluation at step 10,000/ });
   await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+});
+
+test("a pinned drawer stays open at other steps and after a reload", async ({ page }) => {
+  await page.goto(pageOf("run"));
+  await page.click("[data-view=result]");
+  const details = page.getByRole("complementary", { name: "Details" });
+  await page.click("[data-drawer=details]");
+  await details.getByRole("button", { name: "Keep open" }).click();
+  await page.click("[data-drawer=files]");
+  await expect(details).toBeVisible();
+  await page.click("[data-view=sfm]");
+  await expect(page.getByRole("complementary", { name: "Files" })).toHaveCount(0);
+  await page.reload();
+  await expect(details).toBeVisible();
+  await details.getByRole("button", { name: "Close Details" }).click();
+  await expect(details).toHaveCount(0);
 });
 
 test("the data preview lists the worst frames first and filters them", async ({ page }) => {
@@ -111,6 +130,7 @@ test("the GT error channel colours a mesh by its distance to the ground truth", 
   await page.goto(pageOf("original"));
   const [stage, scale] = [page.locator(".panes"), page.getByLabel("Full scale")];
   await expect(page.locator(".pane-label:visible")).toHaveCount(3);
+  await page.getByText("Show: lit").click();
   await page.getByRole("button", { name: "GT error" }).click();
   await expect(scale).toBeVisible();
   // One mesh lies on the ground truth, the other is off by 0.3 to 23 mm.
@@ -125,10 +145,11 @@ test("the GT error channel colours a mesh by its distance to the ground truth", 
 
 test("a compressed comparison says why it has no GT error channel", async ({ page }) => {
   await page.goto(pageOf("comparison"));
+  await page.getByText("Show: lit").click();
   await expect(page.getByRole("button", { name: "GT error" })).toBeDisabled();
   await expect(page.getByText("Export at full fidelity")).toBeVisible();
   await page.keyboard.press("9");
-  await expect(page.locator(".viewbar button[aria-pressed=true]")).toContainText("lit");
+  await expect(page.locator(".tools summary")).toHaveText("Show: lit");
 });
 
 // The loader logs the refusal, so this one goes without the check for logged errors.
@@ -148,6 +169,6 @@ test("a lost graphics device can be replaced without reloading the page", async 
     canvas.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext();
   });
   await page.getByRole("button", { name: "Load the view again" }).click();
-  await expect(page.locator(".viewport .notice")).toHaveCount(0);
+  await expect(page.locator(".clear .notice")).toHaveCount(0);
   await expectDrawn(page, page.locator(".viewport"));
 });

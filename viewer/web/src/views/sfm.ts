@@ -16,10 +16,11 @@ import { css, fill, h } from "../ui/dom";
 import { count, stem } from "../ui/format";
 import { ScenePanel } from "./canvas";
 import {
+  bigFacts,
+  emptyNotice,
+  factsTable,
   notice,
   problemOf,
-  progressBars,
-  stageNotice,
   stageState,
   type View,
   type ViewContext,
@@ -27,15 +28,18 @@ import {
 
 /** Camera poses and points; while SfM runs, each new revision replaces the last. */
 export class SfmView implements View {
-  readonly el = h("div", { class: "view-body" });
   private readonly ctx: ViewContext;
   private readonly panel = new ScenePanel("Camera poses and SfM points");
-  private readonly side = h("aside", { class: "side", "aria-label": "SfM model" });
-  private readonly body = h("div", { class: "split" }, h("div", { class: "main" }, this.panel.el), this.side);
+  readonly scene = this.panel.el;
+  readonly over = h("div");
+  readonly tools = this.panel.switches;
+  readonly task = h("div");
+  private readonly chosen = h("div");
+  readonly drawers = { photos: this.chosen };
   private readonly photo = new PhotoPlane();
   private shown: Artifact | null = null;
   private request = 0;
-  private scene: SfmScene | null = null;
+  private model: SfmScene | null = null;
   private frustums: Frustum[] = [];
   private lines: FrustumLines | null = null;
   private attached: Promise<boolean> | null = null;
@@ -46,9 +50,16 @@ export class SfmView implements View {
     this.update();
   }
 
+  get orbit() {
+    return this.panel.viewport;
+  }
+
   update(): void {
     const artifact = this.ctx.work.having("sfm_model").at(-1);
-    if (!artifact) return fill(this.el, stageNotice(this.ctx, "sfm", "This dataset has no SfM model"));
+    if (!artifact) {
+      this.drawers.photos.hidden = true;
+      return fill(this.over, emptyNotice(this.ctx.work, "sfm", "No camera positions found"));
+    }
     if (this.shown && key(this.shown) === key(artifact) && this.shown.status === artifact.status)
       return this.describe();
     this.shown = artifact;
@@ -58,9 +69,9 @@ export class SfmView implements View {
   private async show(artifact: Artifact): Promise<void> {
     const request = ++this.request;
     const problem = problemOf(artifact);
-    if (problem) return fill(this.el, problem);
-    if (!this.scene) fill(this.el, notice("busy", "Loading the SfM model"));
-    const { files, gpu } = this.ctx;
+    if (problem) return fill(this.over, problem);
+    if (!this.model) fill(this.over, notice("busy", "Loading the cameras"));
+    const { files } = this.ctx;
     try {
       const scene = await json<SfmScene>(files, artifact);
       const [points, colours] = await Promise.all([
@@ -68,18 +79,19 @@ export class SfmView implements View {
         octets(files, artifact, scene.colours),
       ]);
       if (request !== this.request) return; // a newer revision arrived meanwhile
-      if (!this.body.isConnected) fill(this.el, this.body);
-      this.attached ??= this.panel.attach(gpu);
+      this.attached ??= this.panel.attach(this.ctx);
       if (!(await this.attached) || request !== this.request) return;
-      const first = !this.scene;
-      this.scene = scene;
+      const first = !this.model;
+      this.model = scene;
       this.build(scene, points, colours);
       if (first) this.start(scene);
       this.colour();
+      fill(this.over);
       this.describe();
+      if (first) this.ctx.changed();
     } catch (error) {
       if (request === this.request)
-        fill(this.el, notice("failed", "The SfM model did not load", h("p", null, (error as Error).message)));
+        fill(this.over, notice("failed", "The cameras did not load", h("p", null, (error as Error).message)));
     }
   }
 
@@ -121,6 +133,7 @@ export class SfmView implements View {
 
   private select(frame: string): void {
     this.ctx.selection.frame = frame;
+    this.ctx.reveal("photos");
     this.colour();
     this.showPhoto();
     this.describe();
@@ -135,7 +148,6 @@ export class SfmView implements View {
   }
 
   recolour(): void {
-    this.panel.recolour();
     this.colour();
   }
 
@@ -162,60 +174,45 @@ export class SfmView implements View {
   }
 
   private describe(): void {
-    const { scene, shown } = this;
-    if (!scene || !shown) return;
+    const { model, shown } = this;
+    if (!model || !shown) return;
     const live = stageState(this.ctx.work, "sfm") === "running";
-    const facts: [string, string][] = [
-      [
-        "registered",
-        scene.total === null
-          ? count(scene.registered)
-          : `${count(scene.registered)} of ${count(scene.total)}`,
-      ],
-      ["points", count(scene.points_total)],
-    ];
-    const camera = scene.cameras.find((c) => stem(c.name) === this.ctx.selection.frame);
+    const { registered, total } = model;
     fill(
-      this.side,
-      live && progressBars(this.ctx.work, "sfm"),
-      h(
-        "table",
-        { class: "facts-table" },
-        facts.map(([k, v]) => h("tr", null, h("th", { scope: "row" }, k), h("td", null, v))),
-      ),
-      scene.total !== null &&
-        scene.registered < scene.total &&
+      this.task,
+      bigFacts([
+        ["photos placed", total === null ? count(registered) : `${count(registered)} of ${count(total)}`],
+        ["points", count(model.points_total)],
+      ]),
+      total !== null &&
+        registered < total &&
         !live &&
-        h(
-          "p",
-          { class: "warn" },
-          `Images without a pose, which training leaves out: ${scene.total - scene.registered}`,
-        ),
+        h("p", { class: "warn" }, `${total - registered} without a place. Training leaves them out.`),
+    );
+    const camera = model.cameras.find((c) => stem(c.name) === this.ctx.selection.frame);
+    this.chosen.hidden = false;
+    fill(
+      this.chosen,
       camera
         ? this.cameraFacts(camera)
-        : h("p", { class: "hint" }, "Click a camera to see its photo and intrinsics."),
+        : h("p", { class: "hint" }, "Click a camera in the scene to see its photo."),
     );
   }
 
   private cameraFacts(camera: Camera): HTMLElement {
     const url = this.photoOf(stem(camera.name));
     const { distortion: d } = camera;
-    const rows: [string, string][] = [
-      ["size", `${camera.width} × ${camera.height}`],
-      ["focal length", `${camera.fx.toFixed(1)}, ${camera.fy.toFixed(1)}`],
-      ["principal point", `${camera.cx.toFixed(1)}, ${camera.cy.toFixed(1)}`],
-      ["distortion", d ? `${d.model} ${d.params.map((p) => p.toFixed(4)).join(", ")}` : "none"],
-    ];
     return h(
       "section",
       null,
-      h("h3", null, camera.name),
       url && h("img", { class: "photo", src: url, alt: `Photo ${camera.name}` }),
-      h(
-        "table",
-        { class: "facts-table" },
-        rows.map(([k, v]) => h("tr", null, h("th", { scope: "row" }, k), h("td", null, v))),
-      ),
+      h("h3", null, camera.name),
+      factsTable([
+        ["size", `${camera.width} × ${camera.height}`],
+        ["focal length", `${camera.fx.toFixed(1)}, ${camera.fy.toFixed(1)}`],
+        ["principal point", `${camera.cx.toFixed(1)}, ${camera.cy.toFixed(1)}`],
+        ["distortion", d ? `${d.model} ${d.params.map((p) => p.toFixed(4)).join(", ")}` : "none"],
+      ]),
     );
   }
 

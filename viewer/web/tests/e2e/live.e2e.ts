@@ -86,15 +86,16 @@ test.describe("a short training", () => {
 
   test("is followed to its end without a reload", async ({ page, service }) => {
     await train(page, service);
+    await page.click("[data-drawer=numbers]");
     await expect(page.getByRole("group", { name: "PSNR" })).toBeVisible();
-    await page.getByRole("button", { name: "Evaluation" }).click();
+    await page.getByRole("button", { name: "Test photo" }).click();
     const evaluation = page.getByRole("img", { name: /^Evaluation at step/ });
     await expect(evaluation).toBeVisible();
     await expect(page.getByRole("heading", { name: "Training finished" })).toBeVisible();
     await expect(evaluation).toHaveAttribute("alt", /step 10,000/);
     await page.getByRole("slider", { name: "Step" }).press("Home");
     await expect(evaluation).toHaveAttribute("alt", /step 2,500/);
-    await expect(page.getByRole("button", { name: "Field" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Live" })).toHaveCount(0);
   });
 });
 
@@ -117,13 +118,12 @@ test("the preview follows the view, with the newest weights", async ({ page, ser
 test("the preview is held for a full picture, then training goes on", async ({ page, service }) => {
   await train(page, service);
   await expect(field(page)).toBeVisible();
-  const hold = page.getByRole("button", { name: "Hold training" });
-  await hold.click();
+  await page.getByRole("button", { name: "Hold for a sharp picture" }).click();
   await expect(page.getByText(/16 passes/)).toBeVisible();
   const held = await shownStep(page);
   await page.waitForTimeout(1500);
   expect(await shownStep(page)).toBe(held);
-  await hold.click();
+  await page.getByRole("button", { name: "Go on training" }).click();
   await expect.poll(() => shownStep(page)).toBeGreaterThan(held);
 });
 
@@ -167,7 +167,7 @@ test("no picture is asked for while the page or the field is out of sight", asyn
   const sent = commands;
   await show(false);
   await expect.poll(() => commands).toBeGreaterThan(sent + 5);
-  await page.click("[data-view=log]");
+  await page.click("[data-view=sfm]");
   await expectSilence();
 });
 

@@ -3,13 +3,16 @@ import { applyChannel, CHANNELS, type Channel, isLit } from "../render/channels"
 import type { Gpu } from "../render/gpu";
 import { LIGHTS, type Light, type Lighting } from "../render/lighting";
 import type { Viewport } from "../render/viewport";
-import { css, h, segmented } from "../ui/dom";
+import { h, segmented } from "../ui/dom";
+import { menu } from "../ui/menu";
 
 const STORED = "mm-light";
 
 /** Channel and light controls for scenes of meshes, shared by the Result and Compare views. */
 export class Look {
+  /** The channels as a menu for the toolbar. */
   readonly channels: HTMLElement;
+  private readonly name: (text: string) => void;
   readonly light: HTMLElement;
   private readonly choices: (typeof CHANNELS)[number][];
   private readonly setChannel: (channel: Channel) => void;
@@ -36,14 +39,15 @@ export class Look {
       this.channel,
       (channel) => this.show(channel),
     );
-    this.channels = el;
+    const { el: list, say } = menu("Show", "eye", el);
+    this.channels = list;
+    this.name = say;
     this.setChannel = set;
     const stored = localStorage.getItem(STORED);
     if (online && stored && stored in LIGHTS) this.source = stored as Light;
     this.light = h(
       "section",
       { class: "light" },
-      h("h3", null, "Light"),
       online &&
         h(
           "label",
@@ -124,6 +128,7 @@ export class Look {
   show(channel: Channel): void {
     this.channel = channel;
     this.setChannel(channel);
+    this.name(CHANNELS.find((c) => c.key === channel)!.label);
     for (const scene of this.scenes) applyChannel(scene, channel);
     this.tone();
     this.onChannel?.();
@@ -138,7 +143,6 @@ export class Look {
 
   private tone(): void {
     this.viewport?.setToneMapping(isLit(this.channel), this.exposure);
-    this.viewport?.setBackground(css("--view"));
   }
 
   private choose(light: Light): void {

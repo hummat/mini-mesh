@@ -30,6 +30,15 @@ export function fill(element: Element, ...children: (Child | Child[])[]): void {
   element.replaceChildren(...nodes(children));
 }
 
+const drawn = new WeakMap<Element, string>();
+
+/** Fill BOX when STATE is not what it was last filled for, so that its controls keep the focus. */
+export function redraw(box: Element, state: string, make: () => (Child | Child[])[] | Child): void {
+  if (drawn.get(box) === state) return;
+  drawn.set(box, state);
+  fill(box, ...[make()].flat(1));
+}
+
 /** The value of a CSS custom property in the current theme. */
 export const css = (name: string): string =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim();

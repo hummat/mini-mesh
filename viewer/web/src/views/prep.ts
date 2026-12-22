@@ -16,10 +16,11 @@ import { css, fill, h } from "../ui/dom";
 import { count, fixed, percent, stem } from "../ui/format";
 import { ScenePanel } from "./canvas";
 import {
+  bigFacts,
+  emptyNotice,
+  factsTable,
   notice,
   problemOf,
-  progressBars,
-  stageNotice,
   stageState,
   type View,
   type ViewContext,
@@ -61,7 +62,12 @@ async function read(files: Files, artifact: Artifact): Promise<Data> {
 
 /** Is the processed data fit for training? Poses, points and hull next to every frame, the worst first. */
 export class PrepView implements View {
-  readonly el = h("div", { class: "view-body" });
+  readonly scene = h("div");
+  readonly over = h("div");
+  readonly tools = h("div");
+  readonly task = h("div");
+  readonly drawers = { photos: h("section", { hidden: true }) };
+  readonly starts = "photos" as const;
   private readonly ctx: ViewContext;
   private shown = "";
   private panel: PrepPanel | null = null;
@@ -70,6 +76,10 @@ export class PrepView implements View {
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
     this.update();
+  }
+
+  get orbit() {
+    return this.panel?.orbit ?? null;
   }
 
   update(): void {
@@ -84,35 +94,37 @@ export class PrepView implements View {
     if (inspect && prep?.state === "missing") this.ctx.buildPrep?.();
     if (inspect && (prep?.state === "building" || (prep?.state === "missing" && this.ctx.buildPrep)))
       fill(
-        this.el,
-        notice(
-          "busy",
-          "Carving the hull and rendering thumbnails",
-          h("p", null, "The first look at a dataset takes a while."),
-        ),
+        this.over,
+        notice("busy", "Checking every photo", h("p", null, "The first look at a dataset takes a while.")),
       );
     else if (inspect && prep?.state === "failed")
-      fill(this.el, notice("failed", "The data preview failed", h("p", null, prep.problem ?? "")));
-    else fill(this.el, stageNotice(this.ctx, "process", "This dataset has no processed data yet"));
+      fill(this.over, notice("failed", "The check of the photos failed", h("p", null, prep.problem ?? "")));
+    else fill(this.over, emptyNotice(work, "process", "This dataset is not prepared for training yet"));
   }
 
   private async show(artifact: Artifact): Promise<void> {
     const problem = problemOf(artifact);
-    if (problem) return fill(this.el, problem);
-    if (!this.panel) fill(this.el, notice("busy", "Loading the data preview"));
+    if (problem) return fill(this.over, problem);
+    if (!this.panel) fill(this.over, notice("busy", "Loading the photos"));
     try {
       const data = await read(this.ctx.files, artifact);
       if (this.disposed || !this.shown.startsWith(`${artifact.id}:${artifact.rev}:`)) return;
       this.panel?.dispose();
-      this.panel = new PrepPanel(this.ctx, data);
-      fill(this.el, progressBars(this.ctx.work, "process"), this.panel.el);
-      await this.panel.start();
+      const { panel } = this;
+      const next = new PrepPanel(this.ctx, data);
+      this.panel = next;
+      fill(this.scene, next.el);
+      fill(this.over, next.legend);
+      fill(this.tools, next.tools);
+      fill(this.task, next.header());
+      fill(this.drawers.photos, next.photos);
+      this.drawers.photos.hidden = false;
+      if (!panel) this.ctx.changed();
+      await next.start();
+      this.ctx.changed();
     } catch (error) {
       if (!this.disposed)
-        fill(
-          this.el,
-          notice("failed", "The data preview did not load", h("p", null, (error as Error).message)),
-        );
+        fill(this.over, notice("failed", "The photos did not load", h("p", null, (error as Error).message)));
     }
   }
 
@@ -131,7 +143,7 @@ export class PrepView implements View {
 }
 
 class PrepPanel {
-  readonly el: HTMLElement;
+  readonly photos: HTMLElement;
   private readonly ctx: ViewContext;
   private readonly data: Data;
   private readonly frames: PrepFrame[];
@@ -156,19 +168,29 @@ class PrepPanel {
     );
     this.lines = new FrustumLines(this.frustums);
     this.cards = this.frames.map((frame, i) => this.card(frame, i));
-    this.panel.el.append(this.detail);
-    this.el = h(
-      "div",
-      { class: "split" },
-      h("div", { class: "main" }, this.header(), this.panel.el),
-      this.strip(),
-    );
+    this.photos = this.strip();
+  }
+
+  get el(): HTMLElement {
+    return this.panel.el;
+  }
+
+  get tools(): HTMLElement {
+    return this.panel.switches;
+  }
+
+  get legend(): HTMLElement {
+    return h("details", { class: "key" }, h("summary", null, "Colours"), this.panel.legend);
+  }
+
+  get orbit() {
+    return this.panel.viewport;
   }
 
   async start(): Promise<void> {
     this.panel.setLayers(this.layers());
-    this.panel.setLegend(this.legend());
-    if (!(await this.panel.attach(this.ctx.gpu))) return;
+    this.panel.setLegend(this.meanings());
+    if (!(await this.panel.attach(this.ctx))) return;
     const viewport = this.panel.viewport!;
     viewport.setHome(this.home());
     this.stopPicking = onCanvasClick(viewport.canvas, (x, y) => {
@@ -197,7 +219,6 @@ class PrepPanel {
   recolour(): void {
     for (const [colour, name] of this.tinted) colour.set(css(name));
     this.colourFrustums();
-    this.panel.recolour();
   }
 
   dispose(): void {
@@ -207,22 +228,21 @@ class PrepPanel {
     this.panel.dispose();
   }
 
-  private header(): HTMLElement {
+  /** The numbers of the whole dataset, for the card. */
+  header(): Node[] {
     const { summary: s, warnings } = this.data.scene;
-    const parts = [
-      [count(s.inputs), "input images"],
-      [count(s.posed), "posed"],
-    ];
-    if (s.masked !== null) parts.push([count(s.masked), "posed with a mask"]);
-    if (s.voxels !== null) parts.push([count(s.voxels), "hull voxels"], [fixed(s.radius, 4), "bound radius"]);
-    return h(
-      "div",
-      { class: "facts" },
-      h(
-        "p",
-        null,
-        parts.map(([value, label]) => h("span", null, h("b", null, value), ` ${label}`)),
-      ),
+    const rows: [string, string][] = [];
+    if (s.posed < s.inputs) rows.push(["photos without a place", count(s.inputs - s.posed)]);
+    if (s.masked !== null) rows.push(["with a cut-out", count(s.masked)]);
+    if (s.voxels !== null)
+      rows.push(["blocks in the rough shape", count(s.voxels)], ["radius", fixed(s.radius, 4)]);
+    const flagged = this.frames.filter((f) => f.flags.length).length;
+    return [
+      bigFacts([
+        ["photos in use", count(s.posed)],
+        ["to check", count(flagged)],
+      ]),
+      factsTable(rows),
       warnings.length
         ? h(
             "ul",
@@ -230,7 +250,7 @@ class PrepPanel {
             warnings.map((w) => h("li", null, w)),
           )
         : h("p", { class: "fine" }, "No warnings"),
-    );
+    ];
   }
 
   private layers() {
@@ -280,7 +300,7 @@ class PrepPanel {
     return layers;
   }
 
-  private legend() {
+  private meanings() {
     const { scene } = this.data;
     const flags = Object.entries(FLAGS)
       .filter(([key]) => scene.summary.masked !== null || key === "unposed") // unmasked data has no mask flags
@@ -356,13 +376,14 @@ class PrepPanel {
       h("button", { type: "button", "aria-pressed": String(!only), onclick: () => this.filter(only) }, text);
     this.filters = [button(`All ${this.frames.length}`, false), button(`Flagged ${flagged}`, true)];
     return h(
-      "aside",
-      { class: "side", "aria-label": "Frames, worst first" },
+      "div",
+      { class: "photo-list" },
+      this.detail,
       h(
         "div",
         { class: "side-head" },
         h("div", { class: "segmented" }, this.filters),
-        h("span", { class: "hint" }, "Worst first. ", h("kbd", null, "←"), h("kbd", null, "→"), " step"),
+        h("span", { class: "hint" }, "Worst first ", h("kbd", null, "←"), " ", h("kbd", null, "→")),
       ),
       h("div", { class: "cards", style: `--shape: ${this.shape()}` }, this.cards),
     );
@@ -397,13 +418,13 @@ class PrepPanel {
   }
 
   private describe(frame: PrepFrame): void {
-    const rows = [
+    const rows: [string, string][] = [
       ["IoU with hull", fixed(frame.iou)],
       ["mask outside hull", percent(frame.extra)],
       ["hull outside mask", percent(frame.lost)],
       ["mask of image", percent(frame.mask)],
       ["mask on border", percent(frame.border)],
-    ].filter(([, value]) => value !== "–");
+    ];
     const camera = this.frustums.find((f) => f.frame === frame.name);
     fill(
       this.detail,
@@ -419,11 +440,7 @@ class PrepPanel {
             ? flagBadges(frame)
             : h("span", { class: "flag", style: "--c: var(--ok)" }, "no flag"),
         ),
-        h(
-          "table",
-          null,
-          rows.map(([label, value]) => h("tr", null, h("th", { scope: "row" }, label), h("td", null, value))),
-        ),
+        factsTable(rows.filter(([, value]) => value !== "–")),
         h(
           "button",
           { type: "button", disabled: !camera, onclick: () => camera && this.lookThrough(camera) },

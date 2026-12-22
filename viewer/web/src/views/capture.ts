@@ -3,7 +3,7 @@ import { json } from "../net/files";
 import type { Artifact, Sharpness } from "../protocol.gen";
 import { css, fill, h } from "../ui/dom";
 import { count, stem } from "../ui/format";
-import { notice, progressBars, stageNotice, stageState, type View, type ViewContext } from "./view";
+import { bigFacts, emptyNotice, largeImage, notice, type View, type ViewContext } from "./view";
 
 interface Frame {
   name: string;
@@ -13,13 +13,17 @@ interface Frame {
 
 /** The frames that go into the reconstruction, and how sharp the video was around each. */
 export class CaptureView implements View {
-  readonly el = h("div", { class: "view-body" });
   private readonly ctx: ViewContext;
-  private readonly facts = h("div", { class: "facts" });
-  private readonly photo = h("figure", { class: "big-photo" });
-  private readonly chart = h("div", { class: "chart" });
+  readonly scene = h("div");
+  private readonly photo = h("figure", { class: "sheet" });
+  private readonly note = h("div");
+  readonly over = h("div", null, this.photo, this.note);
+  private readonly facts = h("div");
+  private readonly chart = h("section", { class: "chart" });
+  readonly task = h("div", null, this.facts, this.chart);
   private readonly cards = h("div", { class: "cards" });
-  private readonly body: HTMLElement;
+  readonly drawers = { photos: h("section", null, this.cards) };
+  readonly starts = "photos" as const;
   private frames: Frame[] = [];
   private sharpness: Sharpness | null = null;
   private plotted = "";
@@ -28,12 +32,6 @@ export class CaptureView implements View {
 
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
-    this.body = h(
-      "div",
-      { class: "split" },
-      h("div", { class: "main" }, this.facts, this.photo, this.chart),
-      h("aside", { class: "side", "aria-label": "Frames" }, this.cards),
-    );
     this.observer.observe(this.chart);
     this.update();
   }
@@ -45,8 +43,9 @@ export class CaptureView implements View {
       .filter((a) => a.status === "ok")
       .flatMap((artifact) => artifact.resources.map((r) => ({ name: stem(r.name), artifact, file: r.name })))
       .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
-    if (!frames.length) return fill(this.el, stageNotice(this.ctx, "video", "No input frames found"));
-    if (!this.body.isConnected) fill(this.el, this.body);
+    this.photo.hidden = this.drawers.photos.hidden = !frames.length;
+    fill(this.note, !frames.length && emptyNotice(work, "video", "No photos found"));
+    if (!frames.length) return;
     const known = new Set(this.frames.map((f) => f.name));
     this.frames = frames;
     if (known.size !== frames.length || frames.some((f) => !known.has(f.name)))
@@ -74,18 +73,16 @@ export class CaptureView implements View {
 
   private describe(): void {
     const { probe } = this.ctx.work.run?.state ?? {};
-    const parts: [string, string][] = [[count(this.frames.length), "frames"]];
-    if (probe?.width && probe.height) parts.push([`${probe.width} × ${probe.height}`, "video"]);
-    if (probe?.fps) parts.push([probe.fps.toFixed(2).replace(/\.?0+$/, ""), "frames per second"]);
-    if (probe?.duration) parts.push([`${probe.duration.toFixed(1)} s`, "long"]);
+    const facts: [string, string][] = [["photos", count(this.frames.length)]];
+    if (probe?.duration) facts.push(["video", `${probe.duration.toFixed(1)} s`]);
+    const video = [
+      probe?.width && probe.height && `${probe.width} × ${probe.height}`,
+      probe?.fps && `${probe.fps.toFixed(2).replace(/\.?0+$/, "")} frames per second`,
+    ].filter(Boolean);
     fill(
       this.facts,
-      h(
-        "p",
-        null,
-        parts.map(([v, k]) => h("span", null, h("b", null, v), ` ${k}`)),
-      ),
-      stageState(this.ctx.work, "video") === "running" && progressBars(this.ctx.work, "video"),
+      bigFacts(facts),
+      video.length > 0 && h("p", { class: "hint" }, `The video has ${video.join(", ")}.`),
     );
   }
 
@@ -102,7 +99,7 @@ export class CaptureView implements View {
     const url = this.ctx.files.url(frame.artifact, frame.file, 1600);
     const img = this.photo.querySelector("img");
     if (img?.getAttribute("src") !== url)
-      fill(this.photo, h("img", { src: url, alt: `Frame ${name}` }), h("figcaption", null, frame.file));
+      fill(this.photo, largeImage(url, `Frame ${name}`), h("figcaption", null, frame.file));
     this.plot?.redraw();
   }
 
@@ -127,7 +124,10 @@ export class CaptureView implements View {
     const data = this.sharpness;
     if (!data) return;
     this.plot?.destroy();
-    this.chart.replaceChildren(h("h3", null, "Sharpness of every video frame; one pick per window"));
+    this.chart.replaceChildren(
+      h("h3", null, "Sharpness over the video"),
+      h("p", { class: "hint" }, "The sharpest frame of each stretch is taken."),
+    );
     const picked = new Set(data.picks);
     const x = data.scores.map((_, i) => i);
     const axis = {
@@ -138,11 +138,14 @@ export class CaptureView implements View {
     };
     const options: uPlot.Options = {
       width: this.chart.clientWidth || 600,
-      height: 130,
+      height: 110,
       legend: { show: false },
       cursor: { y: false, drag: { x: true, y: false } },
       scales: { x: { time: false } },
-      axes: [axis, { ...axis, size: 56 }],
+      axes: [
+        { ...axis, size: 24 },
+        { ...axis, size: 40 },
+      ],
       series: [
         {},
         { stroke: css("--muted"), width: 1, points: { show: false } },
@@ -180,7 +183,7 @@ export class CaptureView implements View {
     ctx.clip();
     data.windows.forEach(([from, to], i) => {
       const [a, b] = [u.valToPos(from, "x", true), u.valToPos(to, "x", true)];
-      ctx.fillStyle = css(i === chosen ? "--select" : "--raised");
+      ctx.fillStyle = css(i === chosen ? "--select" : "--field");
       if (i === chosen || i % 2 === 0) ctx.fillRect(a, bbox.top, b - a, bbox.height);
     });
     ctx.restore();
@@ -188,7 +191,7 @@ export class CaptureView implements View {
 
   private sizePlot(): void {
     if (this.plot && this.chart.clientWidth)
-      this.plot.setSize({ width: this.chart.clientWidth, height: 130 });
+      this.plot.setSize({ width: this.chart.clientWidth, height: 110 });
   }
 
   key(event: KeyboardEvent): boolean {

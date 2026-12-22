@@ -12,6 +12,14 @@ export function noGraphics(cause: unknown): never {
   );
 }
 
+/** A part of a canvas in CSS pixels, from its top-left corner. */
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /** What a view needs to look at something: a centre, a distance and a direction to look from. */
 export interface Home {
   centre: THREE.Vector3;
@@ -31,6 +39,11 @@ export abstract class OrbitView {
   /** Called after every drawn frame. */
   onFrame: (() => void) | null = null;
 
+  /** The part of the canvas that no panel covers; the view is centred in it. */
+  free: Rect = { x: 0, y: 0, width: 1, height: 1 };
+
+  private home: Home | null = null;
+  private middle: HTMLElement | null = null;
   private scheduled = 0;
   private last = 0;
   private moving = 0;
@@ -46,11 +59,13 @@ export abstract class OrbitView {
   protected abstract draw(): void;
   protected abstract setSize(width: number, height: number, pixelRatio: number): void;
 
-  /** Move the canvas into HOST and follow its size. */
-  mount(host: HTMLElement): void {
+  /** Move the canvas into HOST and follow its size; CLEAR is the element over the part to centre the view in. */
+  mount(host: HTMLElement, clear: HTMLElement): void {
     this.observer.disconnect();
     host.prepend(this.canvas);
+    this.middle = clear;
     this.observer.observe(host);
+    this.observer.observe(clear);
     this.resize();
   }
 
@@ -74,7 +89,20 @@ export abstract class OrbitView {
     });
   };
 
+  /** Go back to where the view started. */
+  reset(): void {
+    if (this.home) this.setHome(this.home);
+  }
+
+  /** Move the camera to FACTOR times its distance from what it looks at. */
+  zoom(factor: number): void {
+    const { target } = this.controls;
+    this.camera.position.sub(target).multiplyScalar(factor).add(target);
+    this.invalidate();
+  }
+
   setHome(home: Home): void {
+    this.home = home;
     this.controls.dispose();
     this.camera.up.copy(home.up); // OrbitControls reads camera.up once, when it is made
     this.controls = this.makeControls();
@@ -93,13 +121,30 @@ export abstract class OrbitView {
     const width = Math.max(1, host.clientWidth);
     const height = Math.max(1, host.clientHeight);
     this.setSize(width, height, Math.min(window.devicePixelRatio, 2) * this.scale);
-    this.setAspect(width, height);
+    const [outer, inner] = [host.getBoundingClientRect(), this.middle!.getBoundingClientRect()];
+    this.free = {
+      x: inner.x - outer.x,
+      y: inner.y - outer.y,
+      width: Math.max(1, inner.width),
+      height: Math.max(1, inner.height),
+    };
+    this.arrange(width, height);
     this.invalidate();
   }
 
-  protected setAspect(width: number, height: number): void {
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
+  protected arrange(width: number, height: number): void {
+    this.aim({ x: 0, y: 0, width, height });
+  }
+
+  /** Fit the camera to RECT, its field of view spanning the shorter side of the part of RECT that is free. */
+  protected aim({ x, y, width, height }: Rect): void {
+    const { free, camera } = this;
+    const [left, top] = [Math.max(x, free.x), Math.max(y, free.y)];
+    const wide = Math.max(1, Math.min(x + width, free.x + free.width) - left);
+    const high = Math.max(1, Math.min(y + height, free.y + free.height) - top);
+    camera.zoom = Math.min(wide, high) / height;
+    const [dx, dy] = [left + wide / 2 - (x + width / 2), top + high / 2 - (y + height / 2)];
+    camera.setViewOffset(width, height, -dx, -dy, width, height);
   }
 
   /** Lower the resolution while a slow scene moves; restore it once the camera rests. */

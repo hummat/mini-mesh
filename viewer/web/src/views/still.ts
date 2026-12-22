@@ -2,7 +2,7 @@ import * as THREE from "three/webgpu";
 import { lightSource } from "../render/lighting";
 import type { Still } from "../render/still";
 import type { Viewport } from "../render/viewport";
-import { fill, h } from "../ui/dom";
+import { css, fill, h } from "../ui/dom";
 import type { Look } from "./look";
 import type { ViewContext } from "./view";
 
@@ -35,7 +35,7 @@ export class StillPanel {
   private readonly denoise = h("input", { type: "checkbox", checked: true });
   private readonly bar = h("progress", { max: 1, "aria-label": "Rendering" });
   private readonly status = h("p", { class: "hint", role: "status" });
-  private readonly actions = h("div", { class: "actions" });
+  private readonly actions = h("div", { class: "buttons" });
   private readonly picture = h("div", { class: "picture", hidden: true });
   private viewport: Viewport | null = null;
   private scene: THREE.Scene | null = null;
@@ -75,7 +75,8 @@ export class StillPanel {
   private offer(): void {
     if (!this.ctx.still || !this.viewport || !this.scene) return fill(this.el);
     const { obstacle } = this;
-    const { width, height } = this.viewport.canvas;
+    const { free } = this.viewport;
+    const [width, height] = [free.width, free.height].map((v) => Math.round(v * window.devicePixelRatio));
     const chosen = this.size.selectedIndex;
     fill(
       this.size,
@@ -89,13 +90,13 @@ export class StillPanel {
       this.actions,
       h(
         "button",
-        { type: "button", disabled: obstacle !== null, onclick: () => void this.render() },
-        "Render",
+        { type: "button", class: "primary", disabled: obstacle !== null, onclick: () => void this.render() },
+        "Make the picture",
       ),
     );
     fill(
       this.el,
-      h("h3", null, "Path-traced picture"),
+      h("p", null, "A still picture with real light and soft shadows."),
       h("label", { class: "field" }, h("span", null, "Size"), this.size),
       h("label", { class: "field" }, h("span", null, "Samples"), this.samples),
       h("label", { class: "check" }, this.denoise, "Remove remaining noise"),
@@ -116,7 +117,9 @@ export class StillPanel {
     try {
       const scene = this.copy();
       const camera = viewport!.camera.clone();
+      camera.clearViewOffset();
       camera.aspect = width / height;
+      camera.zoom = Math.min(width, height) / height; // as the viewport fits it
       camera.updateProjectionMatrix();
       const { light, exposure } = look.setup;
       const [{ Still }, source] = await Promise.all([this.ctx.still!(), lightSource(light)]);
@@ -190,7 +193,7 @@ export class StillPanel {
       mesh.matrix.copy(object.matrixWorld);
       scene.add(mesh);
     });
-    scene.background = from.background;
+    scene.background = new THREE.Color(css("--view"));
     scene.environmentRotation.copy(from.environmentRotation);
     scene.environmentIntensity = from.environmentIntensity;
     return scene;
