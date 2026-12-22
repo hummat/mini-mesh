@@ -185,6 +185,7 @@ interface Options {
   pickAttempt?: (attempt: number) => void;
   buildPrep?: () => void;
   still?: ViewContext["still"];
+  first?: ViewContext["first"];
   /** What the status bar says when this work is at rest. */
   around?: HTMLElement;
   /** The frame around the page. */
@@ -271,6 +272,7 @@ export class Workspace implements Page {
       ready: () => this.uncover(),
       buildPrep: options.buildPrep,
       still: options.still,
+      first: options.first,
     };
     this.camera = h(
       "div",
@@ -972,15 +974,16 @@ export class Workspace implements Page {
     const { active, now } = this;
     const { stop, stopping } = this.options.actions?.(work) ?? {};
     const status = work.run?.state.status;
-    if (!work.open || !active || !status) {
+    if (!work.open || !status) {
       const words = status && status !== "succeeded" ? `${work.title}: ${STATUS_LABEL[status]}` : "";
       return redraw(now, `rest|${words}`, () => [words && h("span", null, words), this.options.around]);
     }
-    redraw(now, `${active.view}|${status}|${stopping}|${stop !== undefined}`, () => [
+    const doing = active?.doing ?? "Starting";
+    redraw(now, `${doing}|${status}|${stopping}|${stop !== undefined}`, () => [
       h("span", { class: "icon spin", "aria-hidden": "true" }, icon("loader-circle")),
       h("b", { class: "cut" }, work.title),
-      h("span", { class: "cut" }, status === "running" ? active.doing : STATUS_LABEL[status]),
-      h("progress", { max: 1, "aria-label": active.doing }),
+      h("span", { class: "cut" }, status === "running" ? doing : STATUS_LABEL[status]),
+      h("progress", { max: 1, "aria-label": doing }),
       h("span", { class: "amount" }),
       h("span", { class: "left" }),
       stop &&
@@ -995,7 +998,7 @@ export class Workspace implements Page {
     const bar = now.querySelector("progress")!;
     if (share === null) bar.removeAttribute("value");
     else bar.value = share;
-    const { done, total, unit } = progressOf(work, active.stage) ?? {};
+    const { done, total, unit } = (active && progressOf(work, active.stage)) ?? {};
     now.querySelector(".amount")!.textContent =
       done !== undefined && total && unit ? `${count(done)} of ${count(total)} ${unit}` : "";
     now.querySelector(".left")!.textContent = left ? `${left} left` : this.time();

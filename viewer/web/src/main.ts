@@ -57,6 +57,8 @@ let current = "";
 let workspace: Workspace | null = null;
 /** A video chosen among the scans, for the new scan that opens next. */
 let film: File | null = null;
+/** The run that was started last here, with a picture of its video. */
+let begun: { run: string; picture: HTMLCanvasElement | null } | null = null;
 
 function begin(): void {
   const { launcher } = api.session;
@@ -113,7 +115,10 @@ async function navigate(): Promise<void> {
   }
   if (kind === "run" || kind === "dataset") return openWork(kind, id, view, key, undefined, other);
   if (kind === "new") {
-    const page = new LauncherView(api, scans, id || null, film, (run) => go(`#/run/${run}`));
+    const page = new LauncherView(api, scans, id || null, film, (run, picture) => {
+      begun = { run, picture };
+      go(`#/run/${run}`);
+    });
     page.onFocus = () => shell.showDetails();
     film = null;
     return shell.open(page);
@@ -162,6 +167,8 @@ async function openWork(
   }
   if (current !== key) return;
   const work = Work.of(detail);
+  // A run that has just begun is not in the list yet.
+  if (work.open && scans.running?.card?.run !== id) void scans.refresh();
   let stopEvents = () => {};
   let poll = 0;
   let closed = false;
@@ -228,6 +235,7 @@ async function openWork(
     view,
     asked: asked || null,
     still: () => import("./render/still"),
+    first: begun?.run === id ? begun.picture : null,
     pickAttempt: reopen,
     opened: (name) =>
       history.replaceState(null, "", `#/${kind}/${encodeURIComponent(id)}${name ? `/${name}` : ""}`),

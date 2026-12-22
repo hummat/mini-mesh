@@ -47,6 +47,8 @@ export interface ViewContext {
   changed: () => void;
   /** The view has its first picture, so that what the last one showed can go. */
   ready: () => void;
+  /** A picture of the video, for as long as no photo is taken from it. */
+  first?: HTMLCanvasElement | null;
   /** Loads the path tracer; absent in an export, which leaves it out for its size. */
   still?: () => Promise<typeof import("../render/still")>;
   /** Where the camera stood in the last view with a scene, for the next one to go on from there. */

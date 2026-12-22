@@ -63,6 +63,9 @@ const TIPS: [icon: string, text: string][] = [
 ];
 const FORM = "new-scan";
 
+/** Called when RUN began, with a picture of its video if there is one. */
+type Started = (run: string, picture: HTMLCanvasElement | null) => void;
+
 /** One folding part of all settings. */
 interface Group {
   part: Section;
@@ -84,7 +87,7 @@ export class LauncherView implements Page {
   onFocus: (() => void) | null = null;
   private readonly api: Api;
   private readonly library: Scans;
-  private readonly started: (run: string) => void;
+  private readonly started: Started;
   private draft!: Draft;
   private presets: Preset[] = [];
   /** The run this one repeats with changes. */
@@ -128,13 +131,7 @@ export class LauncherView implements Page {
   private choice = 0;
 
   /** AGAIN is the run to take the settings from, FILM a video to begin with. */
-  constructor(
-    api: Api,
-    scans: Scans,
-    again: string | null,
-    film: File | null,
-    started: (run: string) => void,
-  ) {
+  constructor(api: Api, scans: Scans, again: string | null, film: File | null, started: Started) {
     this.api = api;
     this.library = scans;
     this.started = started;
@@ -930,11 +927,21 @@ export class LauncherView implements Page {
     this.banner.hidden = !problem;
   }
 
+  /** What the video shows now, if it is one that was uploaded and can be played. */
+  private film(): HTMLCanvasElement | null {
+    const video = this.stage.querySelector("video");
+    if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return null;
+    const picture = h("canvas", { width: video.videoWidth, height: video.videoHeight });
+    picture.getContext("2d")!.drawImage(video, 0, 0);
+    return picture;
+  }
+
   private async submit(): Promise<void> {
     if (this.main.disabled) return;
     this.main.disabled = true;
     try {
-      this.started((await this.api.start(specOf(this.draft))).run);
+      const { run } = await this.api.start(specOf(this.draft));
+      this.started(run, this.film());
     } catch (error) {
       this.explain(error as Error);
       this.main.disabled = false;

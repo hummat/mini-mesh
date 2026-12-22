@@ -47,6 +47,13 @@ export class PhotoPane {
     if (!sheet) this.el.replaceChildren(next);
   }
 
+  /** Show PICTURE, which is none of the photos. */
+  showOther(picture: HTMLCanvasElement): void {
+    if (picture.isConnected) return;
+    this.el.style.setProperty("--shape", String(picture.width / picture.height));
+    fill(this.el, h("div", null, picture));
+  }
+
   private dress(sheet: HTMLElement, mask: string | undefined): void {
     sheet.querySelector("i")?.remove();
     if (mask && this.cut !== "off") {

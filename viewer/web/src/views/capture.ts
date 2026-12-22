@@ -46,11 +46,23 @@ export class CaptureView implements View {
 
   update(): void {
     const { photo, frames, chart } = this;
+    const { work, first } = this.ctx;
     this.facts.hidden = photo === null;
-    redraw(this.over, String(photo === null) + stageState(this.ctx.work, "video"), () =>
-      photo === null ? emptyNotice(this.ctx.work, "video", "No photos found") : null,
-    );
-    if (photo === null) return;
+    const state = stageState(work, "video");
+    const waiting = photo === null && work.live && (state === "pending" || state === "running");
+    redraw(this.over, String(photo === null) + state, () => {
+      if (photo !== null || (waiting && first)) return null;
+      if (waiting && state === "pending") return notice("busy", "The run is starting");
+      return emptyNotice(work, "video", "No photos found");
+    });
+    if (photo === null) {
+      if (!waiting || !first) return;
+      this.pane.showOther(first);
+      return redraw(this.label, "first", () => [
+        h("b", null, "The video"),
+        h("span", { class: "hint" }, "The photos are taken from it now"),
+      ]);
+    }
     this.pane.show(photo);
     const at = frames.indexOf(photo);
     redraw(this.label, `${photo}|${frames.length}`, () => [

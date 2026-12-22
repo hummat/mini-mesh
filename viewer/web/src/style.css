@@ -989,7 +989,7 @@ div.about-scan {
   transform-origin: var(--x) var(--y);
   translate: calc(50% - var(--x)) calc(50% - var(--y));
 }
-.shot :is(img, i) {
+.shot :is(img, canvas, i) {
   position: absolute;
   inset: 0;
   width: 100%;
