@@ -19,16 +19,16 @@ from typing import Any
 
 SCRIPTS = Path(__file__).resolve().parent
 
-# Prints the two default presets, then six fields per preset, every field NUL-terminated.
+# Prints the two default presets, then seven fields per preset, every field NUL-terminated.
 _DUMP = r"""
 source "$1"
 printf '%s\0' "$default_masked_preset" "$default_unmasked_preset"
 for name in $(preset_names); do
   load_preset "$(preset_path "$name")" || exit 1
-  printf '%s\0' "$name" "$PURPOSE" "$EVIDENCE" "$MODEL" "$MASKS" "$STEPS"
+  printf '%s\0' "$name" "$PURPOSE" "$EVIDENCE" "$MODEL" "$MASKS" "$STEPS" "${EXPORT[*]}"
 done
 """
-_FIELDS = 6
+_FIELDS = 7
 
 # Overrides for every preset, or only for presets of the listed trainers ("sdf", "splat", "nerf"),
 # or (masked) only for presets that need masks. Types:
@@ -296,8 +296,9 @@ def trainer(model: str) -> str:
     return "sdf"
 
 
-def overrides(kind: str, needs_masks: bool) -> list[dict[str, Any]]:
-    """The overrides a preset of trainer KIND allows; one that needs masks drops mask `none`."""
+def overrides(kind: str, needs_masks: bool, export: list[str]) -> list[dict[str, Any]]:
+    """The overrides a preset of trainer KIND allows; one that needs masks drops mask `none`, and
+    a switch among the preset's EXPORT arguments is on by default."""
     allowed = []
     for override in OVERRIDES:
         if kind not in override.get("trainers", [kind]) or (
@@ -308,6 +309,8 @@ def overrides(kind: str, needs_masks: bool) -> list[dict[str, Any]]:
         if needs_masks and entry["name"] == "mask":
             entry["choices"] = [c for c in entry["choices"] if c != "none"]
             entry["default"] = "sam3"
+        if entry["context"] == "export" and entry["type"] == "bool" and entry["flag"] in export:
+            entry["default"] = True
         allowed.append(entry)
     return allowed
 
@@ -323,7 +326,7 @@ def load_presets() -> list[dict[str, Any]]:
     masked, unmasked, records = fields[0], fields[1], fields[2:]
     presets = []
     for i in range(0, len(records), _FIELDS):
-        name, purpose, evidence, model, masks, steps = records[i : i + _FIELDS]
+        name, purpose, evidence, model, masks, steps, export = records[i : i + _FIELDS]
         kind = trainer(model)
         needs_masks = masks == "required"
         presets.append(
@@ -336,7 +339,7 @@ def load_presets() -> list[dict[str, Any]]:
                 "steps": int(steps),
                 "needs_masks": needs_masks,
                 "default_for": {masked: "masked", unmasked: "unmasked"}.get(name),
-                "overrides": overrides(kind, needs_masks),
+                "overrides": overrides(kind, needs_masks, export.split()),
             }
         )
     return presets

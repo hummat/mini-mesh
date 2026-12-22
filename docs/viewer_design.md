@@ -237,9 +237,21 @@ shipped, so old run directories stay readable, and rejects live peers with anoth
    | `POST /api/runs/{run}/resume` | New attempt (1.7). |
    | `POST /api/uploads` (chunked, size-capped) | Video upload into a new dataset directory under a root. |
    | `GET /api/browse?root=&path=` | Directory listing inside roots for the input picker. |
+   | `GET /api/gallery` | Every capture with its runs and the results no run record tells about (below). |
+   | `GET /api/runs/{run}/settings`, `GET /api/results/{id}/settings` | The settings as catalogue flags, with the preset's values. |
+   | `GET /api/settings/diff?a=&b=` | The settings of two results that differ, and what either side does not record. |
+   | `GET`, `PUT /api/results/{id}/picture` | The strip of square views a browser rendered of a result. |
+   | `GET /api/datasets/{id}/photo` | One input photo, scaled down. |
    | `POST /api/exports` | One-file export (section 3); returns an artifact. |
    | `GET /artifacts/<id>/<rev>/<name>` | 1.4. |
    | `POST /api/native/…` | P4 start/stop/signaling. |
+
+**Gallery.** It reads the files runs write; there is no database, and what it keeps in memory (each attempt's
+journal without scalars, until the journal changes) only saves reading again. A result without a run record has
+only what its trainer's `config.yml` states (method, steps, checkpoint interval), marked `partial`, or nothing,
+marked `unknown`. A picture is named after the size and time of the result file it shows, so a rewritten result
+has none. It is stored in the run's directory, or in the user's cache for a result without a record; a run that
+was started elsewhere takes none. `viewer/fixture/make_gallery.py` writes a root to develop against.
 
 2. **SSE** `GET /api/runs/{run}/events?attempt=&since=<seq>`: committed events after the watermark, then live; each SSE
    message carries `id: <attempt>:<seq>`, so the browser's `Last-Event-ID` resumes reconnects. Log deltas go on a

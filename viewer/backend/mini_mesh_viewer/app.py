@@ -33,8 +33,9 @@ from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocket
 
-from . import export, journal, live, registry, runs
+from . import export, journal, live, pictures, registry, runs
 from .artifacts import IMAGES, Gone, thumbnail
+from .gallery import Catalog
 from .service import VIDEOS, Problem, Service, package_version
 from .protocol import (
     ApiError,
@@ -223,6 +224,69 @@ async def presets(request: Request) -> Response:
 
 async def run_index(request: Request) -> Response:
     return reply(await run_in_threadpool(request.app.state.service.index))
+
+
+async def gallery(request: Request) -> Response:
+    return reply(await run_in_threadpool(request.app.state.catalog.gallery))
+
+
+async def run_settings(request: Request) -> Response:
+    catalog: Catalog = request.app.state.catalog
+    return reply(await run_in_threadpool(catalog.run_settings, request.path_params["run"]))
+
+
+async def result_settings(request: Request) -> Response:
+    catalog: Catalog = request.app.state.catalog
+    recorded = await run_in_threadpool(catalog.settings, request.path_params["id"])
+    return reply(recorded.settings)
+
+
+async def settings_diff(request: Request) -> Response:
+    catalog: Catalog = request.app.state.catalog
+    a, b = (request.query_params.get(key, "") for key in ("a", "b"))
+    return reply(await run_in_threadpool(catalog.diff, a, b))
+
+
+async def result_picture(request: Request) -> Response:
+    catalog: Catalog = request.app.state.catalog
+    id = request.path_params["id"]
+    picture = await run_in_threadpool(catalog.picture, id)
+    etag = f'"{picture.mtime_ns}"'
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    try:
+        data = await run_in_threadpool(pictures.read, picture)
+    except OSError as error:
+        raise Problem(404, "not_found", "there is no picture of this result") from error
+    return Response(data, media_type=TYPES[picture.path.suffix], headers=headers)
+
+
+async def store_picture(request: Request) -> Response:
+    catalog: Catalog = request.app.state.catalog
+    id = request.path_params["id"]
+    content_type = request.headers.get("content-type", "")
+    if content_type not in pictures.TYPES:
+        kinds = " or ".join(pictures.TYPES)
+        raise Problem(415, "invalid", f"a picture is sent as {kinds}", "content-type")
+    await run_in_threadpool(catalog.writable, id)  # before the body is read
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > pictures.MAX_BYTES:
+            raise Problem(413, "too_large", "the picture is too large")
+    await run_in_threadpool(catalog.store_picture, id, bytes(data), content_type)
+    return Response(status_code=201)
+
+
+async def dataset_photo(request: Request) -> Response:
+    catalog: Catalog = request.app.state.catalog
+    path, identity = await run_in_threadpool(catalog.photo, request.path_params["id"])
+    headers = {"ETag": f'"{identity}"', "Cache-Control": "private, no-cache"}
+    if request.headers.get("if-none-match") == headers["ETag"]:
+        return Response(status_code=304, headers=headers)
+    small = await run_in_threadpool(catalog.photo_jpeg, path)
+    return Response(small, media_type="image/jpeg", headers=headers)
 
 
 async def run_start(request: Request) -> Response:
@@ -536,6 +600,13 @@ def create_app(
     routes: list[BaseRoute] = [
         Route("/api/session", session),
         Route("/api/presets", presets),
+        Route("/api/gallery", gallery),
+        Route("/api/settings/diff", settings_diff),
+        Route("/api/results/{id}/settings", result_settings),
+        Route("/api/results/{id}/picture", result_picture),
+        Route("/api/results/{id}/picture", store_picture, methods=["PUT"]),
+        Route("/api/runs/{run}/settings", run_settings),
+        Route("/api/datasets/{id}/photo", dataset_photo),
         Route("/api/runs", run_index),
         Route("/api/runs", run_start, methods=["POST"]),
         Route("/api/runs/preview", run_preview, methods=["POST"]),
@@ -563,4 +634,5 @@ def create_app(
     )
     app.add_middleware(Guard, access=access)
     app.state.service, app.state.access = service, access
+    app.state.catalog = Catalog(service)
     return app
