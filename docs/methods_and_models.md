@@ -621,3 +621,39 @@ Pruning 38% of the Gaussians is a factor of 1.6 on whichever container you chose
   full pruning ladder where the photo-referenced distribution metrics invert. JPEG at quality 95 inflated the smallest
   rung seventeen times, and the contamination grows with the rung instead of sitting under everything as a constant.
   Use `--orbit-image-format png` whenever orbit frames feed a comparison.
+
+## 7. Structure-from-motion backends
+
+We compared the `sfm` methods on four synthetic scenes with exact cameras: three objects without a repeating pattern
+(a mounted warrior, brass goblets, a flight helmet) and a ceramic vase whose pattern repeats every 90°. Each scene has
+84 sharp frames of 1080x1440, rendered on a textured ground. The table gives the median rotation error in degrees and,
+after the slash, how far the true object's points land from their true pixels when projected with the estimated cameras
+(median, in pixels). Each value or pair is one run, so differences of a few hundredths of a degree mean little.
+
+| `sfm` arguments | warrior | goblets | helmet | vase |
+| --- | --- | --- | --- | --- |
+| `--method colmap` | 0.03 / 0.1, 0.02 / 0.1 | 0.04 / 0.2, 0.04 / 0.5 | 0.14 / 0.7, 0.15 / 0.7 | 57, 56 (folded) |
+| `--method glomap` | 0.03 / 0.1, 0.03 / 0.1 | 0.07 / 0.2, 0.07 / 0.3 | 0.10 / 0.8, 0.09 / 0.8 | 61, 61 (folded) |
+| `--method colmap --extra` | 0.03 / 0.3 | 0.08 / 0.5 | 0.08 / 0.5 | 73 (folded) |
+| `--method hloc` | 0.05 / 0.6 | 0.07 / 2.6, wrong, wrong | 0.08 / 0.5, 0.08 / 0.8 | 94 (folded) |
+| `--method vggsfm` | 0.06 / 1.8, 0.06 / 1.6 | 0.16 / 3.9, 0.14 / 3.4 | 0.12 / 1.8, 0.13 / 1.8 | 0.18 / 3.9, 0.16 / 3.4 |
+| VGGT with bundle adjustment (not in mini-mesh) | 0.06 / 1.2 | 0.22 / 3.3 | 0.15 / 2.1 | 0.16 / 3.5 |
+
+- COLMAP and GLOMAP tie on the three objects without a repeating pattern, and `--extra` brings no consistent gain, so
+  COLMAP with exhaustive matching stays the default for small image sets.
+- Only VGGSfM and VGGT get the vase right. The other methods fold its orbit
+  ([troubleshooting.md](troubleshooting.md#all-frames-register-but-the-cameras-stack-up-on-one-side) shows how to spot
+  that). VGGSfM pays for it with 2 to 16 times COLMAP's pixel error on the other objects, a focal length 0.5 to
+  1.3% off and about 16.5 GiB of GPU memory, and its weights are CC BY-NC.
+- HLoc is unreliable on the goblets. Two of three runs registered all 84 frames in one model with a focal length about
+  70% off and rotations off by 47 and 126°. COLMAP and GLOMAP had no trouble with the scene, so try them first. In the
+  first run on the goblets and on the helmet, HLoc itself kept a model of 2 frames; the table scores the 84-frame model
+  that `dl_sfm.sh` now puts in its place.
+- VGGT needed changes to run at all. Its demo (`demo_colmap.py --use_ba`, research weights) ran out of memory on
+  a 24 GB GPU until we moved the backbone off the GPU before tracking and halved the tracker's chunk size. It then
+  refused the bundle adjustment on all four scenes because at least one frame had fewer than 64 tracks within 8 px of
+  the network's own prediction. The table shows a gate of 16 px, one seed. Before the adjustment the median errors are
+  0.5 to 1.3°. Meta offers a VGGT checkpoint for commercial use (on request, not tested here), but the demo's tracker
+  weights are CC BY-NC and its SuperPoint keypoints have a restrictive licence of their own.
+
+Four scenes from one renderer say little about blurred, badly lit or incomplete captures.

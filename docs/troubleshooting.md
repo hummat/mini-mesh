@@ -41,11 +41,32 @@ Try these arguments to the `sfm` sub-command, in order:
 4. `--method hloc` (deep-learning features)
 5. `--method vggsfm` (learning-based SfM)
 
+## All frames register, but the cameras stack up on one side
+
+Objects whose pattern or shape repeats around their axis (vases, cans, round bases) can look the same from different
+sides. Feature matching then pairs frames that show opposite or neighbouring sides, and SfM folds the orbit onto
+itself. Nothing in the log gives this away: on a synthetic vase whose pattern repeats every 90°, COLMAP registered all
+84 frames with a mean reprojection error of 0.45 px, while the median camera rotation was off by 57°.
+
+To recognise it, look at the camera poses in `prep.html` or the COLMAP GUI. The vase was filmed in a full circle, but
+its estimated cameras sit in an arc of about 90°, nearly all of them on top of another camera.
+
+- A textured background does not help by itself. The vase stands on a colourful, textured ground that does not repeat
+  and is visible in every frame, and COLMAP (exhaustive, sequential and `--extra`), GLOMAP and HLoc all folded it.
+- `--method vggsfm` was the only `sfm` method that got the vase right (0.16 to 0.18° median rotation error in two
+  runs). It is less precise than COLMAP on objects without the problem, took about 16.5 GiB of GPU memory for 84
+  frames of 1080x1440, and its licence (CC BY-NC) excludes commercial use.
+  [methods_and_models.md](methods_and_models.md#7-structure-from-motion-backends) has the numbers.
+- Asymmetric props on the object's support, close to it, should give the matcher something that differs from side to
+  side. We have not tested this.
+
 ## A shiny object comes out warped
 
-SfM matches reflections that move with the camera. On a synthetic glazed vase, mini-mesh's own SfM poses tripled the
-Chamfer distance against the true cameras (0.37 to 1.09 mm), while a matte figure scored the same with either. Compare
-the mesh's silhouette with the masks before you change training settings. Film in diffuse light if you can.
+Check the camera poses first (previous section). On a synthetic glazed vase, mini-mesh's own SfM poses tripled the
+Chamfer distance against the true cameras (0.37 to 1.09 mm), while a matte figure scored the same with either. We first
+blamed reflections that move with the camera, but the vase's pattern also repeats around its axis, and folded cameras
+are the likelier cause (the poses of that run are gone, so we cannot check). Compare the mesh's silhouette with the
+masks before you change training settings, and film in diffuse light if you can.
 
 ## Shiny parts are dented or noisy
 
