@@ -69,7 +69,7 @@ async function train(page: Page, service: Service): Promise<void> {
 async function open(page: Page, service: Service, path: string): Promise<void> {
   const address = new URL(await service.opened());
   await page.goto(address.href);
-  await expect(page).toHaveURL(`${address.origin}/`);
+  await expect(page).not.toHaveURL(/token=/);
   await page.goto(`${address.origin}/${path}`);
 }
 
@@ -85,9 +85,9 @@ async function showsBox(page: Page): Promise<boolean> {
     const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
     const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
     context.drawImage(image, 0, 0);
-    // The middle of the scene, which no panel covers.
-    const [w, h] = [Math.round(image.width / 3), Math.round(image.height / 3)];
-    const pixels = context.getImageData(w, h, w, h).data;
+    // Between the label and the axes, which have colours of their own.
+    const [w, h] = [Math.round(image.width / 4), Math.round(image.height / 1.5)];
+    const pixels = context.getImageData(w, 0, 2 * w, h).data;
     let coloured = 0;
     for (let i = 0; i < pixels.length; i += 4) if (Math.abs(pixels[i] - pixels[i + 2]) > 60) coloured++;
     return coloured > 1000;
@@ -105,7 +105,6 @@ test.describe("a short training", () => {
 
   test("is followed to its end without a reload", async ({ page, service }) => {
     await train(page, service);
-    await page.click("[data-drawer=numbers]");
     await expect(page.getByRole("group", { name: "PSNR" })).toBeVisible();
     await page.getByRole("button", { name: "Test photo" }).click();
     const evaluation = page.getByRole("img", { name: /^Evaluation at step/ });
@@ -159,8 +158,7 @@ test("another channel is shown at once, without a word to the trainer", async ({
   await train(page, service);
   await expect(field(page)).toBeVisible();
   await expect.poll(() => showsBox(page)).toBe(true);
-  await page.getByText("Show: colour").click();
-  await page.getByRole("button", { name: "opacity" }).click();
+  await page.getByRole("button", { name: "Opacity" }).click();
   await expect.poll(() => showsBox(page)).toBe(false); // the object is white, all over
   expect(settings).toBe(1);
 });
@@ -173,7 +171,7 @@ test.describe("a trainer that sends pictures alone", () => {
     await expect(field(page)).toBeVisible();
     await expect.poll(() => showsBox(page)).toBe(true);
     await page.getByRole("button", { name: "Hold for a sharp picture" }).click();
-    await expect(page.getByText(/16 passes/)).toBeVisible();
+    await expect(page.locator("[data-tip*='16 passes']")).toBeVisible();
     const held = await shownStep(page);
     await page.waitForTimeout(1500);
     expect(await shownStep(page)).toBe(held);
@@ -232,10 +230,10 @@ test.describe("a model that turns black", () => {
   test("gives way to the points on the usual ground", async ({ page, service }) => {
     await train(page, service);
     await expect(field(page)).toBeVisible();
-    await expect(page.locator(".workspace")).toHaveAttribute("data-ground");
+    await expect(page.locator("[data-shows]")).toHaveAttribute("style", /background/);
     await expect(page.getByText(/nothing to show from here yet/)).toBeVisible();
     await expect(field(page)).toHaveCount(0);
-    await expect(page.locator(".workspace")).not.toHaveAttribute("data-ground");
+    await expect(page.locator("[data-shows]")).not.toHaveAttribute("style", /background: \S/);
   });
 });
 
@@ -245,6 +243,7 @@ test.describe("a trainer without the live hook", () => {
   test("shows its output and says why there is no more", async ({ page, service }) => {
     await train(page, service);
     await expect(page.getByText(/No curves or previews so far/)).toBeVisible();
+    await page.getByRole("button", { name: "Log", exact: true }).click();
     await expect(page.getByLabel("Console output")).toContainText(/step \d+/);
   });
 });
@@ -267,7 +266,7 @@ test("splats from during a training are shown at the chosen step", async ({ page
   await expect(stage.locator("canvas")).toBeVisible();
   await expect(stage).toHaveText("");
   await page.getByRole("slider", { name: "Step" }).press("ArrowLeft");
-  await expect(page.getByText("5,000 (2 of 3)")).toBeVisible();
+  await expect(page.getByText("Step 5,000")).toBeVisible();
   await expect(stage).toHaveText("");
 });
 
@@ -276,8 +275,10 @@ test("a scan starts from a goal, and shows and resets what differs from its pres
   service,
 }) => {
   await open(page, service, "#/new");
-  await page.getByRole("button", { name: "statue" }).click();
-  await page.getByRole("button", { name: /^images\b/ }).click();
+  await page.getByRole("button", { name: "Take one from this computer" }).click();
+  const browser = page.locator(".browser");
+  await browser.getByRole("button", { name: "statue" }).click();
+  await browser.getByRole("button", { name: /^images\b/ }).click();
   const command = page.getByLabel("Command");
   await expect(command).toContainText("--preset object ");
   await page.getByRole("radio", { name: "Finest detail" }).check();
@@ -297,7 +298,7 @@ test("a scan starts from a goal, and shows and resets what differs from its pres
   await expect(row).toHaveCount(0);
   await expect(command).not.toContainText("--target-num-faces");
 
-  await page.getByText("Run", { exact: true }).click();
+  await page.locator("summary").getByText("Run", { exact: true }).click();
   await page.getByRole("button", { name: "Local tools" }).click();
   await expect(command).toContainText("scripts/run.sh");
   await page.getByRole("button", { name: "Start", exact: true }).click();
@@ -315,13 +316,13 @@ test.describe("the gallery", () => {
 
     await page.getByRole("button", { name: /^Unfinished/ }).click();
     await expect(page.getByRole("article")).toHaveCount(1);
-    await expect(page.getByText("failed, Shape")).toBeVisible();
+    await expect(page.getByRole("article").getByText("Failed at Shape")).toBeVisible();
     await page.getByRole("button", { name: /^All/ }).click();
 
     await page.getByRole("button", { name: "How mesh.glb was made" }).click();
     await expect(page.getByText("were never recorded")).toBeVisible();
     await page.getByRole("button", { name: "How statue-b was made" }).click();
-    const details = page.getByRole("complementary", { name: "How statue-b was made" });
+    const details = page.getByRole("group", { name: "How statue-b was made" });
     await expect(details.getByRole("row", { name: /Target num faces/ })).toContainText("20000 preset: 50000");
     await details.getByRole("link", { name: "Run again with changes" }).click();
     await expect(page.getByLabel("Command")).toContainText("--target-num-faces 20000");

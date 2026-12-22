@@ -26,9 +26,9 @@ test.afterAll(() => server.kill("SIGINT"));
 
 async function still(page: Page, samples: string, denoise: boolean): Promise<string> {
   const panel = page.locator(".still");
-  await panel.getByLabel("Samples").selectOption(samples);
+  await panel.getByLabel("Quality").selectOption(samples);
   await panel.getByLabel("Remove remaining noise").setChecked(denoise);
-  await panel.getByRole("button", { name: "Render" }).click();
+  await panel.getByRole("button", { name: "Make the picture" }).click();
   const save = panel.getByRole("button", { name: "Save PNG" });
   await expect(save).toBeVisible({ timeout: 120_000 });
   const [file] = await Promise.all([page.waitForEvent("download"), save.click()]);
@@ -68,8 +68,9 @@ for (const [channel, key] of [
 ])
   test(`a ${channel} picture of 256 samples matches one of 4096`, async ({ page }, info) => {
     await page.goto(`${address}#/run/${RUN}/result`);
-    const render = page.locator(".still").getByRole("button", { name: "Render" });
-    await expect(render).toBeVisible({ timeout: 30_000 });
+    const render = page.locator(".still").getByRole("button", { name: "Make the picture" });
+    await page.getByText("Still picture").click({ timeout: 30_000 });
+    await expect(render).toBeVisible();
     await page.keyboard.press(key);
     await expect(render).toBeEnabled();
     const reference = await still(page, "4096", false);
