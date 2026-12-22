@@ -21,6 +21,8 @@ export interface Selection {
 
 export interface ViewContext {
   work: Work;
+  /** The id of the finished file to show first, when the address names one. */
+  asked: string | null;
   files: Files;
   gpu: Gpu;
   selection: Selection;

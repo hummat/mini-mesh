@@ -162,6 +162,7 @@ interface Options {
   api: Api | null;
   /** The view to open; null follows the run or picks the most telling one. */
   view: ViewName | null;
+  asked?: string | null;
   actions?: (work: Work) => Actions;
   /** Said beside the title, such as how an export was made. */
   remark?: string;
@@ -221,6 +222,7 @@ export class Workspace {
       gpu,
       api,
       clear: this.clear,
+      asked: options.asked ?? null,
       selection: { frame: null },
       open: (name) => this.choose(name),
       reveal: (name) => this.reveal(name),

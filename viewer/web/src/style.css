@@ -1145,37 +1145,6 @@ details > .curves {
   display: none;
 }
 
-/* ---- pages without a scene ---- */
-
-.plain-page {
-  height: 100%;
-  overflow: auto;
-}
-.plain-page > .top {
-  padding: 10px 16px;
-}
-.page {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 20px 16px 40px;
-  display: grid;
-  gap: 16px;
-}
-.page h1 {
-  font-size: 25px;
-}
-.page-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 14px;
-}
-.page-head input {
-  flex: 1;
-  min-width: 180px;
-  max-width: 340px;
-  margin-left: auto;
-}
 .table-scroll {
   overflow-x: auto;
 }
@@ -1401,6 +1370,209 @@ code {
   border-radius: 5px;
 }
 
+/* ---- the gallery ---- */
+
+.gallery .beside {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: stretch;
+  gap: 14px;
+}
+.find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.find h1 {
+  font-size: 25px;
+  letter-spacing: -0.02em;
+}
+.find input {
+  flex: 1 1 150px;
+  max-width: 280px;
+  margin-left: auto;
+}
+.find > div:empty {
+  display: none;
+}
+.find > div:not(.segmented) {
+  flex-basis: 100%;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 16px;
+}
+/* Everything made from one capture lies on one tray. */
+.capture {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: color-mix(in oklab, var(--panel) 45%, transparent);
+}
+.capture h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.capture h2 small {
+  font-size: 14px;
+  font-weight: 400;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  overflow: clip;
+}
+.tile.open {
+  outline: 2px solid var(--accent);
+}
+.face {
+  display: grid;
+  gap: 1px;
+  color: inherit;
+  text-decoration: none;
+}
+.face:focus-visible {
+  outline-offset: -3px;
+  border-radius: 14px;
+}
+.face > :is(b, small) {
+  padding: 0 14px;
+  overflow-wrap: anywhere;
+}
+.face > b {
+  padding-top: 9px;
+}
+.face:hover > b {
+  text-decoration: underline;
+}
+.face > :is(.strip, img, .blank),
+.drawer section > :is(.strip, img, .blank) {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1.15;
+  object-fit: cover;
+  background-color: var(--view);
+  background-position: 0 50%;
+  background-repeat: no-repeat;
+  color: var(--muted);
+}
+.blank svg {
+  width: 40px;
+  height: 40px;
+  stroke-width: 1.2;
+}
+.drawer section > :is(img, .strip, .blank) {
+  border-radius: 10px;
+}
+.face .status {
+  white-space: normal;
+}
+.tile > progress {
+  width: auto;
+  margin: 8px 14px 0;
+}
+.quick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding: 2px 6px 6px 14px;
+}
+.quick .check {
+  min-height: 36px;
+  color: var(--muted);
+}
+.paper {
+  padding: 6px 18px 10px;
+  background: var(--panel);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+.list .quick {
+  padding: 0;
+}
+.paper .list :is(th, td) {
+  padding-block: 4px;
+}
+.paper .list tbody tr:last-child > * {
+  border-bottom: 0;
+}
+.list .open > * {
+  background: var(--select);
+}
+.tray {
+  position: sticky;
+  bottom: 0;
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 18px;
+  background: var(--panel);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+.tray:empty {
+  display: none;
+}
+
+/* ---- two results ---- */
+
+.halves {
+  gap: 0 24px;
+  grid-template: minmax(0, 1fr) / repeat(2, minmax(0, 1fr)) !important;
+}
+.halves > .half {
+  grid-area: auto;
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.half canvas {
+  pointer-events: auto;
+}
+.pane-note {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  text-align: center;
+}
+.pane-note > b {
+  padding: 6px 14px;
+  background: var(--panel);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.versus-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.versus-table :is(th, td) {
+  padding: 7px 0 7px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.versus-table :is(th, td):first-child {
+  padding-left: 0;
+  text-align: left;
+  font-weight: 500;
+}
+
 /* ---- dialogs ---- */
 
 dialog {
@@ -1582,7 +1754,44 @@ dialog .buttons {
     flex: 1 0 56px;
   }
 }
+@media (max-width: 900px) {
+  .find input {
+    max-width: none;
+  }
+  .tiles {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 12px;
+  }
+  .capture {
+    padding: 12px;
+  }
+  .gallery {
+    grid-template: none / minmax(0, 1fr) !important;
+    grid-auto-flow: row;
+  }
+  .gallery > * {
+    grid-area: auto;
+  }
+  /* The results come first; the page for a new scan takes videos too. */
+  .gallery:has(.tile, .list) .task > .body {
+    display: none;
+  }
+  .gallery:has(.tile, .list) .next {
+    padding: 12px;
+    border: 0;
+  }
+  .gallery .drawers {
+    order: -1;
+  }
+  .gallery > .top {
+    order: -2;
+  }
+}
 @media (max-width: 560px) {
+  .halves {
+    grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 1fr) !important;
+    gap: 8px 0;
+  }
   .step /* two fingers do it */ {
     display: none;
   }

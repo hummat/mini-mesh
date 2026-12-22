@@ -76,6 +76,16 @@ export abstract class OrbitView {
     this.scheduled = 0;
   }
 
+  /** Give the canvas, which is on no page, SIDE by SIDE pixels. */
+  setSquare(side: number): void {
+    this.setSize(side, side, 1);
+    this.free = { x: 0, y: 0, width: side, height: side };
+    this.arrange(side, side);
+  }
+
+  /** Draw one complete frame, to be copied from the canvas at once. */
+  abstract drawNow(): Promise<void>;
+
   /** Draw one frame soon; calls before it is drawn are merged. */
   invalidate = (): void => {
     if (this.scheduled || !this.canvas.isConnected) return;

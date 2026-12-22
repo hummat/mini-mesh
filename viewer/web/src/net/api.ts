@@ -6,6 +6,7 @@ import type {
   Event,
   ExportRequest,
   ExportResult,
+  Gallery,
   LogDelta,
   Preset,
   ResumeRequest,
@@ -14,6 +15,8 @@ import type {
   RunRef,
   RunSpec,
   Session,
+  Settings,
+  SettingsDiff,
   StopRequest,
   UploadResult,
 } from "../protocol.gen";
@@ -53,6 +56,11 @@ export class Api {
   }
 
   index = () => this.get<RunIndex>("/api/runs");
+  gallery = () => this.get<Gallery>("/api/gallery");
+  /** The settings that made a result, by the result's id. */
+  settings = (result: string) => this.get<Settings>(`/api/results/${encodeURIComponent(result)}/settings`);
+  settingsDiff = (a: string, b: string) =>
+    this.get<SettingsDiff>(`/api/settings/diff?${new URLSearchParams({ a, b })}`);
   presets = () => this.get<Preset[]>("/api/presets");
   run = (id: string, attempt?: number) =>
     this.get<RunDetail>(`/api/runs/${encodeURIComponent(id)}${attempt ? `?attempt=${attempt}` : ""}`);
@@ -72,6 +80,14 @@ export class Api {
 
   /** Ask for a dataset's preview to be built. */
   buildPrep = (id: string) => this.post<unknown>(`/api/datasets/${encodeURIComponent(id)}/prep`, {});
+
+  /** Keep PICTURE, square views side by side, as the picture of a result. */
+  async storePicture(result: string, picture: Blob): Promise<void> {
+    const headers = { "Content-Type": picture.type, "X-CSRF-Token": this.session.csrf };
+    const url = `/api/results/${encodeURIComponent(result)}/picture`;
+    const response = await fetch(url, { method: "PUT", headers, body: picture });
+    if (!response.ok) await this.read(response);
+  }
 
   /** Send FILE as a new dataset's input; a plain request, since fetch reports no upload progress. */
   upload(root: string, file: File, onProgress: (share: number) => void): Promise<UploadResult> {

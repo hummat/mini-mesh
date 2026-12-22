@@ -92,6 +92,11 @@ export class Viewport extends OrbitView {
     if (rect) this.aim(rect);
   }
 
+  override async drawNow(): Promise<void> {
+    for (const { scene } of this.panes) await this.renderer.compileAsync(scene, this.camera);
+    this.draw();
+  }
+
   protected override draw(): void {
     this.beforeDraw?.();
     const time = !this.timing;

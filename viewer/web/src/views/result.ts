@@ -3,6 +3,7 @@ import { json } from "../net/files";
 import type { Artifact, Camera, PrepScene, SfmScene } from "../protocol.gen";
 import { disposeTree } from "../render/channels";
 import { extent, extentOf, kindOf, type Loaded, loadFile } from "../render/load";
+import { FROM, firstChannel } from "../render/model";
 import { homeOf, noGraphics, type OrbitView } from "../render/orbit";
 import { FrustumLines, frustum, matrix4 } from "../render/shapes";
 import type { SplatInfo, SplatLayer } from "../render/splats";
@@ -90,11 +91,13 @@ export class ResultView implements View {
     this.listed = listed;
     this.renderList();
     if (this.picked && files.some((a) => id(a) === this.opened)) return;
+    const asked = files.find((a) => a.id === this.ctx.asked);
     const first =
+      asked ??
       files.find((a) => meta(a).preferred && a.status === "ok") ??
       files.findLast((a) => a.status === "ok") ??
       files[0];
-    this.picked = false;
+    this.picked = asked !== undefined; // a later file does not take its place
     if (id(first) !== this.opened) void this.open(first);
   }
 
@@ -196,9 +199,7 @@ export class ResultView implements View {
     fill(this.tools, kind === "mesh" && this.look.channels);
     this.look.light.hidden = kind !== "mesh";
     await this.look.use([this.world]);
-    // Colour that already holds the light of the capture, or points, must not be lit again.
-    const captured = meta(artifact).radiance && loaded.colour !== "one colour";
-    this.look.show(kind === "points" || loaded.unlit || captured ? "base" : "lit");
+    this.look.show(firstChannel(artifact, loaded));
     const positions = loaded.positions && transformed(loaded.positions, group.matrix);
     const { centre, radius } = positions ? extent(positions) : extentOf(group);
     this.frame(viewport, centre, radius);
@@ -241,9 +242,7 @@ export class ResultView implements View {
   }
 
   private frame(view: OrbitView, centre: THREE.Vector3, radius: number): void {
-    view.setHome(
-      homeOf(centre, radius, new THREE.Vector3(0.35, 0.3, 1), new THREE.Vector3(0, 1, 0), view.camera.fov),
-    );
+    view.setHome(homeOf(centre, radius, FROM, new THREE.Vector3(0, 1, 0), view.camera.fov));
   }
 
   /** The capture's cameras in the display frame, from the data preview or the final SfM model. */

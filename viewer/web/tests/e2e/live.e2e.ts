@@ -243,3 +243,53 @@ test("a scan starts from a goal, and shows and resets what differs from its pres
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Building the shape" })).toBeVisible();
 });
+
+test.describe("the gallery", () => {
+  test.use({ args: ["--gallery"] });
+
+  test("lists what was made, says how, and offers it for another run", async ({ page, service }) => {
+    await open(page, service, "#/");
+    const statue = page.getByRole("region", { name: "statue" });
+    await expect(statue.getByRole("article")).toHaveCount(4);
+    await expect(page.getByRole("link", { name: /unscanned.*Not scanned yet/ })).toBeVisible();
+
+    await page.getByRole("button", { name: /^Unfinished/ }).click();
+    await expect(page.getByRole("article")).toHaveCount(1);
+    await expect(page.getByText("failed, Shape")).toBeVisible();
+    await page.getByRole("button", { name: /^All/ }).click();
+
+    await page.getByRole("button", { name: "How mesh.glb was made" }).click();
+    await expect(page.getByText("were never recorded")).toBeVisible();
+    await page.getByRole("button", { name: "How statue-b was made" }).click();
+    const details = page.getByRole("complementary", { name: "How statue-b was made" });
+    await expect(details.getByRole("row", { name: /Target num faces/ })).toContainText("20000 preset: 50000");
+    await details.getByRole("link", { name: "Run again with changes" }).click();
+    await expect(page.getByLabel("Command")).toContainText("--target-num-faces 20000");
+    await expect(page.locator(".row.set").filter({ hasText: "Target num faces" })).toBeVisible();
+  });
+
+  test("shows two results side by side with only the settings that differ", async ({ page, service }) => {
+    await open(page, service, "#/");
+    await page.getByRole("checkbox", { name: "Compare statue-b" }).check();
+    await page.getByRole("checkbox", { name: "Compare statue/splatfacto" }).check();
+    await page.getByRole("link", { name: "Compare them" }).click();
+    const differ = page.getByRole("table", { name: "Settings that differ" });
+    await expect(differ.getByRole("row", { name: /^Model/ })).toContainText("splatfacto");
+    await expect(differ.getByRole("row", { name: /^Target num faces/ })).toHaveCount(0);
+    await expect(page.getByText(/settings of statue\/splatfacto were never recorded/)).toBeVisible();
+    await expect(page.locator(".half canvas")).toHaveCount(2);
+    await expect(page.getByText("Loading…")).toHaveCount(0);
+  });
+
+  test("a finished result gets its picture once", async ({ page, service }) => {
+    const stored: string[] = [];
+    page.on("request", (r) => r.method() === "PUT" && stored.push(r.url()));
+    await open(page, service, "#/");
+    const pictures = page.locator(".strip");
+    await expect(pictures).toHaveCount(3); // two found results and the run of this machine
+    expect(new Set(stored).size).toBe(3);
+    await page.reload();
+    await expect(pictures).toHaveCount(3);
+    expect(stored).toHaveLength(3);
+  });
+});

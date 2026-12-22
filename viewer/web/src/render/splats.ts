@@ -68,6 +68,12 @@ export class SparkLayer extends OrbitView implements SplatLayer {
     return { count, sh: splats.splats?.getNumSh() ?? 0, ...extent(centres) };
   }
 
+  /** Move the splats by MATRIX. */
+  transform(matrix: THREE.Matrix4): void {
+    this.splats?.applyMatrix4(matrix);
+    this.splats?.updateMatrixWorld();
+  }
+
   dispose(): void {
     this.unmount();
     this.clear();
@@ -76,6 +82,18 @@ export class SparkLayer extends OrbitView implements SplatLayer {
     this.renderer.dispose();
     this.canvas.removeEventListener("webglcontextlost", this.lost);
     this.renderer.forceContextLoss(); // browsers allow only a few live contexts
+  }
+
+  override async drawNow(): Promise<void> {
+    const { spark, scene, camera } = this;
+    spark.minSortIntervalMs = 0;
+    camera.updateMatrixWorld();
+    await spark.update({ scene, camera });
+    while (spark.sorting || spark.sortDirty) {
+      await new Promise((done) => setTimeout(done, 5));
+      if (!spark.sorting) await spark.update({ scene, camera });
+    }
+    this.draw();
   }
 
   protected override draw(): void {

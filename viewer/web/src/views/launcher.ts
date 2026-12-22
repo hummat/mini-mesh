@@ -98,8 +98,8 @@ export class LauncherView {
   private timer = 0;
   private playing = "";
 
-  /** AGAIN is the run to take the settings from. */
-  constructor(api: Api, again: string | null, started: (run: string) => void) {
+  /** AGAIN is the run to take the settings from, FILM a video to begin with. */
+  constructor(api: Api, again: string | null, film: File | null, started: (run: string) => void) {
     this.api = api;
     this.started = started;
     this.all = h(
@@ -163,7 +163,7 @@ export class LauncherView {
       ),
       h("div", { class: "drawers" }, this.drawer),
     );
-    void this.load(again);
+    void this.load(again).then(() => film && this.draft && this.upload(film));
   }
 
   dispose(): void {
@@ -210,6 +210,7 @@ export class LauncherView {
     this.play(null);
     this.renderSource();
     this.renderPreset();
+    for (const mark of this.settings.querySelectorAll(".changed")) mark.closest("details")!.open = true;
     this.showSettings(again !== null || localStorage.getItem(OPEN) === "true");
   }
 
