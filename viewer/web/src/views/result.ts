@@ -4,7 +4,7 @@ import type { Artifact, Camera, PrepScene, SfmScene } from "../protocol.gen";
 import { disposeTree } from "../render/channels";
 import { extent, extentOf, kindOf, type Loaded, loadFile } from "../render/load";
 import { FROM, firstChannel, frontOf } from "../render/model";
-import { homeOf, noGraphics, type OrbitView } from "../render/orbit";
+import { homeOf, noGraphics, type OrbitView, type Stand } from "../render/orbit";
 import { FrustumLines, frustum, matrix4 } from "../render/shapes";
 import type { SplatInfo, SplatLayer } from "../render/splats";
 import type { Viewport } from "../render/viewport";
@@ -61,6 +61,10 @@ export class ResultView implements View {
   /** The side that the open file is first seen from. */
   private front = FROM;
   private opened = "";
+  /** Where the camera is to stay when the next file takes the place of what was there. */
+  private stood: Stand | null;
+  /** Whether the open file lies in the capture's frame, where a better one can take its place. */
+  private placed = false;
   /** The user chose the open file, so a better one that arrives later does not replace it. */
   private picked = false;
   private listed = "";
@@ -68,6 +72,7 @@ export class ResultView implements View {
 
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
+    this.stood = ctx.stood ?? null;
     this.look = new Look(ctx.api !== null);
     this.still = new StillPanel(ctx, this.look, this.over);
     this.drawers = {
@@ -100,7 +105,10 @@ export class ResultView implements View {
       files.findLast((a) => a.status === "ok") ??
       files[0];
     this.picked = asked !== undefined; // a later file does not take its place
-    if (id(first) !== this.opened) void this.open(first);
+    if (id(first) === this.opened) return;
+    const swap = this.placed && this.viewport !== null && first.role === "mesh" && !this.picked;
+    if (swap) this.stood = this.viewport!.stand;
+    void this.open(first, swap);
   }
 
   private renderList(): void {
@@ -136,20 +144,23 @@ export class ResultView implements View {
     );
   }
 
-  private async open(artifact: Artifact): Promise<void> {
+  /** Show ARTIFACT; to SWAP it in, what is on show stays until it is loaded, and the camera where it is. */
+  private async open(artifact: Artifact, swap = false): Promise<void> {
     this.opened = id(artifact);
     this.renderList();
     this.abort.abort();
     this.abort = new AbortController();
     const { signal } = this.abort;
-    for (const part of [this.details, this.task, this.next]) fill(part);
-    this.clear();
-    this.ctx.changed();
+    if (!swap) {
+      for (const part of [this.details, this.task, this.next]) fill(part);
+      this.clear();
+      this.ctx.changed();
+    }
     const problem = problemOf(artifact);
     if (problem) return fill(this.note, problem);
     const name = artifact.resources[0].name;
     const bar = h("progress", { max: 1, value: 0, "aria-label": `Loading ${name}` });
-    fill(this.note, notice("busy", `Loading ${name}`, bar));
+    fill(this.note, !swap && notice("busy", `Loading ${name}`, bar));
     try {
       const data = await this.ctx.files.bytes(artifact, name, {
         signal,
@@ -162,6 +173,7 @@ export class ResultView implements View {
       const matrix = placed ?? UPRIGHT[this.up];
       this.front = placed ? await frontOf(this.ctx.files, this.ctx.work) : FROM;
       if (signal.aborted) return;
+      this.placed = placed !== null;
       let shown: Shown | undefined;
       if (kind === "splat") shown = await this.openSplat(name, data, matrix, signal);
       else {
@@ -191,6 +203,7 @@ export class ResultView implements View {
       disposeTree(object);
       return;
     }
+    if (this.world.children.length) this.clear(); // the file whose place this one takes
     if (this.splats) this.splats.view.unmount();
     this.viewport = viewport;
     const group = new THREE.Group().add(object);
@@ -247,6 +260,8 @@ export class ResultView implements View {
 
   private frame(view: OrbitView, centre: THREE.Vector3, radius: number): void {
     view.setHome(homeOf(centre, radius, this.front, new THREE.Vector3(0, 1, 0), view.camera.fov));
+    if (this.stood) view.stand = this.stood;
+    this.stood = null;
   }
 
   /** The capture's cameras in the display frame, from the data preview or the final SfM model. */

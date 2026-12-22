@@ -55,7 +55,7 @@ export function setErrors(meshes: THREE.Mesh[], values: Float32Array): void {
   }
 }
 
-const errorRamp = new THREE.DataTexture(
+export const errorRamp = new THREE.DataTexture(
   new Uint8Array(
     ERROR_COLOURS.flatMap((c) => [...[1, 3, 5].map((i) => Number.parseInt(c.slice(i, i + 2), 16)), 255]),
   ),

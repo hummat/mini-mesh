@@ -29,6 +29,12 @@ export interface Home {
   far: number;
 }
 
+/** Where a camera is and what it looks at. */
+export interface Stand {
+  eye: THREE.Vector3;
+  target: THREE.Vector3;
+}
+
 /** A canvas with an orbiting camera that draws only when `invalidate` asks for a frame. */
 export abstract class OrbitView {
   readonly canvas = document.createElement("canvas");
@@ -108,6 +114,17 @@ export abstract class OrbitView {
   zoom(factor: number): void {
     const { target } = this.controls;
     this.camera.position.sub(target).multiplyScalar(factor).add(target);
+    this.invalidate();
+  }
+
+  get stand(): Stand {
+    return { eye: this.camera.position.clone(), target: this.controls.target.clone() };
+  }
+
+  set stand({ eye, target }: Stand) {
+    this.camera.position.copy(eye);
+    this.controls.target.copy(target);
+    this.controls.update();
     this.invalidate();
   }
 

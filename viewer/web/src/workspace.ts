@@ -348,12 +348,14 @@ export class Workspace {
   private preferred(): ViewName {
     const { work } = this.ctx;
     const { entries } = this;
+    const filled = (view: ViewName) => work.having(...ROLES[view]).length > 0;
     if (work.run && work.run.state.status !== "succeeded") {
       const stage = activeStage(work.run.state);
       const view = entries.find((e) => e.stage === stage)?.view;
+      // Until the first file is written, the shape from training is the best there is.
+      if (view === "result" && work.run.state.train && !filled("result")) return "train";
       if (view) return view;
     }
-    const filled = (view: ViewName) => work.having(...ROLES[view]).length > 0;
     const order: ViewName[] = ["compare", "result", "prep", "sfm", "capture"];
     return order.find(filled) ?? entries[0]?.view ?? "capture";
   }
@@ -377,6 +379,9 @@ export class Workspace {
 
   private show(name: ViewName): void {
     if (name === this.shown) return;
+    // The finished model takes the place of the one in training, seen from the same side.
+    const goesOn = this.following && this.shown === "train" && name === "result";
+    this.ctx.stood = goesOn ? (this.view?.orbit?.stand ?? null) : null;
     this.view?.dispose();
     this.ground(null);
     this.shown = name;
@@ -506,7 +511,11 @@ export class Workspace {
     redraw(this.told, [step.view, step.label, state, status?.reason, work.run?.state.status].join("|"), () =>
       this.tell(step, state),
     );
-    fill(this.progress, state === "running" && progressBars(work, step.stage));
+    const saving = step.view === "train" && work.live && stageState(work, "export") === "running";
+    fill(
+      this.progress,
+      (saving || state === "running") && progressBars(work, saving ? "export" : step.stage),
+    );
     this.renderChoices(step, state);
     this.renderNext(step, state);
   }
