@@ -84,6 +84,24 @@ time on more rays per step instead (4,096 at 10k) gained less, +0.011 / +0.020. 
 other length and ends the learning-rate schedule with it. The annealing ends halfway, but never later than
 step 5000: the 10k and 20k runs above all ended it there.
 
+**Fine relief.** F-scores barely move when eyelets, buckles or faces get lost, so we also compare the surface normals
+of the unreduced mesh with the true ones in views kept out of the training. The table shows how well the relief matches
+(correlation of the normals less their 4-pixel blur, 1 is perfect). Equal runs differ by up to 0.008 on tarian and
+0.015 on warrior-horseback.
+
+| Run | tarian | warrior-horseback |
+|-----|--------|-------------------|
+| `preview`, 5k steps | 0.563 | 0.664 |
+| `object`, 10k steps | 0.605 | 0.711 |
+| 10k steps, `--normal-prior moge3` | 0.635 | 0.733 |
+| `object-best`, 20k steps | 0.643 | 0.749 |
+| 20k steps, `--normal-prior moge3` | 0.658 | 0.756 |
+| 50k steps | 0.660 | 0.760 |
+| 100k steps | 0.677 | not run |
+
+For the most detail, train longer: `train --preset object-best --steps 50000`. `object-best` with the MoGe-3 prior comes
+close in less than half the steps, if its licence allows your use.
+
 **Colour.** The object presets keep the fork's PBR colour head: base colour, roughness and metallic under a
 learned light. Against it, the plain radiance head tied on tarian and gained +0.007 / +0.012 on
 warrior-horseback, but broke on the steel thermos: normal consistency fell from 0.974 to 0.914 and the
@@ -105,8 +123,11 @@ you can see burn out, not a measured improvement.
 
 **Normal prior.** `train --normal-prior moge3` predicts a normal map per frame and pulls the surface towards it
 until step 5000 (halfway through shorter runs). It gained +0.011 / +0.014 on tarian, +0.015 / +0.026 on
-warrior-horseback and +0.003 on c3po. `metric3d` and `marigold` gained on warrior-horseback only. The gain is
-small, each model downloads about 5 GB of weights, and the weights carry their own licences: MoGe-3's are
+warrior-horseback and +0.003 on c3po. Relief gained more than these scores suggest: it matched the truth better on
+seven of eight rendered objects (one run each, two on tarian), most on a glazed vase (0.84 against 0.68), brass goblets
+(0.68 against 0.47) and a steel thermos (0.37 against 0.22). A model ship with thin rigging lost surface instead.
+`metric3d` and `marigold` gained on warrior-horseback only.
+Each model downloads about 5 GB of weights, and the weights carry their own licences: MoGe-3's are
 CC BY-NC-SA 4.0 (non-commercial use only), Metric3D's code is BSD 2-Clause and its weights state no licence,
 and Marigold's are CreativeML Open RAIL++-M. So the prior stays opt-in. A prior at constant weight lost badly
 (-0.024 / -0.060 and -0.088 / -0.180 for Marigold), since every estimator is off by 36 to 44° inside deep

@@ -30,8 +30,9 @@ Not through a preset. On polished metal the plain colour head broke the surface 
 --pipeline.model.sdf-field.appearance radiance` still runs it.
 
 **What does the normal prior do, and may I use it commercially?**
-`train --normal-prior moge3` pulls the surface towards predicted normals early in training and gained up to
-0.015 F@0.1 mm. MoGe-3's weights are for non-commercial use only; `marigold` (CreativeML Open RAIL++-M) allows
+`train --normal-prior moge3` pulls the surface towards predicted normals early in training. It gained up to 0.015
+F@0.1 mm, sharper relief on seven of eight rendered objects, and most on glazed and metal ones. MoGe-3's weights are for
+non-commercial use only; `marigold` (CreativeML Open RAIL++-M) allows
 commercial use under its use restrictions.
 
 **What do dense match points do, and may I use them commercially?**
