@@ -357,13 +357,6 @@ kbd {
   background: var(--on);
   color: var(--fg);
 }
-.segmented.wide {
-  display: flex;
-}
-.segmented.wide button {
-  flex: 1;
-  padding: 0 4px;
-}
 .check {
   display: flex;
   align-items: center;
@@ -1503,7 +1496,7 @@ div.about-scan {
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
-.curve figcaption {
+.curve header {
   display: flex;
   flex-wrap: wrap;
   gap: 0 12px;
@@ -2079,6 +2072,13 @@ dialog .buttons {
   .wide {
     display: none !important;
   }
+  .status button > .wide {
+    display: block !important;
+    position: absolute;
+    width: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 @media (max-width: 700px) {
   :root {
@@ -2112,9 +2112,14 @@ dialog .buttons {
     border-radius: 10px 10px 0 0;
   }
   .gizmo,
-  .main .cut,
   .camera .step {
     display: none;
+  }
+  .main .cut {
+    position: absolute;
+    width: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .label {
     max-width: calc(100% - 24px);

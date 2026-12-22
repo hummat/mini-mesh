@@ -58,9 +58,9 @@ export class CaptureView implements View {
     if (photo === null) {
       if (!waiting || !first) return;
       this.pane.showOther(first);
-      return redraw(this.label, "first", () => [
+      return redraw(this.label, state, () => [
         h("b", null, "The video"),
-        h("span", { class: "hint" }, "The photos are taken from it now"),
+        h("span", { class: "hint" }, `The photos are taken from it ${state === "running" ? "now" : "next"}`),
       ]);
     }
     this.pane.show(photo);

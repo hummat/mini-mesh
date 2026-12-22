@@ -808,7 +808,7 @@ export class Workspace implements Page {
   private tell(step: Step, state: StageState): (Node | false | null)[] {
     const { work } = this.ctx;
     const reason = work.stage(step.stage)?.reason ?? work.run?.state.reason ?? work.prep?.problem ?? "";
-    const title = (text: string) => h("h3", null, text);
+    const title = (text: string) => h("h2", null, text);
     const say = (text: string) => h("p", { class: "hint" }, text);
     switch (state) {
       case "pending":

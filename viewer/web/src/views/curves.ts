@@ -112,10 +112,10 @@ class Chart {
     };
     this.plot = new uPlot(options, this.table(lines), this.box);
     this.el = h(
-      "figure",
+      "div",
       { class: "curve", role: "group", "aria-label": title },
       h(
-        "figcaption",
+        "header",
         null,
         h("h3", null, title),
         lines.map(({ label }, i) =>
