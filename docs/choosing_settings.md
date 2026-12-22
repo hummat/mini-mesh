@@ -162,7 +162,7 @@ when the triangles are finer than the step.
 
 **The web copy.** `mesh.clean.web.glb` is made for web pages: 9.2 MB instead of 60 MB for the full warrior-horseback,
 with every triangle. It moves vertices by less than 0.001 mm and the normal error by 0.01°. On a desktop with an
-RTX 4070 the first picture appears 0.3 s after the download, and a frame takes under 3 ms. We compared:
+RTX 4070 the first picture appears 0.3 to 0.5 s after the download, and a frame takes 3 ms or less. We compared:
 
 | Part | Choice | Alternatives |
 |---|---|---|
