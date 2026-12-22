@@ -1,11 +1,11 @@
 import type { LogDelta } from "../protocol.gen";
 import { h } from "../ui/dom";
-import type { View, ViewContext } from "./view";
+import type { ViewContext } from "./view";
 
 const KEEP = 2_000_000; // characters; older text leaves the page, not the file
 
 /** The attempt's console output, following its end until the reader scrolls up. */
-export class LogView implements View {
+export class LogView {
   private readonly text = h("pre", { class: "log", tabIndex: 0, "aria-label": "Console output" });
   private readonly state = h("span", { class: "hint" });
   readonly el: HTMLElement;
@@ -13,20 +13,20 @@ export class LogView implements View {
   private at = 0;
   private length = 0;
 
-  constructor(ctx: ViewContext, bar = true) {
+  constructor(ctx: ViewContext) {
     const end = () => {
       this.text.scrollTop = this.text.scrollHeight;
     };
     this.el = h(
       "div",
-      { class: "view-body log-view" },
+      { class: "log-view" },
+      this.text,
       h(
         "div",
-        { class: "viewbar", hidden: !bar },
+        { class: "buttons" },
         h("button", { type: "button", onclick: end }, "Jump to the end"),
         this.state,
       ),
-      this.text,
     );
     const { run } = ctx.work;
     this.close =
@@ -72,8 +72,6 @@ export class LogView implements View {
     this.length += node.data.length;
     return [node];
   }
-
-  update(): void {}
 
   dispose(): void {
     this.close();

@@ -75,6 +75,11 @@ def dataset_id(path: Path) -> str:
     return hashlib.sha256(f"dataset:{path.resolve()}".encode()).hexdigest()[:20]
 
 
+def artifact_id(dataset: str, role: str, key: str) -> str:
+    """The id a scan of dataset DATASET gives its artifact of ROLE and KEY."""
+    return hashlib.sha256(f"{dataset}/{role}/{key}".encode()).hexdigest()[:20]
+
+
 def _kind(folder: Path) -> str | None:
     if (folder / "manifest.json").is_file() and (folder / "files.json").is_file():
         return "benchmark"
@@ -180,7 +185,7 @@ class Library:
                     name.encode()
             except (OSError, ValueError) as error:
                 resources, problem = [], str(error)
-        id = hashlib.sha256(f"{dataset.id}/{role}/{key}".encode()).hexdigest()[:20]
+        id = artifact_id(dataset.id, role, key)
         state = "|".join(f"{r.name}:{r.identity}" for r in resources)
         with self.lock:
             rev, seen = self.revisions.get(id, (0, ""))
@@ -372,23 +377,25 @@ def experiment_dirs(root: Path) -> list[Path]:
 
 
 def find_experiments(root: Path, roots: Sequence[Path]) -> list[Experiment]:
-    found = []
-    for folder in experiment_dirs(root):
-        name, model = folder.relative_to(root).parts[1:3]
-        try:
-            config = allowed(folder / "config.yml", roots)
-        except Outside:
-            continue
-        text = config.read_text(encoding="utf-8", errors="replace")
-        match = re.search(r"^\s*max_num_iterations: *(\d{1,18})\b", text, re.M)
-        steps = int(match[1]) if match else None
-        names = [p.stem.removeprefix("step-") for p in folder.glob("*_models/step-*.ckpt")]
-        saved = [int(name) for name in names if re.fullmatch(r"[0-9]{1,18}", name)]
-        last = max(saved, default=None)
-        # Trainers save the last step's checkpoint at the end (run.sh, train_finished); without it
-        # a run may have been cut off or cleaned up.
-        done = True if last is not None and steps is not None and last >= steps - 1 else None
-        found.append(
-            Experiment(name=name, model=model, steps=steps, last_checkpoint=last, complete=done)
-        )
-    return found
+    found = (experiment(folder, root, roots) for folder in experiment_dirs(root))
+    return [entry for entry in found if entry is not None]
+
+
+def experiment(folder: Path, root: Path, roots: Sequence[Path]) -> Experiment | None:
+    """The experiment in FOLDER of the dataset ROOT; None when its configuration lies outside
+    the ROOTS."""
+    name, model = folder.relative_to(root).parts[1:3]
+    try:
+        config = allowed(folder / "config.yml", roots)
+    except Outside:
+        return None
+    text = config.read_text(encoding="utf-8", errors="replace")
+    match = re.search(r"^\s*max_num_iterations: *(\d{1,18})\b", text, re.M)
+    steps = int(match[1]) if match else None
+    names = [p.stem.removeprefix("step-") for p in folder.glob("*_models/step-*.ckpt")]
+    saved = [int(name) for name in names if re.fullmatch(r"[0-9]{1,18}", name)]
+    last = max(saved, default=None)
+    # Trainers save the last step's checkpoint at the end (run.sh, train_finished); without it
+    # a run may have been cut off or cleaned up.
+    done = True if last is not None and steps is not None and last >= steps - 1 else None
+    return Experiment(name=name, model=model, steps=steps, last_checkpoint=last, complete=done)

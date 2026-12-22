@@ -1,0 +1,191 @@
+"""The gallery API: what it lists and says about settings, and what may be written."""
+
+from __future__ import annotations
+
+import io
+import sys
+from pathlib import Path
+
+import pytest
+from mini_mesh_viewer import app as web
+from mini_mesh_viewer import runs
+from PIL import Image
+from starlette.testclient import TestClient
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "viewer" / "fixture"))
+from make_gallery import FAILED, FIRST, SCORED, own, write_gallery  # noqa: E402
+
+ORIGIN = "http://127.0.0.1:8008"
+PNG = {"Content-Type": "image/png"}
+
+
+@pytest.fixture(scope="module")
+def catalogue():
+    return runs.load_catalogue(REPO)
+
+
+@pytest.fixture
+def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    write_gallery(tmp_path / "data")
+    own(tmp_path / "data", SCORED)
+    return tmp_path / "data"
+
+
+@pytest.fixture
+def client(root: Path, catalogue) -> TestClient:
+    access = web.Access([ORIGIN])
+    client = TestClient(web.create_app({"data": root}, REPO, catalogue, access), base_url=ORIGIN)
+    session = client.get("/api/session", params={"token": access.token})
+    client.headers.update({"Origin": ORIGIN, "X-CSRF-Token": session.json()["csrf"]})
+    return client
+
+
+def captures(client: TestClient) -> dict[str, dict]:
+    return {c["name"]: c for c in client.get("/api/gallery").json()["captures"]}
+
+
+def cards(client: TestClient) -> dict[str, dict]:
+    return {card["name"]: card for c in captures(client).values() for card in c["runs"]}
+
+
+def strip(views: int = 12, side: int = 64, kind: str = "PNG") -> bytes:
+    out = io.BytesIO()
+    Image.new("RGBA", (views * side, side)).save(out, kind)
+    return out.getvalue()
+
+
+def files(folder: Path) -> set[Path]:
+    return set(folder.rglob("*"))
+
+
+def test_the_listing_groups_runs_and_results_by_capture(client: TestClient) -> None:
+    found = captures(client)
+    assert set(found) == {"statue", "bust", "unscanned", "comparison"}
+    assert found["comparison"]["kind"] == "comparison"
+    assert found["unscanned"]["runs"] == []
+    assert client.get(found["unscanned"]["photo"]).headers["content-type"] == "image/jpeg"
+
+    by_name = cards(client)
+    scored = by_name["statue-b"]
+    assert (scored["run"], scored["status"], scored["kind"]) == (SCORED, "done", "mesh")
+    assert scored["scores"] == {"chamfer_mm": 0.42, "psnr": 24.1, "ssim": 0.91}
+    failed = by_name["statue-c"]
+    assert (failed["status"], failed["stage"], failed["problem"]) == (
+        "failed",
+        "train",
+        "out of memory (made up)",
+    )
+    splat = by_name["statue/splatfacto"]
+    assert (splat["run"], splat["kind"], splat["settings"]) == (None, "splat", "partial")
+    assert by_name["mesh.glb"]["settings"] == "unknown"
+    # The run's own experiment is not listed a second time as a found result.
+    assert "statue/neus-facto" not in by_name
+
+
+def test_settings_and_their_differences(client: TestClient) -> None:
+    by_name = cards(client)
+    rows = client.get(f"/api/runs/{SCORED}/settings").json()["values"]
+    faces = next(r for r in rows if r["flag"] == "--target-num-faces")
+    assert (faces["value"], faces["default"], faces["changed"]) == (20000, 50000, True)
+
+    diff = client.get("/api/settings/diff", params={"a": SCORED, "b": FAILED}).json()
+    assert [(r["flag"], r["a"], r["b"]) for r in diff["rows"]] == [
+        ("--target-num-faces", 20000, 90000)
+    ]
+    assert diff["unknown_a"] == diff["unknown_b"] == []
+
+    splat = by_name["statue/splatfacto"]["result"]
+    diff = client.get("/api/settings/diff", params={"a": FIRST, "b": splat}).json()
+    assert {r["flag"] for r in diff["rows"]} == {"--model", "--steps", "--trainer.steps-per-save"}
+    assert "Preset" in diff["unknown_b"] and diff["unknown_a"] == []
+    bust = client.get(f"/api/results/{by_name['mesh.glb']['result']}/settings").json()
+    assert bust["values"] == [] and bust["command"] is None
+
+
+def test_a_picture_is_stored_and_dropped_when_the_result_changes(
+    client: TestClient, root: Path
+) -> None:
+    by_name = cards(client)
+    for name in ("statue-b", "mesh.glb"):
+        card = by_name[name]
+        assert card["upload"] and card["picture"] is None
+        url = f"/api/results/{card['result']}/picture"
+        assert client.put(url, content=strip(), headers=PNG).status_code == 201
+        stored = cards(client)[name]
+        assert stored["frames"] == 12
+        assert client.get(stored["picture"]).content == strip()
+    # A found result's picture stays out of the dataset.
+    assert not list((root / "bust").rglob("picture*"))
+
+    mesh = root / "statue" / "train" / "statue-b" / "neus-facto" / "run" / "mesh.clean.glb"
+    mesh.write_bytes(mesh.read_bytes() + b"    ")
+    assert cards(client)["statue-b"]["picture"] != cards(client)["mesh.glb"]["picture"]
+
+
+@pytest.mark.parametrize(
+    "content_type, body, status",
+    [
+        ("text/plain", strip(), 415),
+        ("image/webp", strip(), 400),  # a PNG under another name
+        ("image/png", b"\x89PNG\r\n\x1a\n" + b"junk", 400),
+        ("image/png", strip(views=37), 400),
+        ("image/png", strip(side=32), 400),
+        ("image/png", strip()[:-40], 400),
+        ("image/png", bytes(9 << 20), 413),
+    ],
+    ids=["type", "other-format", "junk", "too-wide", "too-small", "truncated", "too-large"],
+)
+def test_a_bad_picture_writes_nothing(
+    client: TestClient, root: Path, content_type: str, body: bytes, status: int
+) -> None:
+    url = f"/api/results/{SCORED}/picture"
+    cards(client)
+    before = files(root)
+    response = client.put(url, content=body, headers={"Content-Type": content_type})
+    assert response.status_code == status
+    assert files(root) == before
+
+
+def test_who_may_not_store_a_picture(client: TestClient, root: Path) -> None:
+    by_name = cards(client)
+    before = files(root)
+    url = f"/api/results/{SCORED}/picture"
+    assert client.put(url, content=strip(), headers=PNG | {"X-CSRF-Token": ""}).status_code == 403
+    cross = PNG | {"Origin": "http://evil.example"}
+    assert client.put(url, content=strip(), headers=cross).status_code == 403
+    # Every run of the fixture was started elsewhere unless this machine holds its record.
+    refused = client.put(f"/api/results/{FIRST}/picture", content=strip(), headers=PNG)
+    assert (refused.status_code, refused.json()["error"]) == (409, "imported")
+    assert not by_name["statue-c"]["upload"]
+    # The second leaves /api, where a built client answers only GET.
+    for id in ("0" * 20, "..%2F..%2Fstate"):
+        assert client.put(f"/api/results/{id}/picture", content=strip()).status_code in (
+            404,
+            405,
+            415,
+        )
+    assert files(root) == before
+
+
+def test_links_lead_no_write_or_read_out_of_the_roots(
+    client: TestClient, root: Path, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside.png"
+    outside.write_bytes(b"private")
+    card = cards(client)["mesh.glb"]
+    url = f"/api/results/{card['result']}/picture"
+    assert client.put(url, content=strip(), headers=PNG).status_code == 201
+    stored = next((tmp_path / "cache").rglob("picture-*"))
+    stored.unlink()
+    stored.symlink_to(outside)
+    assert client.get(url).status_code == 404
+    assert client.put(url, content=strip(), headers=PNG).status_code == 201
+    assert outside.read_bytes() == b"private" and not stored.is_symlink()
+
+    for image in (root / "unscanned" / "images").iterdir():
+        image.unlink()
+        image.symlink_to(outside)
+    assert captures(client)["unscanned"]["photo"] is None

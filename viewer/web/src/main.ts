@@ -8,11 +8,13 @@ import { Work } from "./state/work";
 import { dialog } from "./ui/dialog";
 import { fill, h } from "./ui/dom";
 import { bytes } from "./ui/format";
-import { initTheme, toggleTheme } from "./ui/theme";
-import { HomeView } from "./views/home";
+import { type Command, palette } from "./ui/palette";
+import { initTheme } from "./ui/theme";
+import { GalleryView } from "./views/gallery";
 import { LauncherView } from "./views/launcher";
+import { VersusView } from "./views/versus";
 import { notice, type ViewName } from "./views/view";
-import { Workspace } from "./workspace";
+import { type Actions, Workspace } from "./workspace";
 
 const POLL_MS = 2000;
 const app = document.getElementById("app")!;
@@ -20,67 +22,71 @@ const api = new Api();
 const files = new ServedFiles();
 const gpu = new Gpu(new URLSearchParams(location.search).has("webgl"));
 
-/** What the address asks for: #/, #/new, #/run/<id>/<view> or #/dataset/<id>/<view>. */
+/** What the address asks for: #/, #/new, #/new/<run to repeat>, #/compare/<result>/<result>,
+ * #/run/<id>/<view> or #/dataset/<id>/<view>/<file to show first>. */
 interface Route {
-  kind: "home" | "new" | "run" | "dataset";
+  kind: "home" | "new" | "compare" | "run" | "dataset";
   id: string;
   view: ViewName | null;
+  /** The second result, or the file. */
+  other: string;
 }
 
 function route(): Route {
-  const [kind = "", id = "", view] = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
-  if (kind === "new") return { kind, id: "", view: null };
+  const [kind = "", id = "", view, file = ""] = location.hash
+    .replace(/^#\/?/, "")
+    .split("/")
+    .map(decodeURIComponent);
+  if (kind === "new") return { kind, id, view: null, other: "" };
+  if (kind === "compare" && id && view) return { kind, id, view: null, other: view };
   if ((kind === "run" || kind === "dataset") && id)
-    return { kind, id, view: (view as ViewName | undefined) ?? null };
-  return { kind: "home", id: "", view: null };
+    return { kind, id, view: (view as ViewName | undefined) ?? null, other: file };
+  return { kind: "home", id: "", view: null, other: "" };
 }
 
 let close: () => void = () => {};
 let current = "";
 let workspace: Workspace | null = null;
+/** What Ctrl+K searches on the open page. */
+let commands: () => Command[] = () => [];
+/** A video chosen in the gallery, for the new scan that opens next. */
+let film: File | null = null;
 
 async function navigate(force = false): Promise<void> {
-  const { kind, id, view } = route();
-  const key = `${kind}/${id}`;
+  const { kind, id, view, other } = route();
+  const key = kind === "compare" ? `${kind}/${id}/${other}` : `${kind}/${id}`;
   if (key === current && !force) {
     if (view) workspace?.visit(view);
     return;
   }
   close();
   close = () => {};
+  for (const box of document.querySelectorAll("dialog")) box.close(); // it was about the page that is left
   workspace = null;
   current = key;
   document.title = "mini-mesh viewer";
-  if (kind === "run" || kind === "dataset") return openWork(kind, id, view, key);
-  const page =
-    kind === "new"
-      ? new LauncherView(api, (run) => {
-          location.hash = `#/run/${run}`;
-        })
-      : home();
-  fill(
-    app,
-    h(
-      "div",
-      { class: "plain-page" },
-      h(
-        "header",
-        { class: "top" },
-        h("strong", null, "mini-mesh"),
-        h("div", { class: "actions" }, h("button", { type: "button", onclick: toggleTheme }, "Theme")),
-      ),
-      h("main", null, page.el),
-    ),
-  );
-}
-
-function home(): HomeView {
-  const page = new HomeView(api.session.launcher);
-  api.index().then(
-    (index) => page.show(index),
-    (error: Error) => page.fail(error.message),
-  );
-  return page;
+  if (kind === "run" || kind === "dataset") return openWork(kind, id, view, key, undefined, other);
+  if (kind === "new") {
+    const page = new LauncherView(api, id || null, film, (run) => go(`#/run/${run}`));
+    film = null;
+    commands = () => page.commands();
+    close = () => page.dispose();
+    return fill(app, page.el);
+  }
+  gpu.onLost = null;
+  if (kind === "compare") {
+    const page = new VersusView(api, files, gpu, id, other);
+    commands = () => [];
+    close = () => page.dispose();
+    return fill(app, page.el);
+  }
+  const page = new GalleryView(api, files, gpu, (file) => {
+    film = file;
+    go("#/new");
+  });
+  commands = () => page.commands();
+  close = () => page.dispose();
+  fill(app, page.el);
 }
 
 async function openWork(
@@ -89,6 +95,7 @@ async function openWork(
   view: ViewName | null,
   key: string,
   attempt?: number,
+  asked = "",
 ) {
   fill(app, notice("busy", "Opening"));
   let detail: RunDetail | DatasetDetail;
@@ -102,7 +109,7 @@ async function openWork(
           "failed",
           "This did not open",
           h("p", null, (error as Error).message),
-          h("a", { href: "#/" }, "All runs"),
+          h("a", { href: "#/" }, "Everything made so far"),
         ),
       );
     return;
@@ -173,6 +180,7 @@ async function openWork(
     gpu,
     api,
     view,
+    asked: asked || null,
     still: () => import("./render/still"),
     pickAttempt: reopen,
     opened: (name) => history.replaceState(null, "", `#/${kind}/${encodeURIComponent(id)}/${name}`),
@@ -187,6 +195,7 @@ async function openWork(
     actions: (w) => actions(w, reopen),
   });
   workspace = shown;
+  commands = () => shown.commands();
   document.title = `${work.title} · mini-mesh`;
   fill(app, shown.el);
   close = () => {
@@ -203,32 +212,19 @@ async function openWork(
 
 let stopping = "";
 
-function actions(work: Work, reopen: (attempt?: number) => void): (HTMLElement | false)[] {
+function actions(work: Work, reopen: (attempt?: number) => void): Actions {
   const { run } = work;
-  const may = api.session.launcher && !run?.summary.imported;
-  return [
-    may &&
-      work.open &&
-      h(
-        "button",
-        {
-          type: "button",
-          "data-action": "stop",
-          disabled: stopping === work.id,
-          onclick: () => confirmStop(work, run!.state.attempt),
-        },
-        stopping === work.id ? "Stopping…" : "Stop",
-      ),
-    may &&
-      !work.open &&
-      Boolean(run?.summary.resumable) &&
-      h(
-        "button",
-        { type: "button", "data-action": "resume", onclick: () => askResume(work, reopen) },
-        "Resume",
-      ),
-    h("button", { type: "button", "data-action": "export", onclick: () => askExport(work) }, "Export page"),
-  ];
+  const may = run !== null && api.session.launcher && !run.summary.imported;
+  return {
+    stop: may && work.open ? () => confirmStop(work, run.state.attempt) : undefined,
+    stopping: stopping === work.id,
+    resume: may && !work.open && run.summary.resumable ? () => askResume(work, reopen) : undefined,
+    share: () => askExport(work),
+    again:
+      run && !work.open && api.session.launcher
+        ? () => go(`#/new/${encodeURIComponent(run.summary.id)}`)
+        : undefined,
+  };
 }
 
 function confirmStop(work: Work, attempt: number): void {
@@ -287,7 +283,7 @@ function askResume(work: Work, reopen: (attempt?: number) => void): void {
     }
   };
   const box = dialog(
-    "Resume training",
+    "Go on with training",
     h(
       "form",
       { onsubmit: go },
@@ -298,7 +294,7 @@ function askResume(work: Work, reopen: (attempt?: number) => void): void {
       ),
       h("label", { class: "field" }, h("span", null, "Checkpoint step"), step),
       problem,
-      h("div", { class: "buttons" }, h("button", { type: "submit", class: "primary" }, "Resume")),
+      h("div", { class: "buttons" }, h("button", { type: "submit", class: "primary" }, "Go on")),
     ),
   );
 }
@@ -348,7 +344,7 @@ function askExport(work: Work): void {
     go.disabled = false;
   };
   dialog(
-    "Export page",
+    "Share as a web page",
     h(
       "form",
       { onsubmit: submit },
@@ -388,9 +384,23 @@ function tell(error: Error): void {
 
 // ---- start ----
 
+function go(hash: string): void {
+  location.hash = hash;
+}
+
 initTheme();
 addEventListener("hashchange", () => void navigate());
-addEventListener("keydown", (e) => workspace?.key(e));
+addEventListener("keydown", (e) => {
+  if (e.key === "k" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    if (document.querySelector("dialog[open]")) return;
+    palette([
+      ...commands(),
+      { label: "Everything made so far", hint: "page", run: () => go("#/") },
+      ...(api.session?.launcher ? [{ label: "New scan", hint: "page", run: () => go("#/new") }] : []),
+    ]);
+  } else workspace?.key(e);
+});
 api.open().then(
   () => navigate(),
   (error: Error) => {

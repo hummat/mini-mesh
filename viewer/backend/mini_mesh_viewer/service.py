@@ -197,10 +197,13 @@ class Service:
 
     # Datasets
 
-    def datasets(self) -> list[Dataset]:
-        """What a scan finds, and the datasets of runs where it does not look."""
+    def datasets(self, run_dirs: list[Path] | None = None) -> list[Dataset]:
+        """What a scan finds, and the datasets of runs where it does not look. RUN_DIRS are the
+        runs already found."""
         found = {dataset.path: dataset for dataset in find_datasets(self.roots)}
-        for path in map(runs.dataset_of, runs.find_runs(self.roots)):
+        for path in map(
+            runs.dataset_of, runs.find_runs(self.roots) if run_dirs is None else run_dirs
+        ):
             if path not in found and path.is_dir() and path.resolve() == path:
                 label, root = next((k, r) for k, r in self.roots.items() if path.is_relative_to(r))
                 relpath = str(path.relative_to(root))

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Override, Preset } from "../../src/protocol.gen";
-import { blockedBy, type Draft, specOf } from "../../src/state/spec";
+import { blockedBy, type Draft, draftOf, freeName, specOf } from "../../src/state/spec";
 
 const flag = (context: Override["context"], name: string, more: Partial<Override> = {}): Override => ({
   context,
@@ -64,5 +64,19 @@ describe("specOf", () => {
     const [fps, frames] = preset.overrides;
     expect(blockedBy(draft(new Map([["video.fps", 4]])), frames)).toBe("not together with --fps");
     expect(blockedBy(draft(), fps)).toBeNull();
+  });
+});
+
+describe("a run repeated with changes", () => {
+  it("fills the form so that it asks for the same run again", () => {
+    const first = specOf(draft(new Map([["video.fps", 4]])));
+    const again = draftOf({ ...first, steps: 500, overwrite: ["train"] }, [preset], draft());
+    expect([...again.values]).toEqual([["video.fps", 4]]); // the mask source is the preset's own
+    expect(specOf(again)).toEqual({ ...first, steps: 500 });
+  });
+
+  it("is named so that it replaces no result", () => {
+    expect(freeName("statue", ["statue", null])).toBe("statue-2");
+    expect(freeName("statue-2", ["statue-2", "statue-3"])).toBe("statue-4");
   });
 });

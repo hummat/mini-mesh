@@ -30,6 +30,7 @@ export interface Viewer {
   event: Event;
   export_request: ExportRequest;
   export_result: ExportResult;
+  gallery: Gallery;
   live_command: LiveCommand;
   live_message: LiveMessage;
   log: LogDelta;
@@ -40,6 +41,8 @@ export interface Viewer {
   run_index: RunIndex;
   run_ref: RunRef;
   session: Session;
+  settings: Settings;
+  settings_diff: SettingsDiff;
   sfm: SfmScene;
   sharpness: Sharpness;
   static_manifest: StaticManifest;
@@ -430,6 +433,45 @@ export interface ExportSection {
   name: string;
 }
 /**
+ * GET /api/gallery
+ */
+export interface Gallery {
+  captures: Capture[];
+}
+export interface Capture {
+  dataset: string;
+  kind: "dataset" | "comparison";
+  name: string;
+  photo: string | null;
+  root: string;
+  runs: Card[];
+}
+/**
+ * A run, or a result that no run record tells about, of one capture.
+ */
+export interface Card {
+  artifact: string | null;
+  created: number;
+  duration_s: number | null;
+  frames: number;
+  kind: ("mesh" | "splat" | "field") | null;
+  name: string;
+  picture: string | null;
+  preset: string | null;
+  problem: string | null;
+  progress: number | null;
+  result: string;
+  route: "scan" | "created";
+  run: string | null;
+  scores: {
+    [k: string]: number;
+  };
+  settings: "recorded" | "partial" | "unknown";
+  stage: ("video" | "sfm" | "process" | "train" | "export" | "score") | null;
+  status: "queued" | "running" | "done" | "failed" | "stopped";
+  upload: boolean;
+}
+/**
  * Show the field from here; replaces a camera that waits.
  */
 export interface FieldCameraCommand {
@@ -766,6 +808,38 @@ export interface Session {
 export interface Root {
   label: string;
   name: string;
+}
+/**
+ * GET /api/runs/{run}/settings and /api/results/{id}/settings
+ */
+export interface Settings {
+  command: string | null;
+  preset: string | null;
+  values: SettingValue[];
+  version: string | null;
+}
+export interface SettingValue {
+  changed: boolean;
+  context: "video" | "sfm" | "process" | "train" | "export";
+  default: boolean | number | string | string[] | null;
+  flag: string;
+  label: string;
+  value: boolean | number | string | string[] | null;
+}
+/**
+ * GET /api/settings/diff?a=<result>&b=<result>
+ */
+export interface SettingsDiff {
+  rows: SettingDiff[];
+  unknown_a: string[];
+  unknown_b: string[];
+}
+export interface SettingDiff {
+  a: boolean | number | string | string[] | null;
+  b: boolean | number | string | string[] | null;
+  context: "video" | "sfm" | "process" | "train" | "export";
+  flag: string;
+  label: string;
 }
 /**
  * sfm.json, the primary file of an `sfm_model` artifact.

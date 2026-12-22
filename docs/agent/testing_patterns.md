@@ -42,6 +42,8 @@ uv run <command>             # run in uv environment
 ## Viewer Test Data
 - `viewer/fixture/data/` is a small rendered dataset with a recorded run and a comparison; `viewer/fixture/make.py`
   writes it, so change the script and regenerate rather than editing the files
+- `viewer/fixture/make_gallery.py OUT` adds further runs and captures to a copy of it, for the gallery;
+  `live.py --gallery --running` serves that with a run in progress
 - `make web-check` tests the web client; `npm run e2e --prefix viewer/web` opens exports of the test data in Chromium
   and Firefox with the network off, and follows a pretended training (`viewer/fixture/live.py`) in the running viewer
 - `npm run quality --prefix viewer/web` compares path-traced pictures with long references; it needs a graphics card

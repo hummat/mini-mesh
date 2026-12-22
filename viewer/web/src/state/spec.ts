@@ -62,3 +62,34 @@ export function specOf(draft: Draft): RunSpec {
     benchmark: draft.scene.trim() ? { scene: draft.scene.trim() } : null,
   };
 }
+
+/** The form as it was filled for SPEC, for a run that repeats it; what PRESETS no longer offer falls back to BLANK
+ * or is left out. */
+export function draftOf(spec: RunSpec, presets: Preset[], blank: Draft): Draft {
+  const preset = presets.find((p) => p.name === spec.preset) ?? blank.preset;
+  const values: Draft["values"] = new Map();
+  for (const o of preset.overrides) {
+    const value = spec.overrides[o.context]?.[o.name];
+    if (value !== undefined && String(value) !== String(o.default)) values.set(overrideKey(o), value);
+  }
+  return {
+    ...blank,
+    root: spec.root,
+    input: spec.input,
+    preset,
+    mode: spec.mode,
+    steps: spec.steps === preset.steps ? null : spec.steps,
+    values,
+    // Replacing a result was meant for that run only.
+    stages: new Map(spec.skip.map((stage) => [stage, "skip"])),
+    scene: spec.benchmark?.scene ?? "",
+  };
+}
+
+/** NAME with the next number that none of TAKEN has, so that the new result does not replace an old one. */
+export function freeName(name: string, taken: (string | null)[]): string {
+  const base = name.replace(/-\d+$/, "").replaceAll(/[^\w.-]+/g, "-");
+  let n = 2;
+  while (taken.includes(`${base}-${n}`)) n++;
+  return `${base}-${n}`;
+}

@@ -237,9 +237,21 @@ shipped, so old run directories stay readable, and rejects live peers with anoth
    | `POST /api/runs/{run}/resume` | New attempt (1.7). |
    | `POST /api/uploads` (chunked, size-capped) | Video upload into a new dataset directory under a root. |
    | `GET /api/browse?root=&path=` | Directory listing inside roots for the input picker. |
+   | `GET /api/gallery` | Every capture with its runs and the results no run record tells about (below). |
+   | `GET /api/runs/{run}/settings`, `GET /api/results/{id}/settings` | The settings as catalogue flags, with the preset's values. |
+   | `GET /api/settings/diff?a=&b=` | The settings of two results that differ, and what either side does not record. |
+   | `GET`, `PUT /api/results/{id}/picture` | The strip of square views a browser rendered of a result. |
+   | `GET /api/datasets/{id}/photo` | One input photo, scaled down. |
    | `POST /api/exports` | One-file export (section 3); returns an artifact. |
    | `GET /artifacts/<id>/<rev>/<name>` | 1.4. |
    | `POST /api/native/…` | P4 start/stop/signaling. |
+
+**Gallery.** It reads the files runs write; there is no database, and what it keeps in memory (each attempt's
+journal without scalars, until the journal changes) only saves reading again. A result without a run record has
+only what its trainer's `config.yml` states (method, steps, checkpoint interval), marked `partial`, or nothing,
+marked `unknown`. A picture is named after the size and time of the result file it shows, so a rewritten result
+has none. It is stored in the run's directory, or in the user's cache for a result without a record; a run that
+was started elsewhere takes none. `viewer/fixture/make_gallery.py` writes a root to develop against.
 
 2. **SSE** `GET /api/runs/{run}/events?attempt=&since=<seq>`: committed events after the watermark, then live; each SSE
    message carries `id: <attempt>:<seq>`, so the browser's `Last-Event-ID` resumes reconnects. Log deltas go on a
@@ -423,6 +435,9 @@ imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are stil
   browser window at a time has the preview; the newest takes it over.
 - **After a restart of the web service** an open page says that it needs the new address, and goes on when that has been
   opened in any tab of the browser. The training is not affected.
+- **Train view, picture**: it covers the whole window, as every other scene does. Its camera has the centre of the image
+  in the middle of the part that no panel covers. While the view moves, the window keeps the colour of the picture's
+  corners.
 - **`benchmark_viewer.py`** writes no links; `files.json` says where each file of the manifest is.
 
 ---
@@ -494,6 +509,37 @@ FSR sharpening of stills went with it. Look at this again if a later view is too
 **Render on invalidation.** Frames are drawn only when the camera, scene or a loader changes; Spark's `onDirty` drives the splat pane ([on-demand rendering](https://sparkjs.dev/docs/on-demand-rendering/)).
 Adaptive device-pixel ratio, a texture memory budget, at most four concurrent downloads, cancellation of stale
 downloads when a newer revision arrives, virtualised thumbnail grids, explicit `dispose()`.
+
+**The window.** One scene fills it, and panels float over it. There is no framework: a view hands its parts to one shell
+(`workspace.ts`), which places them.
+
+- *Top*: the way back to the gallery, the name, the steps of the pipeline with how each stands (Photos, Cameras,
+  Cut-out, Shape, Model, Compare), and the state of the run.
+- *Left*: one card that says in plain words what this step does or found, what can be done, and the next thing to do as
+  its only green button.
+- *Bottom*: what the scene shows, and where to look from. `H` hides everything but the scene.
+- *Right*: drawers for the rest (photos, numbers, files, light, picture, details, log). One is open at a time, unless
+  it is pinned; pins are remembered.
+- Below 900 px the parts follow each other in one column, with the drawers' buttons at the bottom edge.
+- A view centres its scene in the part that no panel covers (`OrbitView.free`).
+- Colours are CSS variables for a light and a dark theme, which follow the system until chosen. Green means "next" or
+  "done" and nothing else in the panels. The font (Hanken Grotesk) and the icons (Lucide) are bundled with their
+  licences.
+- `Ctrl+K` searches the actions and settings of the open page.
+
+**Pages besides the workspace:**
+
+- **Gallery** (the start page): every result and capture found below the roots, grouped by capture, as cards or a table,
+  with search and filters. Running jobs show their progress. The details of a result say what differs from its preset,
+  give the command, and say so where settings were never recorded. The first time a finished result is listed, the browser
+  renders 12 views around it and stores them as one image strip (`PUT /api/results/{id}/picture`); until then, and for
+  results that this machine did not make, the card shows a photo of the capture.
+- **New scan**: an input, then what to make of it (an object, a place, a quick look), which picks a preset. Every setting
+  of the preset is in one searchable drawer; the ones that differ are marked and can be reset, and the exact command is
+  always in sight. `#/new/<run>` fills in the settings of an earlier run under a new name.
+- **Two results** (`#/compare/<result>/<result>`): both under one camera, meshes and splats alike, with only the settings
+  that differ and how many could not be compared. When it is not known how the two lie to each other, both are shown at
+  the same size and the page says so.
 
 **Views** (all work live and on finished runs or datasets; linked frame selection across Capture, SfM, Prep and Train;
 the app follows the active stage until the user opens an earlier one):

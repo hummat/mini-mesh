@@ -73,9 +73,13 @@ RANKING = (
 
 def preference(artifact: Artifact) -> tuple[bool, int]:
     """Sorts exports by which to open first; a point cloud is the last resort."""
-    name = Path(artifact.resources[0].name).name
+    return export_order(artifact.role, artifact.resources[0].name)
+
+
+def export_order(role: str, main: str) -> tuple[bool, int]:
+    name = Path(main).name
     known = RANKING.index(name) if name in RANKING else len(RANKING)
-    return artifact.role == "point_cloud", known
+    return role == "point_cloud", known
 
 
 def mark_preferred(artifacts: Iterable[Artifact]) -> None:

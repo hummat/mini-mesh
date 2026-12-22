@@ -28,10 +28,7 @@ function start(): void {
     gpu: new Gpu(new URLSearchParams(location.search).has("webgl")),
     api: null,
     view: null,
-    actions: () => [
-      manifest.mode === "preview" &&
-        h("span", { class: "hint", title: "Meshes and splats were recompressed" }, "Preview quality"),
-    ],
+    remark: manifest.mode === "preview" ? "Preview quality" : undefined,
   });
   fill(app, workspace.el);
   addEventListener("keydown", (e) => workspace.key(e));

@@ -81,12 +81,15 @@ def open_plain(path: Path, append: bool = False) -> BinaryIO:
 
 
 class Tail:
-    """The committed events after SINCE, as they arrive."""
+    """The committed events after SINCE, as they arrive. A BRIEF one leaves out what only a view
+    of the attempt needs, which is most of a long training's journal: the scalars, and all progress
+    but the latest."""
 
-    def __init__(self, attempt_dir: Path, since: int = 0) -> None:
+    def __init__(self, attempt_dir: Path, since: int = 0, brief: bool = False) -> None:
         self.path = attempt_dir / "journal.jsonl"
         self.seq = since
         self.offset = 0
+        self.brief = brief
 
     def read(self) -> list[dict[str, Any]]:
         """The events committed since the last call."""
@@ -98,7 +101,10 @@ class Tail:
             return []
         whole = data[: data.rfind(b"\n") + 1]  # the last record may still be on its way
         self.offset += len(whole)
-        events = [json.loads(line) for line in whole.splitlines()]
+        lines = whole.splitlines()
+        if self.brief:
+            lines = _brief(lines)
+        events = [json.loads(line) for line in lines]
         if not all(isinstance(e, dict) and isinstance(e.get("seq"), int) for e in events):
             raise ValueError(f"{self.path} is no journal")
         events = [e for e in events if e["seq"] > self.seq]
@@ -107,8 +113,18 @@ class Tail:
         return events
 
 
-def read_events(attempt_dir: Path, since: int = 0) -> list[dict[str, Any]]:
-    return Tail(attempt_dir, since).read()
+def _brief(lines: list[bytes]) -> list[bytes]:
+    # A quote inside a string is escaped, so these match only an event's own keys.
+    latest = next((line for line in reversed(lines) if b'"type":"progress"' in line), None)
+    return [
+        line
+        for line in lines
+        if b'"type":"scalars"' not in line and (b'"type":"progress"' not in line or line is latest)
+    ]
+
+
+def read_events(attempt_dir: Path, since: int = 0, brief: bool = False) -> list[dict[str, Any]]:
+    return Tail(attempt_dir, since, brief).read()
 
 
 def ended(attempt_dir: Path) -> int | None:
@@ -162,15 +178,15 @@ def nothing_yet(run_id: str, attempt: int) -> AttemptState:
     return AttemptState(run=run_id, attempt=attempt, seq=0, status="starting", stages=stages)
 
 
-def snapshot(run_id: str, attempt_dir: Path) -> AttemptState:
-    """The attempt's committed events, reduced."""
+def snapshot(run_id: str, attempt_dir: Path, brief: bool = False) -> AttemptState:
+    """The attempt's committed events, reduced; a BRIEF one without scalars."""
     state = nothing_yet(run_id, int(attempt_dir.name))
     stages = {stage.stage: stage for stage in state.stages}
     progress: dict[tuple[str, str], ProgressEvent] = {}
     artifacts: dict[str, Artifact] = {}
     scalars: dict[str, Series] = {}
     checkpoints: dict[int, Checkpoint] = {}
-    for line in read_events(attempt_dir):
+    for line in read_events(attempt_dir, brief=brief):
         event = parse_event(line)
         state.seq = event.seq
         if isinstance(event, AttemptEvent):

@@ -1,12 +1,5 @@
 import * as THREE from "three/webgpu";
-import { noGraphics, OrbitView } from "./orbit";
-
-export interface Rect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+import { noGraphics, OrbitView, type Rect } from "./orbit";
 
 /** One scene drawn into a part of the canvas (CSS pixels); null hides it. */
 export interface Pane {
@@ -19,10 +12,8 @@ export type Backend = "WebGPU" | "WebGL2";
 /** The main viewport: meshes, points and lines in one or more panes that share a camera. */
 export class Viewport extends OrbitView {
   readonly renderer: THREE.WebGPURenderer;
-  /** Lays the panes out for a canvas size; by default the only pane covers it. */
-  layout: (width: number, height: number) => void = (width, height) => {
-    for (const pane of this.panes) pane.rect = { x: 0, y: 0, width, height };
-  };
+  /** Lays several panes out; null lets the only pane cover the canvas. */
+  layout: (() => void) | null = null;
   /** Runs before each frame, for state that follows the camera. */
   beforeDraw: (() => void) | null = null;
   onLost: ((message: string) => void) | null = null;
@@ -30,7 +21,6 @@ export class Viewport extends OrbitView {
   gpuTime: number | null = null;
 
   private panes: Pane[] = [];
-  private readonly background = new THREE.Color();
   private readonly timer: THREE.GPUTimer;
   private timing = false;
 
@@ -87,21 +77,6 @@ export class Viewport extends OrbitView {
   setToneMapping(on: boolean, exposure = 0): void {
     this.renderer.toneMapping = on ? THREE.NeutralToneMapping : THREE.NoToneMapping;
     this.renderer.toneMappingExposure = on ? 2 ** exposure : 1;
-    this.applyBackground();
-  }
-
-  setBackground(css: string): void {
-    this.background.set(css);
-    this.applyBackground();
-  }
-
-  /** The renderer tone-maps the whole image, so the background is stored as the colour that maps to it. */
-  private applyBackground(): void {
-    const { toneMapping, toneMappingExposure } = this.renderer;
-    const colour = this.background.clone();
-    if (toneMapping === THREE.NeutralToneMapping)
-      beforeNeutral(colour).multiplyScalar(1 / toneMappingExposure);
-    for (const pane of this.panes) pane.scene.background = colour;
     this.invalidate();
   }
 
@@ -110,11 +85,16 @@ export class Viewport extends OrbitView {
     this.renderer.setSize(width, height, false);
   }
 
-  protected override setAspect(width: number, height: number): void {
-    this.layout(width, height);
+  protected override arrange(width: number, height: number): void {
+    if (this.layout) this.layout();
+    else for (const pane of this.panes) pane.rect = { x: 0, y: 0, width, height };
     const rect = this.panes.find((pane) => pane.rect)?.rect;
-    if (rect) super.setAspect(rect.width, rect.height);
-    this.applyBackground();
+    if (rect) this.aim(rect);
+  }
+
+  override async drawNow(): Promise<void> {
+    for (const { scene } of this.panes) await this.renderer.compileAsync(scene, this.camera);
+    this.draw();
   }
 
   protected override draw(): void {
@@ -135,11 +115,4 @@ export class Viewport extends OrbitView {
       });
     }
   }
-}
-
-/** The colour that Khronos PBR Neutral tone mapping turns into COLOUR (below its compression range). */
-export function beforeNeutral(colour: THREE.Color): THREE.Color {
-  const low = Math.min(colour.r, colour.g, colour.b);
-  const offset = low < 0.04 ? Math.sqrt(low / 6.25) - low : 0.04;
-  return colour.set(colour.r + offset, colour.g + offset, colour.b + offset);
 }

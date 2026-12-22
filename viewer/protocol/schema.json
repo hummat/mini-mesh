@@ -902,6 +902,226 @@
    ],
    "type": "object"
   },
+  "Capture": {
+   "properties": {
+    "dataset": {
+     "type": "string"
+    },
+    "kind": {
+     "enum": [
+      "dataset",
+      "comparison"
+     ],
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "photo": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "root": {
+     "type": "string"
+    },
+    "runs": {
+     "items": {
+      "$ref": "#/$defs/Card"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "dataset",
+    "name",
+    "root",
+    "kind",
+    "photo",
+    "runs"
+   ],
+   "type": "object"
+  },
+  "Card": {
+   "description": "A run, or a result that no run record tells about, of one capture.",
+   "properties": {
+    "artifact": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "created": {
+     "type": "integer"
+    },
+    "duration_s": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "frames": {
+     "type": "integer"
+    },
+    "kind": {
+     "anyOf": [
+      {
+       "enum": [
+        "mesh",
+        "splat",
+        "field"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "name": {
+     "type": "string"
+    },
+    "picture": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "preset": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "problem": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "progress": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "result": {
+     "type": "string"
+    },
+    "route": {
+     "enum": [
+      "scan",
+      "created"
+     ],
+     "type": "string"
+    },
+    "run": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "scores": {
+     "additionalProperties": {
+      "type": "number"
+     },
+     "type": "object"
+    },
+    "settings": {
+     "enum": [
+      "recorded",
+      "partial",
+      "unknown"
+     ],
+     "type": "string"
+    },
+    "stage": {
+     "anyOf": [
+      {
+       "enum": [
+        "video",
+        "sfm",
+        "process",
+        "train",
+        "export",
+        "score"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "status": {
+     "enum": [
+      "queued",
+      "running",
+      "done",
+      "failed",
+      "stopped"
+     ],
+     "type": "string"
+    },
+    "upload": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "run",
+    "result",
+    "name",
+    "kind",
+    "route",
+    "status",
+    "stage",
+    "progress",
+    "problem",
+    "created",
+    "duration_s",
+    "preset",
+    "settings",
+    "artifact",
+    "picture",
+    "frames",
+    "upload",
+    "scores"
+   ],
+   "type": "object"
+  },
   "Checkpoint": {
    "properties": {
     "present": {
@@ -1791,6 +2011,21 @@
     "matrix",
     "scale",
     "provisional"
+   ],
+   "type": "object"
+  },
+  "Gallery": {
+   "description": "GET /api/gallery",
+   "properties": {
+    "captures": {
+     "items": {
+      "$ref": "#/$defs/Capture"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "captures"
    ],
    "type": "object"
   },
@@ -2899,6 +3134,243 @@
    ],
    "type": "object"
   },
+  "SettingDiff": {
+   "properties": {
+    "a": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "integer"
+      },
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      },
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "b": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "integer"
+      },
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      },
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "context": {
+     "enum": [
+      "video",
+      "sfm",
+      "process",
+      "train",
+      "export"
+     ],
+     "type": "string"
+    },
+    "flag": {
+     "type": "string"
+    },
+    "label": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "context",
+    "flag",
+    "label",
+    "a",
+    "b"
+   ],
+   "type": "object"
+  },
+  "SettingValue": {
+   "properties": {
+    "changed": {
+     "type": "boolean"
+    },
+    "context": {
+     "enum": [
+      "video",
+      "sfm",
+      "process",
+      "train",
+      "export"
+     ],
+     "type": "string"
+    },
+    "default": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "integer"
+      },
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      },
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "flag": {
+     "type": "string"
+    },
+    "label": {
+     "type": "string"
+    },
+    "value": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "integer"
+      },
+      {
+       "type": "number"
+      },
+      {
+       "type": "string"
+      },
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "context",
+    "flag",
+    "label",
+    "value",
+    "default",
+    "changed"
+   ],
+   "type": "object"
+  },
+  "Settings": {
+   "description": "GET /api/runs/{run}/settings and /api/results/{id}/settings",
+   "properties": {
+    "command": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "preset": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "values": {
+     "items": {
+      "$ref": "#/$defs/SettingValue"
+     },
+     "type": "array"
+    },
+    "version": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "preset",
+    "command",
+    "version",
+    "values"
+   ],
+   "type": "object"
+  },
+  "SettingsDiff": {
+   "description": "GET /api/settings/diff?a=<result>&b=<result>",
+   "properties": {
+    "rows": {
+     "items": {
+      "$ref": "#/$defs/SettingDiff"
+     },
+     "type": "array"
+    },
+    "unknown_a": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "unknown_b": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "rows",
+    "unknown_a",
+    "unknown_b"
+   ],
+   "type": "object"
+  },
   "SfmScene": {
    "description": "sfm.json, the primary file of an `sfm_model` artifact.",
    "properties": {
@@ -3825,6 +4297,9 @@
   "export_result": {
    "$ref": "#/$defs/ExportResult"
   },
+  "gallery": {
+   "$ref": "#/$defs/Gallery"
+  },
   "live_command": {
    "discriminator": {
     "mapping": {
@@ -3904,6 +4379,12 @@
   "session": {
    "$ref": "#/$defs/Session"
   },
+  "settings": {
+   "$ref": "#/$defs/Settings"
+  },
+  "settings_diff": {
+   "$ref": "#/$defs/SettingsDiff"
+  },
   "sfm": {
    "$ref": "#/$defs/SfmScene"
   },
@@ -3944,7 +4425,10 @@
   "export_request",
   "export_result",
   "static_manifest",
-  "api_error"
+  "api_error",
+  "gallery",
+  "settings",
+  "settings_diff"
  ],
  "title": "Viewer",
  "type": "object"

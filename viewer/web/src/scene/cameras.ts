@@ -23,15 +23,24 @@ export function frustumPoints(camera: Camera, depth: number): number[] {
 
 /**
  * A viewport's camera as the live preview wants it: OpenCV axes in the frame that TO_DISPLAY leads from, without
- * scale. WORLD is the camera's placement in the display frame with OpenGL axes (x right, y up, looking along -z).
+ * scale. WORLD is the camera's placement in the display frame with OpenGL axes (x right, y up, looking along -z);
+ * the picture has WIDTH by HEIGHT pixels, and FOV spans the shorter side of its part FREE, whose middle the camera
+ * looks at.
  */
-export function fieldView(toDisplay: Matrix, world: Matrix, fov: number, width: number, height: number) {
+export function fieldView(
+  toDisplay: Matrix,
+  world: Matrix,
+  fov: number,
+  width: number,
+  height: number,
+  free: { x: number; y: number; width: number; height: number },
+) {
   const placed = multiply(
     invert(toDisplay),
     multiply(world, [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1]),
   );
   const scale = Math.hypot(placed[0], placed[4], placed[8]);
   const c2w = placed.map((v, i) => (i % 4 < 3 && i < 12 ? v / scale : v));
-  const f = height / 2 / Math.tan((fov * Math.PI) / 360);
-  return { width, height, fx: f, fy: f, cx: width / 2, cy: height / 2, c2w };
+  const f = Math.min(free.width, free.height) / 2 / Math.tan((fov * Math.PI) / 360);
+  return { width, height, fx: f, fy: f, cx: free.x + free.width / 2, cy: free.y + free.height / 2, c2w };
 }

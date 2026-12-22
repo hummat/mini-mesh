@@ -65,6 +65,14 @@ async function train(page: Page, service: Service): Promise<void> {
   await page.goto(`${address.origin}/#/run/${run}/train`);
 }
 
+/** Open PATH of the service, signed in. */
+async function open(page: Page, service: Service, path: string): Promise<void> {
+  const address = new URL(await service.opened());
+  await page.goto(address.href);
+  await expect(page).toHaveURL(`${address.origin}/`);
+  await page.goto(`${address.origin}/${path}`);
+}
+
 const field = (page: Page) => page.locator(".field-layer.shown");
 
 /** Whether the red and blue sides of the box are in the picture. */
@@ -86,15 +94,16 @@ test.describe("a short training", () => {
 
   test("is followed to its end without a reload", async ({ page, service }) => {
     await train(page, service);
+    await page.click("[data-drawer=numbers]");
     await expect(page.getByRole("group", { name: "PSNR" })).toBeVisible();
-    await page.getByRole("button", { name: "Evaluation" }).click();
+    await page.getByRole("button", { name: "Test photo" }).click();
     const evaluation = page.getByRole("img", { name: /^Evaluation at step/ });
     await expect(evaluation).toBeVisible();
     await expect(page.getByRole("heading", { name: "Training finished" })).toBeVisible();
     await expect(evaluation).toHaveAttribute("alt", /step 10,000/);
     await page.getByRole("slider", { name: "Step" }).press("Home");
     await expect(evaluation).toHaveAttribute("alt", /step 2,500/);
-    await expect(page.getByRole("button", { name: "Field" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Live" })).toHaveCount(0);
   });
 });
 
@@ -117,13 +126,12 @@ test("the preview follows the view, with the newest weights", async ({ page, ser
 test("the preview is held for a full picture, then training goes on", async ({ page, service }) => {
   await train(page, service);
   await expect(field(page)).toBeVisible();
-  const hold = page.getByRole("button", { name: "Hold training" });
-  await hold.click();
+  await page.getByRole("button", { name: "Hold for a sharp picture" }).click();
   await expect(page.getByText(/16 passes/)).toBeVisible();
   const held = await shownStep(page);
   await page.waitForTimeout(1500);
   expect(await shownStep(page)).toBe(held);
-  await hold.click();
+  await page.getByRole("button", { name: "Go on training" }).click();
   await expect.poll(() => shownStep(page)).toBeGreaterThan(held);
 });
 
@@ -167,7 +175,7 @@ test("no picture is asked for while the page or the field is out of sight", asyn
   const sent = commands;
   await show(false);
   await expect.poll(() => commands).toBeGreaterThan(sent + 5);
-  await page.click("[data-view=log]");
+  await page.click("[data-view=sfm]");
   await expectSilence();
 });
 
@@ -201,4 +209,87 @@ test("splats from during a training are shown at the chosen step", async ({ page
   await page.getByRole("slider", { name: "Step" }).press("ArrowLeft");
   await expect(page.getByText("5,000 (2 of 3)")).toBeVisible();
   await expect(stage).toHaveText("");
+});
+
+test("a scan starts from a goal, and shows and resets what differs from its preset", async ({
+  page,
+  service,
+}) => {
+  await open(page, service, "#/new");
+  await page.getByRole("button", { name: "statue" }).click();
+  await page.getByRole("button", { name: /^images\b/ }).click();
+  const command = page.getByLabel("Command");
+  await expect(command).toContainText("--preset object ");
+  await page.getByRole("radio", { name: "Finest detail" }).check();
+  await expect(command).toContainText("--preset object-best");
+
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("faces after");
+  await page.keyboard.press("Enter");
+  const faces = page.getByLabel("Target num faces");
+  await expect(faces).toBeFocused();
+  await faces.fill("9000");
+  await faces.press("Tab");
+  const row = page.locator(".row.set");
+  await expect(row).toHaveCount(1);
+  await expect(command).toContainText("--target-num-faces 9000");
+  await row.getByRole("button", { name: "Reset" }).click();
+  await expect(row).toHaveCount(0);
+  await expect(command).not.toContainText("--target-num-faces");
+
+  await page.getByText("Run", { exact: true }).click();
+  await page.getByRole("button", { name: "Local tools" }).click();
+  await expect(command).toContainText("scripts/run.sh");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Building the shape" })).toBeVisible();
+});
+
+test.describe("the gallery", () => {
+  test.use({ args: ["--gallery"] });
+
+  test("lists what was made, says how, and offers it for another run", async ({ page, service }) => {
+    await open(page, service, "#/");
+    const statue = page.getByRole("region", { name: "statue" });
+    await expect(statue.getByRole("article")).toHaveCount(4);
+    await expect(page.getByRole("link", { name: /unscanned.*Not scanned yet/ })).toBeVisible();
+
+    await page.getByRole("button", { name: /^Unfinished/ }).click();
+    await expect(page.getByRole("article")).toHaveCount(1);
+    await expect(page.getByText("failed, Shape")).toBeVisible();
+    await page.getByRole("button", { name: /^All/ }).click();
+
+    await page.getByRole("button", { name: "How mesh.glb was made" }).click();
+    await expect(page.getByText("were never recorded")).toBeVisible();
+    await page.getByRole("button", { name: "How statue-b was made" }).click();
+    const details = page.getByRole("complementary", { name: "How statue-b was made" });
+    await expect(details.getByRole("row", { name: /Target num faces/ })).toContainText("20000 preset: 50000");
+    await details.getByRole("link", { name: "Run again with changes" }).click();
+    await expect(page.getByLabel("Command")).toContainText("--target-num-faces 20000");
+    await expect(page.locator(".row.set").filter({ hasText: "Target num faces" })).toBeVisible();
+  });
+
+  test("shows two results side by side with only the settings that differ", async ({ page, service }) => {
+    await open(page, service, "#/");
+    await page.getByRole("checkbox", { name: "Compare statue-b" }).check();
+    await page.getByRole("checkbox", { name: "Compare statue/splatfacto" }).check();
+    await page.getByRole("link", { name: "Compare them" }).click();
+    const differ = page.getByRole("table", { name: "Settings that differ" });
+    await expect(differ.getByRole("row", { name: /^Model/ })).toContainText("splatfacto");
+    await expect(differ.getByRole("row", { name: /^Target num faces/ })).toHaveCount(0);
+    await expect(page.getByText(/settings of statue\/splatfacto were never recorded/)).toBeVisible();
+    await expect(page.locator(".half canvas")).toHaveCount(2);
+    await expect(page.getByText("Loading…")).toHaveCount(0);
+  });
+
+  test("a finished result gets its picture once", async ({ page, service }) => {
+    const stored: string[] = [];
+    page.on("request", (r) => r.method() === "PUT" && stored.push(r.url()));
+    await open(page, service, "#/");
+    const pictures = page.locator(".strip");
+    await expect(pictures).toHaveCount(3); // two found results and the run of this machine
+    expect(new Set(stored).size).toBe(3);
+    await page.reload();
+    await expect(pictures).toHaveCount(3);
+    expect(stored).toHaveLength(3);
+  });
 });

@@ -10,7 +10,6 @@ export interface SplatLayer {
   readonly overlays: THREE.Group;
   /** Replace the splats; MATRIX places them in the display frame. */
   load(name: string, bytes: ArrayBuffer, matrix: THREE.Matrix4): Promise<SplatInfo>;
-  setBackground(css: string): void;
   onLost: ((message: string) => void) | null;
   dispose(): void;
 }
@@ -44,7 +43,7 @@ export class SparkLayer extends OrbitView implements SplatLayer {
 
   constructor() {
     super(40);
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false });
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, alpha: true });
     this.spark = new SparkRenderer({ renderer: this.renderer, onDirty: this.invalidate });
     this.scene.add(this.spark, this.overlays);
     this.canvas.addEventListener("webglcontextlost", this.lost);
@@ -69,9 +68,10 @@ export class SparkLayer extends OrbitView implements SplatLayer {
     return { count, sh: splats.splats?.getNumSh() ?? 0, ...extent(centres) };
   }
 
-  setBackground(css: string): void {
-    this.scene.background = new THREE.Color(css);
-    this.invalidate();
+  /** Move the splats by MATRIX. */
+  transform(matrix: THREE.Matrix4): void {
+    this.splats?.applyMatrix4(matrix);
+    this.splats?.updateMatrixWorld();
   }
 
   dispose(): void {
@@ -82,6 +82,18 @@ export class SparkLayer extends OrbitView implements SplatLayer {
     this.renderer.dispose();
     this.canvas.removeEventListener("webglcontextlost", this.lost);
     this.renderer.forceContextLoss(); // browsers allow only a few live contexts
+  }
+
+  override async drawNow(): Promise<void> {
+    const { spark, scene, camera } = this;
+    spark.minSortIntervalMs = 0;
+    camera.updateMatrixWorld();
+    await spark.update({ scene, camera });
+    while (spark.sorting || spark.sortDirty) {
+      await new Promise((done) => setTimeout(done, 5));
+      if (!spark.sorting) await spark.update({ scene, camera });
+    }
+    this.draw();
   }
 
   protected override draw(): void {

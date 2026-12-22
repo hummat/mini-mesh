@@ -11,10 +11,12 @@ import type { Viewport } from "../render/viewport";
 import { fieldView } from "../scene/cameras";
 import type { Matrix } from "../scene/frames";
 import { meta } from "../state/work";
-import { css, fill, h, segmented } from "../ui/dom";
+import { fill, h, redraw, segmented } from "../ui/dom";
 import { count, stem } from "../ui/format";
+import { icon } from "../ui/icons";
+import { menu } from "../ui/menu";
 import { Curves } from "./curves";
-import { elapsed, notice, progressBars, stageState, type ViewContext } from "./view";
+import { factsTable, largeImage, notice, stageState, type View, type ViewContext } from "./view";
 
 type Snapshots = "meshes" | "splats" | "evaluation";
 type Mode = "field" | Snapshots;
@@ -24,10 +26,10 @@ const ROLE: Record<Snapshots, string> = {
   evaluation: "eval_image",
 };
 const MODES: { key: Mode; label: string; title: string }[] = [
-  { key: "field", label: "Field", title: "What the model shows now, from any side" },
+  { key: "field", label: "Live", title: "What the model shows now, from any side" },
   { key: "meshes", label: "Meshes", title: "Coarse meshes from during training" },
   { key: "splats", label: "Splats", title: "The Gaussians from during training, without gloss" },
-  { key: "evaluation", label: "Evaluation", title: "Renders of a photo that is not trained on" },
+  { key: "evaluation", label: "Test photo", title: "Renders of a photo that is not trained on" },
 ];
 const CHANNELS: Record<FieldChannel, string> = {
   rgb: "colour",
@@ -61,36 +63,41 @@ interface Pose {
   turn: THREE.Quaternion;
   width: number;
   height: number;
+  /** The part that no panel covers: x, y, width, height. */
+  free: number[];
 }
 
 /** A training that reports its values: curves, evaluation images, meshes, and the field while it trains. */
-export class Training {
-  readonly el: HTMLElement;
+export class Training implements View {
   private readonly ctx: ViewContext;
   private readonly live: LiveField | null;
   private readonly tabs = h("div");
-  private readonly tools = h("div", { class: "tools" });
-  private readonly reading = h("p", { class: "num" });
+  private readonly channels = h("div");
+  readonly tools = h("div", null, this.tabs, this.channels);
   private readonly field = h("canvas", { class: "field-layer", "aria-hidden": "true" });
-  private readonly message = h("div", { role: "status" });
-  private readonly stage = h(
-    "div",
-    { class: "viewport", role: "region", "aria-label": "The object in training" },
-    this.field,
-    h("div", { class: "field-notes" }, this.message, this.reading),
-  );
+  private readonly stage = h("div", {
+    class: "viewport",
+    role: "region",
+    "aria-label": "The object in training",
+  });
   private readonly cloud = h("div", {
     class: "viewport",
     role: "region",
     "aria-label": "The splats in training",
   });
-  private readonly cloudNote = h("div", { class: "overlay" });
-  private readonly picture = h("figure", { class: "big-photo" });
+  readonly scene = h("div", null, this.stage, this.cloud, this.field);
+  private readonly note = h("div");
+  private readonly picture = h("figure", { class: "sheet" });
+  readonly over = h("div", null, this.picture, this.note);
+  private readonly reading = h("p", { class: "reading num" });
   private readonly scrub = h("div", { class: "scrub" });
-  private readonly progress = h("div");
-  private readonly outcome = h("div");
+  readonly below = h("div", null, this.reading, this.scrub);
+  private readonly message = h("div", { class: "live-state", role: "status" });
+  private readonly orders = h("div", { class: "choices" });
+  readonly task = h("div", null, this.message, this.orders);
   private readonly facts = h("section");
   private readonly curves = new Curves();
+  readonly drawers = { numbers: h("section", null, this.curves.el, this.facts) };
 
   private mode: Mode | null = null;
   private picked: Mode | null = null;
@@ -101,10 +108,8 @@ export class Training {
     evaluation: null,
   };
   private pictureName = "img";
-  /** What each part was last drawn for. */
-  private readonly drawn = new Map<HTMLElement, string>();
 
-  private readonly scene = new THREE.Scene();
+  private readonly world = new THREE.Scene();
   private viewport: Viewport | null = null;
   private attached = false;
   /** The points and the placement of the training that the view was arranged for. */
@@ -126,6 +131,10 @@ export class Training {
   private waiting = 0;
   private late = false;
   private frame: FieldFrame | null = null;
+  /** What the field looks like at the edge of its picture; the window keeps it while the view moves. */
+  private edge: number[] | null = null;
+  /** A picture of the field that shows something has come; the first ones of a masked object are black. */
+  private begun = false;
   private channel: FieldChannel = "rgb";
   /** The last mesh and refusal there were when another was asked for. */
   private awaited: string | null = null;
@@ -139,29 +148,12 @@ export class Training {
         frame: (header, picture) => void this.showFrame(header, picture),
         changed: () => this.update(),
       });
-    this.el = h(
-      "div",
-      { class: "split wide-side" },
-      h(
-        "div",
-        { class: "main" },
-        h("div", { class: "viewbar" }, this.tabs, this.tools),
-        this.stage,
-        this.cloud,
-        this.picture,
-        this.scrub,
-      ),
-      h(
-        "aside",
-        { class: "side", "aria-label": "Curves and state of the training" },
-        this.outcome,
-        this.progress,
-        this.curves.el,
-        this.facts,
-      ),
-    );
-    this.cloud.append(this.cloudNote);
     document.addEventListener("visibilitychange", this.sync);
+    this.update();
+  }
+
+  get orbit() {
+    return this.mode === "splats" ? (this.splats?.view ?? null) : this.stage.hidden ? null : this.viewport;
   }
 
   private get config(): TrainConfig {
@@ -207,24 +199,27 @@ export class Training {
     this.mode = this.picked && has[this.picked] ? this.picked : (preferred.find((m) => has[m]) ?? null);
     const { mode } = this;
 
-    this.draw(this.tabs, `${modes.map((m) => m.key)}|${mode}`, () =>
+    redraw(this.tabs, `${modes.map((m) => m.key)}|${mode}`, () =>
       modes.length > 1
         ? segmented("Show", modes, mode!, (key) => {
             this.picked = key;
             this.update();
             this.tabs.querySelector<HTMLElement>(`[data-key=${key}]`)?.focus();
+            this.ctx.changed();
           }).el
         : null,
     );
     const solid = mode === "field" || mode === "meshes";
     this.stage.hidden = !solid;
     this.cloud.hidden = mode !== "splats";
-    this.picture.hidden = solid || mode === "splats";
+    this.picture.hidden = mode !== "evaluation";
     if (solid && !this.attached) void this.attach();
     if (mode === "evaluation") this.showPicture(images);
     if (mode === "splats") void this.showSplats(this.choice(splats, this.chosen.splats)!);
-    if (mode === null)
-      this.draw(this.picture, "none", () => notice("empty", "This training reported no images or snapshots"));
+    if (mode !== "splats")
+      redraw(this.note, `${mode === null}`, () =>
+        mode === null ? notice("empty", "This training reported no images or snapshots") : null,
+      );
     if (this.viewport) this.arrange(this.viewport).catch(this.failed);
     if (solid && this.home)
       void this.showMesh(this.choice(meshes, mode === "meshes" ? this.chosen.meshes : null));
@@ -238,48 +233,15 @@ export class Training {
     this.sync();
     this.read();
 
-    fill(this.progress, this.running && progressBars(work, "train"));
-    this.showOutcome();
     this.showFacts();
     this.curves.update(work.run!.state.scalars);
-  }
-
-  /** Fill BOX when STATE is not what it was last filled for, so that its controls keep the focus. */
-  private draw(box: HTMLElement, state: string, make: () => (Node | null | false)[] | Node | null): void {
-    if (this.drawn.get(box) === state) return;
-    this.drawn.set(box, state);
-    fill(box, make());
   }
 
   private choice(from: Artifact[], chosen: string | null): Artifact | null {
     return from.find((a) => id(a) === chosen) ?? from.at(-1) ?? null;
   }
 
-  // ---- side ----
-
-  private showOutcome(): void {
-    const { work, open, api } = this.ctx;
-    const status = work.stage("train")!;
-    const state = stageState(work, "train");
-    this.draw(this.outcome, `${state}`, () => {
-      const button = (label: string, view: "result" | "log") =>
-        api && h("button", { type: "button", onclick: () => open(view) }, label);
-      if (state === "done")
-        return [
-          h("h2", null, "Training finished"),
-          h("p", null, `It took ${elapsed(status)}.`),
-          button("Open the result", "result"),
-        ];
-      if (state === "failed" || state === "stopped")
-        return [
-          h("h2", null, state === "failed" ? "Training failed" : "Training was stopped"),
-          status.reason ? h("p", null, status.reason) : null,
-          button("Open the log", "log"),
-        ];
-      return null;
-    });
-    this.outcome.hidden = !this.outcome.children.length;
-  }
+  // ---- drawer ----
 
   private showFacts(): void {
     const { checkpoints, snapshots_skipped: skipped } = this.ctx.work.run!.state;
@@ -300,13 +262,9 @@ export class Training {
       [`${this.snapshotName} while training`, meshes],
       ["training's share of the time", `${Math.round(100 * config.train_share)}%, at least`],
     ];
-    this.draw(this.facts, JSON.stringify([rows, skipped]), () => [
+    redraw(this.facts, JSON.stringify([rows, skipped]), () => [
       h("h3", null, "Training"),
-      h(
-        "table",
-        { class: "facts-table" },
-        rows.map(([k, v]) => h("tr", null, h("th", { scope: "row" }, k), h("td", null, v))),
-      ),
+      factsTable(rows),
       ...skipped
         .slice(-3)
         .map((s) => h("p", { class: "warn" }, `No snapshot at step ${count(s.step)}: ${s.reason}`)),
@@ -322,15 +280,15 @@ export class Training {
       names.find((n) => stem(n) === this.pictureName) ?? names.find((n) => stem(n) === "img") ?? names[0];
     const psnr = this.ctx.work.run!.state.scalars.find((s) => s.name === "Eval Images Metrics/psnr");
     const value = psnr?.values[psnr.steps.indexOf(step(shown))];
-    this.draw(this.picture, `${id(shown)}/${name}/${value}`, () => [
-      h("img", {
-        src: this.ctx.files.url(shown, name),
-        alt: `Evaluation at step ${count(step(shown))}: ${PICTURES[stem(name)] ?? stem(name)}`,
-      }),
+    redraw(this.picture, `${id(shown)}/${name}/${value}`, () => [
+      largeImage(
+        this.ctx.files.url(shown, name),
+        `Evaluation at step ${count(step(shown))}: ${PICTURES[stem(name)] ?? stem(name)}`,
+      ),
       h(
         "figcaption",
         null,
-        stem(name) === "img" && "Left the photo, right the render. ",
+        stem(name) === "img" && "Left the photo, right the model. ",
         value != null && `PSNR ${value.toFixed(2)}`,
       ),
     ]);
@@ -341,8 +299,8 @@ export class Training {
     const at = from.indexOf(this.choice(from, this.chosen[mode])!);
     this.scrub.hidden = from.length < 2;
     const slider = this.scrub.querySelector("input");
-    if (!slider || this.drawn.get(this.scrub) !== mode) {
-      this.drawn.set(this.scrub, mode);
+    if (!slider || this.scrub.dataset.mode !== mode) {
+      this.scrub.dataset.mode = mode;
       const oninput = (e: Event) => this.go(Number((e.target as HTMLInputElement).value));
       fill(
         this.scrub,
@@ -391,9 +349,6 @@ export class Training {
     const { mode, live, config } = this;
     this.answer = answer;
     if (this.awaited !== answer) this.awaited = null;
-    const problem = live?.status?.problem != null;
-    const usable = live?.state === "open" && !problem;
-    const focused = (document.activeElement as HTMLElement | null)?.dataset.tool;
     if (mode === "evaluation") {
       const shown = this.choice(this.having("evaluation"), this.chosen.evaluation)!;
       const names = shown.resources.map((r) => stem(r.name));
@@ -401,28 +356,21 @@ export class Training {
         (n, i, all) => names.includes(n) && all.indexOf(n) === i,
       );
       const current = names.includes(this.pictureName) ? this.pictureName : order[0];
-      return this.draw(this.tools, `${order}|${current}`, () => {
-        if (order.length < 2) return null;
-        const options = order.map((key) => ({ key, label: PICTURES[key] ?? key }));
-        return segmented("Picture", options, current, (key) => {
-          this.pictureName = key;
-          this.update();
-          this.tools.querySelector<HTMLElement>(`[data-key="${key}"]`)?.focus();
-        }).el;
+      this.offer(order, current, PICTURES, (key) => {
+        this.pictureName = key;
       });
-    }
-    if (mode !== "field" || !live) return this.draw(this.tools, "", () => null);
-    this.draw(this.tools, [live.held, usable, problem, this.channel, this.awaited].join(), () => {
-      const channels = config.channels.map((key) => ({ key, label: CHANNELS[key] }));
-      return [
-        channels.length > 1 &&
-          segmented("Channel", channels, this.channel, (key) => {
-            this.channel = key;
-            live.show(key);
-            this.await();
-            this.update();
-            this.tools.querySelector<HTMLElement>(`[data-key=${key}]`)?.focus();
-          }).el,
+    } else if (mode === "field")
+      this.offer(config.channels, this.channel, CHANNELS, (key) => {
+        this.channel = key;
+        live!.show(key);
+        this.await();
+      });
+    else redraw(this.channels, "", () => null);
+    if (!live || !this.running) return redraw(this.orders, "", () => null);
+    const usable = live.state === "open" && live.status?.problem == null;
+    const focused = (document.activeElement as HTMLElement | null)?.dataset.tool;
+    redraw(this.orders, [mode === "field", live.held, usable, this.awaited].join(), () => [
+      mode === "field" &&
         h(
           "button",
           {
@@ -434,26 +382,48 @@ export class Training {
               "Training waits while the picture gets sharper, for five minutes at most after the last movement",
             onclick: () => live.hold(!live.held),
           },
-          "Hold training and refine",
+          icon(live.held ? "play" : "hand"),
+          live.held ? "Go on training" : "Hold for a sharp picture",
         ),
-        config.snapshots !== "off" &&
-          h(
-            "button",
-            {
-              type: "button",
-              "data-tool": "mesh",
-              disabled: !usable || this.awaited !== null,
-              onclick: () => {
-                this.awaited = this.answer;
-                live.snapshot();
-                this.update();
-              },
+      config.snapshots !== "off" &&
+        h(
+          "button",
+          {
+            type: "button",
+            "data-tool": "mesh",
+            disabled: !usable || this.awaited !== null,
+            onclick: () => {
+              this.awaited = this.answer;
+              live.snapshot();
+              this.update();
             },
-            this.awaited === null ? `Make ${this.gaussians ? "splats" : "a mesh"} now` : "Making it…",
-          ),
-      ];
+          },
+          icon("box"),
+          this.awaited === null ? `Make ${this.gaussians ? "splats" : "a mesh"} now` : "Making it…",
+        ),
+    ]);
+    if (focused) this.orders.querySelector<HTMLElement>(`[data-tool=${focused}]`)?.focus();
+  }
+
+  /** The toolbar's menu of what to show: KEYS with their NAMES, of which CURRENT is on. */
+  private offer<T extends string>(
+    keys: T[],
+    current: T,
+    names: Record<string, string>,
+    pick: (key: T) => void,
+  ): void {
+    redraw(this.channels, `${keys}|${current}`, () => {
+      if (keys.length < 2) return null;
+      const options = keys.map((key) => ({ key, label: names[key] ?? key }));
+      const choose = (key: T) => {
+        pick(key);
+        this.update();
+        this.channels.querySelector("summary")?.focus();
+      };
+      const { el, say } = menu("Show", "eye", segmented("Channel", options, current, choose).el);
+      say(names[current] ?? current);
+      return el;
     });
-    if (focused) this.tools.querySelector<HTMLElement>(`[data-tool=${focused}]`)?.focus();
   }
 
   // ---- scene ----
@@ -464,15 +434,11 @@ export class Training {
       const { viewport, lighting } = await this.ctx.gpu.get();
       if (this.disposed) return;
       viewport.beforeDraw = null;
-      const pane = { scene: this.scene, rect: { x: 0, y: 0, width: 1, height: 1 } };
-      viewport.layout = (width, height) => {
-        pane.rect = { x: 0, y: 0, width, height };
-      };
-      viewport.setPanes([pane]);
+      viewport.layout = null;
+      viewport.setPanes([{ scene: this.world, rect: null }]);
       viewport.setToneMapping(true);
-      viewport.setBackground(css("--view"));
-      viewport.mount(this.stage);
-      this.scene.environment = await lighting.get("room");
+      viewport.mount(this.stage, this.ctx.clear);
+      this.world.environment = await lighting.get("room");
       if (this.disposed) return;
       viewport.onFrame = () => this.watch();
       this.viewport = viewport;
@@ -484,7 +450,7 @@ export class Training {
 
   private readonly failed = (error: Error): void => {
     if (this.disposed) return;
-    fill(this.stage, notice("failed", "The 3D view did not start", h("p", null, error.message)));
+    fill(this.note, notice("failed", "The 3D view did not start", h("p", null, error.message)));
   };
 
   /** Set up the scene, and again when the dataset's model comes in after the training has begun. */
@@ -504,12 +470,13 @@ export class Training {
       disposeTree(this.points);
     }
     this.points = points;
-    if (points) this.scene.add(points);
+    if (points) this.world.add(points);
     viewport.setHome(home);
     this.asked = null;
     this.meshShown = "";
     this.home = true;
     this.update();
+    this.ctx.changed();
   }
 
   /** The capture's points, which stand in for the field while the view moves, and where to look from. */
@@ -571,7 +538,7 @@ export class Training {
         disposeTree(this.mesh);
       }
       this.mesh = object;
-      this.scene.add(object);
+      this.world.add(object);
       this.viewport.invalidate();
     } catch (error) {
       if (this.disposed || this.meshShown !== wanted) return;
@@ -587,7 +554,7 @@ export class Training {
     const current = () => !this.disposed && this.splatsShown === wanted;
     try {
       const { name } = artifact.resources[0];
-      if (!this.splats) fill(this.cloudNote, notice("busy", "Loading the splats"));
+      if (!this.splats) this.say("busy", "Loading the splats");
       const [data, { SparkLayer }] = await Promise.all([
         this.ctx.files.bytes(artifact, name),
         import("../render/splats"),
@@ -603,8 +570,7 @@ export class Training {
       const { view } = splats;
       if (first) {
         splats.onLost = (message) => this.ctx.gpu.onLost?.(message);
-        splats.setBackground(css("--view"));
-        view.mount(this.cloud);
+        view.mount(this.cloud, this.ctx.clear);
       }
       const { centre, radius } = await splats.load(name, data, matrix4(this.placement));
       if (!current()) return;
@@ -612,14 +578,18 @@ export class Training {
         view.setHome(
           homeOf(centre, radius, new THREE.Vector3(0.35, 0.3, 1), new THREE.Vector3(0, 1, 0), this.fov),
         );
-      fill(this.cloudNote);
+      this.say();
+      if (first) this.ctx.changed();
     } catch (error) {
-      if (current())
-        fill(
-          this.cloudNote,
-          notice("failed", "The splats did not open", h("p", null, (error as Error).message)),
-        );
+      if (current()) this.say("failed", "The splats did not open", (error as Error).message);
     }
+  }
+
+  /** A note over the splats, or none. */
+  private say(kind?: "busy" | "failed", title = "", text = ""): void {
+    redraw(this.note, `splats|${title}|${text}`, () =>
+      kind ? notice(kind, title, text && h("p", null, text)) : null,
+    );
   }
 
   // ---- the field ----
@@ -635,18 +605,21 @@ export class Training {
   private watch(): void {
     const { viewport } = this;
     if (!viewport || !this.home || this.mode !== "field" || document.hidden) return;
-    const { camera, canvas } = viewport;
+    const { camera, free } = viewport;
+    const density = window.devicePixelRatio;
     const now: Pose = {
       position: camera.position.clone(),
       turn: camera.quaternion.clone(),
-      width: canvas.width,
-      height: canvas.height,
+      width: Math.round(this.stage.clientWidth * density),
+      height: Math.round(this.stage.clientHeight * density),
+      free: [free.x, free.y, free.width, free.height].map((v) => v * density),
     };
     const reach = camera.position.distanceTo(viewport.controls.target);
     const same = (a: Pose | null) =>
       a !== null &&
       a.width === now.width &&
       a.height === now.height &&
+      a.free.join() === now.free.join() &&
       a.position.distanceTo(now.position) < SAME * reach &&
       a.turn.angleTo(now.turn) < SAME;
     if (same(this.asked)) return;
@@ -659,7 +632,9 @@ export class Training {
       if (this.disposed) return;
       this.asked = now;
       const world = camera.matrixWorld.clone().transpose().toArray();
-      this.live?.look(fieldView(this.placement, world, camera.fov, canvas.width, canvas.height));
+      const [x, y, width, height] = now.free;
+      const middle = { x, y, width, height };
+      this.live?.look(fieldView(this.placement, world, camera.fov, now.width, now.height, middle));
       this.await();
     }, REST_MS);
   }
@@ -679,10 +654,18 @@ export class Training {
     const { live, field } = this;
     try {
       const image = await createImageBitmap(picture);
-      if (live!.current(header) && !this.resting && !this.disposed) {
+      const { blank, edge } = summary(image);
+      this.begun ||= !blank;
+      if (!this.begun) {
+        this.late = false;
+        clearTimeout(this.waiting);
+        this.read();
+      } else if (live!.current(header) && !this.resting && !this.disposed) {
         [field.width, field.height] = [header.w, header.h];
         field.getContext("2d")!.drawImage(image, 0, 0);
         field.classList.add("shown");
+        this.edge = edge;
+        this.ctx.ground(edge);
         const fresh =
           this.frame?.cam_rev !== header.cam_rev || this.frame.settings_rev !== header.settings_rev;
         if (fresh) this.delay = performance.now() - this.askedAt;
@@ -702,10 +685,12 @@ export class Training {
     const { live, frame, mode } = this;
     const { work } = this.ctx;
     this.field.hidden = mode !== "field";
+    this.ctx.ground(mode === "field" ? this.edge : null);
+    this.reading.hidden = mode !== "field";
     this.reading.textContent = "";
     if (mode !== "field" || !live)
-      return this.draw(this.message, `mesh|${this.meshProblem}`, () =>
-        this.meshProblem ? h("span", null, this.meshProblem) : null,
+      return redraw(this.message, `mesh|${this.meshProblem}`, () =>
+        this.meshProblem ? h("p", null, this.meshProblem) : null,
       );
     if (frame && this.field.classList.contains("shown")) {
       const latest = Math.max(
@@ -716,8 +701,8 @@ export class Training {
       const behind = latest - frame.step;
       this.reading.textContent = [
         `Step ${count(frame.step)}${behind > 0 ? `, ${count(behind)} behind` : ""}`,
-        `${frame.w} × ${frame.h}${frame.passes > 1 ? `, ${frame.passes} passes` : ""}`,
-        `${time(frame.render_ms)} to render, ${time(this.delay)} until shown`,
+        `${frame.w} × ${frame.h} pixels${frame.passes > 1 ? `, ${frame.passes} passes` : ""}`,
+        `${time(this.delay)} until shown`,
       ].join(" · ");
     }
     const problem = live.status?.problem;
@@ -727,25 +712,27 @@ export class Training {
       open: problem
         ? `The preview is off, training goes on: ${problem}`
         : live.status?.state === "paused"
-          ? "Training waits for you."
+          ? "Training waits while the picture gets sharper."
           : this.late
             ? "The next picture comes when training has had its share of the time."
-            : "",
+            : this.begun
+              ? "Small and a little late, because training comes first. Hold it to see more."
+              : live.status
+                ? `Just started. ${this.points ? "You see the points from the photos" : "The view stays empty"} until the model has a first shape.`
+                : "",
       idle: "The preview rests, because nobody moved the view. Move it to go on.",
       absent: "The trainer does not answer yet. Trying again.",
       lost: "The connection was lost. Trying again.",
       replaced: "Another window shows this preview now.",
     };
-    this.draw(this.message, `${live.state}|${texts[live.state]}`, () => [
-      texts[live.state] ? h("span", null, texts[live.state]) : null,
+    redraw(this.message, `${live.state}|${texts[live.state]}`, () => [
+      texts[live.state] ? h("p", null, texts[live.state]) : null,
       live.state === "replaced" &&
         h("button", { type: "button", onclick: () => live.takeOver() }, "Show it here"),
     ]);
   }
 
   recolour(): void {
-    this.viewport?.setBackground(css("--view"));
-    this.splats?.setBackground(css("--view"));
     this.curves.redraw();
   }
 
@@ -757,10 +744,21 @@ export class Training {
     document.removeEventListener("visibilitychange", this.sync);
     this.curves.dispose();
     this.splats?.dispose();
-    disposeTree(this.scene);
+    disposeTree(this.world);
     if (!this.viewport) return;
     this.viewport.onFrame = null;
     this.viewport.setPanes([]);
     this.viewport.unmount();
   }
+}
+
+/** Whether IMAGE has one colour all over, as before the field has any shape, and the mean colour of its corners. */
+function summary(image: ImageBitmap): { blank: boolean; edge: number[] } {
+  const size = 24;
+  const context = new OffscreenCanvas(size, size).getContext("2d")!;
+  context.drawImage(image, 0, 0, size, size);
+  const { data } = context.getImageData(0, 0, size, size);
+  const corners = [0, size - 1, size * (size - 1), size * size - 1];
+  const mean = (k: number) => Math.round(corners.reduce((sum, at) => sum + data[4 * at + k], 0) / 4);
+  return { blank: data.every((v, i) => Math.abs(v - data[i % 4]) < 8), edge: [0, 1, 2].map(mean) };
 }
