@@ -136,6 +136,15 @@ the count at 250k Gaussians, trains antialiased and writes SOG next to the PLY: 
 (Spark, Brush, PlayCanvas with `antiAlias`). [evaluation.md](evaluation.md) explains why image metrics
 undersell splat differences.
 
+If the splat shows coloured haze or white sheets as soon as you leave the filmed path, try
+`train --preset splat --pipeline.model.use-bilateral-grid True`. It gives every photo its own colour correction
+during training. We held out a sector of two handheld captures, trained on the rest and looked at videos through the
+held-out part. On an indoor scene, all three runs without the grid had haze that hid much of several frames. With the
+grid, two of three runs were nearly free of it and the third kept some grey fog. PSNR on the held-out photos rose with
+every seed, by 0.41, 0.12 and 0.18 dB. On an outdoor scene we saw no difference (two seeds, -0.05 and +0.63 dB).
+Training took 10 to 40% longer. Starting from a dense PatchMatch cloud instead of the SfM points made the indoor scene
+worse (-1.3 dB, more haze).
+
 `nerf` runs `nerfacto` as Nerfstudio ships it, with predicted normals for the Poisson mesh. We have not
 measured it.
 
