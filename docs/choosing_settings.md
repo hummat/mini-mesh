@@ -44,6 +44,7 @@ heights. On two rendered figures with known camera poses, one run each, `object`
 
 At 16 photos tarian loses her head and the raised arm. At 8 both meshes are a shapeless block. Your own photos
 also have to find their camera poses first, which gets harder with fewer of them and was not part of this test.
+
 **Lens distortion.** `sfm --undistort` turns the frames into pinhole frames after SfM, so every later step sees
 one camera model. On the same video, with mild distortion, it gained +0.005 / +0.007. One scene is too little
 to promise the gain for wider lenses, so it stays opt-in as well, recommended for phone video.

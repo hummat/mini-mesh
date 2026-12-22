@@ -66,7 +66,9 @@ def test_table_plane_skips_a_larger_plane_that_is_not_the_table(distractor: str)
     table = np.c_[rng.uniform(-1, 1, (300, 2)), np.zeros(300)]
     if distractor == "shelf above the object":
         other = np.c_[rng.uniform(-1, 1, (600, 2)), np.full(600, 1.5)]
-    elif distractor == "upright through the object":  # cameras on both sides; it cut a figure in two
+    elif (
+        distractor == "upright through the object"
+    ):  # cameras on both sides; it cut a figure in two
         other = np.c_[np.full(600, -0.2), rng.uniform(-1, 1, 600), rng.uniform(0.1, 1, 600)]
     else:  # a plane through the object's base, with too little of the mesh below it to fail on that
         other = np.c_[rng.uniform(-0.25, 0.25, (600, 2)), np.full(600, 0.1)]
