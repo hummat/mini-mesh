@@ -122,11 +122,9 @@ with an estimated light it ties PBR mode on the vase and loses on the brass and 
 
 ### Gaussian surface reconstruction
 
-| Issue | Repo | Summary | Depends on |
-|-------|------|---------|------------|
-| [#13](https://github.com/hummat/mini-mesh/issues/13) | mini-mesh | Support Gaussian-based surface recon (2DGS, SuGaR, DN-Splatter) | #8 |
-
-Extends the pipeline to extract meshes from Gaussian methods, not just SDF. Requires updating `train.sh` routing and `export.sh`.
+Tested and not planned ([#13](https://github.com/hummat/mini-mesh/issues/13)). 2DGS with cut-outs and multi-view
+consistency reached F@0.1 mm 0.77 and 0.87 on two rendered figures in about 5 minutes. The SDF at `preview`'s 5k steps
+reaches 0.90 and 0.87 in about 9 minutes (estimated) and keeps more relief.
 
 ## Phase 3: Research & Integration
 
