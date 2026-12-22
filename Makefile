@@ -47,7 +47,7 @@ fmt-check:
 	@uv run ruff format --check .
 
 lint:
-	@echo "== shellcheck ==" && shellcheck -x -P SCRIPTDIR -e SC2034 scripts/*.sh docker/*.sh && \
+	@echo "== shellcheck ==" && shellcheck -x -P SCRIPTDIR -e SC2034 scripts/*.sh scripts/generators/*/*.sh docker/*.sh && \
 	echo "== ruff ==" && uv run ruff check .
 
 type:
