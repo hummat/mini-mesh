@@ -87,18 +87,6 @@ test.describe("a short training", () => {
   test("is followed to its end without a reload", async ({ page, service }) => {
     await train(page, service);
     await expect(page.getByRole("group", { name: "PSNR" })).toBeVisible();
-    await expect.poll(() => field(page).count()).toBe(1);
-    await expect.poll(() => showsBox(page)).toBe(true);
-    const stage = page.getByRole("region", { name: "The object in training" });
-    const before = await shownStep(page);
-    const box = (await stage.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2 + 90, box.y + box.height / 2, { steps: 4 });
-    await expect(field(page)).toHaveCount(0); // an old picture never lies over a view that moved
-    await page.mouse.up();
-    await expect(field(page)).toBeVisible();
-    await expect.poll(() => shownStep(page)).toBeGreaterThan(before);
     await page.getByRole("button", { name: "Evaluation" }).click();
     const evaluation = page.getByRole("img", { name: /^Evaluation at step/ });
     await expect(evaluation).toBeVisible();
@@ -108,6 +96,22 @@ test.describe("a short training", () => {
     await expect(evaluation).toHaveAttribute("alt", /step 2,500/);
     await expect(page.getByRole("button", { name: "Field" })).toHaveCount(0);
   });
+});
+
+test("the preview follows the view, with the newest weights", async ({ page, service }) => {
+  await train(page, service);
+  await expect.poll(() => field(page).count()).toBe(1);
+  await expect.poll(() => showsBox(page)).toBe(true);
+  const stage = page.getByRole("region", { name: "The object in training" });
+  const before = await shownStep(page);
+  const box = (await stage.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 90, box.y + box.height / 2, { steps: 4 });
+  await expect(field(page)).toHaveCount(0); // an old picture never lies over a view that moved
+  await page.mouse.up();
+  await expect(field(page)).toBeVisible();
+  await expect.poll(() => shownStep(page)).toBeGreaterThan(before);
 });
 
 test("the preview is held for a full picture, then training goes on", async ({ page, service }) => {
