@@ -972,6 +972,89 @@ class Producer(Model):
     record: ProducerRecord
 
 
+# ---- gallery ----
+
+ResultKind = Literal["mesh", "splat", "field"]
+RunState = Literal["queued", "running", "done", "failed", "stopped"]
+# recorded: the run's own record; partial: what the trainer's config.yml says; unknown: nothing.
+SettingsState = Literal["recorded", "partial", "unknown"]
+Context = Literal["video", "sfm", "process", "train", "export"]
+SettingData = bool | int | float | str | list[str] | None
+
+
+class Card(Model):
+    """A run, or a result that no run record tells about, of one capture."""
+
+    run: str | None  # None for a result found without a run record
+    result: str  # opens it, stores its picture and compares settings; the run's id if it has one
+    name: str  # the experiment, or the file of a result outside train/
+    kind: ResultKind | None  # None: nothing produced yet
+    route: Literal["scan", "created"]
+    status: RunState
+    stage: Stage | None  # running or failed there
+    progress: float | None  # of the running stage, 0..1
+    problem: str | None
+    created: int  # ms; a found result: when its file was written
+    duration_s: float | None  # of the ended attempts
+    preset: str | None
+    settings: SettingsState
+    # The geometry artifact among the run's, or else the dataset's, artifacts.
+    artifact: str | None
+    picture: str | None  # URL of the strip of `frames` square views
+    frames: int  # 1: a still, also without a picture
+    upload: bool  # a picture may be stored for it
+    scores: dict[str, float]  # only what the run's metrics.json holds
+
+
+class Capture(Model):
+    dataset: str  # the id of /api/datasets/{id}
+    name: str
+    root: str
+    kind: Literal["dataset", "comparison"]
+    photo: str | None  # URL of one input photo, scaled down
+    runs: list[Card]  # newest first
+
+
+class Gallery(Model):
+    """GET /api/gallery"""
+
+    captures: list[Capture]  # newest activity first
+
+
+class SettingValue(Model):
+    context: Context
+    flag: str
+    label: str
+    value: SettingData  # None: left to the pipeline
+    default: SettingData  # the preset's; None when it has none, or is unknown
+    changed: bool
+
+
+class Settings(Model):
+    """GET /api/runs/{run}/settings and /api/results/{id}/settings"""
+
+    preset: str | None
+    command: str | None  # of the last attempt, shell-quoted
+    version: str | None  # mini-mesh, `git describe`
+    values: list[SettingValue]  # for a partial result only what is certain
+
+
+class SettingDiff(Model):
+    context: Context
+    flag: str
+    label: str
+    a: SettingData
+    b: SettingData
+
+
+class SettingsDiff(Model):
+    """GET /api/settings/diff?a=<result>&b=<result>"""
+
+    rows: list[SettingDiff]  # only settings known on both sides that differ
+    unknown_a: list[str]  # labels of settings that a's side does not record
+    unknown_b: list[str]
+
+
 class Viewer(Model):
     """Everything the browser reads or writes; exists only to root the schema."""
 
@@ -999,6 +1082,9 @@ class Viewer(Model):
     export_result: ExportResult
     static_manifest: StaticManifest
     api_error: ApiError
+    gallery: Gallery
+    settings: Settings
+    settings_diff: SettingsDiff
 
 
 def _readable(node: Any) -> Any:
