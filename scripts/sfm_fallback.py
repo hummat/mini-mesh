@@ -1,9 +1,10 @@
 """Camera poses for turntable photos that COLMAP could not place, called by sfm.sh.
 
 A studio turntable set taken with a very long lens (field of view of a few degrees) defeats
-COLMAP's initial guess of the focal length: it registers a handful of photos. When the finished
-model holds under half of the photos (sfm.sh decides), this script, using the matches COLMAP
-already has,
+COLMAP's initial guess of the focal length: it registers a handful of photos, or, on a single level
+ring, all of them with wrong poses. When the finished model holds under half of the photos (sfm.sh
+decides), or when it is wrong for a studio turntable set (`--verify`: file names in turntable order
+and a plain backdrop), this script, using the matches COLMAP already has,
 
 1. maps them again with the focal length fixed at several long values, and
 2. if no result passes, fits a ring model: one camera per ring that stands still while the object
@@ -11,7 +12,8 @@ already has,
 
 Both need to know the turntable order, which comes from the file names: `HH-AA` (ring and step) or
 one numbered sequence (a single ring), each ring a full turn. A result must pass the checks in
-`refusals` and `turntable_faults`. It then replaces the sparse model, which needs no further bundle
+`refusals` and `turntable_faults` (the second mapping's `model_faults`). It then replaces the sparse
+model, which needs no further bundle
 adjustment (another round would let the focal length drift, which the photos barely determine).
 Otherwise the sparse directory is removed and the run fails.
 """
@@ -31,16 +33,18 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.append(str(Path(__file__).resolve().parents[1] / "viewer" / "backend"))
 from mini_mesh_viewer.colmap_model import (  # noqa: E402
     MODELS,
     ONE_FOCAL,
+    SparseModel,
     find_model,
     read_model,
 )
-from pair_prior import MAX_IMAGE_ID, image_names  # noqa: E402
+from pair_prior import IMAGE_SUFFIXES, MAX_IMAGE_ID, image_names  # noqa: E402
 
 # Focal lengths of the second mapping, as multiples of the longer image side. Studio turntable sets
 # seen so far sit near 9 to 10 (6 degrees field of view); COLMAP starts at 1.2, and its mapper
@@ -52,6 +56,8 @@ MAX_ERROR_PX = 1.5  # mean reprojection error, at 800 px images; grows with larg
 MIN_INLIER_SHARE = 0.6  # of all matched observations, ring fit
 MIN_DIRECTION_MARGIN = 1.2  # the other direction of turn must fit this much worse
 MIN_ELEVATION = -10.0  # degrees: turntable cameras are level with the object or above it
+MAX_DEPTH_RATIO = 3.0  # of the points' extent along the view to that across it
+BACKDROP_TOLERANCE = 16  # grey levels around the backdrop colour
 MIN_FRAME_OBSERVATIONS = 20
 MIN_TRACKS = 100
 MATCH_SPAN_DEG = 60.0  # ring fit: use matches of frames at most this far apart on the turntable
@@ -96,6 +102,46 @@ def _unit(v: np.ndarray) -> np.ndarray:
 
 def _wrap(angle: np.ndarray) -> np.ndarray:
     return (angle + np.pi) % (2 * np.pi) - np.pi
+
+
+def plain_backdrop(files: Sequence[Path]) -> bool:
+    """Whether nearly every photo's border has one colour, the same in all of them: a studio
+    backdrop, which a handheld capture does not have."""
+    colours = []
+    for path in files:
+        try:
+            with Image.open(path) as image:
+                image.draft("RGB", (128, 128))  # decodes a large JPEG at a fraction of its size
+                small = np.asarray(image.convert("RGB").resize((64, 64)), np.float32)
+        except OSError:
+            return False
+        border = np.concatenate(
+            [small[:2], small[-2:], small[:, :2].swapaxes(0, 1), small[:, -2:].swapaxes(0, 1)]
+        ).reshape(-1, 3)
+        colour = np.median(border, axis=0)
+        # The object may reach the edge in places.
+        if (np.abs(border - colour).max(axis=1) <= BACKDROP_TOLERANCE).mean() >= 0.9:
+            colours.append(colour)
+    if len(colours) < 0.95 * len(files) or not colours:
+        return False
+    apart = np.abs(np.array(colours) - np.median(colours, axis=0)).max(axis=1)
+    return bool((apart <= BACKDROP_TOLERANCE).sum() >= 0.95 * len(files))
+
+
+def model_faults(model: SparseModel, layout: Layout) -> list[str]:
+    """`turntable_faults` of a COLMAP model, and whether its points are stretched along the view:
+    with a long lens COLMAP can tilt the turntable and pull the object far apart in depth, which
+    leaves the turns consistent."""
+    faults = turntable_faults({image.name: image.c2w for image in model.images}, layout)
+    ratios = []
+    for image in model.images:
+        seen = (model.points - image.c2w[:3, 3]) @ image.c2w[:3, :3]
+        depth, width = np.subtract(*np.percentile(seen[:, [2, 0]], [90, 10], axis=0))
+        ratios.append(depth / max(width, 1e-12))
+    ratio = np.median(ratios)
+    if ratio > MAX_DEPTH_RATIO:
+        faults.append(f"the object comes out {ratio:.0f} times deeper than wide")
+    return faults
 
 
 def turntable_faults(c2w: dict[str, np.ndarray], layout: Layout) -> list[str]:
@@ -561,8 +607,8 @@ def long_focal_mapping(
             raise SystemExit(f"[ERROR]: COLMAP's bundle adjustment failed on the {label}")
         model, folder = read_model(adjusted), adjusted
         registered, error = len(model.images), model_error(folder)
-        faults = refusals(registered / total, error, max(1.0, side / 800)) or turntable_faults(
-            {image.name: image.c2w for image in model.images}, layout
+        faults = refusals(registered / total, error, max(1.0, side / 800)) or model_faults(
+            model, layout
         )
         outcome = "; ".join(faults) if faults else "accepted"
         tried.append(f"{label}: {registered}/{total} photos, {error:.2f} px, {outcome}")
@@ -718,11 +764,31 @@ ADVICE = """What you can do:
   photos per ring with the same zoom; name them HH-AA (ring-step, e.g. 02-07.jpg) or number one ring
   in shooting order (01.jpg, 02.jpg, ...).
   Other captures: more overlap between neighbouring photos, sharp images and a textured object;
-  see docs/troubleshooting.md. `sfm --fallback none` keeps COLMAP's partial result."""
+  see docs/troubleshooting.md. `sfm --fallback none` keeps COLMAP's own result."""
 
 
-def run(database: Path, images: Path, sparse: Path) -> int:
-    """Replace the model in SPARSE with acceptable turntable poses (0), or remove it (1)."""
+def verify(database: Path, images: Path, sparse: Path) -> int:
+    """Keep the model in SPARSE (0), unless the photos are a studio turntable set and it is wrong
+    for one; then as `run`."""
+    files = sorted(p for p in images.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES)
+    layout = ring_layout([p.name for p in files])
+    if layout is None or not plain_backdrop(files):
+        print("[INFO]: Not a studio turntable set; no fallback needed")
+        return 0
+    found = find_model(sparse)
+    assert found is not None  # sfm.sh made it
+    faults = model_faults(read_model(found), layout)
+    if not faults:
+        print("[INFO]: COLMAP's poses turn as the turntable does; no fallback needed")
+        return 0
+    wrong = "; ".join(faults)
+    print(f"[WARN]: Studio turntable set, but COLMAP's poses are wrong: {wrong}", flush=True)
+    return run(database, images, sparse, wrong)
+
+
+def run(database: Path, images: Path, sparse: Path, wrong: str | None = None) -> int:
+    """Replace the model in SPARSE with acceptable turntable poses (0), or remove it (1). WRONG:
+    what is wrong with a model that placed enough photos."""
     names = image_names(database)
     total = len(names)
     found = find_model(sparse)
@@ -749,11 +815,12 @@ def run(database: Path, images: Path, sparse: Path) -> int:
             shutil.copytree(accepted, sparse)
             print(f"[INFO]: The fallback's model replaces COLMAP's in {sparse}")
             return 0
+    placed = f"SfM registered {registered} of {total} photos"
+    if wrong:
+        placed += f" with wrong poses ({wrong})"
     print(
-        f"[ERROR]: No usable camera poses. SfM registered {registered} of {total} photos, and the "
-        "fallback found nothing it can trust.\nTried:\n"
-        + "\n".join(f"  - {line}" for line in tried)
-        + f"\n{ADVICE}",
+        f"[ERROR]: No usable camera poses. {placed}, and the fallback found nothing it can trust."
+        "\nTried:\n" + "\n".join(f"  - {line}" for line in tried) + f"\n{ADVICE}",
         file=sys.stderr,
     )
     return 1
@@ -764,8 +831,12 @@ def main() -> None:
     parser.add_argument("database", type=Path)
     parser.add_argument("images", type=Path)
     parser.add_argument("sparse", type=Path)
+    parser.add_argument(
+        "--verify", action="store_true", help="act only on a wrong model of a studio turntable set"
+    )
     args = parser.parse_args()
-    sys.exit(run(args.database, args.images, args.sparse))
+    command = verify if args.verify else run
+    sys.exit(command(args.database, args.images, args.sparse))
 
 
 if __name__ == "__main__":

@@ -33,7 +33,9 @@ so try the batch first.
 
 ## SfM registers few or no images
 
-With COLMAP or GLOMAP, `sfm` reacts by itself when under half of the photos get a pose. It maps the matches again with
+With COLMAP or GLOMAP, `sfm` reacts by itself when under half of the photos get a pose, and when a studio turntable set
+(ordered file names, one plain backdrop colour around every photo) gets poses that are not a turntable's: a camera off
+its step or under the object, or the object several times deeper than wide. It maps the matches again with
 the focal length fixed at 5 and 8 times the longer image side (studio turntable sets are often shot with a field of view
 of a few degrees), and if no result passes, it fits a turntable model. A result counts when at least 90% of the photos
 have a pose, the mean reprojection error is at most 1.5 px (at 800 px images, more for larger ones), and the cameras
@@ -49,10 +51,9 @@ Both need the photo order from the file names: `HH-AA` (ring and step, `02-07.jp
 - the backdrop is plain. A textured backdrop that stays still while the object turns gives matches that say the camera
   never moved.
 
-COLMAP can also place every photo of a long-lens turntable set and still be wrong, and then nothing starts by itself: of
-two single rings of 48 photos from a level camera, one came out with the cameras 36° too high and one as a folded
-orbit. Check the cameras in `prep.html` or the COLMAP GUI, and rerun with `sfm --overwrite --fallback always`, which
-replaces COLMAP's model whatever it placed (the second mapping fixed both).
+Of two single rings of 48 photos from a level camera, COLMAP alone placed every photo but turned one into a folded orbit
+and tilted the other by some 45°, which is what the check on studio sets is for. If it lets a wrong model through (or
+the backdrop is not plain), rerun with `sfm --overwrite --fallback always`.
 
 For other captures, try these arguments to the `sfm` sub-command, in order (`--fallback none` keeps a partial model
 instead of failing):

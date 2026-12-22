@@ -194,11 +194,12 @@ than `none`), `unmasked` without masks.
 
 Studio turntable sets taken with a very long lens (a field of view of a few
 degrees) defeat COLMAP, which starts far from the true focal length and places
-only a handful of the photos. When a COLMAP or GLOMAP run places under half of
-them, `sfm` maps the matches again with long focal lengths, and if no result
-passes its checks, it fits a turntable model (a still camera per ring while the
-object turns in equal steps). You set nothing and need no masks, but the set has
-to look like this:
+only a handful of the photos, or (on a single level ring) all of them in the
+wrong places. When a COLMAP or GLOMAP run places under half of them, or gets a
+studio set's turntable wrong, `sfm` maps the matches again with long focal
+lengths, and if no result passes its checks, it fits a turntable model (a still
+camera per ring while the object turns in equal steps). You set nothing and need
+no masks, but the set has to look like this:
 
 - photos named `HH-AA` (ring and step, e.g. `02-07.jpg`), or a single ring
   numbered in shooting order (`01.jpg`, `02.jpg`, ...);
@@ -206,10 +207,10 @@ to look like this:
 - the camera level with the object or above it, in front of a plain backdrop.
 
 If no poses pass, the stage stops and lists what it tried. A run that places half
-of the photos or more is left as it is, even when its poses are wrong; on the
-single level rings we tried, COLMAP sometimes placed all 48 photos with a tilt or
-focal length far off. `sfm --fallback always` replaces such a model and `sfm
---fallback none` turns the fallback off.
+of the photos or more is left as it is, unless the photos have such names and the
+same plain border, and its cameras do not move as on a turntable. `sfm --fallback
+always` replaces COLMAP's model whatever it looks like, and `sfm --fallback none`
+keeps it.
 
 The browser viewer opens on a gallery of everything made so far, with the
 settings of each result, and compares any two. It starts the same pipeline: you

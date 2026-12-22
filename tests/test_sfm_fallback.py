@@ -10,6 +10,7 @@ from types import ModuleType
 
 import numpy as np
 import pytest
+from PIL import Image
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
@@ -133,6 +134,68 @@ def test_layout_from_file_names() -> None:
 )
 def test_no_layout_from_other_names(names: list[str]) -> None:
     assert fallback.ring_layout(names) is None
+
+
+def _photos(folder: Path, backgrounds: list[int | None]) -> list[Path]:
+    """A dark square on an even backdrop of each grey level, or on noise for None."""
+    rng = np.random.default_rng(0)
+    folder.mkdir()
+    files = []
+    for i, level in enumerate(backgrounds, 1):
+        pixels = rng.integers(0, 255, (96, 96, 3)) if level is None else np.full((96, 96, 3), level)
+        pixels[30:96, 30:60] = 40  # the object reaches the lower edge
+        files.append(folder / f"{i:02}.png")
+        Image.fromarray(pixels.astype(np.uint8)).save(files[-1])
+    return files
+
+
+@pytest.mark.parametrize(
+    ("backgrounds", "plain"),
+    [
+        ([250] * 12, True),
+        ([None] * 12, False),  # a cluttered room
+        ([60, 90, 120, 150] * 3, False),  # even walls, another one in view each time
+    ],
+)
+def test_backdrop(tmp_path: Path, backgrounds: list[int | None], plain: bool) -> None:
+    assert fallback.plain_backdrop(_photos(tmp_path / "photos", backgrounds)) is plain
+
+
+@pytest.mark.parametrize("wrong", [None, "folded", "stretched"])
+def test_a_registered_studio_set_goes_to_the_fallback_only_when_wrong(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wrong: str | None
+) -> None:
+    images = tmp_path / "images"
+    _photos(images, [250] * 24)
+    layout = fallback.ring_layout([f"{i:02}.png" for i in range(1, 25)])
+    frames = np.array([layout.frames[f"{i:02}.png"] for i in range(1, 25)])
+    # COLMAP's broken models keep consistent turns: the turntable comes out tilted and the object
+    # pulled far out along its axis, which the tilt turns into depth.
+    elevation = 45.0 if wrong == "stretched" else 5.0
+    params = np.r_[np.log(6000.0), 0.0, np.radians(elevation), np.zeros(3)]
+    rotations, centres = fallback.ring_cameras(params, layout, frames, 1)
+    if wrong == "folded":  # the second half turned back the way it came
+        rotations[12:], centres[12:] = rotations[11::-1], centres[11::-1]
+    cloud = np.random.default_rng(1).uniform(-0.05, 0.05, (500, 3))
+    if wrong == "stretched":
+        cloud[:, 2] *= 20
+    sparse = tmp_path / "sparse"
+    sparse.mkdir()
+    (sparse / "cameras.txt").write_text("1 SIMPLE_PINHOLE 800 800 6000 400 400\n")
+    poses = []
+    for i, (rotation, centre) in enumerate(zip(rotations, centres, strict=True), 1):
+        q = fallback.quaternion(rotation.T)
+        values = " ".join(str(v) for v in (*q, *(-rotation.T @ centre)))
+        poses.append(f"{i} {values} 1 {i:02}.png\n\n")
+    (sparse / "images.txt").write_text("".join(poses))
+    (sparse / "points3D.txt").write_text(
+        "".join(f"{i} {x} {y} {z} 0 0 0 0\n" for i, (x, y, z) in enumerate(cloud, 1))
+    )
+    handed_over = []
+    monkeypatch.setattr(fallback, "run", lambda *args: handed_over.append(args[3]) or 0)
+
+    assert fallback.verify(tmp_path / "database.db", images, sparse) == 0
+    assert bool(handed_over) is (wrong is not None)
 
 
 def test_refuses_photos_without_a_turntable_order(

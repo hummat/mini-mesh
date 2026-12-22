@@ -171,7 +171,8 @@ function show_help {
   echo "                                    false image pairs using camera poses predicted by mapanything (default: none)."
   echo "                                    Needs the full image or uv; 84 frames need a 16 GB GPU, 60 fit on 12 GB"
   echo "  --fallback <str>                  Turntable fallback: map again with long focal lengths, then fit a ring model, or"
-  echo "                                    fail saying why. auto: when under half of the photos get a pose (default);"
+  echo "                                    fail saying why. auto: when under half of the photos get a pose, or a studio"
+  echo "                                    turntable set (plain backdrop, names in order) gets wrong poses (default);"
   echo "                                    always: replace COLMAP's model however many it placed; none: off"
   echo "  --num_threads <int>               Number of threads to use for feature extraction and matching (default: all available)"
   echo "  --help                            Show this help message and exit"
@@ -419,6 +420,15 @@ if [ "$replaced" = false ]; then
       --input_path "$SPARSE" \
       --output_path "$SPARSE" \
       --BundleAdjustment.refine_principal_point=true
+  fi
+
+  # A long lens can also make COLMAP place every photo of a turntable set wrongly. The fallback
+  # looks at the finished model and leaves anything but a studio set alone.
+  if [ "$FALLBACK" != none ]; then
+    if ! python3 "$script_dir/sfm_fallback.py" "$DB" "$IMAGES" "$SPARSE" --verify; then
+      rm -rf "$SPARSE"
+      exit 1
+    fi
   fi
 fi
 

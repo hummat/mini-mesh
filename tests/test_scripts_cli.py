@@ -1277,7 +1277,12 @@ esac
         )
 
         assert result.returncode == 0, result.stderr
-        assert (log_path.is_file() and "sfm_fallback.py" in log_path.read_text()) is runs_fallback
+        calls = log_path.read_text().splitlines() if log_path.is_file() else []
+        assert any("--verify" not in call for call in calls) is runs_fallback
+        # A model that is kept still gets the studio turntable check, unless the fallback is off.
+        assert any("--verify" in call for call in calls) is (
+            not runs_fallback and "none" not in options
+        )
 
 
 class TestDlSfmScript:
