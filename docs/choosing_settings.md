@@ -71,7 +71,10 @@ against 0.38 mm).
 photos of one miniature against white this happened in four of eight runs (8 to 36 photos), in two of four on the
 photos and in two of four on cut-outs (`train --pipeline.model.background cutout`), so neither choice prevents it.
 Where both worked, at 36 photos, they were close (LPIPS 0.158 on the photos, 0.147 on cut-outs). Look at the mesh
-before you use it; the cause is still open.
+before you use it. The walls appear when the background model turns transparent during training: the surface is then
+the only thing left that can show the white backdrop. sdfstudio forks newer than v0.12.0 keep the background opaque,
+and none of 11 runs on the same photos built walls with that change. Few photos stay risky: with 12 photos and one of
+four seeds, part of the figure was missing, both before and after the change.
 
 **Steps.** `preview` (5k steps) reached F@0.1 0.874 against 0.894 for `object` (10k) on tarian. `object-best`
 (20k) gained +0.017 / +0.031 over 10k on average and won in 4 of 4 runs (two figures, two seeds). Spending the
