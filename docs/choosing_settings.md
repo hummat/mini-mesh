@@ -55,12 +55,11 @@ too small or too large dropped a vase's F@0.25 from 0.80 to 0.49 and 0.62. Check
 training. The object presets train on the photo behind the mask too, so your own masks should keep the photo's
 colours in RGB and mark the object in alpha; SAM 3 and rembg masks are written that way.
 
-**Resolution.** The presets train on every pixel. On two rendered figures, about 885 pixels tall in the photos, half
-the input resolution cost little at the `object` preset's 10k steps (F@0.05 -0.010 with two seeds and -0.001 with
-one), a quarter cost -0.076 on one of them, and twice the input resolution gained +0.019. Longer runs see each pixel
-more often and may lose more at half size; we haven't measured that. Enlarging small photos before training, with
-Lanczos or an AI upscaler (SwinIR), did not improve the mesh. The number of steps and rays sets the training time, so
-smaller photos save memory and little time.
+**Resolution.** The presets train on every pixel, and you should give them the full resolution. On a rendered figure
+about 885 pixels tall in the photos, half the resolution merged small eyelets and a buckle that the full resolution
+kept, although F@0.05 fell by only 0.010 at 10k steps. A quarter cost 0.076 and lost them. Twice the resolution
+gained +0.019. Enlarging small photos before training, with Lanczos or an AI upscaler (SwinIR), did not improve the
+mesh. The number of steps and rays sets the training time, so smaller photos save memory and little time.
 
 ## Objects
 
