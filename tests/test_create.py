@@ -141,6 +141,36 @@ def test_a_generated_side_is_used_only_once_accepted(
     assert decisions == ["redo", "accept"]
 
 
+@pytest.mark.parametrize("predicted, kept", [((0, 90), "estimate"), ((0, 40), "sides")])
+def test_photos_get_the_cameras_that_explain_their_outlines(
+    tmp_path: Path,
+    generator: list[dict],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    predicted: tuple[float, ...],
+    kept: str,
+) -> None:
+    def estimated(_project: Path, given: list[dict], _out: Path) -> tuple[list, list[float]]:
+        return [cameras.rotation(a, 0) for a in predicted], [20.0] * len(given)
+
+    fits = {90: 0.9, 40: 0.5}
+
+    def agreement(found: list[dict], _masks: list) -> float:
+        azimuth = round(cameras.angles(np.array(found[1]["c2w"])[:3, :3])[0])
+        return fits.get(azimuth, 0.7)
+
+    monkeypatch.setattr(create, "estimated", estimated)
+    monkeypatch.setattr(cameras, "fit", lambda found, _: found)
+    monkeypatch.setattr(cameras, "agreement", agreement)
+    project = tmp_path / "block"
+    photos = [_photo(tmp_path / "a.png", 0), _photo(tmp_path / "b.png", 90)]
+    named = [f"front={photos[0]}", f"front-left={photos[1]}"]
+    assert create.main(["new", str(project), *named]) == 0
+    assert create.main(["model", str(project)]) == 0
+    result = _state(project, capsys)["models"][0]
+    assert result["settings"]["cameras"] == kept
+
+
 @pytest.mark.parametrize(
     ("pictures", "message"),
     [
