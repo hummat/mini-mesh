@@ -482,11 +482,12 @@ def clean(mesh_path: Path, frame_path: Path, sparse: Path | None, output: Path) 
             used, cf = np.unique(cf, return_inverse=True)
             cv, cf = cv[used], cf.reshape(-1, 3)
             print(f"[INFO]: carved {int(out.sum())} faces of table outside the masks")
+    used, faces = np.unique(fk[keep], return_inverse=True)
     parts["mesh"] = trimesh.Trimesh(
-        src.vertices,
-        fk[keep],
-        vertex_normals=src.vertex_normals,
-        visual=trimesh.visual.TextureVisuals(uv=src.visual.uv, material=src.visual.material),
+        v[used],
+        faces.reshape(-1, 3),
+        vertex_normals=src.vertex_normals[used],
+        visual=trimesh.visual.TextureVisuals(uv=src.visual.uv[used], material=src.visual.material),
         process=False,
     )
     if len(cf):
