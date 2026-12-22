@@ -230,16 +230,19 @@ def _score_scene(spec: RunSpec, roots: Mapping[str, Path], preset: Preset) -> Pa
         raise SpecError("benchmark", f"preset {preset.name} exports no GLB mesh to score")
     if "export" in spec.skip:
         raise SpecError("benchmark", "scoring needs the export")
+    name = spec.benchmark.scene
+    resolved = [root.resolve() for root in roots.values()]
+    scenes = (path for root in roots.values() for path in (root / "scenes" / name, root / name))
+    found = next(
+        (s for s in scenes if inside(s, resolved) and (s / "reference" / "scene.json").is_file()),
+        None,
+    )
+    if found is None:
+        raise SpecError("benchmark.scene", f"no root holds the benchmark scene {name}")
     for tool in (os.environ.get("BLENDER", "blender"), "uv"):
         if shutil.which(tool) is None:
             raise SpecError("benchmark", f"scoring needs {tool} on this machine")
-    name = spec.benchmark.scene
-    resolved = [root.resolve() for root in roots.values()]
-    for root in roots.values():
-        for scene in (root / "scenes" / name, root / name):
-            if inside(scene, resolved) and (scene / "reference" / "scene.json").is_file():
-                return scene.resolve()
-    raise SpecError("benchmark.scene", f"no root holds the benchmark scene {name}")
+    return found.resolve()
 
 
 def _check(

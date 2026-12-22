@@ -114,4 +114,4 @@ jobs:
         working-directory: viewer/web
         run: |
           npx playwright install --with-deps chromium firefox
-          npm run e2e
+          xvfb-run -a npm run e2e # Firefox has no WebGL without a display, even headless
