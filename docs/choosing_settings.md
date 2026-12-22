@@ -67,12 +67,11 @@ model on cut-outs this gained F@0.1 +0.033, +0.036 and +0.011 on tarian, warrior
 The NeuS sampler also leaves no inner shell in a steel thermos, where `neus-facto` builds one (chamfer 0.03
 against 0.38 mm).
 
-**Object against a plain backdrop.** For product photos on white, train on cut-outs with
-`train --preset object --pipeline.model.background cutout`. A uniform backdrop looks the same at every distance, so
-nothing in the photos rules out walls of that colour around the object. On
-product photos of one miniature against white, two of four runs on the photos built them. With cut-outs, 12 photos gave a usable
-mesh (LPIPS 0.173 on held-out photos, 0.778 for the run with walls). With 36 photos, where the run on the photos
-worked too, the two were close (LPIPS 0.147 against 0.158, PSNR 14.9 against 15.1 dB).
+**Object against a plain backdrop.** Product photos on white can train into a mesh with walls around the object. On
+photos of one miniature against white this happened in four of eight runs (8 to 36 photos), in two of four on the
+photos and in two of four on cut-outs (`train --pipeline.model.background cutout`), so neither choice prevents it.
+Where both worked, at 36 photos, they were close (LPIPS 0.158 on the photos, 0.147 on cut-outs). Look at the mesh
+before you use it; the cause is still open.
 
 **Steps.** `preview` (5k steps) reached F@0.1 0.874 against 0.894 for `object` (10k) on tarian. `object-best`
 (20k) gained +0.017 / +0.031 over 10k on average and won in 4 of 4 runs (two figures, two seeds). Spending the
