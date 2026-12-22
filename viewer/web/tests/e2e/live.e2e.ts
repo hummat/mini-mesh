@@ -123,6 +123,20 @@ test("the preview follows the view, with the newest weights", async ({ page, ser
   await expect.poll(() => shownStep(page)).toBeGreaterThan(before);
 });
 
+test("a view at rest keeps its picture and asks for it once", async ({ page, service }) => {
+  let asked = 0;
+  page.on("websocket", (socket) =>
+    socket.on("framesent", ({ payload }) => {
+      if (String(payload).includes('"field.camera"')) asked++;
+    }),
+  );
+  await train(page, service);
+  await expect(field(page)).toBeVisible();
+  const [first, before] = [await shownStep(page), asked];
+  await expect.poll(() => shownStep(page)).toBeGreaterThan(first + 500);
+  expect(asked).toBe(before);
+});
+
 test("the preview is held for a full picture, then training goes on", async ({ page, service }) => {
   await train(page, service);
   await expect(field(page)).toBeVisible();
@@ -177,6 +191,19 @@ test("no picture is asked for while the page or the field is out of sight", asyn
   await expect.poll(() => commands).toBeGreaterThan(sent + 5);
   await page.click("[data-view=sfm]");
   await expectSilence();
+});
+
+test.describe("a model that turns black", () => {
+  test.use({ args: ["--black-from", "1000"] });
+
+  test("gives way to the points on the usual ground", async ({ page, service }) => {
+    await train(page, service);
+    await expect(field(page)).toBeVisible();
+    await expect(page.locator(".workspace")).toHaveAttribute("data-ground");
+    await expect(page.getByText(/nothing to show from here yet/)).toBeVisible();
+    await expect(field(page)).toHaveCount(0);
+    await expect(page.locator(".workspace")).not.toHaveAttribute("data-ground");
+  });
 });
 
 test.describe("a trainer without the live hook", () => {

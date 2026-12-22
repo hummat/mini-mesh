@@ -48,6 +48,8 @@ const PICTURES: Record<string, string> = {
   accumulation: "opacity",
   sensor_depth: "sensor depth",
 };
+const SOON_MS = 500; // a picture that comes this fast leaves no time to look at anything else
+const FAINT = 24; // of 255: noise before the model has a shape differs less than this from pixel to pixel
 const PATIENCE_MS = 1000; // how long a picture may take before the reason is given
 const REST_MS = 80; // how long the view must rest before the trainer is asked for it
 const SAME = 1e-3; // of the distance to the centre, and in radians: about a pixel
@@ -131,10 +133,12 @@ export class Training implements View {
   private waiting = 0;
   private late = false;
   private frame: FieldFrame | null = null;
-  /** What the field looks like at the edge of its picture; the window keeps it while the view moves. */
+  /** What the field looks like at the edge of its picture. */
   private edge: number[] | null = null;
   /** A picture of the field that shows something has come; the first ones of a masked object are black. */
   private begun = false;
+  /** The newest picture shows nothing, so the points stay. */
+  private empty = false;
   private channel: FieldChannel = "rgb";
   /** The last mesh and refusal there were when another was asked for. */
   private awaited: string | null = null;
@@ -624,6 +628,7 @@ export class Training implements View {
       a.turn.angleTo(now.turn) < SAME;
     if (same(this.asked)) return;
     this.field.classList.remove("shown");
+    this.ground();
     if (this.resting && same(this.seen)) return;
     this.seen = now;
     clearTimeout(this.resting);
@@ -656,7 +661,10 @@ export class Training implements View {
       const image = await createImageBitmap(picture);
       const { blank, edge } = summary(image);
       this.begun ||= !blank;
-      if (!this.begun) {
+      this.empty = blank;
+      if (blank) {
+        field.classList.remove("shown");
+        this.edge = null;
         this.late = false;
         clearTimeout(this.waiting);
         this.read();
@@ -665,7 +673,6 @@ export class Training implements View {
         field.getContext("2d")!.drawImage(image, 0, 0);
         field.classList.add("shown");
         this.edge = edge;
-        this.ctx.ground(edge);
         const fresh =
           this.frame?.cam_rev !== header.cam_rev || this.frame.settings_rev !== header.settings_rev;
         if (fresh) this.delay = performance.now() - this.askedAt;
@@ -680,12 +687,18 @@ export class Training implements View {
     }
   }
 
+  /** The window has the colour of the picture on show, and keeps it for the moment until the next. */
+  private ground(): void {
+    const on = this.field.classList.contains("shown") || this.delay < SOON_MS;
+    this.ctx.ground(this.mode === "field" && on ? this.edge : null);
+  }
+
   /** Say what is on show: its step, size and age, or why there is no picture. */
   private read(): void {
     const { live, frame, mode } = this;
     const { work } = this.ctx;
     this.field.hidden = mode !== "field";
-    this.ctx.ground(mode === "field" ? this.edge : null);
+    this.ground();
     this.reading.hidden = mode !== "field";
     this.reading.textContent = "";
     if (mode !== "field" || !live)
@@ -713,13 +726,15 @@ export class Training implements View {
         ? `The preview is off, training goes on: ${problem}`
         : live.status?.state === "paused"
           ? "Training waits while the picture gets sharper."
-          : this.late
+          : this.late && this.begun
             ? "The next picture comes when training has had its share of the time."
-            : this.begun
-              ? "Small and a little late, because training comes first. Hold it to see more."
-              : live.status
-                ? `Just started. ${this.points ? "You see the points from the photos" : "The view stays empty"} until the model has a first shape.`
-                : "",
+            : this.begun && this.empty
+              ? "The model has nothing to show from here yet. You see the points from the photos."
+              : this.begun
+                ? "Small and a little late, because training comes first. Hold it to see more."
+                : live.status
+                  ? `Just started. ${this.points ? "You see the points from the photos" : "The view stays empty"} until the model has a first shape.`
+                  : "",
       idle: "The preview rests, because nobody moved the view. Move it to go on.",
       absent: "The trainer does not answer yet. Trying again.",
       lost: "The connection was lost. Trying again.",
@@ -752,7 +767,7 @@ export class Training implements View {
   }
 }
 
-/** Whether IMAGE has one colour all over, as before the field has any shape, and the mean colour of its corners. */
+/** Whether IMAGE has about one colour all over, as before the field has any shape, and the mean colour of its corners. */
 function summary(image: ImageBitmap): { blank: boolean; edge: number[] } {
   const size = 24;
   const context = new OffscreenCanvas(size, size).getContext("2d")!;
@@ -760,5 +775,5 @@ function summary(image: ImageBitmap): { blank: boolean; edge: number[] } {
   const { data } = context.getImageData(0, 0, size, size);
   const corners = [0, size - 1, size * (size - 1), size * size - 1];
   const mean = (k: number) => Math.round(corners.reduce((sum, at) => sum + data[4 * at + k], 0) / 4);
-  return { blank: data.every((v, i) => Math.abs(v - data[i % 4]) < 8), edge: [0, 1, 2].map(mean) };
+  return { blank: data.every((v, i) => Math.abs(v - data[i % 4]) < FAINT), edge: [0, 1, 2].map(mean) };
 }

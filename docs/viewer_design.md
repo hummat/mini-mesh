@@ -436,8 +436,10 @@ imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are stil
 - **After a restart of the web service** an open page says that it needs the new address, and goes on when that has been
   opened in any tab of the browser. The training is not affected.
 - **Train view, picture**: it covers the whole window, as every other scene does. Its camera has the centre of the image
-  in the middle of the part that no panel covers. While the view moves, the window keeps the colour of the picture's
-  corners.
+  in the middle of the part that no panel covers. A picture of about one colour, as before the model has a shape, is not
+  shown; the points stay. The window has the colour of the picture's corners while it is on show, and between pictures
+  only when they follow within half a second. Nothing that comes and goes with a picture may change the layout:
+  the view would count as moved and be asked for again.
 - **`benchmark_viewer.py`** writes no links; `files.json` says where each file of the manifest is.
 
 ---
@@ -532,7 +534,7 @@ downloads when a newer revision arrives, virtualised thumbnail grids, explicit `
 - **Gallery** (the start page): every result and capture found below the roots, grouped by capture, as cards or a table,
   with search and filters. Running jobs show their progress. The details of a result say what differs from its preset,
   give the command, and say so where settings were never recorded. The first time a finished result is listed, the browser
-  renders 12 views around it and stores them as one image strip (`PUT /api/results/{id}/picture`); until then, and for
+  renders 12 views around it, from the side of the first photo on, and stores them as one image strip (`PUT /api/results/{id}/picture`); until then, and for
   results that this machine did not make, the card shows a photo of the capture.
 - **New scan**: an input, then what to make of it (an object, a place, a quick look), which picks a preset. Every setting
   of the preset is in one searchable drawer; the ones that differ are marked and can be reset, and the exact command is

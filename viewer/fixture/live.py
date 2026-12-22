@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import shlex
 import shutil
@@ -67,7 +68,8 @@ esac
 class Preview:
     """The trainer's end of the live preview: one browser at a time, a new one replaces the last."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, black_from: float) -> None:
+        self.black_from = black_from
         self.browser: socket.socket | None = None
         self.camera: dict[str, Any] | None = None
         self.settings: dict[str, Any] = {}
@@ -159,6 +161,8 @@ class Preview:
         intrinsics = tuple(camera[name] * zoom for name in ("fx", "fy", "cx", "cy"))
         boxes = (BLOCK, (low, (*high[:2], top)))
         rgb, shown, depth = render_view(pose, boxes, width, height, intrinsics)
+        if step >= self.black_from:
+            rgb[:] = 0
         seen, depth = shown >= 0, depth * SCALE
         near, far = (float(depth[seen].min()), float(depth[seen].max())) if seen.any() else (0, 1)
         part = np.where(seen, (np.where(seen, depth, 0) - near) / max(far - near, 1e-9), 0)
@@ -193,7 +197,7 @@ class Preview:
         self._send(header, payload)
 
 
-def train(root: Path, seconds: float, hook: bool) -> None:
+def train(root: Path, seconds: float, hook: bool, black_from: float) -> None:
     """Pretend to train on the dataset ROOT, and report it as the real pipeline does."""
     attempt = Path(os.environ["MINI_MESH_ATTEMPT_DIR"])
     (attempt / "producers").mkdir(exist_ok=True)
@@ -229,7 +233,7 @@ def train(root: Path, seconds: float, hook: bool) -> None:
         return
     folder = next((root / "train").glob("*/neus-facto/*/mesh_frame.json")).parent
     say("train.config", **train_offer(root, str(folder.relative_to(root))) | {"steps": STEPS})
-    preview = Preview(Path(os.environ["MINI_MESH_LIVE_DIR"]) / "live.sock")
+    preview = Preview(Path(os.environ["MINI_MESH_LIVE_DIR"]) / "live.sock", black_from)
     step, reported = 0, 0
     rate = STEPS / seconds
     while step < STEPS:
@@ -264,7 +268,9 @@ def start_run(data: Path, repo: Path) -> None:
     runs.create_run(spec, {"data": data}, repo, runs.load_catalogue(repo))
 
 
-def serve(port: int, seconds: float, hook: bool, gallery: bool, running: bool) -> None:
+def serve(
+    port: int, seconds: float, hook: bool, black_from: float, gallery: bool, running: bool
+) -> None:
     with tempfile.TemporaryDirectory(prefix="mini-mesh-live-") as folder:
         work = Path(folder)
         root = work / "data" / "statue"
@@ -277,7 +283,7 @@ def serve(port: int, seconds: float, hook: bool, gallery: bool, running: bool) -
         names = {"python": sys.executable, "live": __file__, "root": root}
         names["real"] = REPO / "scripts" / "run.sh"
         quoted = {name: shlex.quote(str(value)) for name, value in names.items()}
-        options = "" if hook else "--no-hook"
+        options = f"--black-from {black_from}" + ("" if hook else " --no-hook")
         script.write_text(RUN.format(**quoted, seconds=seconds, options=options))
         script.chmod(0o755)
         command = [sys.executable, "-m", "mini_mesh_viewer", "--root", str(work / "data")]
@@ -314,14 +320,17 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8008)
     parser.add_argument("--seconds", type=float, default=120, help="length of a training")
     parser.add_argument("--no-hook", dest="hook", action="store_false")
+    parser.add_argument(
+        "--black-from", type=float, default=math.inf, help="step from which the pictures are black"
+    )
     parser.add_argument("--gallery", action="store_true", help="serve make_gallery.py's root")
     parser.add_argument("--running", action="store_true", help="start a training at once")
     parser.add_argument("--train", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.train:
-        train(args.train, args.seconds, args.hook)
+        train(args.train, args.seconds, args.hook, args.black_from)
     else:
-        serve(args.port, args.seconds, args.hook, args.gallery, args.running)
+        serve(args.port, args.seconds, args.hook, args.black_from, args.gallery, args.running)
 
 
 if __name__ == "__main__":

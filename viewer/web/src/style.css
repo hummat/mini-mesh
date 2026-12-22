@@ -773,6 +773,7 @@ kbd {
 /* Under the scene: what it shows, and where to look from. */
 .low {
   grid-area: low;
+  position: relative;
   z-index: 1;
   min-width: 0;
   margin: 0 16px;
@@ -783,6 +784,14 @@ kbd {
 }
 .low > * {
   pointer-events: auto;
+}
+/* It comes and goes with the live picture, whose place must not change by that: over the scene, not in the layout. */
+.low .reading {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  pointer-events: none;
 }
 .below,
 .below > div {
