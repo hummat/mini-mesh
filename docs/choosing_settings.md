@@ -31,6 +31,23 @@ picks scored below 0.8 of their window's best, about what 1 to 2 px of motion bl
 with a reference mesh it tied the fixed step (F@0.1 / F@0.05 +0.002 / -0.002). We recommend it for handheld
 phone video; it stays opt-in.
 
+**Blurred frames.** Fewer sharp frames beat more blurred ones, as long as about 32 sharp ones go all round the object.
+If many of your frames are blurred, lower `video --fps`: each window then holds more frames for `--sharpest` to choose
+from. With only about 16 sharp frames, keep the slightly blurred ones, or better, film again. We blurred the photos
+of two rendered figures like shaken phone video (one run each; relief is explained under [Objects](#objects)):
+
+| Training photos | Relief, tarian | Relief, warrior-horseback |
+|-----------------|----------------|---------------------------|
+| 32 sharp | 0.598 | 0.699 |
+| 32 sharp + 52 with ordinary shake (3 px of 1600) | 0.547 | not run |
+| 32 sharp + 52 with strong shake (9 px) | 0.421 | 0.514 |
+| 16 sharp | lost | 0.645, torn at the belt |
+| 16 sharp + 68 with ordinary shake | 0.529 | 0.630, closed |
+
+Frames with ordinary shake helped COLMAP find the cameras. Strongly shaken ones made the poses worse on the horseback
+figure and left some frames without a pose on both. Deblurring them first (NAFNet) fixed most of that, but the mesh
+stayed below the one from 32 sharp photos, so mini-mesh has no deblurring step.
+
 **Number of photos.** If you shoot stills, take at least 32, spread evenly around the figure at two or three
 heights. On two rendered figures with known camera poses, one run each, `object` scored:
 

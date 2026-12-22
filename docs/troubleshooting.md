@@ -9,7 +9,8 @@ Most likely the input is the problem. A good capture:
 
 - is a 30 to 120 second video or 50 to 200 images, covering the object from all sides;
 - has little motion blur (move slowly, use bright light). From a video, `video --sharpest` keeps the sharpest frame
-  of each time window, but a window whose frames are all blurred still gives a blurred frame;
+  of each time window, but a window whose frames are all blurred still gives a blurred frame, so then lower `--fps`
+  ([why](choosing_settings.md#capture));
 - has bright, even, diffuse light (outside on a cloudy day works well) and some contrast between object and
   background.
 
