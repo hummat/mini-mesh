@@ -38,6 +38,7 @@ from .protocol import (
     dump,
 )
 from .service import Entry, Problem, Service, package_version
+from .web_copy import WebCopyError, find_tool, write_web_copy
 
 TEMPLATE = Path(__file__).with_name("static") / "export.html"
 SLOT = "<!--MM-DATA-->"
@@ -73,9 +74,9 @@ class Blob:
 def tools(repo: Path) -> tuple[Path, Path] | None:
     """gltf-transform and splat-transform as viewer/web's lockfile pins them; None when they or
     Node are not installed."""
-    folder = repo / "viewer" / "web" / "node_modules" / ".bin"
-    found = folder / "gltf-transform", folder / "splat-transform"
-    return found if shutil.which("node") and all(path.exists() for path in found) else None
+    splats = repo / "viewer" / "web" / "node_modules" / ".bin" / "splat-transform"
+    meshes = find_tool(repo)
+    return (meshes, splats) if meshes and splats.exists() else None
 
 
 def _compress(command: list[str | Path]) -> None:
@@ -106,8 +107,6 @@ def _preview(served: Served, repo: Path, work: Path) -> dict[str, Source] | None
     found = tools(repo)
     if found is None:
         raise ExportError("preview exports need Node and `npm ci` in viewer/web")
-    optimize = ["--compress", "meshopt", "--texture-compress", "webp"]
-    optimize += ["--texture-size", str(TEXTURE_SIZE)]
 
     def compress(name: str, suffix: str) -> Source | None:
         staged = work / f"{secrets.token_hex(8)}{Path(name).suffix.lower()}"
@@ -117,7 +116,10 @@ def _preview(served: Served, repo: Path, work: Path) -> dict[str, Source] | None
         if suffix == ".glb":
             if gltf.references(staged):
                 return None
-            _compress([found[0], "optimize", staged, out, *optimize])
+            try:
+                write_web_copy(found[0], staged, out, TEXTURE_SIZE)
+            except WebCopyError as error:
+                raise ExportError(str(error)) from error
         else:
             # The pinned Spark reads SOG up to version 2; the tool writes 3 unless told.
             _compress([found[1], "--sog-version", "2", staged, out])

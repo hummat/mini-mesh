@@ -289,7 +289,7 @@ test.describe("the gallery", () => {
     await expect(page.getByText("were never recorded")).toBeVisible();
     await page.getByRole("button", { name: "How statue-b was made" }).click();
     const details = page.getByRole("complementary", { name: "How statue-b was made" });
-    await expect(details.getByRole("row", { name: /Target num faces/ })).toContainText("20000 preset: 50000");
+    await expect(details.getByRole("row", { name: /Target num faces/ })).toContainText("20000 preset: 0");
     await details.getByRole("link", { name: "Run again with changes" }).click();
     await expect(page.getByLabel("Command")).toContainText("--target-num-faces 20000");
     await expect(page.locator(".row.set").filter({ hasText: "Target num faces" })).toBeVisible();

@@ -89,7 +89,7 @@ def test_settings_and_their_differences(client: TestClient) -> None:
     by_name = cards(client)
     rows = client.get(f"/api/runs/{SCORED}/settings").json()["values"]
     faces = next(r for r in rows if r["flag"] == "--target-num-faces")
-    assert (faces["value"], faces["default"], faces["changed"]) == (20000, 50000, True)
+    assert (faces["value"], faces["default"], faces["changed"]) == (20000, 0, True)
 
     diff = client.get("/api/settings/diff", params={"a": SCORED, "b": FAILED}).json()
     assert [(r["flag"], r["a"], r["b"]) for r in diff["rows"]] == [

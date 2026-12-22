@@ -188,7 +188,7 @@ recorded by the supervisor (`attempt{state:"cancelled"}`), not inferred from a f
 | train | `artifact` role=`eval_image` | the composite eval images as the fork produces them | `LiveWriter.write_image`. |
 | train | `checkpoint` | step, path, still_present | After `save_checkpoint`; the hook marks older ones gone when the trainer deletes them. |
 | train | `artifact` role=`mesh_snapshot` / `splat_snapshot` | PLY, step | Opt-in, 2.2. |
-| export | `artifact` | every output: `mesh.ply`, OBJ + MTL + textures, `mesh.glb`, `mesh.clean.glb`, `*.idarb.glb`, TSDF/Poisson PLY, point clouds, `splat.ply`, `splat.clean.ply`, `.sog`, orbit frames, `mesh_frame.json` | `export.sh` and its Python steps (`export.sh:88–109,124–144,671–721,742–790`); a run may legitimately end without a GLB. |
+| export | `artifact` | every output: `mesh.ply`, OBJ + MTL + textures, `mesh.glb`, `mesh.clean.glb`, `*.idarb.glb`, `*.web.glb`, TSDF/Poisson PLY, point clouds, `splat.ply`, `splat.clean.ply`, `.sog`, orbit frames, `mesh_frame.json` | `export.sh` and its Python steps (`export.sh:88–109,124–144,671–721,742–790`); a run may legitimately end without a GLB. |
 | score | `artifact` role=`scores` | metrics + alignment, bound to a benchmark scene | 1.8. |
 
 ### 1.4 Artifacts: registration, identity, serving
@@ -687,13 +687,15 @@ offline by double-click in Chromium and Firefox (WebGL2 path; WebGPU used when p
   and WASM, fonts and shader chunks; a Playwright test opens the file with the network disabled in both browsers. The
   prebuilt template ships inside the wheel and the Docker image, so exports and `prep.html` work without Node.
 - **Modes**: `fidelity` (default) embeds the original exported bytes (GLB, OBJ + MTL + textures, PLY meshes, point
-  clouds, `splat.ply` or `.sog`). `preview` embeds a compressed copy (meshopt + WebP, 2k textures) labelled as a
+  clouds, `splat.ply` or `.sog`). `preview` embeds a compressed copy (meshopt + AVIF, 2k textures) labelled as a
   preview in the UI; metrics and the GT error view always refer to the scored original, and the GT error view is
   disabled on preview geometry. Compression uses locked tools from `viewer/web` (`@gltf-transform/cli` 4.5,
   `@playcanvas/splat-transform` 3.13, both MIT) and needs Node at export time; it never runs `npx` against the
-  registry. glTF Transform's optimiser welds, flattens, reorders and quantises
-  ([cli.ts](https://github.com/donmccurdy/glTF-Transform/blob/main/packages/cli/src/cli.ts#L376-L406),
-  [meshopt.ts](https://github.com/donmccurdy/glTF-Transform/blob/main/packages/functions/src/meshopt.ts#L83-L91)),
+  registry. The preview keeps every triangle: it runs glTF Transform's single steps (`web_copy.py`, shared with the
+  export's `*.web.glb`), since the `optimize` command simplifies
+  ([cli.ts](https://github.com/donmccurdy/glTF-Transform/blob/main/packages/cli/src/cli.ts#L376-L406)). Meshopt still
+  reorders and quantises
+  ([meshopt.ts](https://github.com/donmccurdy/glTF-Transform/blob/main/packages/functions/src/meshopt.ts#L83-L91)),
   which is why preview is not the default.
 - **Data**, base64 in `<script type="application/octet-stream">` blocks, decoded lazily: a sanitised manifest (preset,
   typed overrides, versions, stage timings, warnings, frame edges; no absolute paths, raw argv, environment or user

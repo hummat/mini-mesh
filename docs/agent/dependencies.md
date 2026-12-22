@@ -31,6 +31,8 @@ mini-mesh (scripts/, viewer/)
 ├── rembg ...................... automatic background removal
 ├── nvdiffrast ................. NVIDIA differentiable rasterizer (GPU texture baking)
 ├── Instant Meshes ............. quad-dominant remeshing (export --retopo instant), prebuilt binary
+├── glTF Transform ............. compressed web copy of a mesh (export), with Node from NODE_IMAGE
+│   └── own lock docker/gltf-transform/package-lock.json, the same version as in viewer/web
 └── ffmpeg ..................... video frame extraction
 ```
 
@@ -65,6 +67,8 @@ Key fork changes:
   0.11 load through a migration
 - after v0.12.0: `scripts/datasets/dense_points.py` and points in nerfstudio-format data
   (`--pipeline.model.sparse-points-sdf-loss-mult`), which `train --dense-points` needs
+- after v0.12.0: textures meshes of any size (UV layout carried over from a 50,000-face copy), writes shared vertices,
+  leaves out a normal map coarser than the triangles, and points the map's green channel up as glTF asks
 - CPU/CUDA variant selection via pip extras
 - CI, docs, and release infrastructure
 
