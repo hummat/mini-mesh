@@ -92,6 +92,12 @@ Rays are sampled only inside the box of the hull the masks carve, so a part the 
 antenna or staff) is not reconstructed. In `prep.html`, such a part shows in magenta on the frames whose masks keep
 it, outside the hull's yellow outline. Fix the masks, for example with a second `--mask-prompt` naming the part.
 
+## The object sits inside a box or behind walls
+
+The backdrop stayed in place while the object turned, as on a turntable in front of a white sheet. The object is
+usually intact inside the box. Train again on cut-outs, `train --pipeline.model.background cutout`;
+[Choosing settings](choosing_settings.md#objects) has the measurements.
+
 ## The object is tiny, huge or cut off
 
 Masked runs scale the object from its mask hull to radius 0.8 of the SDF sphere (`train --object-radius`);

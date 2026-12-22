@@ -67,6 +67,13 @@ model on cut-outs this gained F@0.1 +0.033, +0.036 and +0.011 on tarian, warrior
 The NeuS sampler also leaves no inner shell in a steel thermos, where `neus-facto` builds one (chamfer 0.03
 against 0.38 mm).
 
+**Object on a turntable.** If the object turned and the camera stood still, train on cut-outs with
+`train --preset object --pipeline.model.background cutout`. The cameras then circle the object, but the backdrop
+in the photos does not move with them, and a run on the photos can explain it as walls around the object. On
+product photos of one miniature against white, two of four such runs did. With cut-outs, 12 photos gave a usable
+mesh (LPIPS 0.173 on held-out photos, 0.778 for the run with walls). With 36 photos, where the run on the photos
+worked too, the two were close (LPIPS 0.147 against 0.158, PSNR 14.9 against 15.1 dB).
+
 **Steps.** `preview` (5k steps) reached F@0.1 0.874 against 0.894 for `object` (10k) on tarian. `object-best`
 (20k) gained +0.017 / +0.031 over 10k on average and won in 4 of 4 runs (two figures, two seeds). Spending the
 time on more rays per step instead (4,096 at 10k) gained less, +0.011 / +0.020. `train --steps N` sets any
