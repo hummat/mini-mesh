@@ -196,11 +196,11 @@ The browser viewer starts the same pipeline from a preset and its overrides, and
 shows the command it runs. It follows the frames, cameras, masks, log and meshes
 while they appear. One run at a time uses the GPU. A run goes on when you close
 the browser or restart the viewer; you can stop it, and resume it from its last
-training checkpoint. While an SDF model trains, you see its curves and evaluation
-images, and can look at the field from any side; training keeps 90 % of the time
+training checkpoint. While a model trains, you see its curves and evaluation
+images, and can look at it from any side; training keeps 90 % of the time
 (`train --live-train-share`) unless you hold it for a full-size picture.
-`--live-snapshots periodic` also makes a coarse mesh
-every 1000 steps. The viewer prints the address to open and reaches nothing
+`--live-snapshots periodic` also saves a coarse mesh, or the splats, every 1000
+steps. The viewer prints the address to open and reaches nothing
 outside the `--root` directories. For access from another machine, put a reverse
 proxy with TLS in front and pass its address with `--origin`, or forward the port
 over SSH.

@@ -1,6 +1,6 @@
 # Viewer design
 
-Status: phases P1a, P1b, P3 and, for sdfstudio, P2 are built (December 2026); P2 for nerfstudio and P4 are design only. "Built differently" at the end of
+Status: phases P1a, P1b, P2 and P3 are built (December 2026); P4 is design only. "Built differently" at the end of
 section 1 lists where the code departs from the text.
 
 Today you watch a reconstruction through three separate things: the Gradio web UI (`webui.py`) that starts it, the
@@ -397,8 +397,11 @@ imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are stil
   meshes and splat PLYs; other meshes stay as they are. mini-mesh writes no `.gltf`. The training curves and the last evaluation images
   are always in it, `--with-snapshots` adds the earlier ones and the mesh snapshots.
 - **Live hook**: in `sdfstudio/engine/live.py`, `live_preview.py` and `live_snapshots.py`, next to the trainer that calls
-  it. `--live.attempt-dir` turns the reports on and `--live.socket` the preview; there is no separate switch. Nerfstudio
-  has no hook yet, so its runs (NeRF and splats) show the log and the exports, but no curves, previews or snapshots.
+  it, and in the same places in the nerfstudio fork. `--live.attempt-dir` turns the reports on and `--live.socket` the
+  preview; there is no separate switch. A trainer from before the hook shows the log and the exports only.
+- **Splat snapshots** (`splat_snapshot`, splatfacto only) hold the visible Gaussians with their base colour, without the
+  view-dependent part, which would make up three quarters of the file.
+- **Drafts**: every frame before the still renders NeuS with 48 samples per ray instead of 128.
 - **Budget**: credit that comes in with the training time, holds at most 200 ms and may go into debt, instead of a 10 s
   window. A render or snapshot that takes longer than its credit is made up for before the next one. A paused
   training is not on the budget.
@@ -805,6 +808,23 @@ Acceptance (measured on the reference machine, fixed seed, wall clock):
 - Experiments (reported, not gates): achieved field frame rate and height while moving (the old target was 15 fps at
   240 px, which needs ~15 M preview rays/s within a 10% share), and time to a refined still under a pause lease.
 - Snapshots, when enabled, stay within the same budget and report skips.
+
+Measured with the `object` preset (`neus-grid`) on an RTX 4070, steps 200 to 1200, fixed seed, three rounds. The wall
+clock of equal runs varied by 5 to 9 % because other work shared the CPU, which hides a 1 % effect, so the overhead is
+the time spent in the hook divided by the time spent outside it:
+
+| Run | Wall clock, mean and deviation | In the hook | Peak allocated / reserved |
+|---|---|---|---|
+| hook off | 144.9 ± 12.2 s | none | 4.58 / 5.89 GB |
+| no client | 140.5 ± 6.8 s | 0.06 to 0.10 % | 4.58 / 6.04 GB |
+| camera moving, `train_share` 0.9 | 160.9 ± 13.8 s | 9.8 to 10.0 % | 4.58 / 6.04 GB |
+| snapshot every 200 steps | 143.6 s (one run) | 0.5 %, none skipped | 4.58 / 6.04 GB |
+
+Scalars came every 0.54 s, at most 1.2 s apart. While the camera moves a frame is 120 px high, comes every 4.5 to 6 s
+and shows the camera of 0.4 to 0.6 s before. The model renders 35,000 rays/s with all samples and 68,000 as a draft
+(45.7 dB against the full render), so the 15 M rays/s above are out of reach. With training held, a 1280 x 720 view
+shows 237 px after 2 s, 478 px after 8 s and the first full-size pass after 35 s. All 16 passes would take about seven
+minutes and were not measured.
 
 Before #53: telemetry relay and Train view against recorded fixtures; the hook merges after fork v0.12.0.
 

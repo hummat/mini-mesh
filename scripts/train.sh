@@ -187,16 +187,18 @@ if [[ "$(find_array_option_value --vis "${CONFIG_ARGS[@]}" "${ARGS[@]}")" = view
   ARGS+=("--viewer.quit-on-train-completion" "True")
 fi
 
-# The viewer's supervisor names the attempt; sdfstudio's live hook then reports metrics and
+# The viewer's supervisor names the attempt; the trainer's live hook then reports metrics and
 # evaluation images there and serves previews on a socket.
-if [ -z "$MINI_MESH_ATTEMPT_DIR" ] || uses_nerfstudio_trainer "$MODEL_NAME"; then
+TRAINER=sdfstudio
+uses_nerfstudio_trainer "$MODEL_NAME" && TRAINER=nerfstudio
+if [ -z "$MINI_MESH_ATTEMPT_DIR" ]; then
   LIVE_ARGS=()
-elif python -c 'import sys, importlib.util as u; sys.exit(not u.find_spec("sdfstudio.engine.live"))'; then
+elif python -c 'import sys, importlib.util as u; sys.exit(not u.find_spec(sys.argv[1]))' "$TRAINER.engine.live"; then
   LIVE_ARGS+=(--live.attempt-dir "$MINI_MESH_ATTEMPT_DIR")
   [ -z "$MINI_MESH_LIVE_DIR" ] || LIVE_ARGS+=(--live.socket "$MINI_MESH_LIVE_DIR/live.sock")
 else
   LIVE_ARGS=()
-  echo "[WARN] This sdfstudio has no live hook: the viewer shows no metrics or previews" >&2
+  echo "[WARN] This $TRAINER has no live hook: the viewer shows no metrics or previews" >&2
 fi
 
 # Debug: show argument routing
@@ -215,6 +217,7 @@ if uses_nerfstudio_trainer "$MODEL_NAME"; then
     --output-dir "$DATA_DIR/train"
     --experiment-name "$EXP_NAME"
     "${NS_DEFAULTS[@]}"
+    "${LIVE_ARGS[@]}"
     "${CONFIG_ARGS[@]}"
     "${ARGS[@]}"
     nerfstudio-data

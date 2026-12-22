@@ -1480,12 +1480,17 @@ class TestTrainScript:
         return result, log
 
     @pytest.mark.parametrize("hook", [True, False])
-    def test_train_reports_to_the_viewer_that_started_it(self, tmp_path: Path, hook: bool) -> None:
-        """Only an sdfstudio with the live hook gets its options; an older one trains without."""
+    @pytest.mark.parametrize(
+        ("model", "trainer"), [("neus-facto", "sdfstudio"), ("splatfacto-mcmc", "nerfstudio")]
+    )
+    def test_train_reports_to_the_viewer_that_started_it(
+        self, tmp_path: Path, model: str, trainer: str, hook: bool
+    ) -> None:
+        """Only a trainer with the live hook gets its options; an older one trains without."""
         bin_dir, log_path, data = tmp_path / "bin", tmp_path / "train.log", tmp_path / "data"
         data.mkdir()
         self._make_train_stubs(bin_dir, log_path)
-        package = tmp_path / "site" / "sdfstudio" / "engine"
+        package = tmp_path / "site" / trainer / "engine"
         package.mkdir(parents=True)
         (package.parent / "__init__.py").touch()
         (package / "__init__.py").touch()
@@ -1494,7 +1499,7 @@ class TestTrainScript:
         result = _run_script(
             Path(__file__).resolve().parents[1],
             "scripts/train.sh",
-            ["neus-facto", "exp", str(data), "--live-snapshots", "periodic"],
+            [model, "exp", str(data), "--live-snapshots", "periodic"],
             {
                 "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
                 "PYTHONPATH": str(tmp_path / "site"),
@@ -1505,7 +1510,7 @@ class TestTrainScript:
         assert result.returncode == 0, result.stderr
         log = log_path.read_text(encoding="utf-8")
         reports = f"--live.attempt-dir {tmp_path}/attempt --live.socket {tmp_path}/run/live.sock"
-        assert "sdf-train neus-facto" in log
+        assert model in log
         assert (reports in log and "--live.snapshots periodic" in log) == hook
         assert ("--live" in log) == hook
         assert ("has no live hook" in result.stderr) != hook
