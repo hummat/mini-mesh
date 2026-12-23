@@ -34,13 +34,13 @@ def test_a_spec_becomes_the_command_one_would_type(catalogue: list[Preset]) -> N
             "export": {"resolution": "1024"},
             "process": {"mask": "sam3", "mask_prompt": ["figurine with base", "a sword"]},
             "sfm": {"undistort": True},
-            "video": {"fps": 2.0, "sharpest": True},
+            "video": {"fps": 2.0, "uniform": True},
         },
         overwrite=["sfm"],
         skip=["export"],
     )
     typed = (
-        "video --fps 2 --sharpest sfm --undistort --overwrite process --mask sam3"
+        "video --fps 2 --uniform sfm --undistort --overwrite process --mask sam3"
         " --mask-prompt figurine_with_base --mask-prompt a_sword"
         " train --preset object --steps 10000 --name warrior export --resolution 1024 --skip"
     )

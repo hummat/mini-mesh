@@ -130,7 +130,12 @@ export class CaptureView implements View {
     this.plot?.destroy();
     const place = h("div");
     this.chart.replaceChildren(
-      h("p", { class: "hint" }, "Sharpness over the video. Dots are the photos taken."),
+      h(
+        "p",
+        { class: "hint" },
+        "Sharpness over the video. Dots are the photos taken.",
+        data.dropped?.length ? ` ${count(data.dropped.length)} left out as blurred.` : "",
+      ),
       place,
     );
     const picked = new Set(data.picks);

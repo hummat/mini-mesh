@@ -18,7 +18,7 @@ FRAMES_TARGET=""
 MAX_FRAMES=""
 TIME_SLICE=""
 HDR=false
-SHARPEST=false
+UNIFORM=false
 OVERWRITE=false
 
 function show_help {
@@ -31,9 +31,10 @@ function show_help {
   echo "  --max-frames <int>         Cap extracted frames by lowering FPS only when needed"
   echo "  --time_slice <start,end>   Extract images between <start> and <end> seconds (e.g. --time_slice 10,20)"
   echo "  --hdr                      Convert HDR video to SDR"
-  echo "  --sharpest                 Keep the sharpest frame within each 1/FPS window instead of the"
-  echo "                             frame at each fixed time step; the video is decoded once more"
-  echo "                             to score every frame (scripts/sharp_frames.py)"
+  echo "  --uniform                  Take the frame at each fixed time step. By default the sharpest"
+  echo "                             frame of each 1/FPS window is taken and a clearly blurred one is"
+  echo "                             dropped while 32 remain (scripts/sharp_frames.py, needs python3"
+  echo "                             with numpy and ffprobe)"
   echo "  --overwrite                Overwrite existing images directory without confirmation"
   echo "  --help                     Show this help message and exit"
   exit 0
@@ -108,8 +109,8 @@ while [[ $# -gt 0 ]]; do
       HDR=true
       shift
     ;;
-    --sharpest)
-      SHARPEST=true
+    --uniform)
+      UNIFORM=true
       shift
     ;;
     --overwrite)
@@ -161,13 +162,13 @@ if [[ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]] && command -v ffprobe &> /dev/null; the
   emit video.probe "${probe[@]}"
 fi
 
-if [[ -n "$FRAMES_TARGET" || -n "$MAX_FRAMES" || "$SHARPEST" = true ]]; then
+if [[ -n "$FRAMES_TARGET" || -n "$MAX_FRAMES" || "$UNIFORM" != true ]]; then
   duration=""
   if [[ -n "$TIME_SLICE" ]]; then
     duration="$(awk -v start="$start" -v end="$end" 'BEGIN { printf "%.6f", end - start }')"
   else
     if ! command -v ffprobe &> /dev/null; then
-      echo "[ERROR] ffprobe could not be found; frame budgeting and sharp frame selection read the video duration with it"
+      echo "[ERROR] ffprobe could not be found; frame budgeting and sharp frame selection read the video duration with it (--uniform alone does without)"
       exit 1
     fi
     duration="$(ffprobe -v error -show_entries format=duration -of default=nokey=1:noprint_wrappers=1 "$VIDEO_IN")"
@@ -198,23 +199,23 @@ echo "FPS:            $FPS"
 [[ -n "$MAX_FRAMES" ]] && echo "Max frames:     $MAX_FRAMES"
 [[ -n "$TIME_SLICE" ]] && echo "Time slice:     $TIME_SLICE"
 $HDR && echo "HDR to SDR:     Enabled"
-if [[ "$SHARPEST" = true ]]; then
-  echo "Frame choice:   sharpest within each 1/FPS window"
-else
+if [[ "$UNIFORM" = true ]]; then
   echo "Frame choice:   uniform (one per 1/FPS step)"
+else
+  echo "Frame choice:   sharpest within each 1/FPS window"
 fi
 echo "Images dir:     $IMAGES"
 echo "Overwrite dir:  $OVERWRITE"
 echo "-----------------------------"
 
-if [[ "$SHARPEST" != true ]]; then
+if [[ "$UNIFORM" = true ]]; then
   frame_filter="fps=$FPS"
   if [[ -n "$TIME_SLICE" ]]; then
     frame_filter+=",select='between(t,$start,$end)'"
   fi
 else
   if ! python3 -c "import numpy" 2>/dev/null; then
-    echo "[ERROR] --sharpest needs python3 with numpy" >&2
+    echo "[ERROR] picking sharp frames needs python3 with numpy; install it, or pass --uniform" >&2
     exit 1
   fi
   windows="$(awk -v fps="$FPS" -v duration="$duration" 'BEGIN { n = int(fps * duration + 0.5); print (n < 1 ? 1 : n) }')"
@@ -228,6 +229,8 @@ else
     sharp_args+=(--scores "$MINI_MESH_ATTEMPT_DIR/artifacts/sharpness.json")
   fi
   picked="$(python3 "$script_dir/sharp_frames.py" "${sharp_args[@]}")"
+  # fewer than the windows if blurred picks were dropped
+  windows="$(awk 'NF { n++ } END { print n + 0 }' <<< "$picked")"
   # select's n counts the frames reaching it, which is sharp_frames.py's decoding order. Two
   # picked frames can share a timestamp in a variable-rate video, and vfr would drop one of them;
   # one second apart, none is. The sum of eq(n,i) terms is nested as a balanced tree: recent

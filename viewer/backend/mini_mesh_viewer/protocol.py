@@ -235,7 +235,8 @@ class Sharpness(Model):
     fps: float | None  # of the scored source frames
     scores: list[float]  # one per source frame
     windows: list[list[int]]  # [start, end) in source frames
-    picks: list[int]  # the source frame kept from each window
+    picks: list[int]  # the source frames kept, one per window at most
+    dropped: list[int] = []  # the picks left out as blurred
 
 
 # ---- producer records ----

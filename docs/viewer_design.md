@@ -361,7 +361,7 @@ What follows for run control:
 ```json
 {"input": "warrior/warrior.mp4", "root": "minis", "mode": "local|docker",
  "preset": "object", "steps": 10000, "name": "warrior",
- "overrides": {"video": {"fps": 2, "sharpest": true}, "sfm": {"undistort": true},
+ "overrides": {"video": {"fps": 2}, "sfm": {"undistort": true},
                "process": {"mask": "sam3", "mask_prompt": ["figurine with base"]},
                "export": {"resolution": "1024", "sog": true}},
  "overwrite": [], "benchmark": {"scene": "warrior"}}

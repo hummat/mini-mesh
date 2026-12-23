@@ -16,9 +16,12 @@ along with the object. `process --mask sam3` masks most objects from a text prom
 It depends on the GPU and the number of frames. `object-best` takes about twice as long as `object`, and
 `preview` about half. Set any length with `train --steps N`; the schedules scale with it.
 
-**Should I use `--sharpest` and `--undistort`?**
-For handheld phone video, yes. Each tied or gained a little on the one video we could score, so both stay
-opt-in.
+**Should I use `--undistort`?**
+For handheld phone video, yes. It tied or gained a little on the one video we could score, so it stays opt-in.
+
+**Why did I get fewer frames than `--fps` or `--frames` asks for?**
+`video` drops a frame that is clearly blurred compared with its neighbours, as long as at least 32 remain, and
+logs how many it dropped. `video --uniform` takes one frame per fixed time step and drops none.
 
 **The exported mesh has millions of triangles. How do I get a smaller file?**
 For a web page, take `mesh.clean.web.glb`: it keeps every triangle and is about six times smaller. If a program

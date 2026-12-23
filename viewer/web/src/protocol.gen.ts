@@ -946,6 +946,7 @@ export interface SfmScene {
  * The file of a `sharpness` artifact.
  */
 export interface Sharpness {
+  dropped: number[];
   fps: number | null;
   picks: number[];
   scores: number[];

@@ -13,7 +13,7 @@ steel thermos among them). Most comparisons ran once per scene and seed; two see
 
 | You have | Run |
 |----------|-----|
-| A phone video of an object, filmed all round | `video --sharpest sfm --undistort process --mask sam3` (trains `object`) |
+| A phone video of an object, filmed all round | `sfm --undistort process --mask sam3` (trains `object`) |
 | The same, for the final mesh | add `train --preset object-best` |
 | A first look before a long run | `train --preset preview` |
 | An asset for a game engine or renderer, with material maps | `train --preset asset-pbr` |
@@ -26,15 +26,20 @@ steel thermos among them). Most comparisons ran once per scene and seed; two see
 
 ## Capture
 
-**Frames.** `video --sharpest` keeps the sharpest frame of each 1/fps window instead of the one a fixed time
-step lands on. Handheld video blurs often: on four of six test videos, 36 to 42% of the frames a fixed step
-picks scored below 0.8 of their window's best, about what 1 to 2 px of motion blur costs. On the one video
-with a reference mesh it tied the fixed step (F@0.1 / F@0.05 +0.002 / -0.002). We recommend it for handheld
-phone video; it stays opt-in.
+**Frames.** By default `video` keeps the sharpest frame of each 1/fps window. `video --uniform` takes the frame a
+fixed time step lands on instead. Handheld video blurs often: on four of six test videos, 36 to 42% of the frames a
+fixed step picks scored below 0.8 of their window's best, about what 1 to 2 px of motion blur costs. On the one
+video with a reference mesh the sharpest frames tied the fixed step (F@0.1 / F@0.05 +0.002 / -0.002).
+
+A window can also be blurred from end to end. `video` drops its frame if two things hold: the frame scores below
+half of its neighbours', and blurring it once more changes little (a plain side of an object scores low too, but its
+edges are still sharp). At least 32 frames stay, never two neighbouring ones go, and the log says how many went. We
+set this rule on 50 phone videos. It dropped 13 of their 4800 picked frames, and it caught 84% of the same frames
+with a strong shake (9 px at 1600 px width) added to them.
 
 **Blurred frames.** Fewer sharp frames beat more blurred ones, as long as about 32 sharp ones go all round the object.
-If many of your frames are blurred, lower `video --fps`: each window then holds more frames for `--sharpest` to choose
-from. With only about 16 sharp frames, keep the slightly blurred ones, or better, film again. We blurred the photos
+If many of your frames are blurred, lower `video --fps`: each window then holds more frames to choose from. With only
+about 16 sharp frames, keep the slightly blurred ones, or better, film again. We blurred the photos
 of two rendered figures like shaken phone video (one run each; relief is explained under [Objects](#objects)):
 
 | Training photos | Relief, tarian | Relief, warrior-horseback |

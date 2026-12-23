@@ -157,13 +157,14 @@ OVERRIDES: list[dict[str, Any]] = [
     },
     {
         "context": "video",
-        "name": "sharpest",
-        "label": "Sharpest frames",
-        "flag": "--sharpest",
+        "name": "uniform",
+        "label": "Fixed time steps",
+        "flag": "--uniform",
         "type": "bool",
         "default": False,
-        "help": "Takes the sharpest frame of each time step. Turn it on for phone video filmed by "
-        "hand.",
+        "help": "Takes the frame at each fixed time step instead of the sharpest one near it, and"
+        " drops no blurred ones. Turn it on to repeat an older run's frames or where python3 with"
+        " numpy is missing. It saves a pass or two through the video, but blurred frames get in.",
     },
     {
         "context": "video",

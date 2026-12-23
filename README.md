@@ -26,7 +26,7 @@ repository wrapper. Add `--help` for options.
 For an object you filmed all round with a phone, mask it and let the `object` preset train:
 
 ```bash
-docker/run.sh /path/to/video.mp4 video --sharpest sfm --undistort process --mask sam3
+docker/run.sh /path/to/video.mp4 sfm --undistort process --mask sam3
 ```
 
 [Choosing settings](docs/choosing_settings.md) explains which preset and options to pick and why.
@@ -255,17 +255,18 @@ Use `video --frames <N>` instead of `--fps` when you want a fixed frame budget
 sampled across the whole video or `--time_slice`. Use `video --max-frames <N>`
 to keep the requested FPS unless it would exceed that frame budget.
 
-The frame budget sets how many frames you get, not which ones. By default each
-frame is the one a fixed time step lands on. `video --sharpest` cuts the video
-into as many equal windows as frames instead, and `scripts/sharp_frames.py`
-keeps the sharpest frame of each: the mean of the strongest 10% of gradients in
-the central 60% of the frame, which follows the object's edges rather than a
+The frame budget sets how many frames you get, not which ones. `video` cuts the
+video into as many equal windows as frames, and `scripts/sharp_frames.py` keeps
+the sharpest frame of each: the mean of the strongest 10% of gradients in the
+central 60% of the frame, which follows the object's edges rather than a
 defocused background. Within one window all frames show nearly the same view,
-so coverage stays as it was. Scoring decodes the video once more at up to
-1600 px, 7 to 25 s for a 30 to 60 s video on the CPU. We recommend it for
-handheld phone video, where a fixed time step often lands on a blurred frame;
-on the one capture with a reference mesh it tied the uniform frames. It stays
-opt-in; [Choosing settings](docs/choosing_settings.md#capture) has the numbers.
+so coverage stays as it was. A frame that is still clearly blurred compared with
+its neighbours is dropped while at least 32 remain, so you can get a few frames
+fewer than you asked for. Scoring decodes the video once more at up to 1600 px
+(twice if a frame looks blurred) and needs python3 with numpy and ffprobe.
+`video --uniform` switches all of this off and takes the frame at each fixed
+time step; [Choosing settings](docs/choosing_settings.md#capture) has the
+numbers.
 
 `sfm --undistort` turns the frames into pinhole frames after SfM
 (`scripts/undistort.sh`), so masks, the object bound, crops, `transforms.json`,

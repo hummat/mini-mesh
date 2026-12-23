@@ -393,8 +393,9 @@ function show_help {
   echo
   echo "Contexts:"
   echo "  video [...args]    Additional arguments for ffmpeg.sh. Call ffmpeg.sh --help for details."
-  echo "                       --sharpest                             Sharpest frame per 1/fps window; recommended"
-  echo "                                                              for handheld phone video"
+  echo "                       --uniform                              One frame per fixed time step. Default: the"
+  echo "                                                              sharpest frame of each 1/fps window, clearly"
+  echo "                                                              blurred ones dropped while 32 remain"
   echo "  sfm [...args]      Additional arguments for sfm.sh. Call sfm.sh --help for details."
   echo "                       --method <str>                         SfM method: colmap, glomap, hloc, vggsfm"
   echo "                     default auto: <=150 colmap exhaustive, >150 glomap exhaustive"
@@ -488,8 +489,8 @@ function show_help {
   echo "                       --data <path>                              Override data path (for Docker/local portability)"
   echo
   echo "Examples:"
-  echo "  $0 /path/to/video.mp4 video --sharpest sfm --undistort process --mask sam3"
-  echo "  $0 /path/to/video.mp4 video --sharpest sfm --undistort process --mask sam3 train --preset object-best"
+  echo "  $0 /path/to/video.mp4 sfm --undistort process --mask sam3"
+  echo "  $0 /path/to/video.mp4 sfm --undistort process --mask sam3 train --preset object-best"
   echo "  $0 /path/to/images --show sfm --camera_model SIMPLE_RADIAL --matcher exhaustive train --preset splat"
   exit 0
 }

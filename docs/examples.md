@@ -8,7 +8,7 @@ takes the same arguments as `scripts/run.sh`. [Choosing settings](choosing_setti
 Film the object all round, then mask it and train the `object` preset:
 
 ```bash
-scripts/run.sh /path/to/object.mp4 video --sharpest sfm --undistort process --mask sam3
+scripts/run.sh /path/to/object.mp4 sfm --undistort process --mask sam3
 ```
 
 `process --mask sam3` keeps what `--mask-prompt` names (default "figurine with base", plus "weapon" for whatever a
@@ -21,7 +21,7 @@ miniature holds). Name your object, e.g. `--mask-prompt "coffee pot"`. The textu
 experiment:
 
 ```bash
-scripts/run.sh /path/to/object.mp4 video --sharpest sfm --undistort process --mask sam3 \
+scripts/run.sh /path/to/object.mp4 sfm --undistort process --mask sam3 \
   train --preset preview --name preview
 scripts/run.sh /path/to/object.mp4 train --preset object-best --name final
 ```
@@ -31,7 +31,7 @@ The second run reuses the frames, poses and masks of the first.
 ## A game or render asset with material maps
 
 ```bash
-scripts/run.sh /path/to/object.mp4 video --sharpest sfm --undistort process --mask sam3 \
+scripts/run.sh /path/to/object.mp4 sfm --undistort process --mask sam3 \
   train --preset asset-pbr \
   export --target-num-faces 200000 --num-pixels-per-side 4096
 ```
@@ -44,7 +44,7 @@ plastic object, add `export --delight idarb` for a base colour free of the captu
 ## A glossy object
 
 ```bash
-scripts/run.sh /path/to/object.mp4 video --sharpest sfm --undistort process --mask sam3 train --preset glossy
+scripts/run.sh /path/to/object.mp4 sfm --undistort process --mask sam3 train --preset glossy
 ```
 
 ## Your own masks

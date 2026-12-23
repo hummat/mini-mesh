@@ -82,6 +82,7 @@ class TestFfmpegScript:
                 "--time_slice",
                 "1,2",
                 "--hdr",
+                "--uniform",
                 "--overwrite",
             ],
             env_overrides,
@@ -99,8 +100,8 @@ class TestFfmpegScript:
         assert "between(t,1,2)" in log
 
     def test_ffmpeg_extracts_the_frames_sharp_frames_picks(self, tmp_path: Path) -> None:
-        """--sharpest scores one window per output frame and extracts exactly the picked frames
-        of the time slice."""
+        """By default one window is scored per output frame and exactly the picked frames of the
+        time slice are extracted."""
         repo_root = Path(__file__).resolve().parents[1]
         video_path = tmp_path / "video.mp4"
         video_path.write_bytes(b"dummy")
@@ -119,7 +120,7 @@ class TestFfmpegScript:
         result = _run_script(
             repo_root,
             "scripts/ffmpeg.sh",
-            [str(video_path), "--fps", "1.5", "--time_slice", "1,3", "--sharpest", "--overwrite"],
+            [str(video_path), "--fps", "1.5", "--time_slice", "1,3", "--overwrite"],
             {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
         )
         assert result.returncode == 0, result.stderr
@@ -154,7 +155,7 @@ class TestFfmpegScript:
         result = _run_script(
             repo_root,
             "scripts/ffmpeg.sh",
-            [str(video_path), "--fps", "15", "--sharpest", "--overwrite"],
+            [str(video_path), "--fps", "15", "--overwrite"],
             {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
         )
         assert result.returncode == 0, result.stderr
@@ -180,7 +181,7 @@ class TestFfmpegScript:
         result = _run_script(
             repo_root,
             "scripts/ffmpeg.sh",
-            [str(video_path), "--frames", "30", "--overwrite"],
+            [str(video_path), "--frames", "30", "--uniform", "--overwrite"],
             env_overrides,
         )
         assert result.returncode == 0, result.stderr
@@ -231,7 +232,7 @@ class TestFfmpegScript:
         result = _run_script(
             repo_root,
             "scripts/ffmpeg.sh",
-            [str(video_path), "--fps", "10", "--max-frames", "30", "--overwrite"],
+            [str(video_path), "--fps", "10", "--max-frames", "30", "--uniform", "--overwrite"],
             env_overrides,
         )
         assert result.returncode == 0, result.stderr
@@ -839,6 +840,7 @@ class TestSceneScript:
                 "video",
                 "--fps",
                 "4",
+                "--uniform",
                 "sfm",
                 "--method",
                 "glomap",
@@ -935,6 +937,8 @@ class TestSceneScript:
                 str(work_dir),
                 str(video),
                 "--",
+                "video",
+                "--uniform",
                 "sfm",
                 "--skip",
             ],
