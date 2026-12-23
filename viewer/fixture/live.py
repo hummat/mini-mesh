@@ -283,15 +283,17 @@ def train(root: Path, seconds: float, hook: bool, black_from: float, shapes: boo
     preview = Preview(Path(os.environ["MINI_MESH_LIVE_DIR"]) / "live.sock", black_from, shapes)
     step, reported = 0, 0
     rate = STEPS / seconds
+    now = time.monotonic()
     while step < STEPS:
         time.sleep(TICK)
         held = preview.tick(step)
+        before, now = now, time.monotonic()  # drawing takes longer than a tick
         if preview.snapshot:
             preview.snapshot = False
             snapshot(max(step, 1))
         if held:
             continue
-        last, step = step, min(STEPS, step + max(1, round(TICK * rate)))
+        last, step = step, min(STEPS, step + max(1, round((now - before) * rate)))
         if step - reported >= rate / 2 or step == STEPS:  # twice a second
             say("scalars", step=step, values=scalars_at(step))
             say("progress", stage="train", task="Training", done=step, total=STEPS, unit="steps")

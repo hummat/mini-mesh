@@ -258,12 +258,16 @@ was started elsewhere takes none. `viewer/fixture/make_gallery.py` writes a root
    second stream, `/api/runs/{run}/log?attempt=&from=<byte>`, batched at ≤10 Hz. A large backlog never delays a
    command, because commands travel over separate HTTP requests.
 
-3. **Binary WebSocket** `GET /api/runs/{run}/live` for disposable traffic only: camera requests up, field frames down.
+3. **Binary WebSocket** `GET /api/runs/{run}/live` for disposable traffic only: camera requests up, surfaces and field
+   frames down.
    Frame layout: `u32 LE header_len | header JSON (≤4 KiB, UTF-8) | payload (≤16 MiB)`. Header:
    `{"v":1,"type":"field.frame","step":…,"cam_rev":…,"settings_rev":…,"w":…,"h":…,"color":{"format":"jpeg|webp|png","offset":0,"length":…},"depth":null|{"format":"u16le","compression":"deflate-raw","kind":"z","near":…,"far":…,"invalid":65535,"offset":…,"length":…},"alpha":null|{…}}`.
    Flow control by **credits**: the browser grants one credit after it has decoded and displayed a frame (two at most);
    the web service forwards credits to the hook; the hook sends only with credit. Up: `field.camera` (newest replaces
-   any pending one), `field.settings`, `field.pause` (lease, 2.2), `credit`.
+   any pending one), `field.settings`, `field.move`, `field.budget`, `field.pause` (lease, 2.2), `credit`.
+   A trainer whose status has `shapes: true` answers `field.settings{shapes: true}` with `field.shape` messages (the
+   surface as a mesh) and with frames that have opacity and all channels. Neither side needs the other to know this: a
+   trainer without it ignores the commands, and a browser that does not ask gets JPEGs on black.
 
 Envelope of a committed event (SSE `data`, and one line of `journal.jsonl`):
 
@@ -413,7 +417,8 @@ imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are stil
   preview; there is no separate switch. A trainer from before the hook shows the log and the exports only.
 - **Splat snapshots** (`splat_snapshot`, splatfacto only) hold the visible Gaussians with their base colour, without the
   view-dependent part, which would make up three quarters of the file.
-- **Drafts**: every frame before the still renders NeuS with 48 samples per ray instead of 128.
+- **Pictures of an SDF training** show the object alone and take 16 samples per ray, placed by the SDF grid of the last
+  surface (2.2). `keys=` and the 48-sample drafts are gone from the sdfstudio fork.
 - **Budget**: credit that comes in with the training time, holds at most 200 ms and may go into debt, instead of a 10 s
   window. Everything the hook does between two steps is charged to it, the reports too. A render or snapshot that takes
   longer than its credit is made up for before the next one. A paused training is not on the budget.
@@ -426,16 +431,18 @@ imported per scene. Without a GT mesh, image-only metrics (PSNR, LPIPS) are stil
 - **Mesh snapshots** evaluate the whole grid between two steps, so all of it shows the same weights. A process of its own
   does the marching cubes, because on a thread they would hold up the training's Python code. A snapshot that is due
   while the one before it is not finished is skipped.
-- **Refined stills** go to full size in steps and then add 15 jittered passes to the first; their depth is that of the
-  first pass.
-- **Train view**: asks for a picture once the view has rested for 80 ms and leaves the training's time alone while it
-  moves; until then the SfM points and the last mesh are seen. It closes the socket when the page or the field is out
-  of sight, and after a minute without movement (five while the training is held). It draws the field on top of the
+- **Refined stills** of the nerfstudio fork go to full size in steps and then add 15 jittered passes to the first; their
+  depth is that of the first pass.
+- **Train view**: asks for a picture once the view has rested for 300 ms (80 ms where there is no surface to look at) and
+  leaves the training's time alone while it moves; until then it shows the last surface, or the SfM points and the last
+  mesh with trainers that send none. It closes the socket when the page or the field is out
+  of sight. With a trainer that sends no surface it also closes after a minute without movement (five while the training
+  is held). It draws the field on top of the
   scene and asks for no depth, so nothing hides behind it. Splat snapshots have a view of their own next to it. One
   browser window at a time has the preview; the newest takes it over.
 - **After a restart of the web service** an open page says that it needs the new address, and goes on when that has been
   opened in any tab of the browser. The training is not affected.
-- **Train view, picture**: it covers the whole window, as every other scene does. Its camera has the centre of the image
+- **Train view, picture** of a trainer without surfaces: it covers the whole window, as every other scene does. Its camera has the centre of the image
   in the middle of the part that no panel covers. A picture of about one colour, as before the model has a shape, is not
   shown; the points stay. The window has the colour of the picture's corners while it is on show, and between pictures
   only when they follow within half a second. Nothing that comes and goes with a picture may change the layout:
@@ -583,7 +590,48 @@ instant-ngp's `factor = sqrt(pixel_ratio / render_ms * 1000 / target_fps)`, `tes
 [instant-ngp](https://github.com/NVlabs/instant-ngp)). If the minimum useful height (120 px) does not fit, it lowers
 the cadence instead. Snapshots draw from the same budget.
 
-**Rendering rules.**
+**SDF trainings** (sdfstudio fork, `live_shape.py`, `live_picture.py`, `live_preview.py`). The browser always holds the
+last coarse surface and turns it by itself, so a moving view costs the training nothing. Once the view rests, the
+trainer's own pictures take its place.
+
+- *Surface.* The SDF on a grid of 128 cells along the longest side of the object's box, surface nets on the GPU, then
+  one query of the field per vertex: it gives the colours of all channels and moves the vertex onto the zero level. Each
+  vertex carries its place on the surface before, so the browser moves from one to the next in 0.7 s.
+- *Picture.* The same grid tells which rays can meet the object and where. Only these are rendered, with 16 samples that
+  lie where the grid has its opacity; the field and the way its samples are weighed are the model's own. NeuS takes the
+  SDF along a sample for a straight line, so no sample is longer than a cell: beside the silhouette longer ones become
+  solid.
+- *Frozen weights.* Surface and pictures use a copy of the field's weights that is made with each surface. A picture
+  can therefore take several training steps without mixing their weights, and it matches the surface below it.
+- *At rest* the picture comes in up to three sizes, each four times the pixels of the last, and starts with the largest
+  that takes about 0.03 s to shade. After that it is refreshed whenever a new surface is made: not more than once a second, every
+  3 s once the surface hardly moves, and less often if the budget asks for it. Each refresh looks through other points of
+  the pixels and is blended with the last ones (weight 1/8 at least), unless the surface moved by more than half a pixel.
+- *Channels.* Every frame has all of them: WebP with opacity for colour, normals, base colour and material, and 16 bit
+  depth. The browser changes between them without asking, for the surface too, and can light the materials itself.
+- *Budget.* The share of the time is the client's to choose (3 %, the run's own 10 %, 40 %). A view that waits for its
+  first full picture may run up a debt of 1 s, which is paid back before anything else is made. Rendering stops between
+  pieces of 0.02 s, so a view that moves is noticed at once and training goes on in between.
+- *The training itself* sees none of it: the random state and the weights are as before, and a run that is watched gives
+  the same weights as one that is not (`test_watching_changes_nothing_in_the_training`).
+
+Left out: keeping rendered pixels on the surface after the view has moved. A new view is sharp within about a second,
+so there is little to bridge, and the old pixels would carry the shine of another view. This was not tried.
+
+**Splat trainings** still send pictures alone, up to 11 per second, which leaves the points of the capture while the
+view moves. The plan is to send the Gaussians themselves, as the surface is sent here:
+
+- 16 bytes for each Gaussian (place, size, turn, base colour, opacity), packed on the GPU. On an RTX 4070 packing and
+  copying 100,000 take 2 ms (1.6 MB), 300,000 take 6 ms (4.8 MB) and a million 8 ms (16 MB, the limit of a message).
+- One snapshot every second or two then costs a splat training less than 1 % of its time. Over a slow connection the
+  size decides the interval, not the trainer.
+- The browser draws them with the splat renderer it has for snapshots (Spark takes arrays packed this way), so it needs
+  no file in between. Gaussians that come and go have no partner in the last snapshot, so it changes at once.
+- The view-dependent colour stays out, at three quarters of the size. At rest the trainer's picture brings it, as now.
+- How long the browser takes to load and sort a snapshot has not been measured. That decides whether one a second is
+  smooth.
+
+**Rendering rules** where the trainer sends pictures alone (splats, and trainers from before the surface).
 
 - At most one pending camera (newest wins) and one unacknowledged frame (credits, 1.5). The hook checks the camera
   revision between ray chunks and before sending; the client checks it again after decoding and drops stale frames.
@@ -887,6 +935,42 @@ minutes and were not measured.
 
 With everything on the budget, one run each with the camera moving and without a client: 9.9 % and 0.06 % in the hook,
 at the same memory.
+
+*With surfaces in the browser* (the section on SDF trainings in 2.2), on the same card with the `preview` preset, a
+figure that covers a tenth of the picture, and a view of 1280 x 720. Before, on this scene: the first picture after a
+move took 4.9 s (median of 15, 2.2 to 5.9 s without the first of all) and had 192 x 120 pixels; one of 1512 x 945 took
+32 s with the training held.
+
+| | surface every | picture | training slower at 3 % / 10 % / 40 % |
+|---|---|---|---|
+| moving | 1.2 s, 1.1 s, 1.2 s | the surface, turned by the browser at 60 fps | 0 % / 11 % / 4 % |
+| stopping every 7.5 s | 7.7 s, 3.1 s, 1.1 s | about 550 x 310 after 0.1 to 0.4 s, full size after 0.6 to 1.2 s | 3 % / 18 % / 19 % |
+| at rest | 10 s, 2.9 s, 1.1 s | full size, as often as the surface | 2 % / 7 % / 21 % |
+| hidden | none | none | the measure for the others: 7.1 it/s |
+
+One run, 20 to 40 s for each entry. Ten stretches of 15 s without a viewer varied by 4 % (standard deviation), and the
+surface costs the same at 10 and 40 %, so single percentages are no better than that. A view that keeps
+moving and stopping takes more than its share because each stop is served on credit. In the browser 0.3 s of rest and
+the time the view takes to roll out come on top: the first picture was there 1.2 to 2.3 s after the button was released,
+the full one after 2.2 to 3.8 s.
+
+What a surface costs, in milliseconds: SDF grid, surface nets and one query per vertex on the GPU, packing on a thread.
+
+| Cells | grid | nets | vertices | packing | size |
+|---|---|---|---|---|---|
+| 96 | 22 | 3 | 14 | 9 | 0.26 MB |
+| 128 | 49 | 3 | 17 | 17 | 0.47 MB |
+| 192 | 164 | 3 | 17 | 32 | 1.09 MB |
+| 256 | 380 | 3 | 15 | 54 | 1.93 MB |
+
+A picture of 1000 x 1000 pixels takes the model's own renderer 26 to 27 s and this one 0.3 to 0.4 s: 0.1 s to find the
+13 % of the rays that meet the object, the rest for 12 to 16 samples on each. Against the model's own picture it has 45 to 50 dB at
+steps 500 to 5000, and 35 to 41 dB on the object alone. The rim is the weak part (27 to 31 dB, opacity 0.04 to 0.05 too
+low), which shows as a slightly rough outline when enlarged.
+
+Two runs of 400 steps that nobody watched differ by 5.00e-4 of the size of their weights, since the GPU does not
+repeat itself exactly; one with a restless viewer at 40 % differs from the first of them by 4.99e-4. On the CPU
+the weights are equal. The memory for the copy of the weights was not measured.
 
 The `splat` preset (`splatfacto-mcmc`, 2 rounds, steps 500 to 2500, everything on the budget) on the same machine:
 
