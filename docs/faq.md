@@ -20,6 +20,11 @@ It depends on the GPU and the number of frames. `object-best` takes about twice 
 For handheld phone video, yes. Each tied or gained a little on the one video we could score, so both stay
 opt-in.
 
+**The exported mesh has millions of triangles. How do I get a smaller file?**
+For a web page, take `mesh.clean.web.glb`: it keeps every triangle and is about six times smaller. If a program
+struggles with the triangle count itself, `export --overwrite --target-num-faces 500000` scored like the full mesh on
+two figures. At 50,000, the default up to version 0.7, fine relief was visibly lost.
+
 **Why is my object's surface wavy or dented on shiny parts?**
 Highlights that burn out to white carry no colour the model can match. Try `train --preset glossy`, film in
 diffuse light, or both.

@@ -45,6 +45,15 @@ RUN python -m zipfile -e /tmp/instant-meshes.zip /tmp && \
     install -m 755 "/tmp/Instant Meshes" /usr/local/bin/instant-meshes
 
 ############################
+# glTF Transform (the export's web copy) with the Node it runs on
+############################
+FROM ${NODE_IMAGE} AS gltf-transform
+
+WORKDIR /opt/gltf-transform
+COPY docker/gltf-transform/package.json docker/gltf-transform/package-lock.json ./
+RUN npm ci
+
+############################
 # Builder stage
 ############################
 FROM ${BUILDER_IMAGE} AS builder
@@ -247,6 +256,10 @@ RUN if [ "$WITH_GUI" = "ON" ]; then \
 COPY --from=builder /workspace/colmap /usr/local
 COPY --from=builder /workspace/glomap /usr/local
 COPY --from=instant-meshes /usr/local/bin/instant-meshes /usr/local/bin/instant-meshes
+COPY --from=gltf-transform /usr/local/bin/node /usr/local/bin/node
+COPY --from=gltf-transform /opt/gltf-transform /opt/gltf-transform
+RUN ln -s /opt/gltf-transform/node_modules/.bin/gltf-transform /usr/local/bin/gltf-transform && \
+    gltf-transform --version
 
 # Python packages come from the locks only (docs/agent/dependencies.md). Registry
 # packages install with hash checking, VCS packages and locally built wheels with

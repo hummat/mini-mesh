@@ -162,6 +162,9 @@ curl -LO https://instant-meshes.s3.eu-central-1.amazonaws.com/instant-meshes-lin
 echo "0ca8b7126f0e4cef89b02bf2febb9ca3f9a27c893445696bfc660868eccb7c0c  instant-meshes-linux.zip" | sha256sum -c
 unzip instant-meshes-linux.zip && install -Dm755 "Instant Meshes" .local/mini-mesh/bin/instant-meshes
 
+# glTF Transform (the export's compressed web copy), needs Node; without it the export skips the copy
+npm ci --prefix viewer/web
+
 # GPU texture baking (nvdiffrast) - requires CUDA toolkit
 uv pip install --no-deps --no-build-isolation git+https://github.com/NVlabs/nvdiffrast.git@253ac4fcea7de5f396371124af597e6cc957bfae
 ```
@@ -411,6 +414,12 @@ the background rendered past the object's box, and shades with base colour, roug
 writes a base colour texture and an ORM texture (occlusion, roughness, metallic). [Choosing
 settings](docs/choosing_settings.md) gives the numbers behind each preset.
 
+With at most 20 photos, the `object` family starts the surface from the visual hull of the masks instead of a sphere,
+since from a sphere it often never finds the whole object. The log says so, and `train --pipeline.model.hull-init False`
+turns it off (`True` turns it on for more photos). This needs an sdfstudio fork newer than `v0.12.0`, the version
+mini-mesh pins; with an older one the run warns and starts from the sphere. In Docker, `MINI_MESH_SDFSTUDIO_SRC` can
+mount a newer checkout.
+
 A preset is a shell file in `config/`. A custom one needs a path with a `/`, such as `./my-preset.sh`, since a
 bare name never loads a file from the working directory; copy a bundled preset to start. `train --model NAME`
 instead trains that method with its own settings and no preset, e.g. `neus`, `neuralangelo` or
@@ -472,11 +481,17 @@ include a copy. mini-mesh ships neither the weights nor the DINOv3 code; both do
 <details markdown="1">
 <summary><strong>Export methods</strong></summary>
 
-**SDF models** (automatic): Extracts mesh → creates texture coordinates → bakes colors onto texture → simplifies geometry
-→ cleans the mesh (`mesh.clean.glb`). The normal map uses finite differences of the SDF with a step of 0.4% of the
-object's diagonal, which drops the autodiff gradient's high-frequency ripple (per-channel spread of a test normal
-map: 8.9 / 8.9 / 7.6 with finite differences against 15.0 / 15.0 / 7.7). `export --normal-fd-step None` restores
-the autodiff normals, and any other value sets the step.
+**SDF models** (automatic): Extracts mesh → creates texture coordinates → bakes colors onto texture → cleans the mesh
+(`mesh.clean.glb`) → compresses a copy for web pages (`mesh.clean.web.glb`). The export keeps every triangle, usually 1.5
+to 3 million, because reducing them to 50,000 (the default up to version 0.7) removed visible relief such as chain links
+and facial features. `--target-num-faces 200000` reduces the mesh for programs that cannot take that many;
+[Choosing settings](docs/choosing_settings.md#export) shows what each count loses.
+
+The normal map uses finite differences of the SDF with a step of 0.4% of the object's diagonal, which drops the
+autodiff gradient's high-frequency ripple (per-channel spread of a test normal map: 8.9 / 8.9 / 7.6 with finite
+differences against 15.0 / 15.0 / 7.7). Only a coarse mesh (about 50,000 triangles) gets this map. When the triangles
+are finer than the step, as they are by default, the export leaves it out because it would be blurrier than the mesh.
+`export --normal-fd-step None` bakes the autodiff normals for any mesh, and any other value sets the step.
 
 **Export method selector** (`export --method <name>`):
 - `poisson` — Reconstructs smooth surface from rendered point cloud (default)
@@ -548,9 +563,9 @@ brass), where its base colour scored below the alternatives; the trained PBR col
 
 **Quads for editing (`export --retopo instant`, SDF only, off by default):** rebuilds the mesh from quads with
 [Instant Meshes](https://github.com/wjakob/instant-meshes) as `mesh_retopo.ply` and textures that instead of the
-simplified `mesh.ply`. Quads are easier to sculpt, UV-unwrap and rig than the triangles marching cubes leaves. The
+extracted `mesh.ply`. Quads are easier to sculpt, UV-unwrap and rig than the triangles marching cubes leaves. The
 price is fine detail: at the default `--retopo-target 50000` quads (about 98,000 triangles) the largest deviation from
-`mesh.ply` is 0.19 to 0.30 mm on an object 32 mm long, against 0.04 to 0.05 mm for the default 50,000 triangles. Keep
+`mesh.ply` is 0.19 to 0.30 mm on an object 32 mm long, against 0.04 to 0.05 mm for `--target-num-faces 50000`. Keep
 the default for printing and viewing. [Choosing settings](docs/choosing_settings.md#export) has the measurements. The
 Docker image contains the binary from the next build on; for a local install see the optional dependencies above.
 An existing `mesh_retopo.ply` is kept, so pass `--overwrite` after changing the target.
@@ -627,22 +642,23 @@ docker/run.sh video.mp4 train --vis wandb
    ```
 
    To edit quads instead of triangles, extract with `export --mesh-only --retopo instant`, edit `mesh_retopo.ply`, and
-   texture it with `export --texture-only --input-mesh-filename mesh_retopo.ply --target-num-faces None`.
+   texture it with `export --texture-only --input-mesh-filename mesh_retopo.ply`.
 
-4. **(Optional) Optimize for web delivery:**
+4. **(Optional) Compress an edited mesh for a web page:**
 
-   The exported GLB files are ~10MB due to uncompressed geometry and PNG textures. For web use (e.g., `<model-viewer>`), compress with [gltf-transform](https://gltf-transform.dev/):
+   The export already writes `mesh.clean.web.glb`, which holds every triangle in about 10 MB instead of 60 MB. After
+   editing `mesh.clean.glb` in another program, make a new copy with the same settings
+   ([glTF Transform](https://gltf-transform.dev/); Meshopt geometry, AVIF textures):
 
    ```bash
-   npx @gltf-transform/cli optimize mesh.glb mesh_web.glb --compress draco --texture-compress webp
+   npm ci --prefix viewer/web               # once; the Docker image has it installed
+   python scripts/web_copy.py edited.glb    # writes edited.web.glb
    ```
 
-   This typically achieves **90-95% size reduction** (10MB → 500KB-1MB) by:
-   - **Welding vertices**: Blender's GLB export duplicates vertices at UV seams; `optimize` merges them back
-   - **Draco compression**: Quantizes geometry to 14-bit precision + entropy coding
-   - **WebP textures**: Lossy compression, visually identical to PNG at ~10% the size
-
-   The mesh quality is preserved—the bloat comes from export artifacts, not your edits.
+   `<model-viewer>` needs its
+   [Meshopt decoder](https://modelviewer.dev/docs/) (`meshoptDecoderLocation`) for such a file, and three.js needs
+   `GLTFLoader.setMeshoptDecoder`. Avoid `gltf-transform optimize` without `--simplify false`: it also removes triangles,
+   from 1.73 to 0.56 million on one figure. Blender does not read the compressed copy, so open `mesh.clean.glb` there.
 
 <details markdown="1">
 <summary>Without Docker</summary>
@@ -723,3 +739,4 @@ libraries where upstream is stale or we need faster iteration.
 | **GLOMAP** | [colmap/glomap](https://github.com/colmap/glomap) | — | Global SfM mapper (faster alternative to COLMAP's incremental mapper) |
 | **nvdiffrast** | [NVlabs/nvdiffrast](https://github.com/NVlabs/nvdiffrast) | — | GPU-accelerated rasterization for texture baking |
 | **Instant Meshes** | [wjakob/instant-meshes](https://github.com/wjakob/instant-meshes) | none | Quad-dominant remeshing for `export --retopo instant` (BSD-3-Clause) |
+| **glTF Transform** | [donmccurdy/glTF-Transform](https://github.com/donmccurdy/glTF-Transform) | none | Compresses the export's web copy (MIT) |

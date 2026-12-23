@@ -1,0 +1,8 @@
+{
+  "name": "mini-mesh-gltf-transform",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "@gltf-transform/cli": "4.5.1"
+  }
+}

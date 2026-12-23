@@ -33,8 +33,10 @@ The second run reuses the frames, poses and masks of the first.
 ```bash
 scripts/run.sh /path/to/object.mp4 video --sharpest sfm --undistort process --mask sam3 \
   train --preset asset-pbr \
-  export --target-num-faces 100000 --num-pixels-per-side 4096
+  export --target-num-faces 200000 --num-pixels-per-side 4096
 ```
+
+`--target-num-faces` reduces the mesh for a game engine; leave it out to keep every triangle for a render.
 
 The export writes a base colour texture and an ORM texture (ambient occlusion, roughness, metallic). For a matte or
 plastic object, add `export --delight idarb` for a base colour free of the capture's light.

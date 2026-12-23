@@ -35,7 +35,7 @@ preset_path() {
 
 # load_preset PATH: set the preset's variables in the calling shell.
 load_preset() {
-  PURPOSE="" EVIDENCE="" MODEL="" MASKS="" STEPS=""
+  PURPOSE="" EVIDENCE="" MODEL="" MASKS="" STEPS="" HULL_PHOTOS=""
   SCHEDULE=() PROCESS=() CONFIG=() EXPORT=()
   # shellcheck disable=SC1090
   if ! source "$1"; then

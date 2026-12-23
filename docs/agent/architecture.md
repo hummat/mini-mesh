@@ -12,6 +12,7 @@
 │   ├── mesh_frame.py         # SDF run's cameras, masks and SfM transform in the mesh frame (needs sdfstudio)
 │   ├── clean_mesh.py         # SDF mesh cleanup: small parts, table cut + cap, table carve -> mesh.clean.glb
 │   ├── idarb_delight.py      # export --delight idarb: IDArb maps per frame, bake to *.idarb.glb
+│   ├── web_copy.py           # compressed copy of the final mesh, every triangle kept -> *.web.glb
 │   ├── camera_path.py        # run's photo cameras as a Nerfstudio camera path (docs/blender.md)
 │   ├── ffmpeg.sh             # video frame extraction
 │   ├── sfm.sh                # structure-from-motion (COLMAP/GLOMAP)
@@ -71,7 +72,8 @@ reasons are in [`viewer_design.md`](../viewer_design.md).
 
 ## Presets
 - Each `config/<name>.sh` other than `defaults.sh` is a use-case preset; the header of `config/object.sh`
-  documents its variables (PURPOSE, EVIDENCE, MODEL, MASKS, STEPS, SCHEDULE, PROCESS, CONFIG, EXPORT)
+  documents its variables (PURPOSE, EVIDENCE, MODEL, MASKS, STEPS, SCHEDULE, HULL_PHOTOS, PROCESS, CONFIG,
+  EXPORT)
 - `scripts/preset.sh` resolves and loads presets and scales SCHEDULE ends with `--steps`;
   `scripts/presets.py` prints them (`run.sh --list-presets [--json]`, read by the viewer)
 - `scripts/run.sh` picks the preset (`object` on masked data, `unmasked` otherwise) and adds its PROCESS and

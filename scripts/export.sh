@@ -209,6 +209,46 @@ postprocess_sdf_mesh() {
   fi
 }
 
+# Say how many of the extracted triangles the textured mesh keeps, never reduce it silently.
+log_kept_triangles() {
+  local mesh_path="$1"
+  local count
+  if [ "$retopo" != off ]; then
+    return 0
+  fi
+  count="$(LC_ALL=C sed -n '/^element face /{s/^element face //p;q};/^end_header/q' "$mesh_path")"
+  if [ "$target_num_faces" = None ]; then
+    echo "[INFO]: Keeping all ${count:-its} triangles of $mesh_path (--target-num-faces <int> reduces them)"
+  else
+    echo "[INFO]: Reducing the ${count:-} triangles of $mesh_path to at most $target_num_faces;" \
+      "--target-num-faces 0 keeps them all"
+  fi
+}
+
+# The final mesh once more as a small file for web pages: every triangle, compressed geometry and
+# textures (viewer/backend/mini_mesh_viewer/web_copy.py).
+web_copy_output() {
+  local exp_path="$1"
+  local final="$exp_path/mesh.glb"
+  local web_path
+  if [ "$web_copy" != true ] || [ ! -f "$final" ]; then
+    return 0
+  fi
+  if [ "$clean_mesh" = true ] && [ -f "$exp_path/mesh.clean.glb" ]; then
+    final="$exp_path/mesh.clean.glb"
+  fi
+  if [ "$delight" != none ] && [ -f "${final%.glb}.idarb.glb" ]; then
+    final="${final%.glb}.idarb.glb"
+  fi
+  web_path="${final%.glb}.web.glb"
+  if sdf_output_current "$web_path" "$final"; then
+    echo "[INFO]: $web_path is current; skipping (use --overwrite to rerun)"
+  else
+    run_task "Making a small copy for web pages" python "$script_dir/web_copy.py" "$final" --output "$web_path"
+  fi
+  offer mesh "$web_path"
+}
+
 nerf_export_output_path() {
   local exp_path="$1"
   local model_name="$2"
@@ -397,7 +437,8 @@ function show_help {
   echo "                              --marching-cube-threshold <float>         Isosurface threshold (default: 0.0)"
   echo "                              --px-per-uv-triangle <int>                Pixels per UV triangle, NeRF exports only (default: 4)"
   echo "                              --num-pixels-per-side <int>               Pixels per side (default: 2048)"
-  echo "                              --target-num-faces <int>                  Target number of faces (default: 50000)"
+  echo "                              --target-num-faces <int>                  Reduce the mesh to this many triangles; 0 keeps all"
+  echo "                                                                        (default: 0 for SDF models, 50000 for NeRF exports)"
   echo "                              --retopo <off|instant>                    SDF only: rebuild the mesh from quads with Instant Meshes (mesh_retopo.ply)"
   echo "                                                                        and texture that instead of the simplified mesh (default: off)"
   echo "                              --retopo-target <int>                     Quads for --retopo, about twice as many triangles (default: 50000);"
@@ -420,6 +461,8 @@ function show_help {
   echo "                                                                        None bakes the analytic gradient (default: 0.004)"
   echo "                              --delight <none|idarb>                    SDF only: bake IDArb's albedo, roughness and metallic onto the mesh"
   echo "                                                                        (needs masked data and a GPU; writes mesh[.clean].idarb.glb; default: none)"
+  echo "                              --no-web-copy                             SDF only: skip the compressed copy of the final mesh"
+  echo "                                                                        for web pages (mesh[.clean][.idarb].web.glb)"
   echo "                              --no-clean                                Skip SDF mesh cleanup (mesh.clean.glb) and any --clean-* splat filter after export"
   echo "                              --clean-opacity <float>                   Drop Gaussians below this opacity, e.g. 0.05 (default: off)"
   echo "                              --clean-crop-quantile <float>             Keep Gaussians within this distance quantile of the subject (default: off)"
@@ -466,6 +509,8 @@ splatfactow_args=()
 clean_splat_args=()
 clean_splat=true
 clean_mesh=true
+web_copy=true
+target_num_faces=None
 delight=none
 retopo=off
 retopo_target=50000
@@ -509,7 +554,16 @@ while [ $i -lt ${#export_args[@]} ]; do
       nerf_tsdf_args+=("${export_args[$i]}" "${export_args[$((i+1))]}" "${export_args[$((i+2))]}" "${export_args[$((i+3))]}")
       i=$((i+4))
       ;;
-    --num-pixels-per-side|--target-num-faces)
+    --target-num-faces)
+      require_args "${export_args[$i]}" 1 "$remaining"
+      target_num_faces="${export_args[$((i+1))]}"
+      if [ "$target_num_faces" = 0 ]; then
+        target_num_faces=None
+      fi
+      nerf_args+=("${export_args[$i]}" "$target_num_faces")
+      i=$((i+2))
+      ;;
+    --num-pixels-per-side)
       require_args "${export_args[$i]}" 1 "$remaining"
       texture_mesh_args+=("${export_args[$i]}" "${export_args[$((i+1))]}")
       nerf_args+=("${export_args[$i]}" "${export_args[$((i+1))]}")
@@ -617,6 +671,10 @@ while [ $i -lt ${#export_args[@]} ]; do
     --no-clean)
       clean_splat=false
       clean_mesh=false
+      i=$((i+1))
+      ;;
+    --no-web-copy)
+      web_copy=false
       i=$((i+1))
       ;;
     --delight)
@@ -845,10 +903,12 @@ if [ -f "$exp_path/config.yml" ]; then
         exit 1
       fi
       if [ ! -f "$exp_path/mesh.obj" ] || [ "${overwrite:-false}" = true ]; then
+        log_kept_triangles "$mesh_path"
         run_task "Painting it from the photos" sdf-texture-mesh \
           --load-config "$exp_path/config.yml" \
           --output-dir "$exp_path" \
           --input-mesh-filename "$mesh_path" \
+          --target-num-faces "$target_num_faces" \
           "${texture_mesh_args[@]}"
       fi
     else
@@ -865,16 +925,18 @@ if [ -f "$exp_path/config.yml" ]; then
         retopo_sdf_mesh "$default_mesh_path" "$mesh_path"
         offer mesh "$mesh_path"
         # Simplifying the quads again would undo them.
-        texture_mesh_args+=(--target-num-faces None)
+        target_num_faces=None
       fi
       if [ "$mesh_only" != true ]; then
         if [ -f "$default_mesh_path" ]; then
           if [ ! -f "$exp_path/mesh.obj" ] || [ "${overwrite:-false}" = true ] ||
             { [ "$retopo" != off ] && [ "$mesh_path" -nt "$exp_path/mesh.obj" ]; }; then
+            log_kept_triangles "$mesh_path"
             run_task "Painting it from the photos" sdf-texture-mesh \
               --load-config "$exp_path/config.yml" \
               --output-dir "$exp_path" \
               --input-mesh-filename "$mesh_path" \
+              --target-num-faces "$target_num_faces" \
               "${texture_mesh_args[@]}"
           fi
         else
@@ -889,6 +951,7 @@ if [ -f "$exp_path/config.yml" ]; then
       for final_mesh in mesh.clean.glb mesh.idarb.glb mesh.clean.idarb.glb; do
         offer mesh "$exp_path/$final_mesh"
       done
+      web_copy_output "$exp_path"
       offer mesh_frame "$exp_path/mesh_frame.json"
     fi
     if [ "$orbit_frames_requested" = true ]; then

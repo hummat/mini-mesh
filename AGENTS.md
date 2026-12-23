@@ -33,6 +33,7 @@ Pipeline orchestrated by Bash scripts (`scripts/`). Configuration in `config/*.s
 - `scripts/clean_splat.py` — post-export splat filter (opacity, size, anisotropy, outliers)
 - `scripts/mesh_frame.py` — writes `mesh_frame.json` (training cameras, masks, SfM transform in the SDF mesh frame)
 - `scripts/clean_mesh.py` — SDF mesh cleanup: drops small parts the masks don't support, cuts at the table plane, caps the cut (`mesh.clean.glb`)
+- `scripts/web_copy.py` — compressed copy of the final mesh for web pages (`*.web.glb`); keeps every triangle, so never call `gltf-transform optimize` for it. Shared with the viewer's preview export (`viewer/backend/mini_mesh_viewer/web_copy.py`)
 - `scripts/idarb_delight.py` — `export --delight idarb`: IDArb maps per frame (`predict`, GPU, runs under `IDARB_PYTHON`) and bake onto the mesh (`bake`)
 - `scripts/camera_path.py`: writes a run's photo cameras as a Nerfstudio camera path in the export's frame, for Blender (`docs/blender.md`)
 - `scripts/sam3_masks.py` — SAM 3 text-prompted background masks (`process --mask sam3`)
@@ -45,7 +46,7 @@ Key flows:
 - `sfm` → structure from motion (COLMAP/GLOMAP/HLoc/VGGSfM)
 - `process` → prepare data for training
 - `train` → neural surface reconstruction (sdfstudio)
-- `export` → extract and texture mesh (`--retopo instant`: quad remesh to `mesh_retopo.ply` first, off by default); splat exports are filtered by `clean_splat.py` when a `--clean-*` flag asks for it, SDF meshes cleaned by `clean_mesh.py` (`--no-clean` skips both)
+- `export` → extract and texture mesh (`--retopo instant`: quad remesh to `mesh_retopo.ply` first, off by default; `--target-num-faces 0` = keep every triangle, the default); splat exports are filtered by `clean_splat.py` when a `--clean-*` flag asks for it, SDF meshes cleaned by `clean_mesh.py` (`--no-clean` skips both)
 
 ## Commands
 

@@ -187,6 +187,26 @@ if [[ "$(find_array_option_value --vis "${CONFIG_ARGS[@]}" "${ARGS[@]}")" = view
   ARGS+=("--viewer.quit-on-train-completion" "True")
 fi
 
+# From few photos the surface often never finds the object when it starts from a sphere, so the object
+# presets then start it from the visual hull of the masks. The user's own --pipeline.model.hull-init wins.
+if [ -n "${HULL_PHOTOS:-}" ] && [ -f "$DATA_DIR/transforms.json" ] \
+  && [[ " ${CONFIG_ARGS[*]} ${ARGS[*]}" != *" --pipeline.model.hull-init"[\ =]* ]]; then
+  photos="$(python3 -c 'import json, sys
+data = json.load(open(sys.argv[1]))
+print(len(data.get("frames", [])) if data.get("fg_mask_from_alpha") else 0)' "$DATA_DIR/transforms.json")"
+  if [ "$photos" -gt 0 ] && [ "$photos" -le "$HULL_PHOTOS" ]; then
+    if python -c 'import sys, importlib.util as u; sys.exit(not u.find_spec("sdfstudio.model_components.visual_hull"))' \
+      2>/dev/null; then
+      CONFIG_ARGS+=(--pipeline.model.hull-init True)
+      echo "[INFO] $photos photos (at most $HULL_PHOTOS): the surface starts from the masks' visual hull;" \
+        "--pipeline.model.hull-init False starts it from a sphere"
+    else
+      echo "[WARN] $photos photos: this sdfstudio cannot start from the masks' visual hull (it needs a fork newer" \
+        "than v0.12.0), so parts of the object may go missing" >&2
+    fi
+  fi
+fi
+
 # The viewer's supervisor names the attempt; the trainer's live hook then reports metrics and
 # evaluation images there and serves previews on a socket.
 TRAINER=sdfstudio

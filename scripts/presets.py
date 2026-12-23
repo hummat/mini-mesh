@@ -205,10 +205,10 @@ OVERRIDES: list[dict[str, Any]] = [
         "flag": "--target-num-faces",
         "type": "int",
         "trainers": ["sdf"],
-        "min": 1000,
-        "max": 2000000,
-        "default": 50000,
-        "help": "Faces after decimation",
+        "min": 0,
+        "max": 10000000,
+        "default": 0,
+        "help": "Reduce the mesh to this many triangles; 0 keeps them all",
     },
     {
         "context": "export",
@@ -283,6 +283,15 @@ OVERRIDES: list[dict[str, Any]] = [
         "trainers": ["sdf", "splat"],
         "default": False,
         "help": "Keep the export as trained, without mesh or splat cleanup",
+    },
+    {
+        "context": "export",
+        "name": "no_web_copy",
+        "flag": "--no-web-copy",
+        "type": "bool",
+        "trainers": ["sdf"],
+        "default": False,
+        "help": "Skip the compressed copy of the mesh for web pages",
     },
 ]
 

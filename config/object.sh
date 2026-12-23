@@ -3,8 +3,9 @@
 # Preset variables: PURPOSE and EVIDENCE (one line each, listed by run.sh --list-presets), MODEL (the
 # method), MASKS (required or empty), STEPS (training steps; train --steps overrides), SCHEDULE (option
 # and fraction pairs: each schedule end at that fraction of the steps, at most CAP when written
-# FRACTION:CAP), PROCESS, CONFIG and EXPORT (arguments for the process stage, the trainer and the
-# export).
+# FRACTION:CAP), HULL_PHOTOS (up to this many masked photos the surface starts from their visual hull
+# instead of a sphere; empty for never), PROCESS, CONFIG and EXPORT (arguments for the process stage,
+# the trainer and the export).
 PURPOSE="Geometry and colour of a masked object filmed all round"
 EVIDENCE="Hash-grid NeuS on photo crops beat cut-outs at F@0.1 mm by +0.033, +0.036 and +0.011 on three rendered figures, and leaves no inner shell where neus-facto does (steel thermos chamfer 0.03 against 0.38 mm)"
 MODEL=neus-grid
@@ -15,6 +16,7 @@ SCHEDULE=(
   --optimizers.fields.scheduler.max-steps 1
   --optimizers.field-background.scheduler.max-steps 1
 )
+HULL_PHOTOS=20
 PROCESS=(--crop-factor auto)
 CONFIG=(--pipeline.model.background photo)
 EXPORT=()
