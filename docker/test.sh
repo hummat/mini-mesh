@@ -118,26 +118,35 @@ check_record() {
   cpu_run "$image_id" "$python" /qa/image_checks.py locks "$environment"
 }
 
-check_pipeline() {
-  local scene="$work/scene" run log="$work/pipeline.log"
-  mkdir -p "$scene"
-  cpu_run -v "$scene:/qa/scene" "$image_id" python /qa/image_checks.py scene /qa/scene/data
-  # Frames, poses and transforms.json are given, so the video, SfM and process stages have
-  # nothing to do, as for scripts/validate.sh --poses given.
+# Train and export on the synthetic scene. Frames, poses and transforms.json are given, so the
+# video, SfM and process stages have nothing to do, as for scripts/validate.sh --poses given.
+smoke_run() {
+  local log="$work/pipeline.log"
   if ! env -u MINI_MESH_SDFSTUDIO_SRC MINI_MESH_DOCKER_APP=image MINI_MESH_IMAGE="$image_id" \
     MINI_MESH_DOCKER_X11=off MINI_MESH_DOCKER_TTY=off MINI_MESH_DOCKER_PORT=none \
-    "$docker_dir/run.sh" "$scene/data/images" \
-    video --skip sfm --skip process --skip \
-    train --name smoke --preset asset-pbr --steps "$smoke_steps" \
-    --trainer.steps-per-eval-image "$smoke_interval" \
-    --trainer.steps-per-eval-batch "$smoke_interval" \
-    --trainer.steps-per-eval-all-images $((2 * smoke_interval)) \
-    --trainer.steps-per-save $((2 * smoke_interval)) \
-    export --resolution 512 --num-pixels-per-side 512 >"$log" 2>&1; then
+    "$docker_dir/run.sh" "$work/scene/data/images" \
+    video --skip sfm --skip process --skip train "$@" >"$log" 2>&1; then
     echo "pipeline run failed; last lines of $log:"
     awk '{line[NR % 60] = $0} END {for (i = NR - 59; i <= NR; i++) if (i > 0) print line[i % 60]}' "$log"
     return 1
   fi
+}
+
+check_splat() {
+  smoke_run --name smoke-splat --preset splat --steps "$smoke_steps" export || return 1
+  local ply
+  ply="$(find "$work/scene/data/train/smoke-splat" -name splat.ply -size +1k)"
+  [[ -n "$ply" ]] || { echo "the splat run wrote no splat.ply"; return 1; }
+}
+
+check_pipeline() {
+  local scene="$work/scene" run
+  smoke_run --name smoke --preset asset-pbr --steps "$smoke_steps" \
+    --trainer.steps-per-eval-image "$smoke_interval" \
+    --trainer.steps-per-eval-batch "$smoke_interval" \
+    --trainer.steps-per-eval-all-images $((2 * smoke_interval)) \
+    --trainer.steps-per-save $((2 * smoke_interval)) \
+    export --resolution 512 --num-pixels-per-side 512 || return 1
   run="/qa/scene/data/train/smoke/neus-grid/run"
   cpu_run -v "$scene:/qa/scene:ro" "$image_id" \
     python /qa/image_checks.py outputs "$run" --steps "$smoke_steps"
@@ -186,7 +195,10 @@ if $gpu; then
   $full && check "imports (priors)" gpu_run "$image_id" /opt/priors/bin/python /qa/image_checks.py priors-imports
   $full && check "CUDA kernels (full)" gpu_run -v "$HOME/.cache:/.cache" -e U2NET_HOME=/.cache/u2net \
     "$image_id" python /qa/image_checks.py gpu-full
+  mkdir -p "$work/scene"
+  cpu_run -v "$work/scene:/qa/scene" "$image_id" python /qa/image_checks.py scene /qa/scene/data
   check "pipeline" check_pipeline
+  $full && check "pipeline (splat)" check_splat
   echo "GPU stage: $((SECONDS - gpu_start))s"
   [[ ${#failed[@]} -eq $cpu_failed ]] && record gpu
 fi
