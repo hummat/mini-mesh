@@ -23,6 +23,8 @@ export class Strip {
     this.photos = photos;
     this.pick = pick;
     this.el.append(this.tabs, this.frames, this.place);
+    this.frames.addEventListener("keydown", this.walk);
+    this.frames.addEventListener("focusin", (event) => this.stopAt(event.target as HTMLElement));
   }
 
   /** The step's own content, called NAME, comes first; null leaves the photos alone. */
@@ -52,8 +54,27 @@ export class Strip {
     this.mark();
   }
 
+  /** Of all photos, the Tab key stops at BUTTON only. */
+  private stopAt(button: HTMLElement | undefined): void {
+    for (const other of this.buttons.values()) other.tabIndex = other === button ? 0 : -1;
+  }
+
+  /** The arrow keys go from photo to photo. */
+  private readonly walk = (event: KeyboardEvent): void => {
+    const all = [...this.buttons.values()].filter((b) => !b.hidden);
+    const at = all.indexOf(document.activeElement as HTMLButtonElement);
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: all.length - 1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    all[to]?.focus();
+    all[to]?.click();
+  };
+
   private mark(): void {
     const button = this.buttons.get(this.shown ?? "");
+    if (!this.frames.contains(document.activeElement))
+      this.stopAt(button && !button.hidden ? button : [...this.buttons.values()].find((b) => !b.hidden));
     if (!button) return;
     button.setAttribute("aria-current", "true");
     const { frames } = this;
