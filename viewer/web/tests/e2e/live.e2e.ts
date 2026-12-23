@@ -188,7 +188,7 @@ test("a restarted service is picked up again with its new address", async ({ pag
   const address = await service.opened(2);
   await expect(page.getByText("The viewer was restarted.")).toBeVisible();
   const other = await context.newPage();
-  await other.goto(address);
+  await other.goto(`${address}#/`); // all scans: the running one would take over the preview
   await expect(other.getByRole("link", { name: "statue" }).first()).toBeVisible();
   await expect(page.getByText("The viewer was restarted.")).toHaveCount(0);
   await expect.poll(() => shownStep(page)).toBeGreaterThan(before + 100);
