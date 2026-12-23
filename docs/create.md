@@ -71,8 +71,8 @@ Measured on an RTX 4070 with 12 GB, with the network files already read once:
 | | time | GPU memory | RAM |
 |---|---|---|---|
 | cut out one picture (BiRefNet, on the CPU) | 1 min | none | 8.5 GB |
-| model from one picture | 3 min | 7.3 GB | 12 GB |
-| model from four pictures | 8 min | 8.3 GB | 11 GB |
+| model from one picture | 3 to 5 min | 7.3 GB | 12 GB |
+| model from four pictures | 7 to 8 min | 8.3 GB | 12 GB |
 
 GPU memory is what PyTorch reserved; the texture step adds some. Most of the RAM is weight files the system can drop
 again. Up to 16 pictures are allowed, but only one and four were tried on this card.
