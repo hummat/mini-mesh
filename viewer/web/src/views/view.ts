@@ -139,7 +139,7 @@ export function carried({ work, stood }: ViewContext, basis: Basis): Stand | nul
   if (!now) return null;
   const moved = matrix4(multiply(now, invert(before.matrix)));
   const [eye, target] = [stand.eye, stand.target].map((v) => v.clone().applyMatrix4(moved));
-  return { eye, target };
+  return { eye, target, chosen: stand.chosen };
 }
 
 /** Bars for what a stage is doing now. */

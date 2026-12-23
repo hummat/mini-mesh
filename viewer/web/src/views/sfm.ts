@@ -164,6 +164,7 @@ export class SfmView implements View {
     if (!before) this.panel.start(home, basis);
     // Solving can start over with another size and place, which would leave the camera looking at nothing.
     else if (Math.abs(Math.log(scene.distance / before.distance)) > 1) this.panel.viewport!.setHome(home);
+    else this.panel.viewport!.follow(home);
   }
 
   private clear(): void {

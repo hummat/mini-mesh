@@ -131,11 +131,15 @@ export class Rig extends THREE.Group {
     this.lines.visible = this.pictures.visible = !this.frustums.some((f) => f.frame === frame);
     const camera = this.frustums.find((f) => f.frame === frame);
     if (!camera) {
-      if (this.before) view.flyTo(this.before.target, this.before.eye);
+      if (this.before) {
+        view.flyTo(this.before.target, this.before.eye);
+        view.chosen = this.before.chosen;
+      }
       this.before = null;
       return view.invalidate();
     }
     this.before ??= view.stand;
+    view.chosen = true;
     const { apex, mid, corners } = camera;
     const ahead = mid.clone().sub(apex);
     const depth = ahead.length();

@@ -21,7 +21,7 @@ import { PrepView } from "./views/prep";
 import { ResultView } from "./views/result";
 import { SfmView } from "./views/sfm";
 import { Strip } from "./views/strip";
-import { TrainView } from "./views/train";
+import { SILENT, TrainView } from "./views/train";
 import { Training } from "./views/training";
 import {
   elapsed,
@@ -837,21 +837,28 @@ export class Workspace implements Page {
     const elsewhere = api !== null && work.run?.summary.imported === true;
     const log = this.log !== undefined && (state === "failed" || state === "stopped");
     const result = !work.live && step.view !== "result" && this.filled("result");
-    redraw(this.choices, [work.live, resume, again, result, elsewhere, log].map(Boolean).join(), () => [
-      elsewhere &&
-        h(
-          "p",
-          { class: "hint" },
-          "This run was started outside the viewer. You can look at it and share it, but not stop it or go on with it here.",
-        ),
-      work.live &&
-        !elsewhere &&
-        h("p", { class: "hint" }, "Nothing to do here. You can close this page, the run goes on."),
-      log && textButton("terminal", "Read the log", () => this.options.shell.showLog(true)),
-      resume && textButton("play", "Go on with training", resume),
-      result && textButton("box", "Open the model", () => this.choose("result")),
-      again && textButton("rotate-cw", "Run again with changes", again),
-    ]);
+    const silent =
+      work.live && this.active?.view === "train" && step.view === "train" && this.shown !== "train";
+    redraw(
+      this.choices,
+      [work.live, resume, again, result, elsewhere, log, silent].map(Boolean).join(),
+      () => [
+        silent && h("p", { class: "hint" }, SILENT),
+        elsewhere &&
+          h(
+            "p",
+            { class: "hint" },
+            "This run was started outside the viewer. You can look at it and share it, but not stop it or go on with it here.",
+          ),
+        work.live &&
+          !elsewhere &&
+          h("p", { class: "hint" }, "Nothing to do here. You can close this page, the run goes on."),
+        log && textButton("terminal", "Read the log", () => this.options.shell.showLog(true)),
+        resume && textButton("play", "Go on with training", resume),
+        result && textButton("box", "Open the model", () => this.choose("result")),
+        again && textButton("rotate-cw", "Run again with changes", again),
+      ],
+    );
     this.choices.hidden = !this.choices.children.length;
   }
 

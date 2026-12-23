@@ -57,6 +57,8 @@ export const settle = (share: number): number => {
 export interface Stand {
   eye: THREE.Vector3;
   target: THREE.Vector3;
+  /** Whether the user went there. Otherwise the camera may move to keep the object in view. */
+  chosen: boolean;
 }
 
 /** A canvas with an orbiting camera that draws only when `invalidate` asks for a frame. */
@@ -76,6 +78,8 @@ export abstract class OrbitView {
   free: Rect = { x: 0, y: 0, width: 1, height: 1 };
 
   private home: Home | null = null;
+  /** Whether the user brought the camera to where it is. */
+  chosen = false;
   private readonly fov: number;
   private middle: HTMLElement | null = null;
   private scheduled = 0;
@@ -95,7 +99,14 @@ export abstract class OrbitView {
     this.canvas.tabIndex = 0;
     this.canvas.addEventListener("dblclick", (event) => this.approach(event));
     for (const type of ["pointerdown", "wheel"])
-      this.canvas.addEventListener(type, () => this.stop(), { capture: true, passive: true });
+      this.canvas.addEventListener(
+        type,
+        () => {
+          this.stop();
+          this.chosen = true;
+        },
+        { capture: true, passive: true },
+      );
   }
 
   protected abstract draw(): void;
@@ -145,7 +156,9 @@ export abstract class OrbitView {
 
   /** Go back to where the view started. */
   reset(): void {
-    if (this.home) this.flyTo(this.home.centre, this.home.eye);
+    if (!this.home) return;
+    this.chosen = false;
+    this.flyTo(this.home.centre, this.home.eye);
   }
 
   /**
@@ -252,6 +265,7 @@ export abstract class OrbitView {
 
   /** Move the camera to FACTOR times its distance from what it looks at. */
   zoom(factor: number): void {
+    this.chosen = true;
     const { target } = this.controls;
     // A second press before the camera arrives goes on from where it is bound.
     const to = this.flight?.target[1] ?? target;
@@ -261,6 +275,7 @@ export abstract class OrbitView {
 
   /** Look along AXIS from where it points, at the same distance. */
   look(axis: THREE.Vector3): void {
+    this.chosen = true;
     const { target } = this.controls;
     const from = axis.clone();
     // Straight from above or below has no way up; a trace of the present side gives one.
@@ -281,18 +296,44 @@ export abstract class OrbitView {
   }
 
   get stand(): Stand {
-    return { eye: this.camera.position.clone(), target: this.controls.target.clone() };
+    const { camera, controls, chosen } = this;
+    return { eye: camera.position.clone(), target: controls.target.clone(), chosen };
   }
 
-  set stand({ eye, target }: Stand) {
+  /** Go on from a stand in another scene. Unless the user chose it, the camera then moves to have the whole of this
+   * scene in view, from the same side. */
+  set stand({ eye, target, chosen }: Stand) {
     this.camera.position.copy(eye);
     this.controls.target.copy(target);
     this.controls.update();
+    this.chosen = chosen;
     this.invalidate();
+    const { home } = this;
+    if (chosen || !home) return;
+    const level = new THREE.Quaternion().setFromUnitVectors(home.up.clone().normalize(), Y);
+    const [now, first] = [eye.clone().sub(target), home.eye.clone().sub(home.centre)].map((offset) =>
+      new THREE.Spherical().setFromVector3(offset.applyQuaternion(level)),
+    );
+    first.theta = now.theta;
+    const offset = new THREE.Vector3().setFromSpherical(first).applyQuaternion(level.invert());
+    this.home = { ...home, eye: offset.add(home.centre) };
+    this.reset();
+  }
+
+  /** The scene grew or shrank and is best seen from HOME now. */
+  follow(home: Home): void {
+    const { stand } = this;
+    if (stand.chosen) {
+      this.home = home;
+      return;
+    }
+    this.setHome(home);
+    this.stand = stand;
   }
 
   setHome(home: Home): void {
     this.home = home;
+    this.chosen = false;
     this.stop();
     this.controls.dispose();
     this.camera.up.copy(home.up); // OrbitControls reads camera.up once, when it is made
