@@ -3,15 +3,15 @@ import * as THREE from "three/webgpu";
 
 /** Texture channels show stored values unlit; clay views show geometry only. Keys 1 to 9. */
 export const CHANNELS = [
-  { key: "lit", label: "lit", title: "Lit with the mesh's own materials" },
-  { key: "base", label: "base", title: "Base colour, unlit" },
-  { key: "metal", label: "metal", title: "Metalness as stored: black 0, white 1" },
-  { key: "rough", label: "rough", title: "Roughness as stored: black 0, white 1" },
-  { key: "nmap", label: "normal map", title: "Tangent-space normal map as stored" },
-  { key: "clay", label: "clay", title: "Grey clay: geometry only" },
-  { key: "claynm", label: "clay + nmap", title: "Grey clay with the normal map" },
-  { key: "normals", label: "normals", title: "View-space normals" },
-  { key: "error", label: "GT error", title: "Distance of each vertex to the ground truth" },
+  { key: "lit", label: "Lit", title: "Lit with the mesh's own materials" },
+  { key: "base", label: "Colour", title: "Base colour, unlit" },
+  { key: "metal", label: "Metalness", title: "Metalness as stored: black 0, white 1" },
+  { key: "rough", label: "Roughness", title: "Roughness as stored: black 0, white 1" },
+  { key: "nmap", label: "Normal map", title: "Tangent-space normal map as stored" },
+  { key: "clay", label: "Solid", title: "Grey clay: geometry only" },
+  { key: "claynm", label: "Solid with normal map", title: "Grey clay with the normal map" },
+  { key: "normals", label: "Normals", title: "View-space normals" },
+  { key: "error", label: "Error", title: "Distance of each vertex to the ground truth" },
 ] as const;
 export type Channel = (typeof CHANNELS)[number]["key"];
 
@@ -55,7 +55,7 @@ export function setErrors(meshes: THREE.Mesh[], values: Float32Array): void {
   }
 }
 
-const errorRamp = new THREE.DataTexture(
+export const errorRamp = new THREE.DataTexture(
   new Uint8Array(
     ERROR_COLOURS.flatMap((c) => [...[1, 3, 5].map((i) => Number.parseInt(c.slice(i, i + 2), 16)), 255]),
   ),
@@ -125,10 +125,10 @@ function channelMaterial(lit: THREE.MeshStandardMaterial, channel: Channel): THR
 type Materials = Partial<Record<Channel, THREE.Material>> & { lit: THREE.Material };
 const cache = new WeakMap<THREE.Mesh, Materials>();
 
-/** Show CHANNEL on every mesh below ROOT; materials are made once per mesh and keep its sidedness. */
+/** Show CHANNEL on every mesh below ROOT but the studio's ground; materials are made once per mesh and keep its sidedness. */
 export function applyChannel(root: THREE.Object3D, channel: Channel): void {
   root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return;
+    if (!(object instanceof THREE.Mesh) || object.userData.staging) return;
     const materials: Materials = cache.get(object) ?? { lit: object.material };
     cache.set(object, materials);
     // The ground truth itself, and a mesh without distances, stay clay.

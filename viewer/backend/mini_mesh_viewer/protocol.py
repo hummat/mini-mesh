@@ -540,6 +540,11 @@ def dump(model: BaseModel) -> str:
 #
 # The browser sends each command as one JSON text message. The trainer answers with binary
 # messages: u32 little-endian header length, header (JSON), payload. Nothing here is recorded.
+#
+# A trainer whose status says `shapes` keeps a browser that asks for them supplied with the surface
+# as a mesh, which the browser turns by itself, and sends pictures once the view rests. Trainers
+# without it ignore the commands they do not know; a browser that does not ask gets pictures alone.
+# Each shape and each frame takes one credit.
 
 
 class FieldCameraCommand(Model):
@@ -563,6 +568,20 @@ class FieldSettingsCommand(Model):
     rev: int
     channel: Channel = "rgb"
     depth: bool = False  # send a depth buffer too
+    shapes: bool = False  # send meshes, and frames of the object alone with all its channels
+
+
+class FieldMoveCommand(Model):
+    """The view moves: no more frames until the next camera."""
+
+    type: Literal["field.move"]
+
+
+class FieldBudgetCommand(Model):
+    """How much of the time live work may take from now on, until this browser leaves."""
+
+    type: Literal["field.budget"]
+    share: Annotated[float, Field(ge=0, le=0.5)]
 
 
 class FieldPauseCommand(Model):
@@ -573,7 +592,7 @@ class FieldPauseCommand(Model):
 
 
 class FieldCreditCommand(Model):
-    """The browser has shown a frame, or is ready for the first: one more may come."""
+    """The browser has shown a frame or a shape, or is ready for the first: one more may come."""
 
     type: Literal["credit"]
 
@@ -587,6 +606,8 @@ class FieldSnapshotCommand(Model):
 LiveCommand = Annotated[
     FieldCameraCommand
     | FieldSettingsCommand
+    | FieldMoveCommand
+    | FieldBudgetCommand
     | FieldPauseCommand
     | FieldCreditCommand
     | FieldSnapshotCommand,
@@ -603,9 +624,16 @@ def parse_command(text: str) -> LiveCommand:
 class FieldImage(Model):
     """The part of a frame's payload with its picture."""
 
-    format: Literal["jpeg", "png"]
+    format: Literal["jpeg", "png", "webp"]
     offset: int
     length: int
+
+
+class FieldLayer(FieldImage):
+    """Another channel of the same frame, times opacity. `material`: roughness in red, metalness in
+    green."""
+
+    name: Literal["normal", "base_color", "material"]
 
 
 class DepthBuffer(Model):
@@ -626,10 +654,31 @@ class FieldFrame(Model):
     settings_rev: int
     w: int
     h: int
-    passes: int  # above 1: refined while training was held
+    passes: (
+        int  # above 1: the mean of several, each with its rays through other points of the pixels
+    )
     render_ms: float
-    color: FieldImage
+    color: FieldImage  # with opacity when shapes were asked for
+    layers: list[FieldLayer] = []  # when shapes were asked for
     depth: DepthBuffer | None = None
+
+
+class FieldShape(Model):
+    """The surface of the field as a mesh. The payload is deflated (raw): quads * 4 u32, the corners
+    counter-clockwise; 2 * vertices * 3 u16, first where the vertices are, then where they were on
+    the shape before, both as origin + value / 65535 * size in TrainConfig.frame; and per vertex the
+    CHANNELS in their order, one u8 for roughness and metallic, three for the others. All are
+    little-endian."""
+
+    v: Literal[1] = 1
+    type: Literal["field.shape"] = "field.shape"
+    step: int
+    vertices: int
+    quads: int
+    origin: Vec3
+    size: float
+    channels: list[Channel]
+    moved: float  # how far the surface went since the shape before, on average
 
 
 class FieldStatus(Model):
@@ -641,6 +690,8 @@ class FieldStatus(Model):
     state: Literal["training", "paused"]
     max_height: int  # of a frame; halved each time the GPU runs out of memory
     problem: str | None = None  # why there are no frames
+    shapes: bool = False  # this trainer sends shapes to who asks for them
+    share: float | None = None  # of the time that live work may take
 
 
 class FieldBye(Model):
@@ -651,7 +702,9 @@ class FieldBye(Model):
     reason: Literal["replaced", "ended"]
 
 
-LiveMessage = Annotated[FieldFrame | FieldStatus | FieldBye, Field(discriminator="type")]
+LiveMessage = Annotated[
+    FieldFrame | FieldShape | FieldStatus | FieldBye, Field(discriminator="type")
+]
 
 
 # ---- runs ----
@@ -678,7 +731,7 @@ class Preset(Model):
     purpose: str
     evidence: str
     model: str
-    trainer: Literal["sdf", "splat", "nerf"]
+    trainer: Literal["sdf", "splat"]
     steps: int
     needs_masks: bool
     default_for: Literal["masked", "unmasked"] | None

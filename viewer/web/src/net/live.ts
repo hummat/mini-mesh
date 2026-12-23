@@ -1,10 +1,13 @@
 import type {
+  FieldBudgetCommand,
   FieldBye,
   FieldCameraCommand,
   FieldCreditCommand,
   FieldFrame,
+  FieldMoveCommand,
   FieldPauseCommand,
   FieldSettingsCommand,
+  FieldShape,
   FieldSnapshotCommand,
   FieldStatus,
 } from "../protocol.gen";
@@ -20,7 +23,13 @@ export const HELD_IDLE_MS = 300_000;
 export type FieldView = Omit<FieldCameraCommand, "type" | "rev">;
 export type FieldChannel = FieldSettingsCommand["channel"];
 type Command =
-  FieldCameraCommand | FieldSettingsCommand | FieldPauseCommand | FieldCreditCommand | FieldSnapshotCommand;
+  | FieldCameraCommand
+  | FieldSettingsCommand
+  | FieldMoveCommand
+  | FieldBudgetCommand
+  | FieldPauseCommand
+  | FieldCreditCommand
+  | FieldSnapshotCommand;
 
 /**
  * - `off`: not on show, or training is over
@@ -32,28 +41,40 @@ type Command =
 export type FieldState = "off" | "idle" | "connecting" | "open" | "absent" | "lost" | "replaced";
 
 interface Handlers {
-  /** A frame of the current view and channel; call `shown` once it is on screen or dropped. */
-  frame: (header: FieldFrame, picture: Blob) => void;
+  /** A frame of the current view and channel with its data; call `shown` once it is on screen or dropped. */
+  frame: (header: FieldFrame, payload: Uint8Array<ArrayBuffer>) => void;
+  /** The newest surface with its data, still deflated; call `shown` as for a frame. */
+  shape: (header: FieldShape, payload: Uint8Array<ArrayBuffer>) => void;
   /** `state` or `status` changed. */
   changed: () => void;
 }
 
 /**
- * The browser's end of the live preview. It is connected only while the preview is on show and in use: the trainer
- * renders nothing without a connection, and one frame for each that was shown.
+ * The browser's end of the live preview. It is connected only while the preview is on show: the trainer does nothing
+ * for it without a connection, and sends no more than was shown. A trainer that sends shapes keeps to a share of the
+ * time, so it is watched as long as it can be seen; an older one is left alone once nobody moves the view.
  */
 export class LiveField {
   state: FieldState = "off";
   status: FieldStatus | null = null;
   /** Whether training is to wait for this view. */
   held = false;
+  /** Whether the trainer sends the surface and pictures with opacity; null before it has answered. */
+  shapes: boolean | null = null;
   private readonly url: string;
   private readonly on: Handlers;
   private socket: WebSocket | null = null;
   private wanted = false;
   private rev = 0;
   private camera: FieldCameraCommand | null = null;
-  private settings: FieldSettingsCommand = { type: "field.settings", rev: 0, channel: "rgb", depth: false };
+  private settings: FieldSettingsCommand = {
+    type: "field.settings",
+    rev: 0,
+    channel: "rgb",
+    depth: false,
+    shapes: true,
+  };
+  private share: number | null = null;
   private snapshotAsked = false;
   private retry = 0;
   private rest = 0;
@@ -79,6 +100,20 @@ export class LiveField {
     this.use();
   }
 
+  /** The view moves: what is made for the last one is no longer wanted. */
+  move(): void {
+    if (!this.shapes || !this.camera) return;
+    this.camera = null;
+    this.send({ type: "field.move" });
+  }
+
+  /** Let live work take SHARE of the time. */
+  spend(share: number): void {
+    this.share = share;
+    if (this.shapes) this.send({ type: "field.budget", share });
+  }
+
+  /** Ask for frames of CHANNEL from a trainer that sends one at a time. */
   show(channel: FieldChannel): void {
     this.settings = { ...this.settings, rev: ++this.rev, channel };
     this.send(this.settings);
@@ -120,7 +155,8 @@ export class LiveField {
   private use(): void {
     if (!this.wanted || this.state === "replaced") return;
     clearTimeout(this.rest);
-    this.rest = window.setTimeout(() => this.leave("idle"), this.held ? HELD_IDLE_MS : IDLE_MS);
+    if (!this.shapes)
+      this.rest = window.setTimeout(() => this.leave("idle"), this.held ? HELD_IDLE_MS : IDLE_MS);
     if (this.state === "off" || this.state === "idle") this.connect();
   }
 
@@ -143,15 +179,13 @@ export class LiveField {
         if (header.reason === "replaced") this.leave("replaced");
       } else if (header.type === "field.status") {
         this.status = header;
+        if (this.shapes === null) this.greet(header.shapes === true);
         this.enter("open");
-      } else if (!this.current(header)) this.shown();
+      } else if (header.type === "field.shape") this.on.shape(header, payload);
+      else if (!this.current(header)) this.shown();
       else {
         if (this.held) this.use(); // a large picture may take minutes; the rest begins when it is done
-        const { offset, length, format } = header.color;
-        this.on.frame(
-          header,
-          new Blob([payload.subarray(offset, offset + length)], { type: `image/${format}` }),
-        );
+        this.on.frame(header, payload);
       }
     };
     socket.onclose = ({ code }) => {
@@ -163,6 +197,15 @@ export class LiveField {
     if (this.state !== "lost" && this.state !== "absent") this.enter("connecting");
   }
 
+  /** The trainer answered for the first time and said whether it sends SHAPES. */
+  private greet(shapes: boolean): void {
+    this.shapes = shapes;
+    if (!shapes) return;
+    clearTimeout(this.rest);
+    this.send({ type: "credit" }); // one message may wait here while the next is made
+    if (this.share !== null) this.spend(this.share);
+  }
+
   /** Hang up, which also lets training go on. */
   private leave(state: FieldState): void {
     clearTimeout(this.retry);
@@ -171,6 +214,7 @@ export class LiveField {
     this.socket = null;
     socket?.close();
     this.status = null;
+    this.shapes = null;
     if (state !== "lost" && state !== "absent") {
       clearTimeout(this.rest);
       this.held = false;
@@ -203,10 +247,17 @@ export class LiveField {
 
 /** A message: the length of its header, the header, and what comes with it. */
 function unpack(message: ArrayBuffer): {
-  header: FieldFrame | FieldStatus | FieldBye;
+  header: FieldFrame | FieldShape | FieldStatus | FieldBye;
   payload: Uint8Array<ArrayBuffer>;
 } {
   const length = new DataView(message).getUint32(0, true);
   const text = new TextDecoder().decode(new Uint8Array(message, 4, length));
   return { header: JSON.parse(text), payload: new Uint8Array(message, 4 + length) };
+}
+
+/** What DATA, which is deflated without a header, unpacks to. */
+export function inflate(data: Uint8Array<ArrayBuffer>): Promise<ArrayBuffer> {
+  return new Response(
+    new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw")),
+  ).arrayBuffer();
 }

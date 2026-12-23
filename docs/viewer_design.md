@@ -512,35 +512,40 @@ FSR sharpening of stills went with it. Look at this again if a later view is too
 Adaptive device-pixel ratio, a texture memory budget, at most four concurrent downloads, cancellation of stale
 downloads when a newer revision arrives, virtualised thumbnail grids, explicit `dispose()`.
 
-**The window.** One scene fills it, and panels float over it. There is no framework: a view hands its parts to one shell
-(`workspace.ts`), which places them.
+**The window.** A large view in the middle, with panels around it that fold away. There is no framework: a page hands
+its parts to one shell (`shell.ts`), which places them.
 
-- *Top*: the way back to the gallery, the name, the steps of the pipeline with how each stands (Photos, Cameras,
-  Cut-out, Shape, Model, Compare), and the state of the run.
-- *Left*: one card that says in plain words what this step does or found, what can be done, and the next thing to do as
-  its only green button.
-- *Bottom*: what the scene shows, and where to look from. `H` hides everything but the scene.
-- *Right*: drawers for the rest (photos, numbers, files, light, picture, details, log). One is open at a time, unless
-  it is pinned; pins are remembered.
-- Below 900 px the parts follow each other in one column, with the drawers' buttons at the bottom edge.
-- A view centres its scene in the part that no panel covers (`OrbitView.free`).
-- Colours are CSS variables for a light and a dark theme, which follow the system until chosen. Green means "next" or
-  "done" and nothing else in the panels. The font (Hanken Grotesk) and the icons (Lucide) are bundled with their
-  licences.
+- *Top*: the scan and what can be done with it, the steps of the pipeline with how each stands (Photos, Cameras,
+  Cut-out, Shape, Model, Compare), and one main action at the right end: export, back to live, go on, try again.
+- *Left*: all scans, as pictures or with their names.
+- *Middle*: the tools of the step, then the view. During a run it follows the newest state and says what is being
+  computed. A step that has nothing to show yet leaves the last picture in place, so the view is never empty. The
+  camera stays where it is from step to step; `carried` in `views/view.ts` moves it only when the scene is placed
+  elsewhere. Clicking the running step, Esc or "Back to live" follows the run again.
+- *Below*: the photos with what is known about each, or the training as a line through its steps.
+- *Right*: details in sections that fold: the step, the photo, curves, light, files, settings.
+- *Bottom*: the state of the run, its progress and the log.
+- `H` hides everything but the view. What is folded or hidden is remembered.
+- Below 1180 px the left panel lies over the view when opened, below 1000 px the details do too, and on a phone they
+  come up as sheets.
+- Colours are CSS variables for a light and a dark theme, which follow the system until chosen. The greys are neutral,
+  because a tinted ground changes how the colours of a model look. Blue marks what is chosen and the one main action.
+  The font (Inter) and the icons (Lucide) are bundled with their licences.
+- The ground under a model shows nothing but its shadows, which are drawn over several frames (`render/shadow.ts`).
 - `Ctrl+K` searches the actions and settings of the open page.
 
 **Pages besides the workspace:**
 
-- **Gallery** (the start page): every result and capture found below the roots, grouped by capture, as cards or a table,
+- **All scans** (`#/`; the start page is the running or newest scan): every result and capture found below the roots, grouped by capture, as cards or a table,
   with search and filters. Running jobs show their progress. The details of a result say what differs from its preset,
   give the command, and say so where settings were never recorded. The first time a finished result is listed, the browser
   renders 12 views around it, from the side of the first photo on, and stores them as one image strip (`PUT /api/results/{id}/picture`); until then, and for
   results that this machine did not make, the card shows a photo of the capture.
 - **New scan**: an input, then what to make of it (an object, a place, a quick look), which picks a preset. Every setting
-  of the preset is in one searchable drawer; the ones that differ are marked and can be reset, and the exact command is
+  of the preset is in one searchable list; the ones that differ are marked and can be reset, and the exact command is
   always in sight. `#/new/<run>` fills in the settings of an earlier run under a new name.
 - **Two results** (`#/compare/<result>/<result>`): both under one camera, meshes and splats alike, with only the settings
-  that differ and how many could not be compared. When it is not known how the two lie to each other, both are shown at
+  that differ and how many could not be compared; side by side, or one over the other with an edge to drag. When it is not known how the two lie to each other, both are shown at
   the same size and the page says so.
 
 **Views** (all work live and on finished runs or datasets; linked frame selection across Capture, SfM, Prep and Train;
@@ -548,8 +553,8 @@ the app follows the active stage until the user opens an earlier one):
 
 - **Capture**: frame strip as `frames` batches arrive, sharpness curve with windows and picks (uPlot, MIT).
 - **SfM**: points and frusta per `sfm_model` revision, replacing the previous one; registered/total counts.
-- **Prep** (parity with `prep.html`): hull voxels, box, sphere, frusta coloured by worst flag, frames worst-first with
-  filters, mask and hull outline, look through a camera, warnings; SAM tracking progress while masks are pending.
+- **Prep** (parity with `prep.html`): hull voxels, box, sphere, frusta coloured by worst flag, the photos to check
+  worst-first, mask and hull outline, look through a camera, warnings; SAM tracking progress while masks are pending.
 - **Train**: scalar charts, eval images with a step slider, field layer (2.2) over a local proxy (SfM points, hull or
   latest snapshot), mesh/splat snapshots when enabled, each picture's step, size, render time and latency.
 - **Result**: every export artifact (GLB, OBJ, PLY meshes, point clouds, splats), channels 1–8, IBL from the Poly Haven

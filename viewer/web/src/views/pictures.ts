@@ -34,7 +34,7 @@ export class Pictures {
   private readonly gpu: Gpu;
   private readonly made: () => void;
   private readonly tried = new Set<string>();
-  private readonly abort = new AbortController();
+  private abort = new AbortController();
   private queue: { dataset: string; card: Card }[] = [];
   private working = false;
 
@@ -47,19 +47,16 @@ export class Pictures {
     document.addEventListener("visibilitychange", this.next);
   }
 
-  /** What CAPTURES lack a picture of; what failed once is left alone until the page is opened again. */
+  /** What CAPTURES lack a picture of; what failed once is left alone. Without any, the picture in the making stops. */
   want(captures: Capture[]): void {
+    if (!captures.length) this.abort.abort();
+    else if (this.abort.signal.aborted) this.abort = new AbortController();
     this.queue = captures.flatMap((c) =>
       c.runs
         .filter((r) => r.upload && r.artifact && !r.picture && !this.tried.has(r.result))
         .map((card) => ({ dataset: c.dataset, card })),
     );
     void this.next();
-  }
-
-  stop(): void {
-    this.abort.abort();
-    document.removeEventListener("visibilitychange", this.next);
   }
 
   private readonly next = async (): Promise<void> => {
@@ -82,7 +79,8 @@ export class Pictures {
       if (!signal.aborted) this.made();
     } catch (error) {
       // The card keeps the photo of the capture; opening the result says what is wrong with it.
-      if (!signal.aborted) console.warn(`No picture of ${job.card.name}:`, error);
+      if (signal.aborted) this.tried.delete(job.card.result);
+      else console.warn(`No picture of ${job.card.name}:`, error);
     }
     this.working = false;
     void this.next();

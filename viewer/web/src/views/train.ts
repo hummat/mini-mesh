@@ -2,19 +2,22 @@ import { fill, h } from "../ui/dom";
 import { count } from "../ui/format";
 import { emptyNotice, stageState, type View, type ViewContext } from "./view";
 
+const OLDER = "Images with an older trainer have none; the log shows how far it is.";
+/** What to say while a trainer has reported nothing. */
+export const SILENT = `No curves or previews so far. They start once the trainer is ready. ${OLDER}`;
+
 /** A training that reports no values, with its console output beside it; for a dataset, which experiments it
  * holds. `Training` takes over once the trainer reports. */
 export class TrainView implements View {
   readonly scene = h("div");
-  readonly over = h("div");
+  readonly over = h("div", { class: "cover" });
   readonly task = h("div");
-  readonly starts: View["starts"];
   private readonly ctx: ViewContext;
 
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
-    if (ctx.work.run && ctx.api) this.starts = "log";
     this.update();
+    ctx.ready();
   }
 
   get stale(): boolean {
@@ -33,8 +36,8 @@ export class TrainView implements View {
           { class: "hint" },
           state === "done"
             ? "This training reported no curves or images: its trainer has no connection to the viewer. "
-            : "No curves or previews so far. They start once the trainer is ready. ",
-          "Images with an older trainer have none; the log shows how far it is.",
+            : SILENT,
+          state === "done" && OLDER,
         ),
       );
     }

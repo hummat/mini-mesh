@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """The viewer with a pipeline that only pretends, to work on the live views without a GPU.
 
-    uv run python viewer/fixture/live.py [--port 8008] [--seconds 120] [--no-hook] [--gallery]
-        [--running]
+    uv run python viewer/fixture/live.py [--port 8008] [--seconds 120] [--no-hook] [--no-shapes]
+        [--gallery] [--running]
 
 It serves a copy of the fixture dataset, prints the address to open, and every run started there
 trains for SECONDS: it reports metrics, evaluation images, checkpoints and mesh snapshots, and
 answers the live preview with pictures of the made-up object, whose tower grows. With --no-hook it
-only prints its steps, as a trainer without the live hook does. SIGHUP restarts the web service at
-the same port while the training goes on. --gallery serves the root of make_gallery.py instead,
-and with --running a run is already in progress.
+only prints its steps, as a trainer without the live hook does. With --no-shapes its preview has
+pictures only, as that of a trainer from before the shapes or of splats. SIGHUP restarts the web
+service at the same port while the training goes on. --gallery serves the root of make_gallery.py
+instead, and with --running a run is already in progress.
 """
 
 from __future__ import annotations
@@ -36,11 +37,14 @@ from typing import Any
 import numpy as np
 from make import (
     BLOCK,
+    FACE_COLOURS,
     HERE,
     REPO,
     TO_TRAIN,
     TOWER,
+    move,
     move_pose,
+    quads,
     render_view,
     scalars_at,
     train_offer,
@@ -68,13 +72,15 @@ esac
 class Preview:
     """The trainer's end of the live preview: one browser at a time, a new one replaces the last."""
 
-    def __init__(self, path: Path, black_from: float) -> None:
-        self.black_from = black_from
+    def __init__(self, path: Path, black_from: float, shapes: bool) -> None:
+        self.black_from, self.shapes = black_from, shapes
         self.browser: socket.socket | None = None
         self.camera: dict[str, Any] | None = None
         self.settings: dict[str, Any] = {}
         self.credits, self.hold_until, self.snapshot = 0, 0.0, False
         self.shown: tuple[Any, ...] = ()
+        self.shaped = 0.0  # when the last shape was sent
+        self.share = 0.1
         self.state = ""
         self.lock = threading.RLock()
         self.server = socket.socket(socket.AF_UNIX)
@@ -90,6 +96,7 @@ class Preview:
                 self.browser, self.camera = browser, None
                 self.settings = {"rev": 0, "channel": "rgb", "depth": False}
                 self.credits, self.hold_until, self.state = 0, 0.0, ""
+                self.shaped = 0.0
             threading.Thread(target=self._listen, args=(browser,), daemon=True).start()
 
     def _listen(self, browser: socket.socket) -> None:
@@ -110,6 +117,10 @@ class Preview:
             self.camera = command
         elif kind == "field.settings":
             self.settings = command
+        elif kind == "field.move" and self.shapes:
+            self.camera = None
+        elif kind == "field.budget" and self.shapes:
+            self.share, self.state = command["share"], ""
         elif kind == "field.pause":
             self.hold_until = time.monotonic() + command["ttl_s"]
         elif kind == "field.snapshot":
@@ -141,26 +152,53 @@ class Preview:
             if self.browser and state != self.state:
                 self.state = state
                 status = {"type": "field.status", "step": step, "state": state}
+                if self.shapes:
+                    status |= {"shapes": True, "share": self.share}
                 self._send({**status, "max_height": MAX_HEIGHT, "problem": None})
+            shapes = self.shapes and self.settings.get("shapes")
+            if self.browser and shapes and self.credits and time.monotonic() - self.shaped > 1:
+                self.credits -= 1
+                self.shaped = time.monotonic()
+                self._shape(step)
             view = self.camera and (self.camera["rev"], self.settings["rev"], step, held)
             if self.browser and self.camera and self.credits and view != self.shown:
                 self.credits -= 1
                 self.shown = view
-                self._frame(self.camera, step, still=held)
+                self._frame(self.camera, step, large=held or bool(shapes))
             return held
 
-    def _frame(self, camera: dict[str, Any], step: int, still: bool) -> None:
-        """A small picture while training goes on, one at full size while it is held."""
+    def _shape(self, step: int) -> None:
+        """The boxes as they are at STEP, which grew out of flat ones."""
+        corners, normals, faces = quads(boxes_at(step))
+        places = move(TO_TRAIN, corners.reshape(-1, 3))
+        low, size = places.min(0), float(np.ptp(places, axis=0).max())
+        scaled = ((places - low) / size * 65535).round().astype("<u2")
+        turned = np.repeat(normals @ TO_TRAIN[:3, :3].T / SCALE, 4, axis=0)
+        colours = [np.repeat(FACE_COLOURS[faces], 4, axis=0), 127.5 + 127.5 * turned]
+        data = np.arange(len(places), dtype="<u4").tobytes() + 2 * scaled.tobytes()
+        packer = zlib.compressobj(level=1, wbits=-15)
+        data += np.concatenate(colours, 1).round().clip(0, 255).astype(np.uint8).tobytes()
+        header = {
+            "type": "field.shape",
+            "step": step,
+            "vertices": len(places),
+            "quads": len(corners),
+            "origin": low.tolist(),
+            "size": size,
+            "channels": ["rgb", "normal"],
+            "moved": 0.0,
+        }
+        self._send(header, packer.compress(data) + packer.flush())
+
+    def _frame(self, camera: dict[str, Any], step: int, large: bool) -> None:
+        """A small picture, or a LARGE one."""
         start = time.monotonic()
-        height = min(camera["height"], MAX_HEIGHT if still else 180)
+        height = min(camera["height"], MAX_HEIGHT if large else 180)
         zoom = height / camera["height"]
         width = max(1, round(camera["width"] * zoom))
         pose = move_pose(np.linalg.inv(TO_TRAIN), np.array(camera["c2w"]).reshape(4, 4))
-        low, high = TOWER
-        top = low[2] + (high[2] - low[2]) * max(step, 1) / STEPS
         intrinsics = tuple(camera[name] * zoom for name in ("fx", "fy", "cx", "cy"))
-        boxes = (BLOCK, (low, (*high[:2], top)))
-        rgb, shown, depth = render_view(pose, boxes, width, height, intrinsics)
+        rgb, shown, depth = render_view(pose, boxes_at(step), width, height, intrinsics)
         if step >= self.black_from:
             rgb[:] = 0
         seen, depth = shown >= 0, depth * SCALE
@@ -172,7 +210,9 @@ class Preview:
         elif channel != "rgb":
             rgb = np.where(seen, 255, 0).astype(np.uint8)
         picture = BytesIO()
-        kind = "PNG" if still else "JPEG"
+        kind = "PNG" if large else "JPEG"
+        if self.shapes and self.settings.get("shapes"):  # the object alone
+            rgb = np.concatenate([rgb, np.where(seen, 255, 0).astype(np.uint8)[..., None]], -1)
         Image.fromarray(rgb).save(picture, kind)
         payload = picture.getvalue()
         header = {
@@ -182,7 +222,7 @@ class Preview:
             "settings_rev": self.settings["rev"],
             "w": width,
             "h": height,
-            "passes": 16 if still else 1,
+            "passes": 16 if large else 1,
             "color": {"format": kind.lower(), "offset": 0, "length": len(payload)},
             "depth": None,
         }
@@ -197,7 +237,14 @@ class Preview:
         self._send(header, payload)
 
 
-def train(root: Path, seconds: float, hook: bool, black_from: float) -> None:
+def boxes_at(step: int) -> tuple[Any, ...]:
+    """The object at STEP: its tower grows."""
+    low, high = TOWER
+    top = low[2] + (high[2] - low[2]) * max(step, 1) / STEPS
+    return BLOCK, (low, (*high[:2], top))
+
+
+def train(root: Path, seconds: float, hook: bool, black_from: float, shapes: bool) -> None:
     """Pretend to train on the dataset ROOT, and report it as the real pipeline does."""
     attempt = Path(os.environ["MINI_MESH_ATTEMPT_DIR"])
     (attempt / "producers").mkdir(exist_ok=True)
@@ -233,7 +280,7 @@ def train(root: Path, seconds: float, hook: bool, black_from: float) -> None:
         return
     folder = next((root / "train").glob("*/neus-facto/*/mesh_frame.json")).parent
     say("train.config", **train_offer(root, str(folder.relative_to(root))) | {"steps": STEPS})
-    preview = Preview(Path(os.environ["MINI_MESH_LIVE_DIR"]) / "live.sock", black_from)
+    preview = Preview(Path(os.environ["MINI_MESH_LIVE_DIR"]) / "live.sock", black_from, shapes)
     step, reported = 0, 0
     rate = STEPS / seconds
     while step < STEPS:
@@ -268,9 +315,7 @@ def start_run(data: Path, repo: Path) -> None:
     runs.create_run(spec, {"data": data}, repo, runs.load_catalogue(repo))
 
 
-def serve(
-    port: int, seconds: float, hook: bool, black_from: float, gallery: bool, running: bool
-) -> None:
+def serve(port: int, seconds: float, trainer: list[str], gallery: bool, running: bool) -> None:
     with tempfile.TemporaryDirectory(prefix="mini-mesh-live-") as folder:
         work = Path(folder)
         root = work / "data" / "statue"
@@ -283,8 +328,7 @@ def serve(
         names = {"python": sys.executable, "live": __file__, "root": root}
         names["real"] = REPO / "scripts" / "run.sh"
         quoted = {name: shlex.quote(str(value)) for name, value in names.items()}
-        options = f"--black-from {black_from}" + ("" if hook else " --no-hook")
-        script.write_text(RUN.format(**quoted, seconds=seconds, options=options))
+        script.write_text(RUN.format(**quoted, seconds=seconds, options=shlex.join(trainer)))
         script.chmod(0o755)
         command = [sys.executable, "-m", "mini_mesh_viewer", "--root", str(work / "data")]
         command += ["--repo", str(work / "repo"), "--port", str(port)]
@@ -323,14 +367,18 @@ def main() -> None:
     parser.add_argument(
         "--black-from", type=float, default=math.inf, help="step from which the pictures are black"
     )
+    parser.add_argument("--no-shapes", dest="shapes", action="store_false")
     parser.add_argument("--gallery", action="store_true", help="serve make_gallery.py's root")
     parser.add_argument("--running", action="store_true", help="start a training at once")
     parser.add_argument("--train", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.train:
-        train(args.train, args.seconds, args.hook, args.black_from)
+        train(args.train, args.seconds, args.hook, args.black_from, args.shapes)
     else:
-        serve(args.port, args.seconds, args.hook, args.black_from, args.gallery, args.running)
+        trainer = ["--black-from", str(args.black_from)]
+        trainer += [] if args.hook else ["--no-hook"]
+        trainer += [] if args.shapes else ["--no-shapes"]
+        serve(args.port, args.seconds, trainer, args.gallery, args.running)
 
 
 if __name__ == "__main__":

@@ -14,8 +14,14 @@ export type Event =
   | SnapshotSkippedEvent
   | ErrorEvent;
 export type LiveCommand =
-  FieldCameraCommand | FieldSettingsCommand | FieldPauseCommand | FieldCreditCommand | FieldSnapshotCommand;
-export type LiveMessage = FieldFrame | FieldStatus | FieldBye;
+  | FieldCameraCommand
+  | FieldSettingsCommand
+  | FieldMoveCommand
+  | FieldBudgetCommand
+  | FieldPauseCommand
+  | FieldCreditCommand
+  | FieldSnapshotCommand;
+export type LiveMessage = FieldFrame | FieldShape | FieldStatus | FieldBye;
 
 /**
  * Everything the browser reads or writes; exists only to root the schema.
@@ -489,7 +495,21 @@ export interface FieldSettingsCommand {
   channel: "rgb" | "depth" | "normal" | "accumulation" | "base_color" | "roughness" | "metallic";
   depth: boolean;
   rev: number;
+  shapes: boolean;
   type: "field.settings";
+}
+/**
+ * The view moves: no more frames until the next camera.
+ */
+export interface FieldMoveCommand {
+  type: "field.move";
+}
+/**
+ * How much of the time live work may take from now on, until this browser leaves.
+ */
+export interface FieldBudgetCommand {
+  share: number;
+  type: "field.budget";
 }
 /**
  * Hold training for TTL_S seconds from now, or go on with 0. Leaving also ends the hold.
@@ -499,7 +519,7 @@ export interface FieldPauseCommand {
   type: "field.pause";
 }
 /**
- * The browser has shown a frame, or is ready for the first: one more may come.
+ * The browser has shown a frame or a shape, or is ready for the first: one more may come.
  */
 export interface FieldCreditCommand {
   type: "credit";
@@ -515,6 +535,7 @@ export interface FieldFrame {
   color: FieldImage;
   depth: DepthBuffer | null;
   h: number;
+  layers: FieldLayer[];
   passes: number;
   render_ms: number;
   settings_rev: number;
@@ -527,7 +548,7 @@ export interface FieldFrame {
  * The part of a frame's payload with its picture.
  */
 export interface FieldImage {
-  format: "jpeg" | "png";
+  format: "jpeg" | "png" | "webp";
   length: number;
   offset: number;
 }
@@ -542,11 +563,45 @@ export interface DepthBuffer {
   offset: number;
 }
 /**
+ * Another channel of the same frame, times opacity. `material`: roughness in red, metalness in
+ * green.
+ */
+export interface FieldLayer {
+  format: "jpeg" | "png" | "webp";
+  length: number;
+  name: "normal" | "base_color" | "material";
+  offset: number;
+}
+/**
+ * The surface of the field as a mesh. The payload is deflated (raw): quads * 4 u32, the corners
+ * counter-clockwise; 2 * vertices * 3 u16, first where the vertices are, then where they were on
+ * the shape before, both as origin + value / 65535 * size in TrainConfig.frame; and per vertex the
+ * CHANNELS in their order, one u8 for roughness and metallic, three for the others. All are
+ * little-endian.
+ */
+export interface FieldShape {
+  channels: ("rgb" | "depth" | "normal" | "accumulation" | "base_color" | "roughness" | "metallic")[];
+  moved: number;
+  /**
+   * @minItems 3
+   * @maxItems 3
+   */
+  origin: [number, number, number];
+  quads: number;
+  size: number;
+  step: number;
+  type: "field.shape";
+  v: 1;
+  vertices: number;
+}
+/**
  * Sent on connecting and whenever something in it but the step changes.
  */
 export interface FieldStatus {
   max_height: number;
   problem: string | null;
+  shapes: boolean;
+  share: number | null;
   state: "training" | "paused";
   step: number;
   type: "field.status";
@@ -662,7 +717,7 @@ export interface Preset {
   overrides: Override[];
   purpose: string;
   steps: number;
-  trainer: "sdf" | "splat" | "nerf";
+  trainer: "sdf" | "splat";
 }
 /**
  * A flag the catalogue allows (`run.sh --list-presets --json`).

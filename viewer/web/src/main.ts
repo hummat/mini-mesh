@@ -4,14 +4,16 @@ import { Api, Refused } from "./net/api";
 import { ServedFiles } from "./net/files";
 import type { DatasetDetail, RunDetail } from "./protocol.gen";
 import { Gpu } from "./render/gpu";
+import { type Page, Shell } from "./shell";
+import { Scans } from "./state/scans";
 import { Work } from "./state/work";
 import { dialog } from "./ui/dialog";
 import { fill, h } from "./ui/dom";
 import { bytes } from "./ui/format";
-import { type Command, palette } from "./ui/palette";
 import { initTheme } from "./ui/theme";
-import { GalleryView } from "./views/gallery";
+import { initTips } from "./ui/tip";
 import { LauncherView } from "./views/launcher";
+import { hrefOf, LibraryPage, LibraryPanel, NowRunning } from "./views/library";
 import { VersusView } from "./views/versus";
 import { notice, type ViewName } from "./views/view";
 import { type Actions, Workspace } from "./workspace";
@@ -22,10 +24,12 @@ const api = new Api();
 const files = new ServedFiles();
 const gpu = new Gpu(new URLSearchParams(location.search).has("webgl"));
 
-/** What the address asks for: #/, #/new, #/new/<run to repeat>, #/compare/<result>/<result>,
- * #/run/<id>/<view> or #/dataset/<id>/<view>/<file to show first>. */
+const scans = new Scans(api, files, gpu);
+
+/** What the address asks for: #/ (all scans), #/new, #/new/<run to repeat>, #/compare/<result>/<result>,
+ * #/run/<id>/<view> or #/dataset/<id>/<view>/<file to show first>; nothing means the scan that runs or ran last. */
 interface Route {
-  kind: "home" | "new" | "compare" | "run" | "dataset";
+  kind: "start" | "home" | "new" | "compare" | "run" | "dataset";
   id: string;
   view: ViewName | null;
   /** The second result, or the file. */
@@ -41,52 +45,98 @@ function route(): Route {
   if (kind === "compare" && id && view) return { kind, id, view: null, other: view };
   if ((kind === "run" || kind === "dataset") && id)
     return { kind, id, view: (view as ViewName | undefined) ?? null, other: file };
-  return { kind: "home", id: "", view: null, other: "" };
+  return { kind: location.hash ? "home" : "start", id: "", view: null, other: "" };
 }
 
+let shell: Shell;
+let panel: LibraryPanel;
+let running: NowRunning;
+/** Ends what the open page keeps up beside its view. */
 let close: () => void = () => {};
 let current = "";
 let workspace: Workspace | null = null;
-/** What Ctrl+K searches on the open page. */
-let commands: () => Command[] = () => [];
-/** A video chosen in the gallery, for the new scan that opens next. */
+/** A video chosen among the scans, for the new scan that opens next. */
 let film: File | null = null;
+/** The run that was started last here, with a picture of its video. */
+let begun: { run: string; picture: HTMLCanvasElement | null } | null = null;
 
-async function navigate(force = false): Promise<void> {
+function begin(): void {
+  const { launcher } = api.session;
+  panel = new LibraryPanel(scans, launcher);
+  running = new NowRunning(scans);
+  shell = new Shell({
+    panel: panel.el,
+    now: running.el,
+    size: (names) => panel.size(names),
+    commands: () => [
+      { label: "All scans", hint: "G", run: () => go("#/") },
+      ...(launcher ? [{ label: "New scan", hint: "page", run: () => go("#/new") }] : []),
+    ],
+  });
+  fill(app, shell.el);
+  addEventListener("keydown", (e) => shell.key(e));
+  addEventListener("hashchange", () => void navigate());
+  void scans.refresh();
+  void navigate();
+}
+
+/** What a page shows while it has nothing yet, or cannot open. */
+function blank(...content: Node[]): Page {
+  return {
+    name: h("h1", null, "mini-mesh"),
+    tools: h("div", { class: "tools" }),
+    stage: h("div", { class: "cover" }, content),
+    details: h("div"),
+    commands: () => [],
+    dispose: () => {},
+  };
+}
+
+async function navigate(): Promise<void> {
   const { kind, id, view, other } = route();
   const key = kind === "compare" ? `${kind}/${id}/${other}` : `${kind}/${id}`;
-  if (key === current && !force) {
+  if (key === current) {
     if (view) workspace?.visit(view);
     return;
   }
-  close();
-  close = () => {};
-  for (const box of document.querySelectorAll("dialog")) box.close(); // it was about the page that is left
-  workspace = null;
+  leave();
   current = key;
   document.title = "mini-mesh viewer";
+  panel.open(null);
+  if (kind === "start") {
+    if (!scans.captures) await scans.refresh();
+    if (current !== key) return;
+    const newest = scans.items
+      .filter(({ card }) => card)
+      .sort((a, b) => (b.card!.created ?? 0) - (a.card!.created ?? 0))[0];
+    const first = scans.running ?? newest;
+    location.replace(first ? hrefOf(first.capture.dataset, first.card) : "#/");
+    return;
+  }
   if (kind === "run" || kind === "dataset") return openWork(kind, id, view, key, undefined, other);
   if (kind === "new") {
-    const page = new LauncherView(api, id || null, film, (run) => go(`#/run/${run}`));
+    const page = new LauncherView(api, scans, id || null, film, (run, picture) => {
+      begun = { run, picture };
+      go(`#/run/${run}`);
+    });
+    page.onFocus = () => shell.showDetails();
     film = null;
-    commands = () => page.commands();
-    close = () => page.dispose();
-    return fill(app, page.el);
+    return shell.open(page);
   }
-  gpu.onLost = null;
-  if (kind === "compare") {
-    const page = new VersusView(api, files, gpu, id, other);
-    commands = () => [];
-    close = () => page.dispose();
-    return fill(app, page.el);
-  }
-  const page = new GalleryView(api, files, gpu, (file) => {
+  if (kind === "compare") return shell.open(new VersusView(api, files, gpu, scans, id, other));
+  const start = (file: File) => {
     film = file;
     go("#/new");
-  });
-  commands = () => page.commands();
-  close = () => page.dispose();
-  fill(app, page.el);
+  };
+  shell.open(new LibraryPage(api, scans, start, () => shell.showDetails()));
+}
+
+function leave(): void {
+  close();
+  close = () => {};
+  shell.close();
+  workspace = null;
+  gpu.onLost = null;
 }
 
 async function openWork(
@@ -97,25 +147,28 @@ async function openWork(
   attempt?: number,
   asked = "",
 ) {
-  fill(app, notice("busy", "Opening"));
+  shell.open(blank(notice("busy", "Opening")));
   let detail: RunDetail | DatasetDetail;
   try {
     detail = kind === "run" ? await api.run(id, attempt) : await api.dataset(id);
   } catch (error) {
     if (current === key)
-      fill(
-        app,
-        notice(
-          "failed",
-          "This did not open",
-          h("p", null, (error as Error).message),
-          h("a", { href: "#/" }, "Everything made so far"),
+      shell.open(
+        blank(
+          notice(
+            "failed",
+            "This did not open",
+            h("p", null, (error as Error).message),
+            h("a", { href: "#/" }, "All scans"),
+          ),
         ),
       );
     return;
   }
   if (current !== key) return;
   const work = Work.of(detail);
+  // A run that has just begun is not in the list yet.
+  if (work.open && scans.running?.card?.run !== id) void scans.refresh();
   let stopEvents = () => {};
   let poll = 0;
   let closed = false;
@@ -166,7 +219,7 @@ async function openWork(
   };
 
   const reopen = (next?: number) => {
-    close();
+    leave();
     void openWork(kind, id, null, key, next);
   };
   if (kind === "run" && skips()) {
@@ -182,8 +235,12 @@ async function openWork(
     view,
     asked: asked || null,
     still: () => import("./render/still"),
+    first: begun?.run === id ? begun.picture : null,
     pickAttempt: reopen,
-    opened: (name) => history.replaceState(null, "", `#/${kind}/${encodeURIComponent(id)}/${name}`),
+    opened: (name) =>
+      history.replaceState(null, "", `#/${kind}/${encodeURIComponent(id)}${name ? `/${name}` : ""}`),
+    around: running.el,
+    shell,
     buildPrep: () => {
       if (work.prep?.state !== "missing") return;
       work.prep.state = "building";
@@ -195,14 +252,13 @@ async function openWork(
     actions: (w) => actions(w, reopen),
   });
   workspace = shown;
-  commands = () => shown.commands();
   document.title = `${work.title} · mini-mesh`;
-  fill(app, shown.el);
+  shell.open(shown);
+  panel.open(`#/${kind}/${encodeURIComponent(id)}${asked ? `/result/${encodeURIComponent(asked)}` : ""}`);
   close = () => {
     closed = true;
     clearTimeout(poll);
     stopEvents();
-    shown.dispose();
   };
   if (work.dataset?.prep === "building") poll = window.setTimeout(refreshDataset, POLL_MS);
   follow();
@@ -224,7 +280,24 @@ function actions(work: Work, reopen: (attempt?: number) => void): Actions {
       run && !work.open && api.session.launcher
         ? () => go(`#/new/${encodeURIComponent(run.summary.id)}`)
         : undefined,
+    others: () => others(work),
   };
+}
+
+/** The other results that can stand beside the one of WORK, those of the same capture first. */
+function others(work: Work): { name: string; href: string }[] {
+  const done = scans.items.filter(({ card }) => card?.artifact);
+  const own =
+    done.find(({ card }) => card!.run === work.id) ?? done.find(({ capture }) => capture.dataset === work.id);
+  if (!own) return [];
+  const far = ({ capture }: (typeof done)[number]) => Number(capture !== own.capture);
+  return done
+    .filter((item) => item !== own)
+    .sort((a, b) => far(a) - far(b))
+    .map(({ capture, card }) => ({
+      name: card!.name === capture.name ? card!.name : `${capture.name}, ${card!.name}`,
+      href: `#/compare/${encodeURIComponent(own.card!.result)}/${encodeURIComponent(card!.result)}`,
+    }));
 }
 
 function confirmStop(work: Work, attempt: number): void {
@@ -389,30 +462,16 @@ function go(hash: string): void {
 }
 
 initTheme();
-addEventListener("hashchange", () => void navigate());
-addEventListener("keydown", (e) => {
-  if (e.key === "k" && (e.ctrlKey || e.metaKey)) {
-    e.preventDefault();
-    if (document.querySelector("dialog[open]")) return;
-    palette([
-      ...commands(),
-      { label: "Everything made so far", hint: "page", run: () => go("#/") },
-      ...(api.session?.launcher ? [{ label: "New scan", hint: "page", run: () => go("#/new") }] : []),
-    ]);
-  } else workspace?.key(e);
+initTips();
+api.open().then(begin, (error: Error) => {
+  const refused = error instanceof Refused && (error.status === 401 || error.status === 403);
+  const help = "Open the address that the viewer printed when it started; it carries this session's key.";
+  fill(
+    app,
+    notice(
+      "failed",
+      refused ? "This page is not signed in" : "The viewer did not start",
+      h("p", null, refused ? help : error.message),
+    ),
+  );
 });
-api.open().then(
-  () => navigate(),
-  (error: Error) => {
-    const refused = error instanceof Refused && (error.status === 401 || error.status === 403);
-    const help = "Open the address that the viewer printed when it started; it carries this session's key.";
-    fill(
-      app,
-      notice(
-        "failed",
-        refused ? "This page is not signed in" : "The viewer did not start",
-        h("p", null, refused ? help : error.message),
-      ),
-    );
-  },
-);

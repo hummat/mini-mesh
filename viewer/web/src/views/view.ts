@@ -1,22 +1,31 @@
 import type { Api } from "../net/api";
 import type { Files } from "../net/files";
-import type { Artifact, StageStatus } from "../protocol.gen";
+import type { Artifact, ProgressData, StageStatus } from "../protocol.gen";
 import type { Gpu } from "../render/gpu";
-import type { OrbitView } from "../render/orbit";
+import type { OrbitView, Stand } from "../render/orbit";
+import { matrix4 } from "../render/shapes";
+import { invert, type Matrix, multiply } from "../scene/frames";
+import type { Photos } from "../state/photos";
 import type { Stage } from "../state/reduce";
 import type { Work } from "../state/work";
-import { h } from "../ui/dom";
+import { type Child, h } from "../ui/dom";
 import { duration } from "../ui/format";
 import type { Command } from "../ui/palette";
 
 export type ViewName = "capture" | "sfm" | "prep" | "train" | "result" | "compare";
 
-/** What a drawer beside the scene holds; the names are kept in the browser for the ones pinned open. */
-export type DrawerName = "photos" | "numbers" | "files" | "light" | "picture" | "details" | "log";
+/** The parts of the details that a view may fill, in their order; whether they are open is remembered by name. */
+export type SectionName = "photo" | "check" | "numbers" | "facts" | "light" | "files" | "picture" | "layers";
 
-/** The frame chosen in any view, by name without suffix, so that it stays chosen in the others. */
+/** The frame chosen in any view, by name without suffix, so that it stays chosen in the others; null follows the newest. */
 export interface Selection {
   frame: string | null;
+}
+
+/** Where a view put what it shows: FRAME of an artifact, and MATRIX from there to the display. */
+export interface Basis {
+  frame: string | null;
+  matrix: Matrix;
 }
 
 export interface ViewContext {
@@ -24,48 +33,61 @@ export interface ViewContext {
   /** The id of the finished file to show first, when the address names one. */
   asked: string | null;
   files: Files;
+  photos: Photos;
   gpu: Gpu;
   selection: Selection;
   /** The web service; null in an export. */
   api: Api | null;
   open: (view: ViewName) => void;
-  /** The part of the window that no panel covers. A view centres its scene in it. */
-  clear: HTMLElement;
-  /** Paint the whole window in COLOUR (r, g, b) behind the scene, or as usual. */
-  ground: (colour: number[] | null) => void;
-  /** Open a drawer of this view. */
-  reveal: (drawer: DrawerName) => void;
-  /** The view changed what it offers: a drawer, the camera or the next step. */
+  /** Choose a photo, or with null follow the newest one. */
+  pick: (frame: string | null) => void;
+  /** Unfold a part of the details of this view. */
+  reveal: (section: SectionName) => void;
+  /** The view changed what it offers: a part of the details, the camera or the next step. */
   changed: () => void;
+  /** The view has its first picture, so that what the last one showed can go. */
+  ready: () => void;
+  /** A picture of the video, for as long as no photo is taken from it. */
+  first?: HTMLCanvasElement | null;
   /** Loads the path tracer; absent in an export, which leaves it out for its size. */
   still?: () => Promise<typeof import("../render/still")>;
+  /** Where the camera stood in the last view with a scene, for the next one to go on from there. */
+  stood: { stand: Stand; basis: Basis } | null;
   /** Have the service build the dataset's preview. */
   buildPrep?: () => void;
 }
 
 /** One stage's view, as the parts that the workspace puts in their places. */
 export interface View {
-  /** Fills the window behind everything else. */
+  /** Fills the viewport, behind everything else. */
   readonly scene: HTMLElement;
-  /** Lies over the part of the scene that stays free: notes, labels and pictures. */
+  /** Lies over the viewport: notes, labels and pictures. */
   readonly over: HTMLElement;
-  /** Above the toolbar: a slider, a table of scores. */
-  readonly below?: HTMLElement;
-  /** In the toolbar: what the scene shows. */
+  /** Below the viewport in place of the photos: the training as a line, a table of scores. */
+  readonly below?: { name: string; el: HTMLElement };
+  /** What the user has to know about the picture, in the corner below it. */
+  readonly note?: HTMLElement;
+  /** Above the viewport: what it shows and what can be done with it. */
   readonly tools?: HTMLElement;
-  /** In the card, below what is happening. */
+  /** What is on show, in the corner of the viewport. */
+  readonly label?: HTMLElement;
+  /** The switches of what lies over a model, for the menu in the other corner. */
+  readonly overlays?: () => Child[];
+  /** In the details, below what is happening. */
   readonly task?: HTMLElement;
-  /** The one thing to do next, at the end of the card. */
-  readonly next?: HTMLElement;
   /** Shown while they are not hidden. */
-  readonly drawers?: Partial<Record<DrawerName, HTMLElement>>;
-  /** The drawer to open together with the view. */
-  readonly starts?: DrawerName;
-  /** The camera that the toolbar moves; null while there is no 3D scene. */
+  readonly sections?: Partial<Record<SectionName, HTMLElement>>;
+  /** What a part of the details is called when its usual name says too little. */
+  readonly titles?: Partial<Record<SectionName, string>>;
+  /** The photo on show, chosen or followed. */
+  readonly photo?: string | null;
+  /** Where the scene lies, once it is there. */
+  readonly basis?: Basis | null;
+  /** The camera; null while there is no 3D scene. */
   readonly orbit?: OrbitView | null;
   /** The work got past what this view can show, and the workspace makes it anew. */
   readonly stale?: boolean;
-  /** The run or dataset changed. */
+  /** The run or dataset changed, or another photo was chosen. */
   update(): void;
   /** What the view can do, for the search over everything. */
   commands?(): Command[];
@@ -98,7 +120,26 @@ export const STATUS_LABEL = {
 export function stageState(work: Work, stage: Stage): StageState {
   const status = work.stage(stage);
   if (!status) return null;
-  return status.state === "running" && !work.live ? "stopped" : status.state;
+  if (status.state !== "running" || work.live) return status.state;
+  return work.run?.state.status === "failed" ? "failed" : "stopped";
+}
+
+/** What STAGE does now: of its tasks, the one that reported last. */
+export function progressOf(work: Work, stage: Stage): ProgressData | null {
+  const all = work.run?.state.progress.filter((p) => p.data.stage === stage) ?? [];
+  return all.reduce((a, b) => (a && a.seq > b.seq ? a : b), all[0])?.data ?? null;
+}
+
+/** The stand of the last view's camera for a view whose scene lies at BASIS, or null when nothing connects them.
+ * What is known about the way up can change between two steps; the camera then turns with the scene. */
+export function carried({ work, stood }: ViewContext, basis: Basis): Stand | null {
+  if (!stood) return null;
+  const { stand, basis: before } = stood;
+  const now = before.frame === basis.frame ? basis.matrix : work.toDisplay(before.frame);
+  if (!now) return null;
+  const moved = matrix4(multiply(now, invert(before.matrix)));
+  const [eye, target] = [stand.eye, stand.target].map((v) => v.clone().applyMatrix4(moved));
+  return { eye, target, chosen: stand.chosen };
 }
 
 /** Bars for what a stage is doing now. */
@@ -110,8 +151,9 @@ export function progressBars(work: Work, stage: Stage): HTMLElement | null {
     { class: "progress-list" },
     rows.map(({ data: { task, done, total, unit } }) => {
       const share = total ? Math.min(1, done / total) : null;
-      const amount =
-        `${done.toLocaleString("en")}${total ? ` / ${total.toLocaleString("en")}` : ""} ${unit}`.trim();
+      const of = total ? ` / ${total.toLocaleString("en")}` : "";
+      // What has no unit is one piece of work, done or not.
+      const amount = unit ? `${done.toLocaleString("en")}${of} ${unit}` : share === 1 ? "done" : "";
       return h(
         "div",
         { class: "progress-row" },
@@ -187,14 +229,6 @@ export const factsTable = (rows: [string, string][]): HTMLElement =>
     "table",
     { class: "facts-table" },
     rows.map(([k, v]) => h("tr", null, h("th", { scope: "row" }, k), h("td", null, v))),
-  );
-
-/** The few numbers that matter, large, on the card. */
-export const bigFacts = (rows: [string, string][]): HTMLElement =>
-  h(
-    "dl",
-    { class: "big" },
-    rows.map(([k, v]) => h("div", null, h("dt", null, k), h("dd", { class: "num" }, v))),
   );
 
 /** A picture as large as the free part of the scene allows. */

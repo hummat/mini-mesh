@@ -6,7 +6,7 @@ const KEEP = 2_000_000; // characters; older text leaves the page, not the file
 
 /** The attempt's console output, following its end until the reader scrolls up. */
 export class LogView {
-  private readonly text = h("pre", { class: "log", tabIndex: 0, "aria-label": "Console output" });
+  private readonly text = h("pre", { class: "log-text", tabIndex: 0, "aria-label": "Console output" });
   private readonly state = h("span", { class: "hint" });
   readonly el: HTMLElement;
   private readonly close: () => void;
@@ -20,13 +20,16 @@ export class LogView {
     this.el = h(
       "div",
       { class: "log-view" },
-      this.text,
       h(
-        "div",
-        { class: "buttons" },
-        h("button", { type: "button", onclick: end }, "Jump to the end"),
+        "header",
+        null,
+        h("b", null, "Log"),
         this.state,
+        h("span", { class: "grow" }),
+        h("button", { type: "button", class: "quiet small", onclick: end }, "Jump to the end"),
+        h("button", { type: "button", class: "quiet small", onclick: () => this.copy() }, "Copy all"),
       ),
+      this.text,
     );
     const { run } = ctx.work;
     this.close =
@@ -71,6 +74,17 @@ export class LogView {
     const node = new Text((breaks ? "\n" : "") + visible);
     this.length += node.data.length;
     return [node];
+  }
+
+  private copy(): void {
+    navigator.clipboard.writeText(this.text.textContent ?? "").then(
+      () => {
+        this.state.textContent = "Copied";
+      },
+      () => {
+        this.state.textContent = "The browser did not allow copying";
+      },
+    );
   }
 
   dispose(): void {

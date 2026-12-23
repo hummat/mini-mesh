@@ -13,7 +13,6 @@ import { ErrorLegend } from "./errors";
 import { Look } from "./look";
 import { emptyNotice, notice, problemOf, type View, type ViewContext } from "./view";
 
-const FOV = 30;
 const LOWER_IS_BETTER = /^(cd|chamfer|off|lpips|error|rmse|mae)|distance/i;
 
 interface Pane {
@@ -35,16 +34,18 @@ export class CompareView implements View {
     role: "region",
     "aria-label": "Meshes side by side",
   });
-  private readonly note = h("div");
-  readonly over = h("div", null, this.note);
-  readonly below = h("div", { class: "scores", hidden: true });
+  private readonly notice = h("div");
+  readonly over = h("div", { class: "cover" }, this.notice);
+  private readonly table = h("div", { class: "scores", hidden: true });
+  readonly below = { name: "Scores", el: this.table };
   readonly tools = h("div");
   private readonly picker = h("div");
   private readonly status = h("p", { class: "hint", role: "status" });
   private readonly errors = new ErrorLegend(() => this.viewport?.invalidate());
   readonly task = h("div", null, this.picker, this.status, this.errors.el);
-  private readonly photos = h("section", { class: "photos", hidden: true });
-  readonly drawers: View["drawers"];
+  private readonly photos = h("div", { hidden: true });
+  readonly sections: View["sections"];
+  readonly titles = { photo: "Input photos" };
   private viewport: Viewport | null = null;
   private panes: Pane[] = [];
   private shown = "";
@@ -56,7 +57,7 @@ export class CompareView implements View {
     this.look = new Look(ctx.api !== null, true);
     this.look.onChannel = () => this.renderErrors();
     this.look.light.hidden = this.errors.el.hidden = true;
-    this.drawers = { photos: this.photos, light: this.look.light };
+    this.sections = { photo: this.photos, light: this.look.light };
     this.update();
   }
 
@@ -66,28 +67,30 @@ export class CompareView implements View {
 
   update(): void {
     const artifact = this.ctx.work.having("scores").at(-1);
-    if (!artifact)
-      return fill(this.note, emptyNotice(this.ctx.work, "score", "Nothing has been compared here"));
+    if (!artifact) {
+      this.ctx.ready();
+      return fill(this.notice, emptyNotice(this.ctx.work, "score", "Nothing has been compared here"));
+    }
     const id = `${artifact.id}:${artifact.rev}:${artifact.status}`;
     if (id === this.shown) return;
     this.shown = id;
-    void this.open(artifact);
+    void this.open(artifact).then(this.ctx.ready);
   }
 
   private async open(artifact: Artifact): Promise<void> {
     const problem = problemOf(artifact);
-    if (problem) return fill(this.note, problem);
-    fill(this.note, notice("busy", "Loading the comparison"));
+    if (problem) return fill(this.notice, problem);
+    fill(this.notice, notice("busy", "Loading the comparison"));
     try {
       const { assets } = await json<CompareManifest>(this.ctx.files, artifact);
       this.viewport = await this.look.attach(this.ctx.gpu);
       if (!this.shown.startsWith(`${artifact.id}:${artifact.rev}:`)) return;
-      if (!assets.length) return fill(this.note, notice("empty", "The comparison lists no scenes"));
+      if (!assets.length) return fill(this.notice, notice("empty", "The comparison lists no scenes"));
       this.artifact = artifact;
-      fill(this.note);
+      fill(this.notice);
       this.viewport.layout = () => this.layout();
-      this.viewport.mount(this.scene, this.ctx.clear);
-      this.look.light.hidden = this.below.hidden = false;
+      this.viewport.mount(this.scene, this.scene);
+      this.look.light.hidden = this.table.hidden = false;
       const scenes = h(
         "select",
         { onchange: (e: Event) => this.show(assets[(e.target as HTMLSelectElement).selectedIndex]) },
@@ -103,7 +106,7 @@ export class CompareView implements View {
       await this.show(assets[0]);
     } catch (error) {
       fill(
-        this.note,
+        this.notice,
         notice("failed", "The comparison did not load", h("p", null, (error as Error).message)),
       );
     }
@@ -125,7 +128,11 @@ export class CompareView implements View {
     this.over.append(...this.panes.map((p) => p.label));
     fill(
       this.photos,
-      asset.views.map((name) => this.photo(artifact, name)),
+      h(
+        "div",
+        { class: "photos" },
+        asset.views.map((name) => this.photoLink(artifact, name)),
+      ),
     );
     this.photos.hidden = !asset.views.length;
     this.ctx.changed();
@@ -134,10 +141,9 @@ export class CompareView implements View {
     this.look.allowErrors(!reason);
     this.errors.start(asset.units ?? "", reason);
     this.renderErrors();
-    viewport.camera.fov = FOV;
     const centre = new THREE.Vector3(...asset.center);
     const from = new THREE.Vector3(...asset.eye).sub(centre);
-    viewport.setHome(homeOf(centre, asset.radius, from, new THREE.Vector3(0, 1, 0), FOV));
+    viewport.setHome(homeOf(centre, asset.radius, from, new THREE.Vector3(0, 1, 0), viewport.camera.fov));
     viewport.setPanes(this.panes);
     let done = 0;
     const tell = () => {
@@ -181,7 +187,7 @@ export class CompareView implements View {
     this.errors.el.hidden = !this.errors.reason && !this.look.errors;
   }
 
-  private photo(artifact: Artifact, name: string): HTMLElement {
+  private photoLink(artifact: Artifact, name: string): HTMLElement {
     const url = this.ctx.files.url(artifact, name);
     return h(
       "a",
@@ -238,7 +244,7 @@ export class CompareView implements View {
       );
     };
     fill(
-      this.below,
+      this.table,
       h(
         "table",
         null,
@@ -303,7 +309,6 @@ export class CompareView implements View {
     if (!this.viewport) return;
     this.viewport.setPanes([]);
     this.viewport.unmount();
-    this.viewport.camera.fov = 40;
   }
 }
 

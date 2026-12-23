@@ -77,6 +77,7 @@ beforeEach(() => {
   states = [];
   live = new LiveField("run", {
     frame: (header) => frames.push(header),
+    shape: () => {},
     changed: () => states.push(live.state),
   });
 });

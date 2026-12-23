@@ -216,10 +216,12 @@ poses stay, with a warning, if nothing better is found. `sfm --fallback always`
 replaces COLMAP's model whatever it looks like, and `sfm --fallback none` keeps
 it.
 
-The browser viewer opens on a gallery of everything made so far, with the
-settings of each result, and compares any two. It starts the same pipeline: you
-say what you filmed, change any setting you like, and see the command it runs. It
-follows the frames, cameras, masks, log and meshes while they appear. One run at a time uses the GPU. A run goes on when you close
+The browser viewer opens on the scan that is running or was made last, and lists
+all others beside it; it shows the settings of each and compares any two. It
+starts the same pipeline: you say what you filmed, change any setting you like,
+and see the command it runs. The view in the middle follows the run from the
+photos to the finished model and always shows the newest state. You can go back
+to an earlier step at any time while the run goes on. One run at a time uses the GPU. A run goes on when you close
 the browser or restart the viewer; you can stop it, and resume it from its last
 training checkpoint. While a model trains, you see its curves and evaluation
 images, and can look at it from any side; training keeps 90 % of the time

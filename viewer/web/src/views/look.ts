@@ -2,22 +2,43 @@ import type * as THREE from "three/webgpu";
 import { applyChannel, CHANNELS, type Channel, isLit } from "../render/channels";
 import type { Gpu } from "../render/gpu";
 import { LIGHTS, type Light, type Lighting } from "../render/lighting";
+import type { Studio } from "../render/studio";
 import type { Viewport } from "../render/viewport";
 import { h, segmented } from "../ui/dom";
-import { menu } from "../ui/menu";
+import { item, menu } from "../ui/menu";
 import type { Command } from "../ui/palette";
 
 const STORED = "mm-light";
+/** The channels that are one click away; the others are in a menu. */
+const FRONT: Channel[] = ["clay", "base", "lit"];
+/** How strong the even light beside the key lamp is: dark paint has to stay readable, bare clay is bright itself. */
+const FILL = { painted: 1.6, clay: 0.8 };
 
 /** Channel and light controls for scenes of meshes, shared by the Result and Compare views. */
 export class Look {
-  /** The channels as a menu for the toolbar. */
+  /** The channels for the toolbar. */
   readonly channels: HTMLElement;
-  private readonly name: (text: string) => void;
+  private readonly more: { el: HTMLElement; say: (text: string) => void };
   readonly light: HTMLElement;
   private readonly choices: (typeof CHANNELS)[number][];
   private readonly setChannel: (channel: Channel) => void;
+  /** The side that the lamps shine from is told from this one, the first view's. */
+  front = 0;
+  private shadows = true;
   private readonly status = h("p", { class: "hint", role: "status" });
+  private readonly lamp = h(
+    "label",
+    { class: "check" },
+    h("input", {
+      type: "checkbox",
+      checked: true,
+      onchange: (e: Event) => {
+        this.shadows = (e.target as HTMLInputElement).checked;
+        void this.relight();
+      },
+    }),
+    "Lamp with shadows",
+  );
   /** Runs when another channel is shown. */
   onChannel: (() => void) | null = null;
   /** The channel these scenes cannot show. */
@@ -25,35 +46,53 @@ export class Look {
   private viewport: Viewport | null = null;
   private lighting: Lighting | null = null;
   private scenes: THREE.Scene[] = [];
+  private studio: Studio | null = null;
   private channel: Channel = "lit";
-  private source: Light = "room";
+  private source: Light = "lamps";
   private rotation = 0;
-  private follow = true;
+  private follow = false;
   private exposure = 0;
+  /** The mesh has no colours of its own. */
+  bare = false;
 
   /** With ERRORS, the GT error channel is among the choices. */
   constructor(online: boolean, errors = false) {
     this.choices = CHANNELS.filter((c) => errors || c.key !== "error");
-    const { el, set } = segmented(
-      "Channel",
-      this.choices.map((c, i) => ({ ...c, hint: String(i + 1) })),
-      this.channel,
-      (channel) => this.show(channel),
+    const number = (key: Channel) => String(this.choices.findIndex((c) => c.key === key) + 1);
+    const front = FRONT.map((key) => ({ ...CHANNELS.find((c) => c.key === key)!, hint: number(key) }));
+    const { el, set } = segmented("Channel", front, this.channel, (channel) => this.show(channel));
+    this.more = menu(
+      "More",
+      null,
+      () =>
+        this.choices
+          .filter((c) => !FRONT.includes(c.key))
+          .map((c) =>
+            item(c.label, () => this.show(c.key), {
+              key: number(c.key),
+              on: c.key === this.channel,
+              disabled: c.key === this.missing,
+            }),
+          ),
+      "Metalness, roughness, normals",
     );
-    const { el: list, say } = menu("Show", "eye", el);
-    this.channels = list;
-    this.name = say;
-    this.setChannel = set;
+    this.channels = h("div", null, el, this.more.el);
+    this.setChannel = (channel) => {
+      set(channel);
+      const other = !FRONT.includes(channel);
+      this.more.say(other ? CHANNELS.find((c) => c.key === channel)!.label : "More");
+      this.more.el.toggleAttribute("data-on", other);
+    };
     const stored = localStorage.getItem(STORED);
     if (online && stored && stored in LIGHTS) this.source = stored as Light;
     this.light = h(
       "section",
-      { class: "light" },
+      null,
       online &&
         h(
           "label",
           { class: "field" },
-          h("span", null, "Environment"),
+          h("span", null, "Surroundings"),
           h(
             "select",
             { onchange: (e: Event) => this.choose((e.target as HTMLSelectElement).value as Light) },
@@ -62,10 +101,10 @@ export class Look {
             ),
           ),
         ),
-      this.slider("Rotate", 0, 360, 1, "°", (v) => {
+      this.slider("Turn", -180, 180, 1, "°", (v) => {
         this.rotation = v;
       }),
-      this.slider("Exposure", -2, 2, 0.1, " stops", (v) => {
+      this.slider("Brightness", -2, 2, 0.1, " stops", (v) => {
         this.exposure = v;
         this.tone();
       }),
@@ -74,7 +113,6 @@ export class Look {
         { class: "check" },
         h("input", {
           type: "checkbox",
-          checked: true,
           onchange: (e: Event) => {
             this.follow = (e.target as HTMLInputElement).checked;
             this.viewport?.invalidate();
@@ -82,6 +120,7 @@ export class Look {
         }),
         "Light follows the camera",
       ),
+      this.lamp,
       this.status,
     );
   }
@@ -101,15 +140,18 @@ export class Look {
     this.viewport = viewport;
     this.lighting = lighting;
     viewport.beforeDraw = () => {
-      const camera = this.follow ? viewport.controls.getAzimuthalAngle() : 0;
-      for (const scene of this.scenes) scene.environmentRotation.y = (this.rotation * Math.PI) / 180 + camera;
+      const camera = this.follow ? viewport.controls.getAzimuthalAngle() : this.front;
+      const angle = (this.rotation * Math.PI) / 180 + camera;
+      for (const scene of this.scenes) scene.environmentRotation.y = angle;
+      if (this.studio?.turn(angle)) viewport.invalidate();
     };
     return viewport;
   }
 
-  /** Light and show these scenes. */
-  async use(scenes: THREE.Scene[]): Promise<void> {
+  /** Light and show these scenes; STUDIO is the one around the only scene. */
+  async use(scenes: THREE.Scene[], studio: Studio | null = null): Promise<void> {
     this.scenes = scenes;
+    this.studio = studio;
     this.show(this.channel);
     await this.relight();
   }
@@ -117,8 +159,6 @@ export class Look {
   /** Whether the GT error channel can be chosen. */
   allowErrors(on: boolean): void {
     this.missing = on ? null : "error";
-    const button = this.channels.querySelector<HTMLButtonElement>("[data-key=error]");
-    if (button) button.disabled = !on;
     if (!on && this.channel === "error") this.show("lit");
   }
 
@@ -129,8 +169,8 @@ export class Look {
   show(channel: Channel): void {
     this.channel = channel;
     this.setChannel(channel);
-    this.name(CHANNELS.find((c) => c.key === channel)!.label);
     for (const scene of this.scenes) applyChannel(scene, channel);
+    this.fill();
     this.tone();
     this.onChannel?.();
   }
@@ -163,21 +203,30 @@ export class Look {
     const { source } = this;
     this.status.textContent = LIGHTS[source].url ? "Downloading the environment from Poly Haven…" : "";
     try {
-      const environment = await this.lighting.get(source);
-      if (source !== this.source) return;
+      const { studio } = this;
+      const keyed = studio !== null && source === "lamps" && this.shadows;
+      this.lamp.hidden = studio === null || source !== "lamps";
+      const environment = await this.lighting.get(keyed ? "fill" : source);
+      if (source !== this.source || studio !== this.studio || (keyed && !this.shadows)) return;
+      if (studio) studio.keyed = keyed;
       this.status.textContent = "";
-      for (const scene of this.scenes) {
-        scene.environment = environment;
-        scene.environmentIntensity = LIGHTS[source].intensity;
-      }
+      for (const scene of this.scenes) scene.environment = environment;
+      this.fill();
       this.viewport?.invalidate();
     } catch {
       if (source !== this.source) return;
       this.status.textContent = "Poly Haven could not be reached; showing the built-in room.";
       const room = await this.lighting.get("room");
+      if (this.studio) this.studio.keyed = false;
       for (const scene of this.scenes) scene.environment = room;
       this.viewport?.invalidate();
     }
+  }
+
+  private fill(): void {
+    const clay = this.channel === "clay" || this.channel === "claynm" || this.bare;
+    const intensity = this.studio?.keyed ? FILL[clay ? "clay" : "painted"] : LIGHTS[this.source].intensity;
+    for (const scene of this.scenes) scene.environmentIntensity = intensity;
   }
 
   private slider(
