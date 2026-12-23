@@ -58,7 +58,8 @@ heights. On two rendered figures with known camera poses, one run each, `object`
 | 16 | 0.638 | 0.871 |
 | 8 | 0.011 | 0.012 |
 
-At 16 photos tarian loses her head and the raised arm. At 8 both meshes are a shapeless block. Your own photos
+At 16 photos tarian loses her head and the raised arm. At 8 both meshes are a shapeless block; with so few, let a
+generator [create the model](create.md) instead. Your own photos
 also have to find their camera poses first, which gets harder with fewer of them and was not part of this test.
 
 These runs started the surface from a sphere, and with 16 photos that is a gamble. After 2000 steps, tarian was lost
