@@ -104,10 +104,10 @@ extension nvdiffrast.torch nvdiffrast
 extension cumesh CuMesh
 extension flex_gemm FlexGEMM
 extension o_voxel TRELLIS.2/o-voxel
-# Hundreds of files, but small ones. The folder keeps them for the next try if this is cut off.
+# Hundreds of files. The folder keeps the finished ones for the next try if this is cut off.
 mkdir -p "$target/build-natten"
-NATTEN_CUDA_ARCH="$arch" NATTEN_N_WORKERS="$((jobs * 3))" NATTEN_BUILD_DIR="$target/build-natten" \
-  CMAKE_BUILD_PARALLEL_LEVEL="$((jobs * 3))" extension natten NATTEN
+NATTEN_CUDA_ARCH="$arch" NATTEN_N_WORKERS="$jobs" NATTEN_BUILD_DIR="$target/build-natten" \
+  extension natten NATTEN
 rm -rf "$target/build-natten"
 
 step "Weights (27 GB, kept in the Hugging Face cache)"
