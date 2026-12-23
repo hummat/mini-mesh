@@ -484,9 +484,9 @@ persistent 3D covariance filter (the per-view sampling-rate computation that get
 at training time). To get the full Mip-Splatting effect you need the upstream Mip-Splatting fork or a comparable
 custom training pass.
 
-`--pipeline.model.use-bilateral-grid` does not have this problem. The grids correct each training photo's colours and
-are not written to the PLY, but Nerfstudio leaves them out of its own renders too (`splatfacto` applies them only while
-training), so a viewer shows the same colours as `ns-render`. The splats keep one common look, which can be a little
+`--pipeline.model.use-ppisp`, `use-calibration-warp` and `use-bilateral-grid` do not have this problem. They correct each
+training photo's colours or distortion and are not written to the PLY, but `splatfacto` applies them only while training
+and leaves them out of its own renders too, so a viewer shows the same as `ns-render`. The splats keep one common look, which can be a little
 brighter or tinted compared with any single photo. [choosing_settings.md](choosing_settings.md#splats-and-nerf) has
 the measured effect.
 

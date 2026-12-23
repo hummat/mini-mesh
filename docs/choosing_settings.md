@@ -285,18 +285,34 @@ the count at 250k Gaussians, trains antialiased and writes SOG next to the PLY: 
 (Spark, Brush, PlayCanvas with `antiAlias`). [evaluation.md](evaluation.md) explains why image metrics
 undersell splat differences.
 
-`--pipeline.model.use-bilateral-grid True` gives every photo its own colour correction. It is off by default, since it
-costs quality when the light and the camera's exposure stay the same. On four synthetic scenes with constant exposure,
-PSNR near the training views fell by 0.5 to 1.7 dB with both seeds. A colour fit per image explains 20 to 70% of that
-loss, the rest is slow colour error and lost fine detail; LPIPS rose by at most 0.003. Training takes 10 to 40% longer.
+**Phone video, views close to the filmed path.** `--pipeline.model.use-calibration-warp True` learns a small smooth
+distortion for each photo. It absorbs what one camera model cannot express: rolling shutter, stabilisation, lens residue.
+Weave and patterns that were smeared come back. On photos kept out of the training, LPIPS / PSNR (the PSNR after a small
+alignment):
 
-Try it on phone video whose brightness changes along the way, or when coloured haze and white sheets show as soon as
-you leave the filmed path. We held out a sector of an indoor capture and looked at videos through it: all three runs
-without the grid had haze that hid much of several frames, while with it two of three were nearly free of it and one kept
-some grey fog. Two other indoor phone captures looked better with it (one seed each). Two outdoor scenes gained nothing
-beyond the spread between seeds, and neither did a synthetic room with changing exposure. Haze varies a lot from seed to
-seed, so compare more than one run. We measured `splat` only, not the 250k cap of `splat-web`. Starting from a dense
-PatchMatch cloud instead of the SfM points made the indoor scene worse (-1.3 dB, more haze).
+| Capture | without | with |
+|---|---|---|
+| wall telephone | 0.129 / 28.1 | 0.120 / 28.4 |
+| gramophone and sofa | 0.374 / 16.9 | 0.323 / 18.0 |
+| fire engine | 0.322 / 18.5 | 0.284 / 19.4 |
+| synthetic room, exact cameras | 0.048 / 36.2 | 0.048 / 36.0 |
+
+It is off by default. It costs a little when the cameras are exact, and it does not help where nobody filmed: fog away from
+the path varies from seed to seed, and on the gramophone it was more often worse with the correction than without. The PLY
+needs nothing extra; the distortion stays in the training.
+
+**Video whose brightness changes.** `--pipeline.model.use-ppisp True` ([PPISP](https://arxiv.org/abs/2601.18336)) learns each
+photo's exposure and white balance and the camera's vignetting and response curve; the splat shows the average. Near the
+filmed path it changed little on two drifting clips (LPIPS 0.084 to 0.082 and 0.203 to 0.215, two seeds each), and with
+constant light it cost nothing. Away from it, white veils became rarer: 0 and 9 of 168 views on one clip, 13 and 49
+without. It assumes one camera for all photos. nerfstudio's older `use-bilateral-grid` thins veils as well but costs 0.5
+to 1.7 dB, so prefer PPISP; the two cannot be combined.
+
+Haze varies a lot from seed to seed, so compare more than one run. We measured `splat` only, not the 250k cap of
+`splat-web`. Starting from a dense PatchMatch cloud instead of the SfM points made an indoor scene worse (-1.3 dB, more
+haze). 200,000 extra points from the RoMa matcher made one scene worse with both seeds and changed nothing on another.
+Growing to a million splats and keeping the 250,000 that matter most helped one of three scenes and hurt the others away
+from the path, so `splat-web` caps the count from the start.
 
 There is no NeRF preset. On a filmed office, `nerfacto` with 30k steps rendered 18 held-out photos worse than `splat`
 (PSNR 16.1 against 16.7, LPIPS 0.58 against 0.46), and its Poisson mesh came out as shards. `train --model nerfacto`
