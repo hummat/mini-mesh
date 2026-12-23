@@ -115,3 +115,13 @@ jobs:
         run: |
           npx playwright install --with-deps chromium firefox
           xvfb-run -a npm run e2e # Firefox has no WebGL without a display, even headless
+
+      - name: Keep what the failed pages showed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failed-pages
+          path: |
+            viewer/web/test-results/**/*.png
+            viewer/web/test-results/**/error-context.md
+          if-no-files-found: ignore
