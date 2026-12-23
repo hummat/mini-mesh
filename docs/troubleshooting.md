@@ -124,7 +124,7 @@ it, outside the hull's yellow outline. Fix the masks, for example with a second 
 
 This happens with product photos on a plain white backdrop, in about half of our runs on one miniature. The object
 is usually intact inside the box. The background model turned transparent during training, and the surface took over
-the backdrop. This is fixed in sdfstudio forks newer than v0.12.0. With v0.12.0, train again with another
+the backdrop. This is fixed since version 0.8. With version 0.7, train again with another
 `--machine.seed`; the background setting (`train --pipeline.model.background`) does not prevent it, and neither does a
 lower learning rate for the background, which made it worse. [Choosing settings](choosing_settings.md#objects) has the
 counts.

@@ -433,9 +433,8 @@ settings](docs/choosing_settings.md) gives the numbers behind each preset.
 
 With at most 20 photos, the `object` family starts the surface from the visual hull of the masks instead of a sphere,
 since from a sphere it often never finds the whole object. The log says so, and `train --pipeline.model.hull-init False`
-turns it off (`True` turns it on for more photos). This needs an sdfstudio fork newer than `v0.12.0`, the version
-mini-mesh pins; with an older one the run warns and starts from the sphere. In Docker, `MINI_MESH_SDFSTUDIO_SRC` can
-mount a newer checkout.
+turns it off (`True` turns it on for more photos). With an sdfstudio fork of
+`v0.12.0` or older the run warns and starts from the sphere.
 
 A preset is a shell file in `config/`. A custom one needs a path with a `/`, such as `./my-preset.sh`, since a
 bare name never loads a file from the working directory; copy a bundled preset to start. `train --model NAME`
@@ -465,7 +464,7 @@ authors [ask for commercial inquiries](https://github.com/YvanYin/Metric3D#licen
 RAIL++-M, which allows commercial use under its use restrictions; use `marigold` where the others' terms rule a
 use out.
 
-The option needs the sdfstudio fork at `v0.12.0` or later, the version mini-mesh pins. In Docker the full image runs
+The option needs the sdfstudio fork at `v0.12.0` or later. In Docker the full image runs
 the script in its own environment (`/opt/priors`, about 4.3 GB, locked by `docker/priors/uv.lock`), since MoGe-3 needs
 torch 2.6 and numpy 2; the slim image does not have it. `sfm --pair-prior` shares it.
 A local install runs the script with `uv run --script`, which builds that environment from the script's inline
@@ -483,9 +482,8 @@ and -0.011 on warrior-horseback). `--normal-prior moge3` gained as much on warri
 have not trained with both. Matching 84 frames takes about 4 minutes and 7.6 GB on an RTX 4070, after a 1.1 GB
 download on first use.
 
-The option needs an sdfstudio fork newer than `v0.12.0`, the version mini-mesh pins, and stops before the first
-stage if the installed one lacks it. In Docker, `MINI_MESH_SDFSTUDIO_SRC` can mount a newer checkout; the full
-image has RoMa's source, the slim image does not. A local install runs the script with `uv run --script`.
+The option needs an sdfstudio fork newer than `v0.12.0` and stops before the first stage if the installed one is older.
+In Docker, the full image has RoMa's source, the slim image does not. A local install runs the script with `uv run --script`.
 
 RoMa's code is [MIT](https://github.com/Parskatt/RoMaV2/blob/main/LICENSE). Its weights contain Meta's DINOv3
 backbone and it runs DINOv3's code, both under the

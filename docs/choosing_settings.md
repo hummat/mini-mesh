@@ -69,8 +69,7 @@ These runs started the surface from a sphere, and with 16 photos that is a gambl
 | tarian, 4 seeds | 0.396 | 0.790 |
 | warrior-horseback, 2 seeds | 0.472 | 0.527 |
 
-So with at most 20 photos the object presets start from the hull, if the installed sdfstudio fork can (newer than
-`v0.12.0`). A part can still go missing: one of the two warrior-horseback runs from the hull lost the rider's upper
+So with at most 20 photos the object presets start from the hull. A part can still go missing: one of the two warrior-horseback runs from the hull lost the rider's upper
 body, and one of three earlier tarian runs her waist. The hull does not rescue 8 photos, and at 80 it changes nothing
 (0.913 against 0.917). The limit of 20 is a guess between the 16 and 80 photos we measured.
 
@@ -119,9 +118,9 @@ photos of one miniature against white this happened in four of eight runs (8 to 
 photos and in two of four on cut-outs (`train --pipeline.model.background cutout`), so neither choice prevents it.
 Where both worked, at 36 photos, they were close (LPIPS 0.158 on the photos, 0.147 on cut-outs). Look at the mesh
 before you use it. The walls appear when the background model turns transparent during training: the surface is then
-the only thing left that can show the white backdrop. sdfstudio forks newer than v0.12.0 keep the background opaque,
-and none of 11 shorter runs (4,000 steps, walls appear before that) on the same photos built walls with that change. Few photos stay risky: with 12 photos and one of
-four seeds, part of the figure was missing, both before and after the change.
+the only thing left that can show the white backdrop. Since version 0.8 the background stays
+opaque, and none of 11 shorter runs (4,000 steps, walls appear before that) on the same photos built walls. Few photos
+stay risky: with 12 photos and one of four seeds, part of the figure was missing, both before and after the change.
 
 **Steps.** `preview` (5k steps) reached F@0.1 0.874 against 0.894 for `object` (10k) on tarian. `object-best`
 (20k) gained +0.017 / +0.031 over 10k on average and won in 4 of 4 runs (two figures, two seeds). Spending the
@@ -186,7 +185,7 @@ gain at 0.1 mm on warrior-horseback is certain. There the share of recessed surf
 25% to 21%. Plain, evenly painted areas are no reason to turn it on: the default surface was already more accurate
 there than the points. `--normal-prior moge3` gained about the same on warrior-horseback (+0.015 / +0.026) and more
 on tarian (+0.011 / +0.014), so try that first unless its non-commercial licence rules it out. The two have not been
-tested together. The points take about 4 minutes for 84 frames, need an sdfstudio fork newer than v0.12.0, and come
+tested together. The points take about 4 minutes for 84 frames and come
 from weights under the DINOv3 License, which allows commercial use but bars military, nuclear, espionage and weapons
 uses (see the [README](../README.md)).
 

@@ -46,7 +46,7 @@ mini-mesh (scripts/, viewer/)
 | | |
 |---|---|
 | **Upstream** | [autonomousvision/sdfstudio](https://github.com/autonomousvision/sdfstudio) (last commit 2023, effectively abandoned) |
-| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@v0.12.0` |
+| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@866cd4c`, newer than `v0.12.0` |
 | **Role** | NeuS/VolSDF/BakedSDF surface reconstruction, mesh extraction, texture baking |
 | **Divergence** | ~40 commits, 320 files changed |
 
@@ -70,6 +70,8 @@ Key fork changes:
   0.11 load through a migration
 - after v0.12.0: `scripts/datasets/dense_points.py` and points in nerfstudio-format data
   (`--pipeline.model.sparse-points-sdf-loss-mult`), which `train --dense-points` needs
+- after v0.12.0: `--pipeline.model.hull-init`, an opaque background model, a warning when the surface is still fog at step
+  2000, and a live preview that sends the surface as a mesh
 - after v0.12.0: textures meshes of any size (UV layout carried over from a 50,000-face copy), writes shared vertices,
   leaves out a normal map when two of its steps are longer than a triangle's edge, and points the map's green channel
   up as glTF asks
@@ -81,7 +83,7 @@ Key fork changes:
 | | |
 |---|---|
 | **Upstream** | [nerfstudio-project/nerfstudio](https://github.com/nerfstudio-project/nerfstudio) |
-| **Fork** | [hummat/nerfstudio](https://github.com/hummat/nerfstudio) `@55a1f83` |
+| **Fork** | [hummat/nerfstudio](https://github.com/hummat/nerfstudio) `@08a0441` |
 | **Role** | NeRF (nerfacto) and Gaussian splatting (splatfacto) training + export |
 | **Divergence** | 6 commits, 14 files changed |
 
@@ -89,6 +91,8 @@ Key fork changes:
 - Fixed deprecated PyTorch imports (GradScaler, amp decorators)
 - Added method documentation
 - Minor exporter fixes
+- splatfacto options for phone photos: `use-ppisp` (learned exposure, white balance, vignetting and response curve) and
+  `use-calibration-warp` (a small smooth distortion per photo)
 
 ### KevinXu02/splatfacto-w
 
