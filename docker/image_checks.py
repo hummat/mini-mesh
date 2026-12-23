@@ -277,8 +277,8 @@ def cmd_gpu_full(_: argparse.Namespace) -> None:
     if providers[0] != "CUDAExecutionProvider":
         fail(f"rembg's onnxruntime session runs on {providers}")
     picture = Image.fromarray((np.random.default_rng(0).random((96, 96, 3)) * 255).astype(np.uint8))
-    cutout = remove(picture, session=session)
-    print(f"rembg inference on {providers[0]}, output {cutout.size} {cutout.mode}")
+    masked = remove(picture, session=session)
+    print(f"rembg inference on {providers[0]}, output {masked.size} {masked.mode}")
 
 
 def look_at(eye: list[float]) -> list[list[float]]:

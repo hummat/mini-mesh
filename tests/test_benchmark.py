@@ -244,9 +244,10 @@ def test_pose_model_holds_the_given_cameras(tmp_path: Path) -> None:
         np.testing.assert_allclose(cam.params, [f["fx"], f["fy"], f["cx"], f["cy"]])
 
 
-def test_real_scene_trains_on_black_background_cutouts(tmp_path: Path) -> None:
-    """sdfstudio drops a cutout's alpha, so a real scene's training cutouts must be black outside
-    the mask (aragorn trained on the table when they were not); held-out frames keep the photo."""
+def test_real_scene_trains_on_black_outside_the_mask(tmp_path: Path) -> None:
+    """sdfstudio drops a masked photo's alpha, so a real scene's training photos must be black
+    outside the mask (aragorn trained on the table when they were not); held-out frames keep the
+    photo."""
     import argparse
     import struct
 
@@ -281,10 +282,10 @@ def test_real_scene_trains_on_black_background_cutouts(tmp_path: Path) -> None:
         argparse.Namespace(capture=cap, out=out, max_side=64, holdout_every=4, gt_mesh=None)
     )
 
-    cutout = np.array(Image.open(out / "input" / "masks" / "0000.png"))
-    outside = cutout[..., 3] == 0
-    assert outside.any() and (cutout[outside, :3] == 0).all(), "background left in the cutout"
-    assert (cutout[20:28, 28:36, :3] == 200).all(), "object colour changed"
+    masked = np.array(Image.open(out / "input" / "masks" / "0000.png"))
+    outside = masked[..., 3] == 0
+    assert outside.any() and (masked[outside, :3] == 0).all(), "background left outside the mask"
+    assert (masked[20:28, 28:36, :3] == 200).all(), "object colour changed"
     held = np.array(Image.open(out / "reference" / "heldout" / "0002.png"))
     assert (held[..., :3] == 200).all(), "held-out reference must keep straight alpha"
     assert not (out / "input" / "masks" / "0002.png").exists()

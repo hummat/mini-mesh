@@ -27,7 +27,7 @@
 A scene splits into what a method may see and what only the scorer sees:
 
   <scene>/input/images/<frame>.png      RGB training frames
-  <scene>/input/masks/<frame>.png       RGBA cutouts on black (`process --mask true`)
+  <scene>/input/masks/<frame>.png       RGBA masked photos on black (`process --mask true`)
   <scene>/input/cameras.json            training cameras, for methods that take poses
   <scene>/input/views.json              matched-budget view subsets, e.g. {"4": [...]}
   <scene>/reference/scene.json          tier, units, source, all cameras, held-out frame names
@@ -339,7 +339,7 @@ def prepare_synthetic(
                 continue
             if hdri is None:
                 shutil.move(objects / name, inp / "masks" / name)
-            else:  # the cutout shows the lit colours, never the stored base colour
+            else:  # the masked photo shows the lit colours, never the stored base colour
                 alpha = np.array(Image.open(objects / name))[..., 3:]
                 lit = np.array(Image.open(scenes / name).convert("RGB")) * (alpha > 0)
                 Image.fromarray(np.concatenate([lit, alpha], -1)).save(inp / "masks" / name)
@@ -571,11 +571,11 @@ def prepare_real(args: argparse.Namespace) -> None:
         if name in held:
             Image.fromarray(rgba).save(ref / "heldout" / f"{name}.png")
             continue
-        # sdfstudio drops alpha unless given a background colour, so training cutouts are black
-        # outside the object, like the pipeline's own rembg cutouts.
-        cutout = rgba.copy()
-        cutout[..., :3] = np.round(rgba[..., :3] * (rgba[..., 3:] / 255.0)).astype(np.uint8)
-        Image.fromarray(cutout).save(inp / "masks" / f"{name}.png")
+        # sdfstudio drops alpha unless given a background colour, so masked photos are black
+        # outside the object, like the pipeline's own rembg output.
+        masked = rgba.copy()
+        masked[..., :3] = np.round(rgba[..., :3] * (rgba[..., 3:] / 255.0)).astype(np.uint8)
+        Image.fromarray(masked).save(inp / "masks" / f"{name}.png")
         Image.fromarray(rgba[..., :3]).save(inp / "images" / f"{name}.png")
     points = np.array([p.xyz for p in rec.points3D.values()])
     points = points[object_points(points, frames, masks)]

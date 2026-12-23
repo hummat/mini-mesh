@@ -168,7 +168,7 @@ docker/publish.sh <version>
 - **GPU stage** (`--gpu`): tiny-cuda-nn, nvdiffrast and (full) gsplat and rembg on CUDA,
   then a 200-step `train --preset asset-pbr --steps 200` and export through
   `docker/run.sh` on a synthetic scene, checking the logged metrics, the eval images, the
-  final checkpoint and the textured GLB.
+  final checkpoint and the textured GLB; on the full image also a splat, trained and exported.
 
 Each passing stage writes `.docker-build/qualified/<image id>.cpu` or `.gpu`.
 `docker/publish.sh VERSION` requires a clean worktree, `VERSION` equal to

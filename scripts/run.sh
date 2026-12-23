@@ -269,9 +269,9 @@ from PIL import Image
 frames, masks = Path(sys.argv[1]), Path(sys.argv[2])
 photos = {p.stem: p for p in frames.iterdir() if p.is_file()}
 for mask_path in sorted(masks.glob("*.png")):
-    with Image.open(mask_path) as cutout, Image.open(photos[mask_path.stem]) as photo:
+    with Image.open(mask_path) as masked, Image.open(photos[mask_path.stem]) as photo:
         image = photo.convert("RGB")
-        image.putalpha(cutout.getchannel("A"))
+        image.putalpha(masked.getchannel("A"))
     image.save(mask_path)
 EOF
 }

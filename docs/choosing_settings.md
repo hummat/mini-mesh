@@ -117,7 +117,7 @@ against 0.38 mm).
 
 **Object against a plain backdrop.** Product photos on white can train into a mesh with walls around the object. On
 photos of one miniature against white this happened in four of eight runs (8 to 36 photos), in two of four on the
-photos and in two of four on masked photos (`train --pipeline.model.background cutout`), so neither choice prevents it.
+photos and in two of four on masked photos (`train --pipeline.model.background masked`), so neither choice prevents it.
 Where both worked, at 36 photos, they were close (LPIPS 0.158 on the photos, 0.147 on masked photos). Look at the mesh
 before you use it. The walls appear when the background model turns transparent during training: the surface is then
 the only thing left that can show the white backdrop. Since version 0.8 the background stays

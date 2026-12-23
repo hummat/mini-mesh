@@ -31,7 +31,7 @@ from scipy import ndimage
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 MODEL_SIZE = 1008
-# Finished cutouts are offered to the viewer in batches of this many.
+# Finished masks are offered to the viewer in batches of this many.
 MASK_BATCH = 10
 # A piece of a held part counts if it comes within this fraction of the frame's long side of the
 # object's mask.
@@ -41,7 +41,7 @@ REACH = 0.01
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("images", type=Path, help="Directory of frames")
-    parser.add_argument("output", type=Path, help="Directory for RGBA cutouts")
+    parser.add_argument("output", type=Path, help="Directory for the masked photos (RGBA)")
     parser.add_argument(
         "--prompt",
         nargs="+",
@@ -81,7 +81,7 @@ def model_frame(path: Path) -> np.ndarray:
     return np.asarray(rgb)
 
 
-def write_cutout(frame_path: Path, mask: np.ndarray, out_path: Path) -> float:
+def write_masked(frame_path: Path, mask: np.ndarray, out_path: Path) -> float:
     """Save the full-resolution frame with `mask` upsampled as alpha; return coverage."""
     with Image.open(frame_path) as image:
         rgb = image.convert("RGB")
@@ -174,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
         obj, parts, scores = found[index]
         mask, held = with_held_parts(obj, parts)
         written.append(args.output / f"{path.stem}.png")
-        coverage = write_cutout(path, mask, written[-1])
+        coverage = write_masked(path, mask, written[-1])
         events.progress("process", "sam3.write", index + 1, len(paths), "frames")
         if len(written) == MASK_BATCH or index + 1 == len(paths):
             events.offer("masks", written, key=f"masks/{index // MASK_BATCH + 1}")
