@@ -257,7 +257,7 @@ data_is_masked() {
   fi
 }
 
-# rembg's cut-outs are black off the object. Put the photo back under their alpha, as SAM 3 writes
+# rembg's masked photos are black off the object. Put the photo back under their alpha, as SAM 3 writes
 # them: presets that train on the photo's background need its colours there.
 restore_photo_under_masks() {
   run_cmd python3 - "$1" "$2" <<'EOF'
@@ -332,7 +332,7 @@ require_dense_points() {
   fi
   points_script=$(fork_script datasets/dense_points.py) || exit 1
   if [ ! -f "$points_script" ]; then
-    echo "[ERROR]: train --dense-points needs an sdfstudio fork newer than v0.12.0, with" \
+    echo "[ERROR]: train --dense-points needs the sdfstudio fork at v0.13.0 or later, with" \
       "scripts/datasets/dense_points.py; in Docker, MINI_MESH_SDFSTUDIO_SRC can mount such a checkout" >&2
     exit 1
   fi
@@ -438,11 +438,11 @@ function show_help {
   echo "                       --dense-points <str>                   3D points from dense image matches: roma"
   echo "                                                              (SDF models on masked data; matches the training"
   echo "                                                              frames and pulls the surface to the points with"
-  echo "                                                              weight 0.1; needs an sdfstudio fork newer than"
-  echo "                                                              v0.12.0)"
+  echo "                                                              weight 0.1; needs the sdfstudio fork at v0.13.0"
+  echo "                                                              or later)"
   echo "                       --pipeline.model.hull-init <bool>      Start the surface from the masks' visual hull instead"
   echo "                                                              of a sphere (object presets: on for at most 20"
-  echo "                                                              photos; needs an sdfstudio fork newer than v0.12.0)"
+  echo "                                                              photos; needs the sdfstudio fork at v0.13.0 or later)"
   echo "                       --resume                               Resume from existing checkpoint directory"
   echo "                       --resume-step <int>                    Resume from a specific checkpoint step"
   echo "                     Data processing flags (passed to nerfstudio-data):"
@@ -1087,7 +1087,7 @@ else
       verbose_echo "Removing: $exp_path"
       rm -rf "$exp_path"
     fi
-    # Masked NeRF and splat runs composite the cut-outs on a random colour; SDF models keep their
+    # Masked NeRF and splat runs composite the masked photos on a random colour; SDF models keep their
     # background model and mixed precision on masked data, since the mask loss acts on the
     # object's opacity alone (sdfstudio v0.11.0).
     if uses_nerfstudio_trainer "$model" && data_is_masked; then

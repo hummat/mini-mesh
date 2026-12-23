@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mini-mesh"
-version = "0.7.0"
+version = "0.8.0"
 description = "Video to 3D mesh reconstruction pipeline"
 readme = "README.md"
 license = "MIT"
@@ -64,7 +64,7 @@ core = [
     "ninja==1.13.0",
     "scikit-build-core>=0.11",
     "pybind11>=2.6",
-    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@d5c67cb43055d3c879c7ad54256547e06b603701",
+    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@053a726880dc5b31abf09fa10f059a13be03f8e0",
 ]
 # Background removal. onnxruntime-gpu 1.20 is the last release built against
 # CUDA 12.x in general; 1.21 and later need CUDA 12.8, the base image has 12.4.

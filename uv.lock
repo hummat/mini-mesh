@@ -1699,7 +1699,7 @@ wheels = [
 
 [[package]]
 name = "mini-mesh"
-version = "0.7.0"
+version = "0.8.0"
 source = { editable = "." }
 dependencies = [
     { name = "numpy" },
@@ -1790,7 +1790,7 @@ requires-dist = [
     { name = "rembg", extras = ["gpu", "cli"], marker = "extra == 'rembg'", specifier = "==2.0.69" },
     { name = "scikit-build-core", marker = "extra == 'core'", specifier = ">=0.11" },
     { name = "scipy", marker = "extra == 'sam3'", specifier = ">=1.11" },
-    { name = "sdfstudio", extras = ["cuda", "export"], marker = "extra == 'core'", git = "https://github.com/hummat/sdfstudio.git?rev=d5c67cb43055d3c879c7ad54256547e06b603701" },
+    { name = "sdfstudio", extras = ["cuda", "export"], marker = "extra == 'core'", git = "https://github.com/hummat/sdfstudio.git?rev=053a726880dc5b31abf09fa10f059a13be03f8e0" },
     { name = "splatfacto-w", marker = "extra == 'splat'", git = "https://github.com/KevinXu02/splatfacto-w.git?rev=119a3bfb3aa03669278e174ff11c4dfdcbcf97d7" },
     { name = "starlette", specifier = ">=0.45" },
     { name = "torch", marker = "extra == 'core'", specifier = "==2.5.1", index = "https://download.pytorch.org/whl/cu124" },
@@ -3220,8 +3220,8 @@ wheels = [
 
 [[package]]
 name = "sdfstudio"
-version = "0.12.0"
-source = { git = "https://github.com/hummat/sdfstudio.git?rev=d5c67cb43055d3c879c7ad54256547e06b603701#d5c67cb43055d3c879c7ad54256547e06b603701" }
+version = "0.13.0"
+source = { git = "https://github.com/hummat/sdfstudio.git?rev=053a726880dc5b31abf09fa10f059a13be03f8e0#053a726880dc5b31abf09fa10f059a13be03f8e0" }
 dependencies = [
     { name = "appdirs" },
     { name = "imageio" },

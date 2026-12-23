@@ -201,8 +201,8 @@ print(len(data.get("frames", [])) if data.get("fg_mask_from_alpha") else 0)' "$D
       echo "[INFO] $photos photos (at most $HULL_PHOTOS): the surface starts from the masks' visual hull;" \
         "--pipeline.model.hull-init False starts it from a sphere"
     else
-      echo "[WARN] $photos photos: this sdfstudio cannot start from the masks' visual hull (it needs a fork newer" \
-        "than v0.12.0), so parts of the object may go missing" >&2
+      echo "[WARN] $photos photos: this sdfstudio cannot start from the masks' visual hull (it needs the fork at" \
+        "v0.13.0 or later), so parts of the object may go missing" >&2
     fi
   fi
 fi

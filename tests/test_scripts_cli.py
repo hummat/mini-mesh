@@ -2429,7 +2429,7 @@ class TestRunScript:
         ("train", "setup", "error"),
         [
             (["--dense-points", "roma"], {"masked": False}, "needs masked data"),
-            (["--dense-points", "roma"], {"fork_script": False}, "newer than v0.12.0"),
+            (["--dense-points", "roma"], {"fork_script": False}, "v0.13.0 or later"),
             (["--dense-points", "roma"], {"roma": False}, "only the full image has"),
             (["--model", "splatfacto", "--dense-points", "roma"], {}, "requires an SDF model"),
             (["--dense-points", "mast3r"], {}, "Unsupported dense points"),
