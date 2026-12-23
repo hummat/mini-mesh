@@ -16,7 +16,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
-from . import journal, registry, runs
+from . import journal, registry, runs, settings
 from .artifacts import IMAGES, Served, from_journal, mark_preferred
 from .datasets import Dataset, Library, cache_dir, dataset_id, find_datasets
 from .paths import REMOVED, inside
@@ -85,13 +85,13 @@ class Service:
         for run_dir in runs.find_runs(self.roots):
             if run_dir.name == id:
                 return run_dir
-        raise Problem(404, "not_found", "there is no such run")
+        raise Problem(404, "not_found", "This run does not exist.")
 
     def attempt_dir(self, id: str, attempt: int | None) -> Path:
         run_dir = self.run_dir(id)
         numbers = runs.attempts(run_dir)
         if not numbers or (attempt is not None and attempt not in numbers):
-            raise Problem(404, "not_found", "there is no such attempt")
+            raise Problem(404, "not_found", "This attempt does not exist.")
         return run_dir / "attempts" / str(attempt or numbers[-1])
 
     def state(self, attempt_dir: Path) -> AttemptState:
@@ -118,7 +118,7 @@ class Service:
         """By the private records, so that no damage to the run's directory is in the way."""
         shown = next((path for path in runs.find_runs(self.roots) if path.name == id), None)
         if shown is None and not registry.launches(id):
-            raise Problem(404, "not_found", "there is no such run")
+            raise Problem(404, "not_found", "This run does not exist.")
         if shown is not None and runs.imported(shown):  # it may be a copy of one from here
             raise runs.Imported
         return runs.stop_run(id, attempt)
@@ -167,6 +167,7 @@ class Service:
             run=self.summary(run_dir),
             attempts=attempts,
             state=state.model_copy(update={"artifacts": shown, "progress": progress}),
+            settings=settings.of_spec(runs.read_run(run_dir).spec, self.catalogue),
         )
         return detail, served
 
@@ -218,7 +219,7 @@ class Service:
         for dataset in self.datasets():
             if dataset.id == id:
                 return dataset
-        raise Problem(404, "not_found", "there is no such dataset")
+        raise Problem(404, "not_found", "This scan does not exist.")
 
     @contextmanager
     def using(self, id: str) -> Iterator[None]:
@@ -265,7 +266,7 @@ class Service:
             for dataset in self.datasets():
                 self.dataset_detail(dataset.id)
         if (id, rev) not in self.artifacts:
-            raise Problem(404, "not_found", "there is no such artifact")
+            raise Problem(404, "not_found", "This file does not exist.")
         return self.artifacts[id, rev]
 
     def report_superseded(self, entry: Entry) -> None:
@@ -298,17 +299,22 @@ class Service:
     def inside_root(self, label: str, path: str) -> Path:
         root = self.roots.get(label)
         if root is None:
-            raise Problem(404, "not_found", "there is no such root", "root")
+            raise Problem(404, "not_found", "The app was not opened on this folder.", "root")
         target = (root / path).resolve()
         if not target.is_relative_to(root):
-            raise Problem(403, "forbidden", "the path leads out of its root", "path")
+            raise Problem(
+                403,
+                "forbidden",
+                "This path leads out of the folder that the app was opened on.",
+                "path",
+            )
         return target
 
     def browse(self, label: str, path: str) -> BrowseListing:
         folder = self.inside_root(label, path)
         root, found = self.roots[label], []
         if REMOVED in folder.relative_to(root).parts or not folder.is_dir():
-            raise Problem(404, "not_found", "there is no such directory", "path")
+            raise Problem(404, "not_found", "This folder does not exist.", "path")
         for entry in sorted(folder.iterdir(), key=lambda p: p.name.lower()):
             if entry.name.startswith(".") or not inside(entry, [root]):
                 continue

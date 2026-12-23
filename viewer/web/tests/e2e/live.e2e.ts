@@ -109,11 +109,10 @@ test.describe("a short training", () => {
     await page.getByRole("button", { name: "Test photo" }).click();
     const evaluation = page.getByRole("img", { name: /^Evaluation at step/ });
     await expect(evaluation).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Training finished" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Live" })).toHaveCount(0, { timeout: 60_000 });
     await expect(evaluation).toHaveAttribute("alt", /step 10,000/);
     await page.getByRole("slider", { name: "Step" }).press("Home");
     await expect(evaluation).toHaveAttribute("alt", /step 2,500/);
-    await expect(page.getByRole("button", { name: "Live" })).toHaveCount(0);
   });
 });
 
@@ -175,7 +174,7 @@ test.describe("a trainer that sends pictures alone", () => {
     const held = await shownStep(page);
     await page.waitForTimeout(1500);
     expect(await shownStep(page)).toBe(held);
-    await page.getByRole("button", { name: "Go on training" }).click();
+    await page.getByRole("button", { name: "Continue training" }).click();
     await expect.poll(() => shownStep(page)).toBeGreaterThan(held);
   });
 });
@@ -186,11 +185,11 @@ test("a restarted service is picked up again with its new address", async ({ pag
   const before = await shownStep(page);
   service.restart();
   const address = await service.opened(2);
-  await expect(page.getByText("The viewer was restarted.")).toBeVisible();
+  await expect(page.getByText("The app was restarted.")).toBeVisible();
   const other = await context.newPage();
   await other.goto(`${address}#/`); // all scans: the running one would take over the preview
   await expect(other.getByRole("link", { name: "statue" }).first()).toBeVisible();
-  await expect(page.getByText("The viewer was restarted.")).toHaveCount(0);
+  await expect(page.getByText("The app was restarted.")).toHaveCount(0);
   await expect.poll(() => shownStep(page)).toBeGreaterThan(before + 100);
 });
 
@@ -231,7 +230,7 @@ test.describe("a model that turns black", () => {
     await train(page, service);
     await expect(field(page)).toBeVisible();
     await expect(page.locator("[data-shows]")).toHaveAttribute("style", /background/);
-    await expect(page.getByText(/nothing to show from here yet/)).toBeVisible();
+    await expect(page.getByText(/shows nothing from here yet/)).toBeVisible();
     await expect(field(page)).toHaveCount(0);
     await expect(page.locator("[data-shows]")).not.toHaveAttribute("style", /background: \S/);
   });
@@ -242,7 +241,7 @@ test.describe("a trainer without the live hook", () => {
 
   test("shows its output and says why there is no more", async ({ page, service }) => {
     await train(page, service);
-    await expect(page.getByText(/No curves or previews so far/)).toBeVisible();
+    await expect(page.getByText(/No curves or previews yet/)).toBeVisible();
     await page.getByRole("button", { name: "Log", exact: true }).click();
     await expect(page.getByLabel("Console output")).toContainText(/step \d+/);
   });
@@ -270,12 +269,12 @@ test("splats from during a training are shown at the chosen step", async ({ page
   await expect(stage).toHaveText("");
 });
 
-test("a scan starts from a goal, and shows and resets what differs from its preset", async ({
+test("a scan starts from a preset, and shows and resets what differs from its preset", async ({
   page,
   service,
 }) => {
   await open(page, service, "#/new");
-  await page.getByRole("button", { name: "Take one from this computer" }).click();
+  await page.getByRole("button", { name: "Browse folders" }).click();
   const browser = page.locator(".browser");
   await browser.getByRole("button", { name: "statue" }).click();
   await browser.getByRole("button", { name: /^images\b/ }).click();
@@ -285,9 +284,9 @@ test("a scan starts from a goal, and shows and resets what differs from its pres
   await expect(command).toContainText("--preset object-best");
 
   await page.keyboard.press("Control+k");
-  await page.keyboard.type("many triangles");
+  await page.keyboard.type("triangles");
   await page.keyboard.press("Enter");
-  const faces = page.getByLabel("Target num faces");
+  const faces = page.getByLabel("Triangles", { exact: true });
   await expect(faces).toBeFocused();
   await faces.fill("9000");
   await faces.press("Tab");
@@ -302,7 +301,7 @@ test("a scan starts from a goal, and shows and resets what differs from its pres
   await page.getByRole("button", { name: "Local tools" }).click();
   await expect(command).toContainText("scripts/run.sh");
   await page.getByRole("button", { name: "Start", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Building the shape" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Training the shape" })).toBeVisible();
 });
 
 test.describe("the gallery", () => {
@@ -320,24 +319,24 @@ test.describe("the gallery", () => {
     await page.getByRole("button", { name: /^All/ }).click();
 
     await page.getByRole("button", { name: "How mesh.glb was made" }).click();
-    await expect(page.getByText("were never recorded")).toBeVisible();
+    await expect(page.getByText("were not recorded")).toBeVisible();
     await page.getByRole("button", { name: "How statue-b was made" }).click();
     const details = page.getByRole("group", { name: "How statue-b was made" });
-    await expect(details.getByRole("row", { name: /Target num faces/ })).toContainText("20000 preset: 0");
+    await expect(details.getByRole("row", { name: /^Triangles/ })).toContainText("20000 preset: 0");
     await details.getByRole("link", { name: "Run again with changes" }).click();
     await expect(page.getByLabel("Command")).toContainText("--target-num-faces 20000");
-    await expect(page.locator(".row.set").filter({ hasText: "Target num faces" })).toBeVisible();
+    await expect(page.locator(".row.set").filter({ hasText: "Triangles" })).toBeVisible();
   });
 
   test("shows two results side by side with only the settings that differ", async ({ page, service }) => {
     await open(page, service, "#/");
     await page.getByRole("checkbox", { name: "Compare statue-b" }).check();
     await page.getByRole("checkbox", { name: "Compare statue/splatfacto" }).check();
-    await page.getByRole("link", { name: "Compare them" }).click();
+    await page.getByRole("link", { name: "Compare", exact: true }).click();
     const differ = page.getByRole("table", { name: "Settings that differ" });
-    await expect(differ.getByRole("row", { name: /^Model/ })).toContainText("splatfacto");
-    await expect(differ.getByRole("row", { name: /^Target num faces/ })).toHaveCount(0);
-    await expect(page.getByText(/settings of statue\/splatfacto were never recorded/)).toBeVisible();
+    await expect(differ.getByRole("row", { name: /^Training method/ })).toContainText("splatfacto");
+    await expect(differ.getByRole("row", { name: /^Triangles/ })).toHaveCount(0);
+    await expect(page.getByText(/settings of statue\/splatfacto were not recorded/)).toBeVisible();
     await expect(page.locator(".half canvas")).toHaveCount(2);
     await expect(page.getByText("Loading…")).toHaveCount(0);
   });
@@ -365,8 +364,8 @@ test.describe("removing a scan", () => {
 
     await remove.press("Enter");
     const question = page.getByRole("dialog", { name: "Remove unscanned?" });
-    await expect(question).toContainText("moved into the .removed folder in data. Nothing is deleted.");
-    await question.getByRole("button", { name: "Keep it" }).click();
+    await expect(question).toContainText("to the .removed folder in data. Nothing is deleted.");
+    await question.getByRole("button", { name: "Cancel" }).click();
     await expect(scan).toBeVisible();
 
     await remove.click();

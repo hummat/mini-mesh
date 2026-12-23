@@ -715,9 +715,10 @@ class Override(Model):
 
     context: Literal["video", "sfm", "process", "train", "export"]
     name: str
+    label: str
     flag: str
     type: Literal["bool", "int", "float", "choice", "string_list"]
-    help: str = ""
+    help: str  # the tooltip
     default: bool | float | str | None = None
     min: float | None = None
     max: float | None = None
@@ -726,8 +727,18 @@ class Override(Model):
     requires: dict[str, str] = {}  # values other overrides of the context must have
 
 
+class FormField(Model):
+    """The texts of a field of the app's form that is no override."""
+
+    name: Literal["preset", "model", "steps", "name", "mode", "scene", "stage"]
+    label: str
+    help: str
+
+
 class Preset(Model):
     name: str
+    label: str
+    help: str
     purpose: str
     evidence: str
     model: str
@@ -736,6 +747,7 @@ class Preset(Model):
     needs_masks: bool
     default_for: Literal["masked", "unmasked"] | None
     overrides: list[Override]
+    fields: list[FormField]
 
 
 class BenchmarkTarget(Model):
@@ -863,6 +875,7 @@ class RunDetail(Model):
     run: RunSummary
     attempts: list[AttemptSummary]
     state: AttemptState
+    settings: list[SettingValue]
 
 
 class Experiment(Model):
@@ -1086,6 +1099,7 @@ class SettingValue(Model):
     context: Context
     flag: str
     label: str
+    help: str  # the tooltip; empty for a setting that the catalogue no longer has
     value: SettingData  # None: left to the pipeline
     default: SettingData  # the preset's; None when it has none, or is unknown
     changed: bool
@@ -1104,6 +1118,7 @@ class SettingDiff(Model):
     context: Context
     flag: str
     label: str
+    help: str
     a: SettingData
     b: SettingData
 

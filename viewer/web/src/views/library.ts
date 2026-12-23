@@ -4,10 +4,12 @@ import type { Page } from "../shell";
 import type { Item, Scans } from "../state/scans";
 import { dialog } from "../ui/dialog";
 import { fill, h, redraw, segmented } from "../ui/dom";
-import { bytes, date, duration, score, settingName } from "../ui/format";
+import { bytes, date, duration, score } from "../ui/format";
 import { icon, iconButton } from "../ui/icons";
 import type { Command } from "../ui/palette";
+import { scoreHelp } from "../ui/scores";
 import { section } from "../ui/section";
+import { term } from "../ui/tip";
 import { factsTable, notice, STAGE_LABEL } from "./view";
 
 const LAYOUT = "mm-gallery";
@@ -59,8 +61,8 @@ export const scoreName = (key: string, bare = false): string => {
   if (/^(psnr|ssim|lpips)$/.test(key)) return key.toUpperCase();
   return key.replace(UNIT, bare ? "" : " in $1").replaceAll("_", " ");
 };
-const scoreText = (key: string, value: number): string =>
-  [scoreName(key, true), score(value), UNIT.exec(key)?.[1]].filter(Boolean).join(" ");
+const valueText = (key: string, value: number): string =>
+  [score(value), UNIT.exec(key)?.[1]].filter(Boolean).join(" ");
 
 // ---- what is said about a scan ----
 
@@ -89,7 +91,9 @@ function lineOf({ capture, card }: Item, brief = false): string {
   if (!card) return capture.kind === "comparison" ? "Comparison" : "Not scanned yet";
   if (card.status !== "done") return stateOf(card);
   const scores = Object.entries(card.scores).slice(0, 1);
-  const more = brief ? [] : [card.preset, ...scores.map(([k, v]) => scoreText(k, v))];
+  const more = brief
+    ? []
+    : [card.preset, ...scores.map(([k, v]) => `${scoreName(k, true)} ${valueText(k, v)}`)];
   return [card.kind && KIND[card.kind], ...more].filter(Boolean).join(", ") || STATUS.done;
 }
 
@@ -301,11 +305,11 @@ export class LibraryPanel {
     const said =
       captures === null
         ? problem === null
-          ? "Looking for what is there"
-          : `The list did not load. ${problem}`
+          ? "Loading scans"
+          : `The scans did not load. ${problem}`
         : items.length
-          ? "Nothing here matches"
-          : "Nothing here yet";
+          ? "No scan matches"
+          : "No scans yet";
     redraw(this.list, shown.length ? "rows" : `${rail} ${said}`, () => {
       if (shown.length) return this.rows;
       return rail ? null : h("p", { class: "hint", role: "status" }, said);
@@ -559,8 +563,8 @@ export class LibraryPage implements Page {
     if (!captures)
       return redraw(this.list, `none ${problem}`, () =>
         problem === null
-          ? notice("busy", "Looking for what is there")
-          : notice("failed", "The list did not load", h("p", null, problem)),
+          ? notice("busy", "Loading scans")
+          : notice("failed", "The scans did not load", h("p", null, problem)),
       );
     if (!items.length) return redraw(this.list, "nothing", () => this.nothing());
     const shown = items.filter((item) => FILTERS[this.filter].test(item) && mentions(item, this.query));
@@ -568,7 +572,7 @@ export class LibraryPage implements Page {
       return redraw(this.list, "no match", () =>
         notice(
           "empty",
-          "Nothing here matches",
+          "No scan matches",
           h("button", { type: "button", onclick: () => this.showAll() }, "Show all scans"),
         ),
       );
@@ -583,14 +587,8 @@ export class LibraryPage implements Page {
       launcher && h("div", { class: "tiles" }, this.fresh),
       notice(
         "empty",
-        "Nothing here yet",
-        h(
-          "p",
-          null,
-          launcher
-            ? "Film an object and get a 3D model, which appears here. Walk all the way round it, slowly, in even light. The rest runs by itself."
-            : "Open the viewer on a folder that holds scans.",
-        ),
+        "No scans yet",
+        !launcher && h("p", null, "Start the app with --root on a folder that holds scans."),
       ),
     ];
   }
@@ -699,7 +697,7 @@ export class LibraryPage implements Page {
   private renderTable(shown: Item[]): void {
     const state = shown.map((item) => [nameOf(item), item.capture.name, { ...item.card, progress: null }]);
     redraw(this.table, JSON.stringify([state, this.picked, this.open]), () => {
-      const columns = ["Name", "Capture", "What", "Preset", "Made", "Took", "Scores", ""];
+      const columns = ["Name", "Scan", "State", "Preset", "Created", "Time", "Scores", ""];
       return h(
         "table",
         { class: "list" },
@@ -710,7 +708,7 @@ export class LibraryPage implements Page {
             "tr",
             null,
             columns.map((c) =>
-              h("th", { scope: "col", class: c === "Made" || c === "Took" ? "num" : null }, c),
+              h("th", { scope: "col", class: c === "Created" || c === "Time" ? "num" : null }, c),
             ),
           ),
         ),
@@ -727,7 +725,11 @@ export class LibraryPage implements Page {
     const { capture, card } = item;
     const key = keyOf(item);
     const name = nameOf(item);
-    const scores = Object.entries(card?.scores ?? {}).map(([k, v]) => scoreText(k, v));
+    const scores = Object.entries(card?.scores ?? {}).flatMap(([k, v], i) => [
+      i > 0 && ", ",
+      term(scoreName(k, true), scoreHelp(k)),
+      ` ${valueText(k, v)}`,
+    ]);
     return h(
       "tr",
       { class: this.open === key ? "open" : undefined },
@@ -737,7 +739,7 @@ export class LibraryPage implements Page {
       h("td", null, card?.preset ?? (card ? "not known" : "")),
       h("td", { class: "num" }, card ? date(card.created) : ""),
       h("td", { class: "num" }, card?.duration_s ? duration(1000 * card.duration_s) : ""),
-      h("td", null, scores.join(", ")),
+      h("td", null, scores),
       h(
         "td",
         null,
@@ -778,15 +780,14 @@ export class LibraryPage implements Page {
       h(
         "p",
         null,
-        `The scan leaves the gallery. Its files are moved into the .removed folder in ${root}. Nothing is deleted.`,
+        `Moves the scan${capture.runs.length > 1 ? ` and its ${capture.runs.length} results` : ""} to the .removed folder in ${root}. Nothing is deleted.`,
       ),
-      capture.runs.length > 1 && h("p", null, `All its ${capture.runs.length} results go with it.`),
       problem,
       h(
         "div",
         { class: "buttons" },
         go,
-        h("button", { type: "button", onclick: () => box.close() }, "Keep it"),
+        h("button", { type: "button", onclick: () => box.close() }, "Cancel"),
       ),
     );
   }
@@ -833,14 +834,14 @@ export class LibraryPage implements Page {
     redraw(this.main, b ? this.picked.join() : "new", () => {
       if (!b) return launcher && h("a", { class: "button primary", href: "#/new" }, icon("plus"), "New scan");
       const href = `#/compare/${this.picked.map(encodeURIComponent).join("/")}`;
-      return h("a", { class: "button primary", href }, icon("columns-2"), "Compare them");
+      return h("a", { class: "button primary", href }, icon("columns-2"), "Compare");
     });
     const enough = items.filter((i) => i.card?.artifact).length > 1;
     redraw(this.tray, JSON.stringify([a, b, enough]), () => {
       if (!a) return enough && h("span", { class: "hint wide" }, "Tick two results to compare them");
       return [
-        h("span", null, b ? `${a} and ${b}` : `${a}, and which other one?`),
-        iconButton("x", "Compare nothing", () => {
+        h("span", null, b ? `${a} and ${b}` : `${a}: tick another result`),
+        iconButton("x", "Clear the selection", () => {
           this.picked = [];
           this.render();
         }),
@@ -874,7 +875,7 @@ export class LibraryPage implements Page {
     redraw(this.details, JSON.stringify(state ?? null), () =>
       item?.card
         ? this.how(item, item.card)
-        : h("p", { class: "about-scan hint" }, "Pick a scan's info button to see how it was made."),
+        : h("p", { class: "about-scan hint" }, "A result's info button shows its settings here."),
     );
   }
 
@@ -883,13 +884,16 @@ export class LibraryPage implements Page {
     const facts: [string, string | null | undefined | false][] = [
       ["State", stateOf(card)],
       ["Kind", card.kind && KIND[card.kind]],
-      ["Capture", item.capture.name],
+      ["Scan", item.capture.name],
       ["Preset", card.preset ?? "not known"],
-      ["Made", date(card.created)],
-      ["Took", !!card.duration_s && duration(1000 * card.duration_s)],
+      ["Created", date(card.created)],
+      ["Time", !!card.duration_s && duration(1000 * card.duration_s)],
     ];
-    const scores = Object.entries(card.scores).map(([k, v]): [string, string] => [scoreName(k), score(v)]);
-    const used = h("div", null, h("p", { class: "hint" }, "Reading the settings…"));
+    const scores = Object.entries(card.scores).map(([k, v]): [Node | string, string] => [
+      term(scoreName(k), scoreHelp(k)),
+      score(v),
+    ]);
+    const used = h("div", null, h("p", { class: "hint" }, "Loading…"));
     const text = h("pre", { class: "command", tabIndex: 0, "aria-label": "Command" });
     const command = section("scan-command", "Command", text, false);
     command.el.hidden = true;
@@ -935,8 +939,7 @@ export class LibraryPage implements Page {
 
 /** The settings of a result: what differs from its preset, then the rest, or what is not known. */
 function settingsList(card: Card, { values, version }: Settings): (Node | false)[] {
-  if (card.settings === "unknown")
-    return [h("p", null, "The settings of this result were never recorded, so they are not known.")];
+  if (card.settings === "unknown") return [h("p", null, "The settings of this result were not recorded.")];
   const table = (rows: SettingValue[]) =>
     h(
       "table",
@@ -944,8 +947,8 @@ function settingsList(card: Card, { values, version }: Settings): (Node | false)
       rows.map((r) =>
         h(
           "tr",
-          { "data-tip": `${r.label} (${r.flag})` },
-          h("th", { scope: "row" }, settingName(r.flag)),
+          null,
+          h("th", { scope: "row" }, term(r.label, r.help)),
           h(
             "td",
             null,
@@ -957,13 +960,9 @@ function settingsList(card: Card, { values, version }: Settings): (Node | false)
     );
   const changed = values.filter((v) => v.changed);
   const rest = values.filter((v) => !v.changed);
-  if (card.settings === "partial")
-    return [
-      h("p", null, "Only part of the settings can be read from its files. The rest was never recorded."),
-      table(values),
-    ];
+  if (card.settings === "partial") return [h("p", null, "Only these settings were recorded."), table(values)];
   return [
-    h("h3", null, changed.length ? "Changed from the preset" : `As preset ${card.preset} sets it`),
+    h("h3", null, changed.length ? "Changed from the preset" : `All as in the preset “${card.preset}”`),
     changed.length > 0 && table(changed),
     h(
       "details",
@@ -971,6 +970,6 @@ function settingsList(card: Card, { values, version }: Settings): (Node | false)
       h("summary", null, `${changed.length ? "The rest" : "All settings"} (${rest.length})`),
       table(rest),
     ),
-    version !== null && h("p", { class: "hint" }, `Made with mini-mesh ${version}`),
+    version !== null && version !== "unknown" && h("p", { class: "hint" }, `Made with mini-mesh ${version}`),
   ];
 }

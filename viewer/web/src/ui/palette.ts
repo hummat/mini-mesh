@@ -4,6 +4,8 @@ import { fill, h } from "./dom";
 export interface Command {
   label: string;
   hint?: string;
+  /** More that a search may name, such as what a setting does. */
+  about?: string;
   run: () => void;
 }
 
@@ -39,7 +41,7 @@ export function palette(commands: Command[]): void {
   };
   const search = () => {
     const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
-    const text = (c: Command) => `${c.label} ${c.hint ?? ""}`.toLowerCase();
+    const text = (c: Command) => `${c.label} ${c.hint ?? ""} ${c.about ?? ""}`.toLowerCase();
     found = commands.filter((c) => words.every((w) => text(c).includes(w)));
     // What is named like the search comes before what only mentions it.
     const named = (c: Command) => (c.label.toLowerCase().includes(words[0] ?? "") ? 0 : 1);

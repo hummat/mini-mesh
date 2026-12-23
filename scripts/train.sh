@@ -217,7 +217,7 @@ elif python -c 'import sys, importlib.util as u; sys.exit(not u.find_spec(sys.ar
   [ -z "$MINI_MESH_LIVE_DIR" ] || LIVE_ARGS+=(--live.socket "$MINI_MESH_LIVE_DIR/live.sock")
 else
   LIVE_ARGS=()
-  echo "[WARN] This $TRAINER has no live hook: the viewer shows no metrics or previews" >&2
+  echo "[WARN] This $TRAINER has no live hook: the app shows no curves or previews" >&2
 fi
 
 # Debug: show argument routing

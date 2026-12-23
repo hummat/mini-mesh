@@ -16,6 +16,7 @@ import { css, fill, h } from "../ui/dom";
 import { bytes, count, stem } from "../ui/format";
 import { textButton } from "../ui/icons";
 import type { Command } from "../ui/palette";
+import { field, withDefault } from "../ui/tip";
 import { Look } from "./look";
 import { StillPanel } from "./still";
 import {
@@ -113,7 +114,7 @@ export class ResultView implements View {
     this.list.hidden = this.details.hidden = !files.length;
     if (!files.length) {
       this.ctx.ready();
-      return fill(this.notice, emptyNotice(this.ctx.work, "export", "This dataset has no finished model"));
+      return fill(this.notice, emptyNotice(this.ctx.work, "export", "This scan has no finished model"));
     }
     const listed = files.map((a) => id(a) + a.status).join();
     if (listed === this.listed) return;
@@ -440,10 +441,10 @@ export class ResultView implements View {
   }
 
   private describe(artifact: Artifact, facts: [string, string][], placed: boolean): void {
-    const { radiance, experiment } = meta(artifact);
+    const { radiance } = meta(artifact);
     const [{ name }] = artifact.resources;
     if (radiance != null && !facts.some(([, value]) => value === "one colour"))
-      facts.push(["colour holds", radiance ? "light and material together" : "material only"]);
+      facts.push(["light in the colour", radiance ? "yes" : "no"]);
     const size = artifact.resources.reduce((sum, r) => sum + r.size, 0);
     this.file = artifact;
     fill(
@@ -455,7 +456,7 @@ export class ResultView implements View {
       this.end,
       !this.still.el.hidden &&
         textButton("aperture", "Picture", () => this.ctx.reveal("picture"), {
-          tip: "A still picture with real light",
+          tip: "Path-traced still picture",
         }),
     );
     fill(
@@ -464,19 +465,14 @@ export class ResultView implements View {
         ...facts.map(([k, v]): [string, string] => [k[0].toUpperCase() + k.slice(1), v]),
         ["File", `${name}, ${bytes(size)}`],
       ]),
+      !placed && h("p", { class: "hint" }, "The position of this file in the scan was not recorded."),
       !placed &&
-        h(
-          "p",
-          { class: "hint" },
-          experiment
-            ? "No recorded transform leads from this file to the capture, so it is shown in its own axes."
-            : "Shown in the file's own axes.",
-        ),
-      !placed &&
-        h(
-          "label",
-          { class: "field" },
-          h("span", null, "Up axis"),
+        field(
+          "Up axis",
+          withDefault(
+            "The axis of the file that points up. Change it when the model lies on its side. The file stays as it is.",
+            "+Y",
+          ),
           h(
             "select",
             {
@@ -539,7 +535,7 @@ export class ResultView implements View {
 function fileName({ resources, role }: Artifact, label: string | null | undefined): string {
   const name = resources[0]?.name ?? "";
   const known = /(^|\/)mesh\.ply$/.test(name)
-    ? "Bare shape"
+    ? "Mesh without texture"
     : /mesh\.clean\.\w+$/.test(name)
       ? "Finished model"
       : /(^|\/)mesh\.(obj|glb)$/.test(name)

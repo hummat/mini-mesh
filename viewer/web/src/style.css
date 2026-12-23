@@ -367,8 +367,52 @@ kbd {
   display: grid;
   gap: 4px;
 }
-.field > span:first-child {
+.field > :is(span, .title):first-child {
   color: var(--muted);
+}
+/* A name with its info button. */
+.title {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.why {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--faint);
+}
+.why:hover,
+.why[aria-describedby] {
+  background: var(--hover);
+  color: var(--fg);
+}
+.why .icon svg {
+  width: 14px;
+  height: 14px;
+}
+.term {
+  display: inline;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  border-radius: 2px;
+  font-weight: inherit;
+  text-align: inherit;
+  white-space: inherit;
+  overflow-wrap: inherit;
+  text-decoration: underline dotted var(--faint);
+  text-underline-offset: 3px;
+}
+.term:hover {
+  background: none;
+  color: var(--fg);
 }
 .field.range {
   grid-template-columns: 1fr auto;
@@ -1740,13 +1784,19 @@ label.button:has(:focus-visible) {
   gap: 6px;
 }
 .option {
+  display: flex;
+  align-items: center;
+  padding-right: 4px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.option label {
+  flex: 1;
   display: grid;
   grid-template-columns: 14px 1fr;
   align-items: start;
   gap: 1px 10px;
   padding: 8px 10px;
-  border-radius: 6px;
-  box-shadow: inset 0 0 0 1px var(--line);
 }
 .option input {
   margin-top: 2px;
@@ -1761,7 +1811,7 @@ label.button:has(:focus-visible) {
 .kinds {
   gap: 0;
 }
-.kinds .option {
+.kinds .option label {
   padding: 5px 10px;
 }
 .kinds .option,
@@ -1775,7 +1825,7 @@ label.button:has(:focus-visible) {
   background: var(--pick-back);
   box-shadow: inset 0 0 0 1px var(--pick);
 }
-.option:has(:focus-visible) {
+.option:has(input:focus-visible) {
   outline: 2px solid var(--pick);
   outline-offset: 1px;
 }
@@ -1786,7 +1836,7 @@ label.button:has(:focus-visible) {
   gap: 4px 8px;
   padding: 4px 0 6px;
 }
-.row.set > label::before {
+.row.set > .title::before {
   content: "";
   display: inline-block;
   width: 7px;
@@ -1999,22 +2049,35 @@ code {
 }
 .tip {
   position: fixed;
-  z-index: 60;
-  max-width: 280px;
+  inset: auto;
+  width: max-content;
+  max-width: min(280px, 100vw - 12px);
   margin: 0;
   padding: 5px 8px;
   border: 0;
   border-radius: 5px;
-  background: #0d0d0d;
-  color: #f0f0f0;
+  background: var(--field);
+  color: var(--fg);
   font-size: 12px;
   line-height: 16px;
-  box-shadow: 0 0 0 1px #3a3a3a;
+  font-weight: 400;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  box-shadow: var(--shadow);
   pointer-events: none;
+}
+.tip.long {
+  max-width: min(320px, 100vw - 12px);
+  max-height: calc(100dvh - 12px);
+  overflow: auto;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 18px;
+  pointer-events: auto;
 }
 .tip kbd {
   margin-left: 6px;
-  color: #c9c9c9;
+  color: var(--muted);
 }
 dialog {
   width: min(460px, 100vw - 32px);

@@ -1,6 +1,8 @@
 import uPlot from "uplot";
 import type { Series } from "../protocol.gen";
 import { css, h } from "../ui/dom";
+import { scoreHelp } from "../ui/scores";
+import { term } from "../ui/tip";
 
 const HEIGHT = 120;
 const FEW = 15; // values, below which they are marked
@@ -8,7 +10,13 @@ const COLOURS = ["--fg", "--pick", "--flag-hull", "--ok", "--flag-border", "--ex
 /** What the trainer logs beside its results. */
 const UNUSED = /\/(image_idx|num_rays)$|^(Train Iter|ETA) \(time\)$/;
 const LOSS = "Loss";
-const EVAL_LOSS = "Loss on evaluation rays";
+const EVAL_LOSS = "Loss on test photos";
+const HELP: Record<string, string> = {
+  [LOSS]: "The error that the training makes smaller, in total and by part. Lower is better.",
+  [EVAL_LOSS]: "The same error on photos that are not trained on. Lower is better.",
+  "Learning rate": "How much one step may change the model.",
+  "Rays per second": "Speed of the training: how many pixels it works through in a second.",
+};
 
 interface Line {
   label: string;
@@ -29,14 +37,13 @@ function place(name: string): [title: string, label: string] {
   if (head === "Train Loss" || head === "Eval Loss") return [head[0] === "T" ? LOSS : EVAL_LOSS, "total"];
   if (head === "Train Loss Dict") return [LOSS, tail.replace(/ loss$/, "")];
   if (head === "Eval Loss Dict") return [EVAL_LOSS, tail.replace(/ loss$/, "")];
-  if (/Rays \/ Sec/.test(name))
-    return ["Rays per second", head.startsWith("Test") ? "evaluation" : "training"];
+  if (/Rays \/ Sec/.test(name)) return ["Rays per second", head.startsWith("Test") ? "test" : "training"];
   if (head === "learning_rate") return ["Learning rate", tail];
   const from = {
-    "Train Metrics Dict": "training rays",
-    "Eval Metrics Dict": "evaluation rays",
-    "Eval Images Metrics": "evaluation image",
-    "Eval Images Metrics Dict (all images)": "all evaluation images",
+    "Train Metrics Dict": "training pixels",
+    "Eval Metrics Dict": "test pixels",
+    "Eval Images Metrics": "test photo",
+    "Eval Images Metrics Dict (all images)": "all test photos",
   }[head];
   const metric = ["psnr", "ssim", "lpips"].includes(tail) ? tail.toUpperCase() : tail;
   return from && tail ? [metric, from] : [head, tail || head];
@@ -117,7 +124,7 @@ class Chart {
       h(
         "header",
         null,
-        h("h3", null, title),
+        h("h3", null, term(title, HELP[title] ?? scoreHelp(title))),
         lines.map(({ label }, i) =>
           h(
             "span",

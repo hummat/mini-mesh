@@ -12,9 +12,9 @@ import { carried } from "./view";
 
 export type Mode = "photo" | "scene" | "both";
 const MODES: { key: Mode; label: string; title: string }[] = [
-  { key: "photo", label: "Photo", title: "Only the chosen photo" },
-  { key: "scene", label: "3D", title: "Only the scene" },
-  { key: "both", label: "Both", title: "The chosen photo beside the scene" },
+  { key: "photo", label: "Photo", title: "The chosen photo" },
+  { key: "scene", label: "3D", title: "The cameras in 3D" },
+  { key: "both", label: "Both", title: "Photo and cameras side by side" },
 ];
 const phone = matchMedia("(max-width: 700px)");
 
@@ -181,7 +181,7 @@ export class CaptureScene {
       this.buttons,
       this.canLook &&
         textButton("eye", through ? "Back to my view" : "Look through", () => this.toggleLook(), {
-          tip: "See the scene from where this photo was taken",
+          tip: "Look from where the photo was taken",
           key: "V",
           "aria-pressed": String(through),
         }),

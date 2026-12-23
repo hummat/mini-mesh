@@ -128,7 +128,9 @@ def _flag(override: Override, value: object, field: str) -> list[str]:
             raise SpecError(field, "must be a list of texts")
         for text in value:
             if not TEXT.fullmatch(text):
-                raise SpecError(field, "each text needs 1 to 200 characters, the first not a dash")
+                raise SpecError(
+                    field, "each name needs 1 to 200 characters and must not start with a dash"
+                )
         return [part for text in value for part in (override.flag, text)]
     if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
         raise SpecError(field, "must be a number")
@@ -166,10 +168,11 @@ def build_argv(
                 raise SpecError(field, f"preset {preset.name} has no such setting")
             for other in override.excludes:
                 if other in values:
-                    raise SpecError(field, f"cannot be combined with {other}")
+                    raise SpecError(field, f"not together with “{allowed[context, other].label}”")
             for other, needed in override.requires.items():
                 if values.get(other) != needed:
-                    raise SpecError(field, f"needs {other} set to {needed}")
+                    label = allowed[context, other].label
+                    raise SpecError(field, f"needs “{label}” set to {needed}")
             parts[context] += _flag(override, value, field)
 
     name = spec.name or input_path.parent.name
@@ -206,26 +209,27 @@ def _resolve_input(spec: RunSpec, roots: Mapping[str, Path]) -> Path:
     """The input with its symlinks resolved; its directory, which run.sh writes into, must lie
     inside the root."""
     if spec.root not in roots:
-        raise SpecError("root", f"there is no root {spec.root}")
+        raise SpecError("root", f"The app was not opened on a folder {spec.root}.")
     root = roots[spec.root].resolve()
     path = (root / spec.input).resolve()
+    outside = f"{spec.input} lies outside the folder that the app was opened on."
     if not path.is_relative_to(root) or not path.parent.is_relative_to(root):
-        raise SpecError("input", "lies outside the root, or its directory does")
+        raise SpecError("input", outside)
     if REMOVED in path.relative_to(root).parts:
-        raise SpecError("input", "lies among the removed scans")
+        raise SpecError("input", f"{spec.input} is among the removed scans.")
     if not path.exists():
-        raise SpecError("input", f"{spec.input} does not exist")
+        raise SpecError("input", f"{spec.input} does not exist.")
     if path.name != "images" and (path / "images").is_dir():  # a dataset stands for its photos
         path = (path / "images").resolve()
         if not path.parent.is_relative_to(root):
-            raise SpecError("input", "lies outside the root, or its directory does")
+            raise SpecError("input", outside)
     if path.is_dir():
         if path.name != "images":
-            raise SpecError("input", "a directory of photos must be called images")
+            raise SpecError("input", "The folder with the photos must be called images.")
         if not any(f.suffix.lower() in IMAGES for f in path.iterdir()):
-            raise SpecError("input", f"{spec.input} holds no images")
+            raise SpecError("input", f"{spec.input} holds no photos.")
     if not os.access(path.parent, os.W_OK):
-        raise SpecError("input", "its directory is not writable")
+        raise SpecError("input", f"The app may not write into the folder of {spec.input}.")
     return path
 
 
@@ -234,9 +238,9 @@ def _score_scene(spec: RunSpec, roots: Mapping[str, Path], preset: Preset) -> Pa
     if spec.benchmark is None:
         return None
     if preset.trainer != "sdf":  # the comparison shows GLB meshes, which only these export
-        raise SpecError("benchmark", f"preset {preset.name} exports no GLB mesh to score")
+        raise SpecError("benchmark", f"Preset {preset.name} exports no GLB mesh to score.")
     if "export" in spec.skip:
-        raise SpecError("benchmark", "scoring needs the export")
+        raise SpecError("benchmark", "The scores need the Model step, which is set to never run.")
     name = spec.benchmark.scene
     resolved = [root.resolve() for root in roots.values()]
     scenes = (path for root in roots.values() for path in (root / "scenes" / name, root / name))
@@ -248,7 +252,7 @@ def _score_scene(spec: RunSpec, roots: Mapping[str, Path], preset: Preset) -> Pa
         raise SpecError("benchmark.scene", f"no root holds the benchmark scene {name}")
     for tool in (os.environ.get("BLENDER", "blender"), "uv"):
         if shutil.which(tool) is None:
-            raise SpecError("benchmark", f"scoring needs {tool} on this machine")
+            raise SpecError("benchmark", f"The scores need {tool} on this computer.")
     return found.resolve()
 
 
@@ -264,16 +268,18 @@ def _check(
         and "mask" not in spec.overrides.get("process", {})
         and not (path.parent / "transforms.json").is_file()
     ):
-        raise SpecError("overrides.process.mask", f"preset {preset.name} needs masks")
+        raise SpecError("overrides.process.mask", f"preset “{preset.label}” needs masks")
     if spec.mode == "docker" and shutil.which("docker") is None:
-        raise SpecError("mode", "docker is not installed")
+        raise SpecError("mode", "Docker is not installed on this computer")
     # export.sh would refuse too, but only after the training.
     if (
         spec.mode == "local"
         and spec.overrides.get("export", {}).get("retopo") == "instant"
         and shutil.which("instant-meshes") is None
     ):
-        raise SpecError("overrides.export.retopo", "instant-meshes is not on PATH")
+        raise SpecError(
+            "overrides.export.retopo", "instant-meshes is not installed on this computer"
+        )
     return path, argv, _score_scene(spec, roots, preset)
 
 
@@ -326,8 +332,8 @@ def _check_new(
     if loads and "train" not in spec.overwrite and _foreign(path.parent, experiment):
         raise SpecError(
             "name",
-            f"{experiment} holds a training that was not started from here, and loading it could "
-            "run code; choose another name, or overwrite the training",
+            f"{experiment} holds a training that the app did not start. Loading it could run "
+            "foreign code, so choose another name, or overwrite the training.",
         )
     return path, argv, scene
 
@@ -428,7 +434,7 @@ def _admission() -> Iterator[None]:
         for launch in known:
             if launch.outcome is None:
                 where = Path(launch.dataset).name
-                raise Busy(f"another run is using the GPU: {launch.run} in {where}")
+                raise Busy(f"Another run is using the GPU: {launch.run} in {where}.")
         yield
 
 
@@ -515,11 +521,13 @@ def create_run(
     preset = find_preset(catalogue, spec.preset)
     runs_dir = path.parent / RUNS
     if runs_dir.resolve() != runs_dir:
-        raise SpecError("input", f"{RUNS} next to it is a link")
+        raise SpecError(
+            "input", f"{RUNS} next to {spec.input} is a link. Replace it with a folder."
+        )
     with _admission():
         # A scan may have been removed since the check; starting would make its folder again.
         if not path.exists() or (scene is not None and not scene.is_dir()):
-            raise SpecError("input", "was moved or removed just now")
+            raise SpecError("input", f"{spec.input} was moved or removed just now.")
         run_id = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(4)}"
         launch = _launch(spec, roots, repo, preset, argv, scene, run=run_id, attempt=1)
     return launch.run_dir, launch.attempt
@@ -653,7 +661,7 @@ def stop_run(id: str, attempt: int, timeout: float = 90) -> AttemptStatus:
     if launch is None:
         raise Imported
     if launch is not known[-1]:
-        raise Stale(f"attempt {launch.attempt} was followed by attempt {known[-1].attempt}")
+        raise Stale(f"Attempt {launch.attempt} was followed by attempt {known[-1].attempt}.")
     if launch.outcome is None:
         # A file, not a message: the request also reaches a supervisor that starts later.
         launch.control("stop").touch()
@@ -673,7 +681,7 @@ def _find_checkpoint(known: Sequence[Launch], preset: Preset, step: int | None) 
     files that this run's own training wrote count."""
     reached = [launch for launch in known if launch.train is not None]
     if not reached:
-        raise ResumeError("this run did not reach training; start a new run instead")
+        raise ResumeError("This run did not reach training. Start a new run instead.")
     trained = {name: seen for launch in reached for name, seen in launch.trained.items()}
     dataset, experiment = Path(known[0].dataset), known[0].experiment
 
@@ -683,11 +691,11 @@ def _find_checkpoint(known: Sequence[Launch], preset: Preset, step: int | None) 
 
     config = f"{experiment}/config.yml"
     if not (dataset / config).exists():
-        raise ResumeError("this run's training left no configuration")
+        raise ResumeError("This run's training left no config.yml. Start a new run instead.")
     if (dataset / experiment).resolve() != dataset / experiment or not own(config):
-        raise ResumeError(f"{experiment} belongs to a later run or was changed")
+        raise ResumeError(f"{experiment} belongs to a later run or was changed.")
     if foreign := _foreign(dataset, experiment):  # the export loads the last checkpoint there is
-        raise ResumeError(f"{foreign[0]} was not written by a training that was started from here")
+        raise ResumeError(f"{foreign[0]} was not written by a training that the app started.")
     if reached[-1].train == "done" and step is None:
         return None
     kind = "sdfstudio_models" if preset.trainer == "sdf" else "nerfstudio_models"
@@ -702,9 +710,9 @@ def _find_checkpoint(known: Sequence[Launch], preset: Preset, step: int | None) 
         ):
             found.add(int(match[1]))
     if not found:
-        raise ResumeError("training was stopped before its first checkpoint")
+        raise ResumeError("Training stopped before its first checkpoint. Start a new run instead.")
     if step is not None and step not in found:
-        raise ResumeError(f"there is no checkpoint of step {step}")
+        raise ResumeError(f"There is no checkpoint of step {step}.")
     return max(found) if step is None else step
 
 
@@ -721,11 +729,11 @@ def _plan_resume(
         raise Imported
     last = known[-1]
     if last.outcome is None:
-        raise ResumeError("the run is still running")
+        raise ResumeError("The run has not ended.")
     if last.outcome.state == "succeeded":
-        raise ResumeError("the run is complete")
+        raise ResumeError("The run is finished.")
     if not sound(run_dir):
-        raise ResumeError("the run's directory was replaced")
+        raise ResumeError("The run's folder was replaced.")
     found = _find_checkpoint(known, find_preset(catalogue, last.spec.preset), step)
     # The roots may be others now, or be called otherwise, so the spec is checked again.
     source = Path(last.argv[1])
@@ -735,9 +743,9 @@ def _plan_resume(
             spec = last.spec.model_copy(update={"root": label, "input": input})
             path, _, scene = _check(spec, roots, repo, catalogue)
             if path != source:
-                raise ResumeError("the input is now a link to another one")
+                raise ResumeError("The input is now a link to another one.")
             return last, scene, found
-    raise ResumeError("the input lies in none of the roots")
+    raise ResumeError("The input is in none of the folders that the app was opened on.")
 
 
 def resumable(

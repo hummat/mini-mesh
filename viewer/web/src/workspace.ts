@@ -7,15 +7,17 @@ import { Photos } from "./state/photos";
 import { activeStage, type Stage } from "./state/reduce";
 import type { Work } from "./state/work";
 import { fill, h, redraw } from "./ui/dom";
-import { bytes, count, duration, settingName } from "./ui/format";
+import { bytes, count, duration } from "./ui/format";
 import { Gizmo } from "./ui/gizmo";
 import { icon, iconButton, textButton } from "./ui/icons";
 import { item, menu } from "./ui/menu";
 import type { Command } from "./ui/palette";
 import { type Section, section } from "./ui/section";
 import { onThemeChange } from "./ui/theme";
+import { term } from "./ui/tip";
 import { CaptureView } from "./views/capture";
 import { CompareView } from "./views/compare";
+import { settingText } from "./views/library";
 import { LogView } from "./views/log";
 import { PrepView } from "./views/prep";
 import { ResultView } from "./views/result";
@@ -34,20 +36,19 @@ import {
   STATUS_LABEL,
   type StageState,
   stageState,
+  taskName,
+  unitName,
   type View,
   type ViewContext,
   type ViewName,
 } from "./views/view";
 
-/** A step: what it is called, and what the details say while it runs and once it is done. */
+/** A step: what it is called, and what the details say while it runs. */
 interface Step {
   view: ViewName;
   stage: Stage;
   label: string;
   doing: string;
-  why: string;
-  done: string;
-  after: string;
   make: (ctx: ViewContext) => View;
 }
 
@@ -56,10 +57,7 @@ const STEPS: Step[] = [
     view: "capture",
     stage: "video",
     label: STAGE_LABEL.video,
-    doing: "Picking sharp photos",
-    why: "The sharpest frames are taken from the video.",
-    done: "The photos",
-    after: "These photos go into the model.",
+    doing: "Taking photos from the video",
     make: (ctx) => new CaptureView(ctx),
   },
   {
@@ -67,9 +65,6 @@ const STEPS: Step[] = [
     stage: "sfm",
     label: STAGE_LABEL.sfm,
     doing: "Finding the cameras",
-    why: "The computer works out where each photo was taken. Every small photo in the scene is one of those places.",
-    done: "Cameras found",
-    after: "Every small photo hangs where it was taken. Click one to choose it.",
     make: (ctx) => new SfmView(ctx),
   },
   {
@@ -77,19 +72,13 @@ const STEPS: Step[] = [
     stage: "process",
     label: STAGE_LABEL.process,
     doing: "Masking the object",
-    why: "The object is separated from the table and the room.",
-    done: "Ready for training",
-    after: "Look at the marked photos. If parts are missing there, the model will miss them too.",
     make: (ctx) => new PrepView(ctx),
   },
   {
     view: "train",
     stage: "train",
     label: STAGE_LABEL.train,
-    doing: "Building the shape",
-    why: "The model learns to look like the photos. It starts as a lump and gets sharper.",
-    done: "Training finished",
-    after: "The line below the view goes back to earlier shapes, where any were kept.",
+    doing: "Training the shape",
     make: (ctx) => (ctx.work.run?.state.train ? new Training(ctx) : new TrainView(ctx)),
   },
   {
@@ -97,28 +86,18 @@ const STEPS: Step[] = [
     stage: "export",
     label: STAGE_LABEL.export,
     doing: "Extracting the model",
-    why: "The surface is computed from what the training learned, then painted. This takes a few minutes.",
-    done: "Your model is ready",
-    after: "Drag to look at it from all sides.",
     make: (ctx) => new ResultView(ctx),
   },
   {
     view: "compare",
     stage: "score",
     label: STAGE_LABEL.score,
-    doing: "Comparing with the exact scan",
-    why: "The distance to an exact scan of the object shows where a model is wrong.",
-    done: "Side by side",
-    after: "Turn one model and all others turn with it.",
+    doing: "Comparing with the exact mesh",
     make: (ctx) => new CompareView(ctx),
   },
 ];
-/** The third step for presets without masks, which cut nothing out. */
-const WHOLE: Partial<Step> = {
-  label: "Data",
-  doing: "Preparing the photos",
-  why: "The photos and their places are written the way training reads them.",
-};
+/** The third step for presets without masks. */
+const WHOLE: Partial<Step> = { label: "Data", doing: "Preparing the photos" };
 const WHOLE_SCENE = /^(splat|unmasked)/;
 const ROLES: Record<ViewName, string[]> = {
   capture: ["frames"],
@@ -129,8 +108,8 @@ const ROLES: Record<ViewName, string[]> = {
   compare: ["scores"],
 };
 const STATE_LABEL = {
-  pending: "comes later",
-  running: "at work now",
+  pending: "not started",
+  running: "running",
   skipped: "skipped",
   done: "done",
   failed: "failed",
@@ -210,14 +189,14 @@ export class Workspace implements Page {
   readonly details = h("div");
   readonly now = h("div", { class: "now" });
   readonly keys: Page["keys"] = [
-    ["1 … 9", "what the model shows: lit, colour and so on"],
-    ["← →", "previous and next photo, or kept step of the training"],
-    ["[ ]", "previous and next step"],
-    ["Esc", "back to what runs now"],
-    ["+ -", "closer, further away"],
-    [".", "back to the first view"],
-    ["V", "look through the chosen photo"],
-    ["Z", "fill the view with the object of a photo"],
+    ["1 … 9", "Lit, colour and the other surfaces"],
+    ["← →", "Previous and next photo or snapshot"],
+    ["[ ]", "Previous and next step"],
+    ["Esc", "Back to the running step"],
+    ["+ -", "Closer, further away"],
+    [".", "Back to the first view"],
+    ["V", "Look from where the photo was taken"],
+    ["Z", "Fill the view with the object"],
   ];
   private readonly corner = h("div", { class: "lay label" });
   private readonly dot = h("span", { class: "dot running" });
@@ -637,16 +616,9 @@ export class Workspace implements Page {
         });
       if (work.live || !api) return null;
       if (!results.length && resume)
-        return textButton("play", "Go on", resume, {
-          class: "primary",
-          tip: "Go on with training",
-          "data-action": "resume",
-        });
+        return textButton("play", "Resume training", resume, { class: "primary", "data-action": "resume" });
       if (!results.length && work.run && again)
-        return textButton("rotate-cw", "Try again", again, {
-          class: "primary",
-          tip: "Run again with changes",
-        });
+        return textButton("rotate-cw", "Run again with changes", again, { class: "primary" });
       if (!results.length) return share ? textButton("share-2", "Share", share) : null;
       const list = menu("Export", "download", () => {
         const open = (this.view as { file?: Artifact | null } | null)?.file;
@@ -680,8 +652,7 @@ export class Workspace implements Page {
     const error = run?.state.errors.at(-1);
     const step = this.entries.find((e) => work.run && stageState(work, e.stage) === "failed");
     const failed = run?.state.status === "failed" || step !== undefined;
-    const reason =
-      (step && work.stage(step.stage)?.reason) || run?.state.reason || "The log has the details.";
+    const reason = (step && work.stage(step.stage)?.reason) || run?.state.reason || "The log shows why.";
     const banner = (role: string, image: string, ...content: (Node | string | null | undefined)[]) =>
       h("div", { class: `banner ${role}`, role }, icon(image), ...content);
     redraw(this.banner, `${failed}|${step?.view}|${reason}|${error?.message}|${this.connection}`, () => [
@@ -692,11 +663,7 @@ export class Workspace implements Page {
           h(
             "div",
             null,
-            h(
-              "b",
-              null,
-              this.unstarted ? "The run did not start" : `${step?.doing ?? "The run"} did not work`,
-            ),
+            h("b", null, this.unstarted ? "The run did not start" : `${step?.label ?? "The run"} failed`),
             h("p", null, reason),
           ),
           this.log && textButton("terminal", "Read the log", () => this.options.shell.showLog(true)),
@@ -711,7 +678,7 @@ export class Workspace implements Page {
             null,
             this.connection === "lost"
               ? "Connection lost, trying again."
-              : "The viewer was restarted. Open the address it printed in another tab; this page then goes on.",
+              : "The app was restarted. Open the address it printed in another tab, then this page reconnects.",
           ),
         ),
       error &&
@@ -737,11 +704,7 @@ export class Workspace implements Page {
       overlays > 0 && menu("Overlays", "square-stack", () => this.view?.overlays?.() ?? []).el,
     ]);
     // Say what goes on when the picture is not of it.
-    let text = "";
-    if (work.live && active) {
-      if (!this.following) text = "The run goes on: ";
-      else if (!own) text = "Last result. Now: ";
-    }
+    const text = work.live && active && !(this.following && own) ? "Running now: " : "";
     const doing = text && this.doing(active!);
     redraw(this.going, `${text}|${doing}`, () => (text ? [text, h("b", null, doing)] : null));
     this.going.hidden = !text;
@@ -751,7 +714,7 @@ export class Workspace implements Page {
   /** What the running STEP does; the tasks of the extraction tell more than its name. */
   private doing(step: Step): string {
     const task = progressOf(this.ctx.work, step.stage)?.task;
-    const text = step.stage === "export" && task ? task.replaceAll(/[._]/g, " ") : step.doing;
+    const text = step.stage === "export" && task ? taskName(task) : step.doing;
     return text[0].toLowerCase() + text.slice(1);
   }
 
@@ -770,6 +733,7 @@ export class Workspace implements Page {
     redraw(this.told, [step.view, step.label, state, status?.reason, work.run?.state.status].join("|"), () =>
       this.tell(step, state),
     );
+    this.told.hidden = !this.told.children.length;
     fill(this.progress, running && progressBars(work, step.stage), running && status && this.timing(step));
     this.renderChoices(step, state);
   }
@@ -805,29 +769,24 @@ export class Workspace implements Page {
     return state === "failed" ? "failed" : state === "ready" ? null : "running";
   }
 
-  /** What the open step is about, in words. */
+  /** What the state of the open step does not say. */
   private tell(step: Step, state: StageState): (Node | false | null)[] {
     const { work } = this.ctx;
     const reason = work.stage(step.stage)?.reason ?? work.run?.state.reason ?? work.prep?.problem ?? "";
-    const title = (text: string) => h("h2", null, text);
     const say = (text: string) => h("p", { class: "hint" }, text);
     switch (state) {
       case "pending":
-        return [say(work.live ? `This step comes later. ${step.why}` : "The run ended before this step.")];
+        return [!work.live && say("The run ended before this step.")];
       case "running":
-        if (!work.run) return [title("Checking the photos"), say("This looks for photos with a wrong mask.")];
-        return [title(step.doing), say(step.why)];
+        return [h("h2", null, work.run ? step.doing : "Checking the masks")];
       case "stopped":
-        return [title(`${step.doing} was stopped`), reason !== "" && say(reason)];
+        return [reason !== "" && say(reason)];
       case "failed":
-        return [
-          title(this.unstarted ? "The run did not start" : `${step.doing} did not work`),
-          h("p", { class: "problem" }, reason || "The log has the details."),
-        ];
+        return [h("p", { class: "problem" }, reason || "The log shows why.")];
       case "skipped":
-        return [title(step.done), say(`This run skipped the step and used what was there. ${step.after}`)];
+        return [say("This run used the result that was there.")];
       default:
-        return [title(step.done), say(step.after)];
+        return [];
     }
   }
 
@@ -848,13 +807,11 @@ export class Workspace implements Page {
           h(
             "p",
             { class: "hint" },
-            "This run was started outside the viewer. You can look at it and share it, but not stop it or go on with it here.",
+            "This run was started outside the app, so it cannot be stopped or resumed here.",
           ),
-        work.live &&
-          !elsewhere &&
-          h("p", { class: "hint" }, "Nothing to do here. You can close this page, the run goes on."),
+        work.live && !elsewhere && h("p", { class: "hint" }, "The run continues when this page is closed."),
         log && textButton("terminal", "Read the log", () => this.options.shell.showLog(true)),
-        resume && textButton("play", "Go on with training", resume),
+        resume && textButton("play", "Resume training", resume),
         result && textButton("box", "Open the model", () => this.choose("result")),
         again && textButton("rotate-cw", "Run again with changes", again),
       ],
@@ -890,11 +847,11 @@ export class Workspace implements Page {
             others!().map(({ name, href }) =>
               h("a", { href }, icon("box"), h("span", { class: "cut" }, name)),
             ),
-          "Beside another result",
+          "Compare with another result",
         ).el,
       share &&
         textButton("share-2", "Share", share, {
-          tip: "One file that opens in any browser",
+          tip: "One HTML file that opens offline",
           "data-action": "export",
         }),
     ]);
@@ -905,14 +862,12 @@ export class Workspace implements Page {
     const { run } = this.ctx.work;
     if (!run) return;
     const { spec } = run.summary;
-    redraw(this.used, JSON.stringify(spec), () => {
-      const rows: [string, string][] = [["Preset", spec.preset]];
-      if (spec.steps !== null) rows.push(["Training steps", count(spec.steps)]);
-      for (const [flag, value] of Object.values(spec.overrides).flatMap((flags) => Object.entries(flags)))
-        rows.push([
-          settingName(flag),
-          typeof value === "boolean" ? (value ? "on" : "off") : [value].flat().join(", "),
-        ]);
+    redraw(this.used, JSON.stringify([spec, run.settings]), () => {
+      const told = ["--preset", "--steps"];
+      const rows: [Node | string, string][] = run.settings
+        // One without a default is known only because the run set it.
+        .filter((s) => s.changed || told.includes(s.flag) || (s.default === null && s.value !== null))
+        .map((s) => [term(s.label, s.help), settingText(s.value)]);
       if (spec.skip.length) rows.push(["Skipped", spec.skip.map((s) => STAGE_LABEL[s]).join(", ")]);
       rows.push(["Input", spec.input]);
       return factsTable(rows);
@@ -944,7 +899,7 @@ export class Workspace implements Page {
         );
       });
       const times: [string, string][] = took.map((s) => [STAGE_LABEL[s.stage], elapsed(s)]);
-      if (!this.ctx.work.open) times.push(["Together", this.time()]);
+      if (!this.ctx.work.open) times.push(["Total", this.time()]);
       return [
         run &&
           pick &&
@@ -971,7 +926,7 @@ export class Workspace implements Page {
           h("pre", { class: "command", tabIndex: 0, "aria-label": "Command" }, attempt.command),
         ],
         versions.length > 0 && [h("h3", null, "Versions"), factsTable(versions)],
-        h("h3", null, "What this browser can show"),
+        h("h3", null, "Browser support"),
         abilities,
       ].flat();
     });
@@ -1010,7 +965,7 @@ export class Workspace implements Page {
     else bar.value = share;
     const { done, total, unit } = (active && progressOf(work, active.stage)) ?? {};
     now.querySelector(".amount")!.textContent =
-      done !== undefined && total && unit ? `${count(done)} of ${count(total)} ${unit}` : "";
+      done !== undefined && total && unit ? `${count(done)} of ${count(total)} ${unitName(unit)}` : "";
     now.querySelector(".left")!.textContent = left ? `${left} left` : this.time();
   }
 
@@ -1029,7 +984,7 @@ export class Workspace implements Page {
         })),
       ...(this.view?.commands?.() ?? []),
       ...action("Stop the run", stop),
-      ...action("Go on with training", resume),
+      ...action("Resume training", resume),
       ...action("Share as a web page", share),
       ...action("Run again with changes", again),
     ];

@@ -63,7 +63,7 @@ def serve(args: argparse.Namespace) -> None:
     access = Access([f"http://{name}:{args.port}" for name in names] + args.origin)
     app = create_app(roots, repo, load_catalogue(repo), access)
     if not (STATIC / "index.html").is_file():
-        print("[WARN]: the web app is not built; run `make web`", file=sys.stderr)
+        print("[WARN]: the app is not built; run `make web`", file=sys.stderr)
     # Event streams never end by themselves, so a stop does not wait for them.
     config = uvicorn.Config(
         app,
@@ -161,7 +161,7 @@ def export_parser() -> argparse.ArgumentParser:
 def serve_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mini-mesh-viewer",
-        description="Browser viewer for mini-mesh: start runs, follow them and inspect results. "
+        description="mini-mesh app: start runs, follow them and inspect results in the browser. "
         "`mini-mesh-viewer export --help` describes the one-file export.",
     )
     parser.add_argument(

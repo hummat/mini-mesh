@@ -13,7 +13,7 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 /** Turns a renderer's failure to start into something a user can act on. */
 export function noGraphics(cause: unknown): never {
   throw new Error(
-    "This browser gives the page neither WebGPU nor WebGL 2, which every 3D view needs. Hardware acceleration may be switched off in its settings.",
+    "The 3D view needs WebGPU or WebGL 2. Turn on hardware acceleration in the browser's settings, or use another browser.",
     { cause },
   );
 }

@@ -63,7 +63,7 @@ export class SfmView implements View {
 
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
-    this.panel = new CaptureScene(ctx, "Camera poses and SfM points", "scene", () => this.describe());
+    this.panel = new CaptureScene(ctx, "Cameras and points", "scene", () => this.describe());
     this.scene = this.panel.el;
     this.tools = h("div", null, this.panel.modes, this.panel.buttons, this.near);
     this.update();
@@ -78,7 +78,7 @@ export class SfmView implements View {
   }
 
   get titles() {
-    return { facts: "Places found", photo: `Photo ${this.photo?.replace("frame_", "") ?? ""}` };
+    return { facts: "Cameras", photo: `Photo ${this.photo?.replace("frame_", "") ?? ""}` };
   }
 
   /** The chosen photo, or while cameras are being found the one placed last. */
@@ -92,7 +92,7 @@ export class SfmView implements View {
     if (!artifact) {
       this.panel.choose(this.photo);
       this.ctx.ready();
-      return fill(this.over, emptyNotice(this.ctx.work, "sfm", "No camera positions found"));
+      return fill(this.over, emptyNotice(this.ctx.work, "sfm", "No cameras found"));
     }
     if (this.shown && key(this.shown) === key(artifact) && this.shown.status === artifact.status)
       return this.describe();
@@ -204,19 +204,23 @@ export class SfmView implements View {
     this.facts.hidden = this.chosen.hidden = false;
     redraw(this.facts, `${placed}|${model.points_total}|${live}`, () => [
       factsTable([
-        ["Photos placed", placed],
+        ["Photos with a camera", placed],
         ["Points", count(model.points_total)],
       ]),
       total !== null &&
         registered < total &&
         !live &&
-        h("p", { class: "warn" }, `${total - registered} without a place. Training leaves them out.`),
+        h(
+          "p",
+          { class: "warn" },
+          `${total - registered === 1 ? "One photo has" : `${total - registered} photos have`} no camera. Training leaves ${total - registered === 1 ? "it" : "them"} out.`,
+        ),
     ]);
     const camera = model.cameras.find((c) => stem(c.name) === photo);
     redraw(this.chosen, `${photo}|${camera !== undefined}|${camera?.fx}`, () =>
       camera
         ? factsTable(cameraFacts(camera))
-        : h("p", null, photo ? "This photo has no place in the scene." : "Click a camera to see its photo."),
+        : h("p", null, photo ? "This photo has no camera." : "Click a camera to see its photo."),
     );
   }
 

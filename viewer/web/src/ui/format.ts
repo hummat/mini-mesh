@@ -23,9 +23,3 @@ export const date = (ms: number): string =>
 
 /** The file name without folder and suffix: how a frame is called in every stage. */
 export const stem = (name: string): string => name.slice(name.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
-
-/** A flag as words: `--trainer.steps-per-save` is "Steps per save". */
-export function settingName(flag: string): string {
-  const words = flag.replace(/^--(.*\.)?/, "").replaceAll(/[-_]/g, " ");
-  return words[0].toUpperCase() + words.slice(1);
-}

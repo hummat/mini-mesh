@@ -7,6 +7,7 @@ import type { Viewport } from "../render/viewport";
 import { h, segmented } from "../ui/dom";
 import { item, menu } from "../ui/menu";
 import type { Command } from "../ui/palette";
+import { checkField, field, withDefault } from "../ui/tip";
 
 const STORED = "mm-light";
 /** The channels that are one click away; the others are in a menu. */
@@ -26,9 +27,9 @@ export class Look {
   front = 0;
   private shadows = true;
   private readonly status = h("p", { class: "hint", role: "status" });
-  private readonly lamp = h(
-    "label",
-    { class: "check" },
+  private readonly lamp = checkField(
+    "Lamp with shadows",
+    withDefault("Adds a lamp that casts a shadow. Turn it off for even light.", "on"),
     h("input", {
       type: "checkbox",
       checked: true,
@@ -37,7 +38,6 @@ export class Look {
         void this.relight();
       },
     }),
-    "Lamp with shadows",
   );
   /** Runs when another channel is shown. */
   onChannel: (() => void) | null = null;
@@ -70,6 +70,7 @@ export class Look {
           .map((c) =>
             item(c.label, () => this.show(c.key), {
               key: number(c.key),
+              tip: c.title,
               on: c.key === this.channel,
               disabled: c.key === this.missing,
             }),
@@ -89,10 +90,12 @@ export class Look {
       "section",
       null,
       online &&
-        h(
-          "label",
-          { class: "field" },
-          h("span", null, "Surroundings"),
+        field(
+          "Surroundings",
+          withDefault(
+            "What lights the model in the app; the file stays as it is. Those from Poly Haven are downloaded.",
+            LIGHTS.lamps.label,
+          ),
           h(
             "select",
             { onchange: (e: Event) => this.choose((e.target as HTMLSelectElement).value as Light) },
@@ -101,16 +104,24 @@ export class Look {
             ),
           ),
         ),
-      this.slider("Turn", -180, 180, 1, "°", (v) => {
+      this.slider("Turn", "Turns the light round the model.", -180, 180, 1, "°", (v) => {
         this.rotation = v;
       }),
-      this.slider("Brightness", -2, 2, 0.1, " stops", (v) => {
-        this.exposure = v;
-        this.tone();
-      }),
-      h(
-        "label",
-        { class: "check" },
+      this.slider(
+        "Brightness",
+        "Brightness of the view. One stop more is twice as bright; the file stays as it is.",
+        -2,
+        2,
+        0.1,
+        " stops",
+        (v) => {
+          this.exposure = v;
+          this.tone();
+        },
+      ),
+      checkField(
+        "Light follows the camera",
+        withDefault("Keeps the light on the side that you look from.", "off"),
         h("input", {
           type: "checkbox",
           onchange: (e: Event) => {
@@ -118,7 +129,6 @@ export class Look {
             this.viewport?.invalidate();
           },
         }),
-        "Light follows the camera",
       ),
       this.lamp,
       this.status,
@@ -231,6 +241,7 @@ export class Look {
 
   private slider(
     label: string,
+    help: string,
     min: number,
     max: number,
     step: number,
@@ -244,12 +255,7 @@ export class Look {
       set(value);
       this.viewport?.invalidate();
     };
-    return h(
-      "label",
-      { class: "field range" },
-      h("span", null, label),
-      h("input", { type: "range", min, max, step, value: "0", oninput }),
-      text,
-    );
+    const input = h("input", { type: "range", min, max, step, value: "0", oninput });
+    return field(label, withDefault(help, `0${unit}`), input, text);
   }
 }

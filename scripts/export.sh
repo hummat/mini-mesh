@@ -37,7 +37,7 @@ run_cmd() {
   "$@"
 }
 
-# run_task TASK COMMAND...: run_cmd, which the viewer shows as TASK while it runs.
+# run_task TASK COMMAND...: run_cmd, which the app shows as TASK while it runs.
 run_task() {
   local task="$1"
   shift
@@ -149,7 +149,7 @@ retopo_sdf_mesh() {
     echo "[INFO]: $output_path is current; skipping retopology (use --overwrite to rerun)"
     return 0
   fi
-  run_task "Rebuilding the mesh from quads" instant-meshes "$input_path" -o "$output_path" -f "$retopo_target" -D -d
+  run_task "Rebuilding from quads" instant-meshes "$input_path" -o "$output_path" -f "$retopo_target" -D -d
 }
 
 # The cleanup (on unless --no-clean) writes mesh.clean.glb next to mesh.glb, and
@@ -202,7 +202,7 @@ postprocess_sdf_mesh() {
     fi
     # IDArb's diffusers needs transformers 4, which conflicts with SAM 3's;
     # the Docker image keeps it in its own venv and points IDARB_PYTHON there.
-    run_task "Separating colour from light" "${IDARB_PYTHON:-python}" "$script_dir/idarb_delight.py" predict \
+    run_task "Removing the lighting" "${IDARB_PYTHON:-python}" "$script_dir/idarb_delight.py" predict \
       --frame "$frame" \
       --maps "$exp_path/idarb" \
       "${predict_args[@]}"
@@ -248,7 +248,7 @@ web_copy_output() {
   if sdf_output_current "$web_path" "$final"; then
     echo "[INFO]: $web_path is current; skipping (use --overwrite to rerun)"
   else
-    run_task "Making a small copy for web pages" python "$script_dir/web_copy.py" "$final" --output "$web_path"
+    run_task "Writing the web copy" python "$script_dir/web_copy.py" "$final" --output "$web_path"
   fi
   offer mesh "$web_path"
 }
@@ -907,7 +907,7 @@ if [ -f "$exp_path/config.yml" ]; then
       fi
       if [ ! -f "$exp_path/mesh.obj" ] || [ "${overwrite:-false}" = true ]; then
         log_kept_triangles "$mesh_path"
-        run_task "Painting it from the photos" sdf-texture-mesh \
+        run_task "Making the texture" sdf-texture-mesh \
           --load-config "$exp_path/config.yml" \
           --output-dir "$exp_path" \
           --input-mesh-filename "$mesh_path" \
@@ -916,7 +916,7 @@ if [ -f "$exp_path/config.yml" ]; then
       fi
     else
       if [ ! -f "$default_mesh_path" ] || [ "${overwrite:-false}" = true ]; then
-        run_task "Computing the full surface" sdf-extract-mesh \
+        run_task "Extracting the surface" sdf-extract-mesh \
           --load-config "$exp_path/config.yml" \
           --output-path "$default_mesh_path" \
           "${extract_mesh_args[@]}"
@@ -935,7 +935,7 @@ if [ -f "$exp_path/config.yml" ]; then
           if [ ! -f "$exp_path/mesh.obj" ] || [ "${overwrite:-false}" = true ] ||
             { [ "$retopo" != off ] && [ "$mesh_path" -nt "$exp_path/mesh.obj" ]; }; then
             log_kept_triangles "$mesh_path"
-            run_task "Painting it from the photos" sdf-texture-mesh \
+            run_task "Making the texture" sdf-texture-mesh \
               --load-config "$exp_path/config.yml" \
               --output-dir "$exp_path" \
               --input-mesh-filename "$mesh_path" \

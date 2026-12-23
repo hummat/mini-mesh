@@ -948,7 +948,7 @@ def test_a_run_does_not_bring_back_a_scan_that_was_just_removed(
 
 @pytest.mark.parametrize(
     ("work", "said"),
-    [("export", "export is being made"), ("preview", "data preview of this scan")],
+    [("export", "export is being made"), ("preview", "are being checked")],
 )
 def test_a_scan_that_is_being_read_stays(
     client: TestClient, root: Path, work: str, said: str
@@ -994,7 +994,7 @@ def test_the_root_itself_is_not_removed(root: Path, access: web.Access) -> None:
 
     refused = _remove(client, ".")
 
-    assert refused.status_code == 409 and "root folder itself" in refused.json()["message"]
+    assert refused.status_code == 409 and "app was opened on" in refused.json()["message"]
     assert (root / "statue" / "transforms.json").is_file()
     assert not (root / "statue" / ".removed").exists()
 
@@ -1004,7 +1004,7 @@ def test_a_scan_that_holds_a_root_is_not_removed(root: Path, access: web.Access)
     removals = Removals(Service(roots, REPO, []))
     id = next(d.id for d in removals.service.datasets() if d.relpath == "statue")
 
-    with pytest.raises(Problem, match="Another root"):
+    with pytest.raises(Problem, match="inside this scan"):
         removals.remove(id)
 
 

@@ -118,7 +118,7 @@ class Access:
         changes = socket or scope["method"] not in ("GET", "HEAD")
         # DNS rebinding makes a foreign page same-origin; its Host still names the foreign site.
         if headers.get("host") not in [o.partition("://")[2] for o in self.origins]:
-            return 421, "the request names another host"
+            return 421, "The app does not serve this address. Start it with --origin to allow it."
         origin = headers.get("origin")
         if (origin or changes) and origin not in self.origins:
             return 403, "the request comes from another site"
@@ -129,7 +129,7 @@ class Access:
         if scope["path"] == "/api/session" and not changes:
             return None  # checks the token itself
         if not self.has_session(headers):
-            return 401, "open the address that mini-mesh-viewer printed when it started"
+            return 401, "Open the address that the app printed when it started."
         csrf = headers.get("x-csrf-token", "")
         if changes and not socket and not hmac.compare_digest(csrf.encode(), self.csrf.encode()):
             return 403, "the request lacks its CSRF token"
@@ -320,7 +320,7 @@ async def run_stop(request: Request) -> Response:
     asked = await body(request, StopRequest)
     status = await run_in_threadpool(service.stop, request.path_params["run"], asked.attempt)
     if status in ("running", "cleaning"):
-        raise Problem(504, "stopping", "the run has not ended yet; it is still being stopped")
+        raise Problem(504, "stopping", "The run is still stopping.")
     return reply(RunRef(run=request.path_params["run"], attempt=asked.attempt))
 
 
@@ -371,21 +371,23 @@ async def upload(request: Request) -> Response:
     root = service.inside_root(label, "")
     suffix = Path(name).suffix.lower()
     if suffix not in VIDEOS:
-        raise Problem(400, "invalid", f"a video must end in one of {', '.join(VIDEOS)}", "name")
+        raise Problem(400, "invalid", f"The app takes videos in {', '.join(VIDEOS)}.", "name")
     stem = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(name).stem).lstrip("._-")[:60] or "video"
     room = shutil.disk_usage(root).free
     size = int(request.headers.get("content-length") or 0)
     if size > min(UPLOAD_LIMIT, room):
-        raise Problem(413, "too_large", "the file is too large for the upload limit or the disk")
+        raise Problem(
+            413, "too_large", "The file is larger than the upload limit or the free disk space."
+        )
     temporary = root / f".upload-{secrets.token_hex(8)}"
     try:
         with temporary.open("xb") as f:
             async for chunk in request.stream():
                 if f.tell() + len(chunk) > UPLOAD_LIMIT:
-                    raise Problem(413, "too_large", "the file exceeds the upload limit")
+                    raise Problem(413, "too_large", "The file is larger than the upload limit.")
                 await run_in_threadpool(f.write, chunk)
             if f.tell() == 0 or f.tell() != size:
-                raise Problem(400, "incomplete", "the upload ended early")
+                raise Problem(400, "incomplete", "The upload ended early. Try again.")
         for i in range(1, 1000):
             folder = root / (stem if i == 1 else f"{stem}-{i}")
             try:
@@ -394,7 +396,9 @@ async def upload(request: Request) -> Response:
             except FileExistsError:
                 continue
         else:
-            raise Problem(409, "exists", f"{stem} exists too often already")
+            raise Problem(
+                409, "exists", f"There are too many scans called {stem}. Rename the file."
+            )
         temporary.rename(folder / f"{folder.name}{suffix}")
     finally:
         temporary.unlink(missing_ok=True)

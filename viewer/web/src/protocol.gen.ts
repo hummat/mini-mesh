@@ -712,6 +712,9 @@ export interface PrepThresholds {
 export interface Preset {
   default_for: ("masked" | "unmasked") | null;
   evidence: string;
+  fields: FormField[];
+  help: string;
+  label: string;
   model: string;
   name: string;
   needs_masks: boolean;
@@ -719,6 +722,14 @@ export interface Preset {
   purpose: string;
   steps: number;
   trainer: "sdf" | "splat";
+}
+/**
+ * The texts of a field of the app's form that is no override.
+ */
+export interface FormField {
+  help: string;
+  label: string;
+  name: "preset" | "model" | "steps" | "name" | "mode" | "scene" | "stage";
 }
 /**
  * A flag the catalogue allows (`run.sh --list-presets --json`).
@@ -730,6 +741,7 @@ export interface Override {
   excludes: string[];
   flag: string;
   help: string;
+  label: string;
   max: number | null;
   min: number | null;
   name: string;
@@ -753,6 +765,7 @@ export interface RunDetail {
   attempts: AttemptSummary[];
   kind: "run";
   run: RunSummary;
+  settings: SettingValue[];
   state: AttemptState;
 }
 export interface AttemptSummary {
@@ -803,6 +816,15 @@ export interface RunSpec {
 }
 export interface BenchmarkTarget {
   scene: string;
+}
+export interface SettingValue {
+  changed: boolean;
+  context: "video" | "sfm" | "process" | "train" | "export";
+  default: boolean | number | string | string[] | null;
+  flag: string;
+  help: string;
+  label: string;
+  value: boolean | number | string | string[] | null;
 }
 /**
  * An attempt's events up to `seq`, reduced. Continue it with the events after `seq`.
@@ -882,14 +904,6 @@ export interface Settings {
   values: SettingValue[];
   version: string | null;
 }
-export interface SettingValue {
-  changed: boolean;
-  context: "video" | "sfm" | "process" | "train" | "export";
-  default: boolean | number | string | string[] | null;
-  flag: string;
-  label: string;
-  value: boolean | number | string | string[] | null;
-}
 /**
  * GET /api/settings/diff?a=<result>&b=<result>
  */
@@ -903,6 +917,7 @@ export interface SettingDiff {
   b: boolean | number | string | string[] | null;
   context: "video" | "sfm" | "process" | "train" | "export";
   flag: string;
+  help: string;
   label: string;
 }
 /**

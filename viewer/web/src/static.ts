@@ -20,7 +20,7 @@ function start(): void {
   if (!text)
     return fill(
       app,
-      notice("failed", "This page holds no data", h("p", null, "Make an export from the viewer.")),
+      notice("failed", "This page holds no data", h("p", null, "Export it again from the app.")),
     );
   const manifest = JSON.parse(text) as StaticManifest;
   const work = Work.of(manifest.detail, manifest.dataset_artifacts);
@@ -34,7 +34,7 @@ function start(): void {
       gpu: new Gpu(new URLSearchParams(location.search).has("webgl")),
       api: null,
       view: null,
-      remark: manifest.mode === "preview" ? "Preview quality" : undefined,
+      remark: manifest.mode === "preview" ? "compressed" : undefined,
       shell,
     }),
   );

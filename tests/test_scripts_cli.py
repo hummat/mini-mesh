@@ -2603,6 +2603,18 @@ class TestRunScript:
         assert "train.normal_prior" not in splat_overrides
         assert "train.dense_points" not in splat_overrides
 
+    def test_every_option_the_app_offers_has_a_tooltip(self) -> None:
+        repo_root = Path(__file__).resolve().parents[1]
+        result = _run_script(repo_root, "scripts/run.sh", ["--list-presets", "--json"], {})
+        presets = json.loads(result.stdout)
+        offered = [
+            (preset["name"], option["name"], option["help"])
+            for preset in presets
+            for option in [preset, *preset["overrides"], *preset["fields"]]
+        ]
+        assert offered
+        assert not [(preset, name) for preset, name, text in offered if not text.strip()]
+
     def test_run_script_sdf_pipeline_from_images(self, tmp_path: Path) -> None:
         """run.sh should orchestrate process/train/export for SDF models."""
         repo_root = Path(__file__).resolve().parents[1]

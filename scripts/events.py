@@ -86,7 +86,7 @@ def write_record(name: str, pid: int, kind: str, data: dict[str, Any]) -> None:
             # End a line that a full disk cut short, so that it spoils no other record.
             file.write(line if written.endswith(b"\n") or not written else b"\n" + line)
     except OSError as error:
-        print(f"[WARN]: viewer event {kind} not written: {error}", file=sys.stderr)
+        print(f"[WARN]: event {kind} for the app not written: {error}", file=sys.stderr)
 
 
 def emit(kind: str, **data: Any) -> None:

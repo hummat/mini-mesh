@@ -3,15 +3,15 @@ import * as THREE from "three/webgpu";
 
 /** Texture channels show stored values unlit; clay views show geometry only. Keys 1 to 9. */
 export const CHANNELS = [
-  { key: "lit", label: "Lit", title: "Lit with the mesh's own materials" },
-  { key: "base", label: "Colour", title: "Base colour, unlit" },
-  { key: "metal", label: "Metalness", title: "Metalness as stored: black 0, white 1" },
-  { key: "rough", label: "Roughness", title: "Roughness as stored: black 0, white 1" },
-  { key: "nmap", label: "Normal map", title: "Tangent-space normal map as stored" },
-  { key: "clay", label: "Solid", title: "Grey clay: geometry only" },
-  { key: "claynm", label: "Solid with normal map", title: "Grey clay with the normal map" },
-  { key: "normals", label: "Normals", title: "View-space normals" },
-  { key: "error", label: "Error", title: "Distance of each vertex to the ground truth" },
+  { key: "lit", label: "Lit", title: "Lit, with the materials of the mesh" },
+  { key: "base", label: "Colour", title: "Colour without light" },
+  { key: "metal", label: "Metalness", title: "Black: no metal. White: metal" },
+  { key: "rough", label: "Roughness", title: "Black: glossy. White: matte" },
+  { key: "nmap", label: "Normal map", title: "Fine relief stored in the texture" },
+  { key: "clay", label: "Solid", title: "Shape only, in grey" },
+  { key: "claynm", label: "Solid with normal map", title: "Shape and fine relief, in grey" },
+  { key: "normals", label: "Normals", title: "Direction of the surface as a colour" },
+  { key: "error", label: "Error", title: "Distance to the exact mesh" },
 ] as const;
 export type Channel = (typeof CHANNELS)[number]["key"];
 

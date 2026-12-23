@@ -17,9 +17,9 @@ export interface Mark {
 }
 const FLAGS = {
   empty: "the mask is empty",
-  hull: "the mask does not fit the other photos",
-  border: "the object touches the border",
-  unposed: "it has no place, so training leaves it out",
+  hull: "the mask does not fit the other masks",
+  border: "the mask touches the border",
+  unposed: "no camera, so training leaves it out",
 };
 
 const id = (a: Artifact) => `${a.id}:${a.rev}`;

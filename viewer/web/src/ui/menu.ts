@@ -86,11 +86,17 @@ export function menu(
 export const item = (
   label: string,
   run: () => void,
-  { icon: image, key, on, disabled }: { icon?: string; key?: string; on?: boolean; disabled?: boolean } = {},
+  {
+    icon: image,
+    key,
+    on,
+    disabled,
+    tip,
+  }: { icon?: string; key?: string; on?: boolean; disabled?: boolean; tip?: string } = {},
 ): HTMLElement =>
   h(
     "button",
-    { type: "button", onclick: run, disabled, "aria-pressed": on },
+    { type: "button", onclick: run, disabled, "aria-pressed": on, "data-tip": tip },
     image && icon(image),
     h("span", { class: "grow cut" }, label),
     on && icon("check"),

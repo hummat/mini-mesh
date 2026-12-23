@@ -96,7 +96,7 @@ class Removals:
                     )
                 if service.library.building(id):
                     raise _refused(
-                        "The data preview of this scan is being made. Try again when it is done."
+                        "The masks of this scan are being checked. Try again when it is done."
                     )
                 try:
                     removed.mkdir(exist_ok=True)
@@ -155,9 +155,11 @@ class Removals:
         more than the one scan."""
         source, roots = dataset.path, self.service.roots.values()
         if source in roots:
-            raise _refused("This scan is the root folder itself, so it cannot be removed.")
+            raise _refused("The app was opened on this folder, so it cannot be removed.")
         if any(root.is_relative_to(source) for root in roots):
-            raise _refused("Another root of the viewer lies in this scan, so it cannot be removed.")
+            raise _refused(
+                "The app was also opened on a folder inside this scan, so it cannot be removed."
+            )
         for parent in source.parents:
             if not any(parent.is_relative_to(root) for root in roots):
                 break

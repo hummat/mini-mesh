@@ -1,5 +1,6 @@
 import { ERROR_COLOURS, errorScale } from "../render/channels";
 import { fill, h } from "../ui/dom";
+import { field, withDefault } from "../ui/tip";
 
 /** The scale of the GT error channel, one for all panes, or why there is no such channel. */
 export class ErrorLegend {
@@ -33,7 +34,7 @@ export class ErrorLegend {
     this.chosen = false;
     fill(
       this.el,
-      h("h3", null, "Distance to the ground truth"),
+      h("h3", null, "Distance to the exact mesh"),
       reason
         ? h("p", { class: "hint" }, reason)
         : [
@@ -42,11 +43,13 @@ export class ErrorLegend {
               style: `background: linear-gradient(to right, ${ERROR_COLOURS.join(", ")})`,
             }),
             this.ends,
-            h("label", { class: "field" }, h("span", null, "Full scale"), this.most),
-            h(
-              "p",
-              { class: "hint" },
-              "Measured at each vertex and blended in between, to show where a mesh is off. The scores sample its surface by area instead.",
+            field(
+              "Full scale",
+              withDefault(
+                `The distance${units && ` in ${units}`} that gets the last colour. Lower it to see small errors. It is measured at each vertex, so the scores can differ.`,
+                "three in four vertices lie below it",
+              ),
+              this.most,
             ),
           ],
     );

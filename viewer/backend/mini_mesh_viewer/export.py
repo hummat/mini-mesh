@@ -106,7 +106,7 @@ def _preview(served: Served, repo: Path, work: Path) -> dict[str, Source] | None
     as it is, since a tool would read them unchecked."""
     found = tools(repo)
     if found is None:
-        raise ExportError("preview exports need Node and `npm ci` in viewer/web")
+        raise ExportError("A smaller file needs Node and `npm ci` in viewer/web.")
 
     def compress(name: str, suffix: str) -> Source | None:
         staged = work / f"{secrets.token_hex(8)}{Path(name).suffix.lower()}"
@@ -222,7 +222,7 @@ def write_page(
     """Write the page for REQUEST to OUT; its size and what takes it. Without RESULTS it shows only
     the inputs: capture, cameras and data preview."""
     if not TEMPLATE.is_file():
-        raise ExportError("the web app is not built; run `make web`")
+        raise ExportError("The app is not built. Run `make web`.")
     template = TEMPLATE.read_text(encoding="utf-8")
     detail, own, others = _collect(service, request)
     with tempfile.TemporaryDirectory(prefix="mini-mesh-export-") as folder:
@@ -246,7 +246,7 @@ def write_page(
                     entry = resource(f, name, True)
                 entry.stat = None
                 if 4 * entry.size / 3 > MAX_TEXT:
-                    raise TooLarge(f"{name} is too large for a browser to read from a page")
+                    raise TooLarge(f"{name} is too large for one HTML file.")
                 artifact.resources.append(entry)
                 id = f"mm-blob:{artifact.id}:{artifact.rev}:{name}"
                 blobs.append(Blob(id, artifact.role, entry.size, source))
@@ -259,9 +259,9 @@ def write_page(
             try:
                 return [embed(s) for s in chosen]
             except Gone as error:
-                raise ExportError(f"the export was not written: {error}") from error
+                raise ExportError(f"The file was not written: {error}") from error
             except (LookupError, ValueError, TypeError) as error:
-                raise ExportError(f"a file to embed is damaged: {error}") from error
+                raise ExportError(f"A file to include is damaged: {error}") from error
 
         detail = _strip(detail)
         if isinstance(detail, RunDetail):
@@ -273,8 +273,8 @@ def write_page(
 
         if not blobs:
             raise ExportError(
-                "nothing to embed; a benchmark comparison needs --with-gt (with_gt), since its "
-                "scores and meshes come with ground truth whose licence may forbid sharing"
+                "Nothing to include. A comparison needs its exact meshes, whose licence may forbid "
+                "sharing: turn them on in the app, or with --with-gt (with_gt)."
             )
         sizes = {"app": len(template.encode())}
         for blob in blobs:
@@ -285,7 +285,7 @@ def write_page(
             if request.max_mb is not None and total > request.max_mb * 2**20:
                 parts = ", ".join(f"{name} {size / 2**20:.1f} MB" for name, size in sizes.items())
                 raise TooLarge(
-                    f"the page would take {total / 2**20:.1f} MB of the {request.max_mb:g} MB "
+                    f"The file would take {total / 2**20:.1f} MB of the {request.max_mb:g} MB "
                     f"allowed: {parts}"
                 )
 
@@ -307,7 +307,7 @@ def write_page(
             check_size(size)  # now with the manifest
             temporary.replace(out)
         except Gone as error:
-            raise ExportError(f"the export was not written: {error}") from error
+            raise ExportError(f"The file was not written: {error}") from error
         finally:
             temporary.unlink(missing_ok=True)
     return size, sections

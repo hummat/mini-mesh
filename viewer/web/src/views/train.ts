@@ -2,9 +2,9 @@ import { fill, h } from "../ui/dom";
 import { count } from "../ui/format";
 import { emptyNotice, stageState, type View, type ViewContext } from "./view";
 
-const OLDER = "Images with an older trainer have none; the log shows how far it is.";
+const OLDER = "Docker images with an older trainer send none.";
 /** What to say while a trainer has reported nothing. */
-export const SILENT = `No curves or previews so far. They start once the trainer is ready. ${OLDER}`;
+export const SILENT = `No curves or previews yet. ${OLDER} The log shows the progress.`;
 
 /** A training that reports no values, with its console output beside it; for a dataset, which experiments it
  * holds. `Training` takes over once the trainer reports. */
@@ -34,10 +34,7 @@ export class TrainView implements View {
         h(
           "p",
           { class: "hint" },
-          state === "done"
-            ? "This training reported no curves or images: its trainer has no connection to the viewer. "
-            : SILENT,
-          state === "done" && OLDER,
+          state === "done" ? `This training sent no curves or pictures to the app. ${OLDER}` : SILENT,
         ),
       );
     }
@@ -58,7 +55,7 @@ export class TrainView implements View {
                 h(
                   "tr",
                   null,
-                  ["Experiment", "Model", "Steps", "Last checkpoint", "State"].map((t) =>
+                  ["Name", "Training method", "Steps", "Last checkpoint", "State"].map((t) =>
                     h("th", { scope: "col" }, t),
                   ),
                 ),

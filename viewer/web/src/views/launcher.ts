@@ -14,53 +14,40 @@ import {
   type Value,
 } from "../state/spec";
 import { type Child, fill, h, segmented } from "../ui/dom";
-import { bytes, count, duration, settingName } from "../ui/format";
+import { bytes, count, duration } from "../ui/format";
 import { icon, textButton } from "../ui/icons";
 import type { Command } from "../ui/palette";
 import { type Section, section } from "../ui/section";
+import { why, withDefault } from "../ui/tip";
+import { settingText } from "./library";
 import { notice, STAGE_LABEL } from "./view";
 
 /** What someone wants to make, and the presets for it: the first one is taken, the others are finer choices. */
-const GOALS: {
-  key: string;
-  label: string;
-  text: string;
-  kinds: [preset: string, label: string][];
-}[] = [
+const GOALS: { label: string; text: string; kinds: string[] }[] = [
   {
-    key: "object",
-    label: "An object",
-    text: "A 3D model of one thing, without what is around it",
-    kinds: [
-      ["object", "Standard"],
-      ["object-best", "Finest detail"],
-      ["glossy", "Shiny or partly metal"],
-      ["asset-pbr", "With material maps"],
-    ],
+    label: "Object",
+    text: "A mesh without the background",
+    kinds: ["object", "object-best", "glossy", "asset-pbr"],
   },
   {
-    key: "place",
-    label: "A place",
-    text: "Everything the camera saw, to look around in",
-    kinds: [
-      ["splat", "Splats"],
-      ["splat-web", "Splats for a web page"],
-      ["unmasked", "A mesh with its background"],
-    ],
+    label: "Place",
+    text: "Everything in the video",
+    kinds: ["splat", "splat-web", "unmasked"],
   },
-  {
-    key: "preview",
-    label: "A quick look",
-    text: "An object at half the training, to check the photos first",
-    kinds: [["preview", "Preview"]],
-  },
+  { label: "Preview", text: "An object with half the training", kinds: ["preview"] },
 ];
-const goalOf = (preset: string) => GOALS.find((g) => g.kinds.some(([name]) => name === preset));
+const goalOf = (preset: string) => GOALS.find((g) => g.kinds.includes(preset));
 const TIPS: [icon: string, text: string][] = [
-  ["rotate-cw", "Walk all the way round, once level and once from above."],
-  ["focus", "Keep the object in the middle and in focus."],
+  ["rotate-cw", "Film all the way round, once level and once from above."],
+  ["focus", "Keep the object centred and in focus."],
   ["sun", "Move slowly, in even light."],
 ];
+/** When a step runs, by what the form sends. */
+const WHEN: Record<string, string> = {
+  "": "if its result is missing",
+  overwrite: "always, replacing its result",
+  skip: "never",
+};
 const FORM = "new-scan";
 
 /** Called when RUN began, with a picture of its video if there is one. */
@@ -82,7 +69,7 @@ export class LauncherView implements Page {
   readonly stage = h("div", { class: "fresh" }, notice("busy", "Loading the presets"));
   readonly details: HTMLElement;
   readonly banner: HTMLElement;
-  readonly keys: [key: string, what: string][] = [["Ctrl Enter", "start"]];
+  readonly keys: [key: string, what: string][] = [["Ctrl Enter", "Start"]];
   /** Runs before a setting gets the focus, which may be in a closed panel. */
   onFocus: (() => void) | null = null;
   private readonly api: Api;
@@ -93,7 +80,6 @@ export class LauncherView implements Page {
   /** The run this one repeats with changes. */
   private from: { title: string; spec: RunSpec } | null = null;
   private readonly goals = h("div");
-  private readonly about = h("div");
   private readonly called = h("div");
   private readonly browser = h("div", { class: "browser" });
   /** The folders of this computer are on show. */
@@ -142,7 +128,7 @@ export class LauncherView implements Page {
         type: "submit",
         class: "primary",
         disabled: true,
-        "data-tip": "The run goes on when this page is closed.",
+        "data-tip": "The run continues when this page is closed.",
         "data-hotkey": "Ctrl Enter",
       },
       "Start",
@@ -154,7 +140,7 @@ export class LauncherView implements Page {
       icon("circle-alert"),
       h("div", null, this.said),
     );
-    this.goal = section("new-goal", "What do you want to make?", [this.goals, this.about, this.called]);
+    this.goal = section("new-goal", "Preset", [this.goals, this.called]);
     this.all = section("new-settings", "All settings", [this.find, this.tally]);
     for (const key of ["run", ...STAGES.filter((s) => s !== "score")] as const) {
       const rows = h("div");
@@ -264,22 +250,14 @@ export class LauncherView implements Page {
       const text = h("p", null, (error as Error).message);
       return fill(this.stage, notice("failed", "The settings did not load", text));
     }
-    fill(
-      this.called,
-      row(
-        "name",
-        "Name of the result",
-        "Results of one capture are told apart by it.",
-        this.text("name", "chosen from the input"),
-      ),
-    );
+    fill(this.called, this.fieldRow("name", "the name of the input", this.text("name", "name of the input")));
     fill(
       this.details,
       this.problem,
       this.goal.el,
       this.all.el,
       [...this.groups.values()].map(({ part }) => part.el),
-      section("new-command", "What Start will run", this.command).el,
+      section("new-command", "Command", this.command).el,
     );
     this.renderSource();
     this.renderPreset();
@@ -290,18 +268,21 @@ export class LauncherView implements Page {
   commands(): Command[] {
     if (!this.draft) return [];
     return [
-      { label: "Start", hint: "run what is set here", run: () => void this.submit() },
+      { label: "Start", run: () => void this.submit() },
       ...GOALS.flatMap((g) =>
-        g.kinds.flatMap(([name, label]) => {
-          const preset = this.presets.find((p) => p.name === name);
-          return preset
-            ? { label: `${g.label}: ${label}`, hint: `preset ${name}`, run: () => this.pickPreset(preset) }
-            : [];
-        }),
+        this.presets
+          .filter(({ name }) => g.kinds.includes(name))
+          .map((preset) => ({
+            label: `${g.label}: ${preset.label}`,
+            hint: `preset ${preset.name}`,
+            about: preset.help,
+            run: () => this.pickPreset(preset),
+          })),
       ),
       ...[...this.details.querySelectorAll<HTMLElement>(".row")].map((row) => ({
         label: row.querySelector("label")!.textContent!,
-        hint: row.querySelector(".hint")?.textContent ?? undefined,
+        hint: row.closest("details")!.querySelector("summary > span:not(.icon)")!.textContent!,
+        about: row.querySelector(".more")!.textContent!,
         run: () => this.focus(row.dataset.field!),
       })),
     ];
@@ -321,7 +302,7 @@ export class LauncherView implements Page {
             h("span", { class: "grow" }),
             textButton(null, "Choose another", () => this.pickInput("")),
           ]
-        : h("span", { class: "hint" }, "A video or photos of one object or one place"),
+        : h("span", { class: "hint" }, "No video or photos chosen"),
     );
   }
 
@@ -330,25 +311,10 @@ export class LauncherView implements Page {
     this.renderTools();
     if (this.draft.input) {
       const again =
-        this.from &&
-        h(
-          "p",
-          { class: "hint" },
-          "Everything is set as in that run. Change what you like; its result stays, and steps that are done are used again.",
-        );
+        this.from && h("p", { class: "hint" }, "Finished steps are used again. The old result stays.");
       return fill(
         this.stage,
-        h(
-          "div",
-          { "data-field": "input" },
-          this.playing
-            ? [this.player(), again]
-            : this.quiet(
-                this.from ? `${this.from.title}, again` : "",
-                "It is on this computer, so nothing is uploaded.",
-                again,
-              ),
-        ),
+        h("div", { "data-field": "input" }, this.playing ? [this.player(), again] : this.quiet(again)),
       );
     }
     const { roots, upload_limit } = this.api.session;
@@ -361,7 +327,7 @@ export class LauncherView implements Page {
     });
     const browse = textButton(
       "folder-open",
-      "Take one from this computer",
+      "Browse folders",
       () => {
         this.browsing = !this.browsing;
         showBrowser();
@@ -376,7 +342,7 @@ export class LauncherView implements Page {
           "select",
           {
             id: "root",
-            "aria-label": "Folder the viewer was opened on",
+            "aria-label": "Folder the app was opened on",
             onchange: (e: Event) => {
               this.draft.root = (e.target as HTMLSelectElement).value;
               void this.browse("");
@@ -402,7 +368,7 @@ export class LauncherView implements Page {
           { class: "drop" },
           icon("video"),
           h("h2", null, "Drop a video here"),
-          h("p", { class: "hint", role: "status" }, `up to ${bytes(upload_limit)}`),
+          h("p", { class: "hint", role: "status" }, `Up to ${bytes(upload_limit)}`),
           h(
             "div",
             { class: "buttons" },
@@ -413,7 +379,7 @@ export class LauncherView implements Page {
         folders,
         h(
           "section",
-          { class: "tips", "aria-label": "For a good result" },
+          { class: "tips", "aria-label": "How to film" },
           TIPS.map(([image, text]) => h("div", null, icon(image), h("span", null, text))),
         ),
       ),
@@ -435,12 +401,12 @@ export class LauncherView implements Page {
       },
       onerror: () => unknown(),
     });
-    const unknown = () => video.replaceWith(this.quiet("", "This browser cannot play it."));
+    const unknown = () => video.replaceWith(this.quiet(h("p", null, "This browser cannot play the video.")));
     return video;
   }
 
   /** The input without a picture of it. */
-  private quiet(title: string, ...text: Child[]): HTMLElement {
+  private quiet(more: Child): HTMLElement {
     const { input, root } = this.draft;
     const capture = this.library.captures?.find(
       (c) => c.root === root && (input === c.name || input.startsWith(`${c.name}/`)),
@@ -449,9 +415,8 @@ export class LauncherView implements Page {
       "div",
       { class: "notice" },
       capture?.photo && h("img", { src: capture.photo, alt: "" }),
-      h("h2", null, title || input),
-      title && h("p", null, input),
-      text.map((t) => (typeof t === "string" ? h("p", null, t) : t)),
+      h("h2", null, input),
+      more,
     );
   }
 
@@ -528,40 +493,58 @@ export class LauncherView implements Page {
   // ---- what to make ----
 
   private renderGoals(): void {
-    const { preset } = this.draft;
-    const goal = goalOf(preset.name);
-    const known = new Set(this.presets.map((p) => p.name));
-    const pick = (name: string) => this.pickPreset(this.presets.find((p) => p.name === name)!);
-    const kinds = goal?.kinds.filter(([name]) => known.has(name)) ?? [];
+    const current = this.draft.preset;
+    const goal = goalOf(current.name);
+    const of = (g: (typeof GOALS)[number] | undefined) =>
+      this.presets
+        .filter(({ name }) => g?.kinds.includes(name))
+        .sort((a, b) => g!.kinds.indexOf(a.name) - g!.kinds.indexOf(b.name));
+    const kinds = of(goal);
     const focused = (document.activeElement as HTMLInputElement | null)?.id;
-    const radio = (group: string, name: string, on: boolean, ...content: (Node | string)[]) =>
+    const radio = (group: string, preset: Preset, on: boolean, ...content: (Node | string)[]) =>
       h(
         "label",
-        { class: "option" },
+        null,
         h("input", {
           type: "radio",
           name: group,
-          id: `${group}-${name}`,
+          id: `${group}-${preset.name}`,
           checked: on,
-          onchange: () => pick(name),
+          onchange: () => this.pickPreset(preset),
         }),
         ...content,
       );
+    const about = (preset: Preset) =>
+      why(preset.label, `${preset.help}\nPreset ${preset.name}, ${count(preset.steps)} steps`);
     fill(
       this.goals,
       h(
         "div",
         { class: "options", role: "radiogroup", "aria-label": "What to make" },
-        GOALS.filter((g) => known.has(g.kinds[0][0])).map((g) =>
-          radio("goal", g.kinds[0][0], g === goal, h("b", null, g.label), h("small", null, g.text)),
-        ),
+        GOALS.map((g) => ({ g, presets: of(g) }))
+          .filter(({ presets }) => presets.length > 0)
+          .map(({ g, presets: [first, ...others] }) =>
+            h(
+              "div",
+              { class: "option" },
+              radio("goal", first, g === goal, h("b", null, g.label), h("small", null, g.text)),
+              !others.length && about(first),
+            ),
+          ),
       ),
-      kinds.length > 1 && h("h3", null, "Which kind?"),
+      kinds.length > 1 && h("h3", null, "Variant"),
       kinds.length > 1 &&
         h(
           "div",
-          { class: "options kinds", role: "radiogroup", "aria-label": "Which kind" },
-          kinds.map(([name, label]) => radio("kind", name, name === preset.name, h("span", null, label))),
+          { class: "options kinds", role: "radiogroup", "aria-label": "Variant" },
+          kinds.map((kind) =>
+            h(
+              "div",
+              { class: "option" },
+              radio("kind", kind, kind === current, h("span", null, kind.label)),
+              about(kind),
+            ),
+          ),
         ),
     );
     if (focused) document.getElementById(focused)?.focus();
@@ -575,17 +558,7 @@ export class LauncherView implements Page {
   }
 
   private renderPreset(): void {
-    const { preset } = this.draft;
     this.renderGoals();
-    fill(
-      this.about,
-      h(
-        "details",
-        null,
-        h("summary", null, `Preset ${preset.name}, ${count(preset.steps)} steps`),
-        h("p", { class: "hint" }, `${preset.purpose}. ${preset.evidence.replace(/\.$/, "")}.`),
-      ),
-    );
     this.renderSettings();
     this.changed();
   }
@@ -607,7 +580,7 @@ export class LauncherView implements Page {
     if (!row) return;
     this.fold(row.closest("details")!, true);
     row.scrollIntoView({ block: "center" });
-    row.querySelector<HTMLElement>("input, select, button")?.focus();
+    row.querySelector<HTMLElement>(".value :is(input, select, button)")?.focus();
   }
 
   private renderSettings(): void {
@@ -638,7 +611,7 @@ export class LauncherView implements Page {
   private renderTally(): void {
     const { values, stages, steps } = this.draft;
     const n = values.size + stages.size + (steps === null ? 0 : 1);
-    this.all.end(n ? `${n} not as in the preset` : "All as in the preset");
+    this.all.end(n ? `${n} changed` : "As in the preset");
     fill(
       this.tally,
       n > 0 &&
@@ -690,6 +663,18 @@ export class LauncherView implements Page {
     });
   }
 
+  /** One of the fields that no preset overrides, with the texts that the service has for it. */
+  private fieldRow(
+    name: Preset["fields"][number]["name"],
+    standard: string,
+    control: HTMLElement,
+    reset: (() => void) | false = false,
+    id: string = name,
+  ): HTMLElement {
+    const { label, help } = this.draft.preset.fields.find((f) => f.name === name)!;
+    return row(id, label, withDefault(help, standard), control, reset);
+  }
+
   private runRows(): HTMLElement[] {
     const { draft } = this;
     const again = () => {
@@ -726,16 +711,11 @@ export class LauncherView implements Page {
       draft.steps = null;
       again();
     };
+    const usual = this.api.session.mode === "local" ? "Local tools" : "Docker image";
     return [
-      row(
-        "steps",
-        "Training steps",
-        "More steps take longer and show finer detail.",
-        steps,
-        draft.steps !== null && resetSteps,
-      ),
-      row("mode", "Where", "The tools installed here, or the ones in the Docker image.", mode.el),
-      row("scene", "Benchmark scene", "Compares the result with an exact scan.", this.text("scene", "none")),
+      this.fieldRow("steps", count(draft.preset.steps), steps, draft.steps !== null && resetSteps),
+      this.fieldRow("mode", usual, mode.el),
+      this.fieldRow("scene", "none", this.text("scene", "none")),
     ];
   }
 
@@ -750,13 +730,14 @@ export class LauncherView implements Page {
       this.changed();
     };
     const field = this.field(o, key, currentValue(this.draft, o), blocked !== null || fixed, set);
-    const why = fixed ? "always on with this preset" : blocked;
+    const standard = o.default === null ? "not set" : settingText(o.default);
     return row(
       key,
-      settingName(o.flag),
-      [h("span", null, o.help), " ", h("code", null, o.flag), why && h("b", null, ` ${why}`)],
+      o.label,
+      withDefault(o.help, standard, o.flag),
       field,
       this.draft.values.has(key) && (() => set(null)),
+      fixed ? "Always on with this preset" : blocked,
     );
   }
 
@@ -811,7 +792,7 @@ export class LauncherView implements Page {
           id,
           disabled,
           value: Array.isArray(value) ? value.join(", ") : (value ?? ""),
-          placeholder: "separate several with commas",
+          placeholder: "separated by commas",
           onchange: (e: Event) => {
             const items = (e.target as HTMLInputElement).value
               .split(",")
@@ -834,7 +815,7 @@ export class LauncherView implements Page {
     return h(
       "p",
       { class: "warn" },
-      "This step is done already and will be used as it is. Choose “run again” below for the change to count.",
+      "This step is done, so the change has no effect. Set “When to run” to always to run it again.",
     );
   }
 
@@ -846,23 +827,18 @@ export class LauncherView implements Page {
       this.keepFocus(() => this.renderSettings());
       this.changed();
     };
-    const options = [
-      ["", "if its result is missing"],
-      ["overwrite", "run again and replace the result"],
-      ["skip", "never"],
-    ];
-    return row(
-      `stage-${stage}`,
-      "When to run this step",
-      null,
+    return this.fieldRow(
+      "stage",
+      WHEN[""],
       h(
         "select",
         { id: `stage-${stage}`, onchange: (e: Event) => set((e.target as HTMLSelectElement).value) },
-        options.map(([value, label]) =>
+        Object.entries(WHEN).map(([value, label]) =>
           h("option", { value, selected: value === (stages.get(stage) ?? "") }, label),
         ),
       ),
       stages.has(stage) && (() => set("")),
+      `stage-${stage}`,
     );
   }
 
@@ -876,7 +852,7 @@ export class LauncherView implements Page {
     this.checking = this.eager = false;
     if (!this.draft.input) {
       this.explain(null);
-      this.command.textContent = "Choose a video or photos to see the command.";
+      this.command.textContent = "Choose a video or photos first.";
       return;
     }
     this.pending = new AbortController();
@@ -905,7 +881,7 @@ export class LauncherView implements Page {
       for (const e of part.querySelectorAll(".invalid")) e.classList.remove("invalid");
     this.say(error?.message ?? "");
     if (!error) return;
-    this.command.textContent = "The command appears once the problem is solved.";
+    this.command.textContent = "No command until the problem above is solved.";
     const field = error instanceof Refused ? error.field?.replace(/^overrides\./, "") : null;
     if (!field) return;
     const at = parts.map((p) => p.querySelector(`[data-field="${CSS.escape(field)}"]`)).find(Boolean);
@@ -949,20 +925,25 @@ export class LauncherView implements Page {
   }
 }
 
-/** One setting: its name, what it does, its FIELD, and RESET while it differs from the preset. */
+/** One setting: its name with what it does in HELP, its CONTROL, RESET while it differs from the preset, and why it
+ * cannot be set now if something is in the WAY. */
 function row(
   id: string,
   label: string,
-  help: string | (Node | string | null)[] | null,
-  field: Node,
+  help: string,
+  control: HTMLElement,
   reset: (() => void) | false = false,
+  way: string | null = null,
 ): HTMLElement {
+  const more = `about-${id}`;
+  control.setAttribute("aria-describedby", more);
   return h(
     "div",
     { class: `row${reset ? " set" : ""}`, "data-field": id },
-    h("label", { for: id }, label),
+    h("div", { class: "title" }, h("label", { for: id }, label), why(label, help)),
     reset && h("button", { type: "button", class: "quiet reset", onclick: reset }, "Reset"),
-    h("div", { class: "value" }, field),
-    help && h("p", { class: "hint" }, help),
+    h("div", { class: "value" }, control),
+    way && h("p", { class: "hint" }, way),
+    h("span", { class: "more", id: more, hidden: true }, help), // for screen readers and the search
   );
 }

@@ -84,7 +84,7 @@ export class Shell {
         {
           type: "button",
           class: "quiet small",
-          "data-tip": "Photos or training below the view",
+          "data-tip": "Photos or training steps",
           "data-hotkey": "F",
           onclick: () => this.toggle("strip"),
         },
@@ -96,7 +96,7 @@ export class Shell {
         {
           type: "button",
           class: "quiet small",
-          "data-tip": "What the programs write",
+          "data-tip": "Output of the run",
           "data-hotkey": "J",
           onclick: () => this.showLog(this.log === null),
         },
@@ -259,7 +259,7 @@ export class Shell {
     return [
       ...(this.page?.commands() ?? []),
       ...(this.around?.commands() ?? []),
-      { label: "Only the viewport", hint: "H", run: () => this.toggleOnly() },
+      { label: "Hide or show the panels", hint: "H", run: () => this.toggleOnly() },
       { label: "Light or dark", run: () => this.switchTheme() },
       ...(this.page?.log ? [{ label: "Log", hint: "J", run: () => this.showLog(true) }] : []),
       { label: "Keys", hint: "?", run: () => this.help() },
@@ -296,18 +296,18 @@ export class Shell {
   private help(): void {
     const rows: [string, string][] = [
       ...(this.page?.keys ?? []),
-      ["H", "only the viewport, or everything"],
-      ["I", "details"],
+      ["H", "Hide or show the panels"],
+      ["I", "Details"],
       ...(this.around
         ? ([
-            ["L", "scans beside the viewport"],
-            ["G", "all scans, and back"],
+            ["L", "Scans"],
+            ["G", "All scans, and back"],
           ] as [string, string][])
         : []),
-      ["F", "photos or training below the view"],
-      ["J", "log"],
-      ["Ctrl K", "find a setting or an action"],
-      ["?", "this list"],
+      ["F", "Photo strip"],
+      ["J", "Log"],
+      ["Ctrl K", "Find a setting or an action"],
+      ["?", "Keys"],
     ];
     dialog(
       "Keys",

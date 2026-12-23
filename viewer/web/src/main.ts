@@ -11,7 +11,7 @@ import { dialog } from "./ui/dialog";
 import { fill, h } from "./ui/dom";
 import { bytes } from "./ui/format";
 import { initTheme } from "./ui/theme";
-import { initTips } from "./ui/tip";
+import { checkField, field, initTips, withDefault } from "./ui/tip";
 import { LauncherView } from "./views/launcher";
 import { hrefOf, LibraryPage, LibraryPanel, NowRunning } from "./views/library";
 import { VersusView } from "./views/versus";
@@ -101,7 +101,7 @@ async function navigate(): Promise<void> {
   }
   leave();
   current = key;
-  document.title = "mini-mesh viewer";
+  document.title = "mini-mesh";
   panel.open(null);
   if (kind === "start") {
     if (!scans.captures) await scans.refresh();
@@ -157,7 +157,7 @@ async function openWork(
         blank(
           notice(
             "failed",
-            "This did not open",
+            "The scan did not open",
             h("p", null, (error as Error).message),
             h("a", { href: "#/" }, "All scans"),
           ),
@@ -324,15 +324,10 @@ function confirmStop(work: Work, attempt: number): void {
     h(
       "p",
       null,
-      "Finished stages keep their results. Training can go on later from its last checkpoint, if it saved one.",
+      "Finished steps keep their results. Training can resume from its last checkpoint; without one it has to run again.",
     ),
     problem,
-    h(
-      "div",
-      { class: "buttons" },
-      go,
-      h("button", { type: "button", onclick: () => box.close() }, "Keep it running"),
-    ),
+    h("div", { class: "buttons" }, go, h("button", { type: "button", onclick: () => box.close() }, "Cancel")),
   );
 }
 
@@ -356,18 +351,20 @@ function askResume(work: Work, reopen: (attempt?: number) => void): void {
     }
   };
   const box = dialog(
-    "Go on with training",
+    "Resume training",
     h(
       "form",
       { onsubmit: go },
-      h(
-        "p",
-        null,
-        "Training goes on from a saved checkpoint as a new attempt of this run. Steps after that checkpoint are trained again.",
+      field(
+        "Checkpoint step",
+        withDefault(
+          "The checkpoint to resume from. Steps after it are trained again, as a new attempt of this run.",
+          "last checkpoint",
+        ),
+        step,
       ),
-      h("label", { class: "field" }, h("span", null, "Checkpoint step"), step),
       problem,
-      h("div", { class: "buttons" }, h("button", { type: "submit", class: "primary" }, "Go on")),
+      h("div", { class: "buttons" }, h("button", { type: "submit", class: "primary" }, "Resume")),
     ),
   );
 }
@@ -421,29 +418,33 @@ function askExport(work: Work): void {
     h(
       "form",
       { onsubmit: submit },
-      h("p", null, "One HTML file that opens without this service or a network connection."),
+      h("p", null, "One HTML file that opens offline."),
       scored &&
-        h(
-          "label",
-          { class: "check" },
+        checkField(
+          "Include the exact meshes, if you may share them",
+          withDefault(
+            `Adds the meshes that the scores were measured against${comparison ? "; a comparison needs them" : ""}. Their licence may not allow sharing.`,
+            "off",
+          ),
           truth,
-          comparison
-            ? "Include the ground-truth meshes, which a comparison needs. Check that you may share them."
-            : "Include the ground-truth meshes. Check that you may share them.",
         ),
       more &&
-        h(
-          "label",
-          { class: "check" },
+        checkField(
+          "Include the training",
+          withDefault(
+            "Adds all snapshots and test photos from during the training, which makes the file larger. Without it only the last ones are included.",
+            "off",
+          ),
           snapshots,
-          "Include the snapshots and evaluation images from during training, not only the last images.",
         ),
       api.session.preview_export &&
-        h(
-          "label",
-          { class: "check" },
+        checkField(
+          "Smaller file",
+          withDefault(
+            "Compresses meshes and splats again, with some loss. A comparison then cannot show distances to the exact mesh.",
+            "off",
+          ),
           preview,
-          "Smaller, for a preview: meshes and splats are recompressed with some loss.",
         ),
       h("div", { class: "buttons" }, go),
       out,
@@ -452,7 +453,7 @@ function askExport(work: Work): void {
 }
 
 function tell(error: Error): void {
-  dialog("That did not work", h("p", { role: "alert" }, error.message));
+  dialog("Error", h("p", { role: "alert" }, error.message));
 }
 
 // ---- start ----
@@ -465,12 +466,12 @@ initTheme();
 initTips();
 api.open().then(begin, (error: Error) => {
   const refused = error instanceof Refused && (error.status === 401 || error.status === 403);
-  const help = "Open the address that the viewer printed when it started; it carries this session's key.";
+  const help = "Open the address that the app printed when it started. It contains the key for this session.";
   fill(
     app,
     notice(
       "failed",
-      refused ? "This page is not signed in" : "The viewer did not start",
+      refused ? "This page is not signed in" : "The app did not start",
       h("p", null, refused ? help : error.message),
     ),
   );

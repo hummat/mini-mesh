@@ -674,7 +674,7 @@ def test_resume_loads_only_checkpoints_the_run_wrote(fake: Runs) -> None:
     with pytest.raises(runs.ResumeError, match="no checkpoint of step 80"):
         runs.resume_run(run_dir, fake.roots, fake.repo, fake.catalogue, 80)
     other = {"other": fake.roots["root"].parent / "repo"}
-    with pytest.raises(runs.ResumeError, match="none of the roots"):
+    with pytest.raises(runs.ResumeError, match="none of the folders"):
         runs.resume_run(run_dir, other, fake.repo, fake.catalogue)
     assert fake.resumable(run_dir)
     # The export would load the last one, whichever the training continued from.

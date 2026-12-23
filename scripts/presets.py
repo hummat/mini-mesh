@@ -4,8 +4,12 @@
 Each preset comes from its file in config/, read by sourcing it through scripts/preset.sh, so
 run.sh, train.sh and this list cannot disagree. `--json` prints one array: per preset its name,
 purpose and evidence lines, model, trainer, steps, whether it needs masks, whether run.sh picks it
-by default, and the typed overrides it allows. An override names a run.sh context and flag; a
-client builds `<context> <flag> [value]` from it and passes nothing else (docs/viewer_design.md).
+by default, the typed overrides it allows, and the texts of the app's other fields. An override
+names a run.sh context and flag; a client builds `<context> <flag> [value]` from it and passes
+nothing else (docs/viewer_design.md).
+
+Every `label` is the one name the app uses for a thing, every `help` its tooltip: what it does, when
+to change it, and what that costs or gains. The app adds the default and the flag itself.
 """
 
 from __future__ import annotations
@@ -30,146 +34,269 @@ done
 """
 _FIELDS = 7
 
+# What the app calls each preset, and its tooltip.
+PRESETS: dict[str, dict[str, str]] = {
+    "object": {
+        "label": "Standard",
+        "help": "Mesh and texture of one object, without its background. Choose Finest detail for "
+        "the final mesh and Preview to check the photos first.",
+    },
+    "object-best": {
+        "label": "Finest detail",
+        "help": "Twice the training steps of Standard, and twice the training time. It scored "
+        "better in 4 of 4 test runs, so use it for the final mesh.",
+    },
+    "glossy": {
+        "label": "Shiny or partly metal",
+        "help": "Leaves overexposed pixels out of the training. Use it for shiny objects with "
+        "blown-out highlights. On the one object tested it scored the same as Standard.",
+    },
+    "asset-pbr": {
+        "label": "With occlusion map",
+        "help": "Adds a map of shaded recesses to the colour, roughness and metal maps. Use it "
+        "for a model that a game or 3D program lights. A glossy object lost a little accuracy.",
+    },
+    "splat": {
+        "label": "Splats",
+        "help": "Gaussian splats show the place from new viewpoints. They have no surface, so "
+        "choose a mesh for printing or editing.",
+    },
+    "splat-web": {
+        "label": "Splats for a web page",
+        "help": "At most 250,000 Gaussians, also saved as a small SOG file. They look right only "
+        "in splat viewers that support antialiased splats, such as Spark.",
+    },
+    "unmasked": {
+        "label": "Mesh with background",
+        "help": "A mesh of everything in the photos, trained without masks. Use it when the "
+        "surroundings belong to the model. It trains twice the steps of Standard.",
+    },
+    "preview": {
+        "label": "Preview",
+        "help": "Half the training steps of Standard, and a mesh and texture at half the "
+        "resolution. Use it to check photos, masks and cameras before a full run. It scored 0.874 "
+        "where Standard scored 0.894.",
+    },
+}
+
+# The fields of the app's form that are no overrides.
+FIELDS: list[dict[str, str]] = [
+    {
+        "name": "preset",
+        "label": "Preset",
+        "help": "The settings this result started from. Each preset suits one kind of object or "
+        "place.",
+    },
+    {
+        "name": "model",
+        "label": "Training method",
+        "help": "What the preset trains: a surface for a mesh, or Gaussians for splats.",
+    },
+    {
+        "name": "steps",
+        "label": "Training steps",
+        "help": "More steps take longer and show finer detail. For objects 20,000 scored better "
+        "than 10,000 in 4 of 4 test runs. Splats gained nothing beyond 30,000.",
+    },
+    {
+        "name": "name",
+        "label": "Name",
+        "help": "Tells the results of one scan apart. Use letters, digits, dots, dashes and "
+        "underscores. If empty, the name of the input is used.",
+    },
+    {
+        "name": "mode",
+        "label": "Tools",
+        "help": "Local tools are those installed on this computer. The Docker image brings its "
+        "own, but has to be built or downloaded first.",
+    },
+    {
+        "name": "scene",
+        "label": "Benchmark scene",
+        "help": "Compares the result with the exact mesh of this benchmark scene and adds scores. "
+        "Leave it empty for your own scans.",
+    },
+    {
+        "name": "stage",
+        "label": "When to run",
+        "help": "Whether this step runs when its result is there already. Run it again after a "
+        "change to its settings. That replaces the old result.",
+    },
+]
+
 # Overrides for every preset, or only for presets of the listed trainers ("sdf", "splat"),
 # or (masked) only for presets that need masks. Types:
 # bool (flag alone when true), int, float, choice, string_list (the flag once per item).
 # `excludes` names overrides of the same context that cannot be combined with this one, `requires`
-# the values it needs others of the context to have.
+# the values it needs others of the context to have. A label is unique within its context, save for
+# one setting that the trainers call by different flags.
 OVERRIDES: list[dict[str, Any]] = [
     {
         "context": "video",
         "name": "fps",
+        "label": "Photos per second",
         "flag": "--fps",
         "type": "float",
         "min": 0.1,
         "max": 60,
         "default": 2,
-        "help": "Frames extracted per second of video",
+        "help": "How many photos are taken from each second of the video. About 32 sharp photos "
+        "all round an object are enough. More make every step take longer.",
     },
     {
         "context": "video",
         "name": "frames",
+        "label": "Number of photos",
         "flag": "--frames",
         "type": "int",
         "min": 1,
         "max": 5000,
         "excludes": ["fps"],
-        "help": "About this many frames over the video, instead of fps",
+        "help": "Takes about this many photos over the whole video, whatever its length. About 32 "
+        "sharp photos all round an object are enough; with 16, parts went missing.",
     },
     {
         "context": "video",
         "name": "sharpest",
+        "label": "Sharpest frames",
         "flag": "--sharpest",
         "type": "bool",
         "default": False,
-        "help": "Sharpest frame of each 1/fps window; recommended for handheld phone video",
+        "help": "Takes the sharpest frame of each time step. Turn it on for phone video filmed by "
+        "hand.",
     },
     {
         "context": "video",
         "name": "hdr",
+        "label": "Convert HDR video",
         "flag": "--hdr",
         "type": "bool",
         "default": False,
-        "help": "Tone-map HDR video to SDR",
+        "help": "Converts the colours of an HDR video to standard range (SDR). Turn it on when "
+        "the video was filmed in HDR.",
     },
     {
         "context": "sfm",
         "name": "method",
+        "label": "Camera method",
         "flag": "--method",
         "type": "choice",
         "choices": ["colmap", "glomap", "hloc", "vggsfm"],
-        "help": "Structure from motion; by default COLMAP up to 150 frames, GLOMAP above",
+        "help": "Finds where each photo was taken. If not set, COLMAP does it for up to 150 "
+        "photos and GLOMAP for more. Try another one when many photos are left without a camera.",
     },
     {
         "context": "sfm",
         "name": "undistort",
+        "label": "Undistort photos",
         "flag": "--undistort",
         "type": "bool",
         "default": False,
-        "help": "Undistort frames after SfM; recommended for phone video",
+        "help": "Removes the lens distortion once the cameras are found. Turn it on for phone "
+        "video. On the one video measured the mesh became slightly more accurate.",
     },
     {
         "context": "process",
         "name": "mask",
+        "label": "Mask method",
         "flag": "--mask",
         "type": "choice",
         "choices": ["none", "sam3", "rembg", "true"],
         "default": "none",
-        "help": "Background masks: SAM 3, rembg, your own in masks/ (true), or none",
+        "help": "Separates the object from its background. sam3 finds what you name and needs a "
+        "Hugging Face login, rembg needs neither, and true takes your own files from masks/. "
+        "Masks 14 pixels off cut the score from 0.80 to 0.62 or less.",
     },
     {
         "context": "process",
         "name": "mask_prompt",
+        "label": "Objects to keep",
         "flag": "--mask-prompt",
         "type": "string_list",
         "requires": {"mask": "sam3"},
-        "help": "Objects SAM 3 keeps (mask sam3): the object first, then parts it holds",
+        "help": "What sam3 keeps in the mask. Name the object first, then the parts it holds. If "
+        "empty, it looks for a figurine with its base, and a weapon.",
     },
     {
         "context": "train",
         "name": "normal_prior",
+        "label": "Normal prior",
         "flag": "--normal-prior",
         "type": "choice",
         "trainers": ["sdf"],
         "masked": True,
         "choices": ["moge3", "metric3d", "marigold"],
-        "help": "Monocular normal prior, decayed to 0 by step 5000 (masked data)",
+        "help": "Guides the surface with slopes that a network reads from each photo. Try it on "
+        "dark or shiny objects: over 5 scans the mean error fell from 2.24 to 0.67 mm. It can "
+        "lose thin parts and downloads about 5 GB; moge3 is for non-commercial use only.",
     },
     {
         "context": "train",
         "name": "save_every",
+        "label": "Steps between checkpoints",
         "flag": "--trainer.steps-per-save",
         "type": "int",
         "trainers": ["sdf"],
         "min": 100,
         "max": 1000000,
         "default": 20000,
-        "help": "Steps between checkpoints: a stopped run resumes from the last one",
+        "help": "A stopped run goes on from its last checkpoint. Set this below the training "
+        "steps if you may stop the run. Only the last checkpoint is kept.",
     },
     {
         "context": "train",
         "name": "save_every",
+        "label": "Steps between checkpoints",
         "flag": "--steps-per-save",
         "type": "int",
         "trainers": ["splat"],
         "min": 100,
         "max": 1000000,
         "default": 2000,
-        "help": "Steps between checkpoints: a stopped run resumes from the last one",
+        "help": "A stopped run goes on from its last checkpoint. Lower it to lose fewer steps "
+        "when you stop the run. Only the last checkpoint is kept.",
     },
     {
         "context": "train",
         "name": "dense_points",
+        "label": "Dense points",
         "flag": "--dense-points",
         "type": "choice",
         "trainers": ["sdf"],
         "masked": True,
         "choices": ["roma"],
-        "help": "3D points from dense image matches as a surface loss (masked data)",
+        "help": "Guides the surface with many points matched between photos. Try it when recesses "
+        "have the wrong depth and the normal prior did not help. For 84 photos it took 4 min and "
+        "7.6 GB of GPU memory, after a 1.1 GB download.",
     },
     {
         "context": "train",
         "name": "live_train_share",
+        "label": "GPU share for training",
         "flag": "--live-train-share",
         "type": "float",
         "min": 0.5,
         "max": 0.99,
         "default": 0.9,
-        "help": "Share of the GPU's time kept for training while the viewer previews the model",
+        "help": "How much of the GPU's time training keeps while the app shows previews. Raise it "
+        "to train faster, lower it to get previews more often.",
     },
     {
         "context": "train",
         "name": "live_snapshots",
+        "label": "Snapshots",
         "flag": "--live-snapshots",
         "type": "choice",
         "trainers": ["sdf", "splat"],
         "choices": ["off", "on-demand", "periodic"],
         "default": "off",
-        "help": "Coarse meshes or the splats during training, within the time the preview may use",
+        "help": "Keeps coarse meshes or splats from during the training: when you ask for one, or "
+        "at a fixed interval. They only use the GPU time that training leaves for previews.",
     },
     {
         "context": "train",
         "name": "live_snapshot_every",
+        "label": "Steps between snapshots",
         "flag": "--live-snapshot-every",
         "type": "int",
         "trainers": ["sdf", "splat"],
@@ -177,63 +304,76 @@ OVERRIDES: list[dict[str, Any]] = [
         "max": 1000000,
         "default": 1000,
         "requires": {"live_snapshots": "periodic"},
-        "help": "Steps between periodic snapshots",
+        "help": "How often a periodic snapshot is made. Lower it to see more of the training, "
+        "raise it to spend less GPU time.",
     },
     {
         "context": "train",
         "name": "photo_colours",
+        "label": "Exposure per photo",
         "flag": "--pipeline.model.use-ppisp",
         "type": "choice",
         "trainers": ["splat"],
         "choices": ["False", "True"],
         "default": "False",
-        "help": "Learn each photo's exposure and white balance; for video whose brightness changes",
+        "help": "Learns the exposure and white balance of each photo. Set it to True for video "
+        "from one camera whose brightness changes. In constant light it cost no quality.",
     },
     {
         "context": "train",
         "name": "photo_warp",
+        "label": "Warp per photo",
         "flag": "--pipeline.model.use-calibration-warp",
         "type": "choice",
         "trainers": ["splat"],
         "choices": ["False", "True"],
         "default": "False",
-        "help": "Learn a small distortion per photo; sharper phone video close to the filmed path",
+        "help": "Learns a small distortion for each photo. Set it to True for phone video, which "
+        "became sharper near the filmed path. With exact cameras it costs a little quality.",
     },
     {
         "context": "export",
         "name": "resolution",
+        "label": "Mesh resolution",
         "flag": "--resolution",
         "type": "choice",
         "trainers": ["sdf"],
         "choices": ["512", "1024", "1536", "2048"],  # sdf-extract-mesh wants multiples of 512
         "default": "1024",
-        "help": "Marching cubes resolution",
+        "help": "How finely the mesh is sampled from the trained shape. 2048 scored the same as "
+        "1024 and added noise. 512 with a 1024 texture took 189 s instead of 466 s.",
     },
     {
         "context": "export",
         "name": "target_num_faces",
+        "label": "Triangles",
         "flag": "--target-num-faces",
         "type": "int",
         "trainers": ["sdf"],
         "min": 0,
         "max": 10000000,
         "default": 0,
-        "help": "Reduce the mesh to this many triangles; 0 keeps them all",
+        "help": "Reduces the mesh to this many triangles; 0 keeps them all. 500,000 scored the "
+        "same as all and saves up to 2.5 min and file size. Below 200,000 detail is lost.",
     },
     {
         "context": "export",
         "name": "retopo",
+        "label": "Rebuild from quads",
         "flag": "--retopo",
         "type": "choice",
         "trainers": ["sdf"],
         "choices": ["off", "instant"],
         "default": "off",
         "excludes": ["target_num_faces"],
-        "help": "Rebuild the mesh from quads with Instant Meshes, for editing; loses fine detail",
+        "help": "Rebuilds the mesh from quads with Instant Meshes, to sculpt, unwrap or rig it. "
+        "It takes a few seconds and rounds edges by 0.2 to 0.3 mm on a 32 mm figure. Leave it off "
+        "for printing and viewing.",
     },
     {
         "context": "export",
         "name": "retopo_target",
+        "label": "Quads",
         "flag": "--retopo-target",
         "type": "int",
         "trainers": ["sdf"],
@@ -241,67 +381,81 @@ OVERRIDES: list[dict[str, Any]] = [
         "max": 1000000,
         "default": 50000,
         "requires": {"retopo": "instant"},
-        "help": "Quads (retopo instant), about twice as many triangles",
+        "help": "How many quads the rebuilt mesh has; as triangles they are about twice as many. "
+        "200,000 stays closer to the original than 50,000.",
     },
     {
         "context": "export",
         "name": "num_pixels_per_side",
+        "label": "Texture size",
         "flag": "--num-pixels-per-side",
         "type": "int",
         "trainers": ["sdf"],
         "min": 256,
         "max": 8192,
         "default": 2048,
-        "help": "Texture size",
+        "help": "Width and height of the texture in pixels. Lower it for a faster export and a "
+        "smaller file; the preview preset uses 1024.",
     },
     {
         "context": "export",
         "name": "delight",
+        "label": "Remove lighting",
         "flag": "--delight",
         "type": "choice",
         "trainers": ["sdf"],
         "masked": True,
         "choices": ["none", "idarb"],
         "default": "none",
-        "help": "IDArb base colour and material maps; for matte or plastic surfaces, not metal",
+        "help": "Estimates colour and material without the light of the room. Use it for matte or "
+        "plastic surfaces, not for dark or mirror-like metal. It needs about 11 GB of GPU memory "
+        "and 6 s per photo, plus baking.",
     },
     {
         "context": "export",
         "name": "sog",
+        "label": "SOG file",
         "flag": "--sog",
         "type": "bool",
         "trainers": ["splat"],
         "default": False,
-        "help": "Also write a compressed SOG file",
+        "help": "Also saves the splat in the small SOG format, for web pages. One splat took 2.6 "
+        "MB instead of 55.6 MB as PLY.",
     },
     {
         "context": "export",
         "name": "clean_opacity",
+        "label": "Lowest opacity",
         "flag": "--clean-opacity",
         "type": "float",
         "trainers": ["splat"],
         "min": 0,
         "max": 1,
         "default": 0,
-        "help": "Drop Gaussians below this opacity; 0.05 saves space but can show",
+        "help": "Removes Gaussians fainter than this, for a smaller file. 0.05 removed 5 to 62% "
+        "of them, which can be visible.",
     },
     {
         "context": "export",
         "name": "no_clean",
+        "label": "Skip cleaning",
         "flag": "--no-clean",
         "type": "bool",
         "trainers": ["sdf", "splat"],
         "default": False,
-        "help": "Keep the export as trained, without mesh or splat cleanup",
+        "help": "Keeps the result as trained, with loose parts and what is left of the table. "
+        "Turn it on when cleaning removed something you need.",
     },
     {
         "context": "export",
         "name": "no_web_copy",
+        "label": "Skip web copy",
         "flag": "--no-web-copy",
         "type": "bool",
         "trainers": ["sdf"],
         "default": False,
-        "help": "Skip the compressed copy of the mesh for web pages",
+        "help": "Leaves out the compressed copy of the mesh for web pages. One copy took 9 MB "
+        "where the mesh took 60 MB.",
     },
 ]
 
@@ -347,6 +501,7 @@ def load_presets() -> list[dict[str, Any]]:
         presets.append(
             {
                 "name": name,
+                **PRESETS.get(name, {"label": name, "help": purpose}),  # a file of the user's own
                 "purpose": purpose,
                 "evidence": evidence,
                 "model": model,
@@ -355,6 +510,7 @@ def load_presets() -> list[dict[str, Any]]:
                 "needs_masks": needs_masks,
                 "default_for": {masked: "masked", unmasked: "unmasked"}.get(name),
                 "overrides": overrides(kind, needs_masks, export.split()),
+                "fields": FIELDS,
             }
         )
     return presets

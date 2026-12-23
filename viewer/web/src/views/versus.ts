@@ -10,11 +10,13 @@ import type { Pane, Viewport } from "../render/viewport";
 import type { Page } from "../shell";
 import type { Scans } from "../state/scans";
 import { type Child, fill, h, segmented } from "../ui/dom";
-import { duration, score, settingName } from "../ui/format";
+import { duration, score } from "../ui/format";
 import { iconButton, textButton } from "../ui/icons";
 import { item, menu } from "../ui/menu";
 import type { Command } from "../ui/palette";
+import { scoreHelp } from "../ui/scores";
 import { section } from "../ui/section";
+import { term } from "../ui/tip";
 import { hrefOf, scoreName, settingText } from "./library";
 import { fileOf } from "./pictures";
 import { notice } from "./view";
@@ -42,7 +44,8 @@ type Split = "side" | "over";
 interface Line {
   name: string;
   values: [string, string];
-  title?: string;
+  /** The tooltip of its name. */
+  help?: string;
   better?: 0 | 1 | null;
 }
 
@@ -74,7 +77,7 @@ export class VersusView implements Page {
   readonly main: HTMLElement;
   readonly tools = h("div", { class: "tools" });
   readonly stage = h("div");
-  readonly details = h("div", null, notice("busy", "Reading both"));
+  readonly details = h("div", null, notice("busy", "Loading"));
   private readonly api: Api;
   private readonly files: Files;
   private readonly gpu: Gpu;
@@ -102,6 +105,7 @@ export class VersusView implements Page {
     REST.map((c) =>
       item(c.label, () => this.show(c.key), {
         key: String(SURFACES.indexOf(c) + 1),
+        tip: c.title,
         on: this.channel === c.key,
       }),
     ),
@@ -196,10 +200,10 @@ export class VersusView implements Page {
     const { signal } = this.abort;
     try {
       if (!this.made.captures) await this.made.refresh();
-      if (!this.made.captures) throw new Error(this.made.problem ?? "The list of results did not load.");
+      if (!this.made.captures) throw new Error(this.made.problem ?? "The results did not load.");
       for (const side of this.sides) {
         const found = this.made.items.find(({ card }) => card?.result === side.id);
-        if (!found) throw new Error("One of the two is no longer there.");
+        if (!found) throw new Error("One of the two results no longer exists.");
         side.card = found.card;
         side.dataset = found.capture.dataset;
       }
@@ -210,7 +214,7 @@ export class VersusView implements Page {
       if (signal.aborted) return;
       fill(this.details);
       const text = h("p", null, (error as Error).message);
-      const failed = notice("failed", "This comparison did not open", text);
+      const failed = notice("failed", "The comparison did not open", text);
       return fill(this.stage, h("div", { class: "cover" }, failed));
     }
     await Promise.all(this.sides.map((side) => this.open(side)));
@@ -289,11 +293,11 @@ export class VersusView implements Page {
         h(
           "tbody",
           null,
-          lines.map(({ name, values, title, better }) =>
+          lines.map(({ name, values, help, better }) =>
             h(
               "tr",
-              { title },
-              h("th", { scope: "row" }, name),
+              null,
+              h("th", { scope: "row" }, term(name, help)),
               values.map((v, i) => h("td", null, i === better ? h("b", null, v) : v)),
             ),
           ),
@@ -306,6 +310,7 @@ export class VersusView implements Page {
       ...names.map(
         (n): Line => ({
           name: scoreName(n),
+          help: scoreHelp(n),
           values: [value(a, n), value(b, n)],
           better: betterOf(n, a.scores[n], b.scores[n]),
         }),
@@ -319,28 +324,28 @@ export class VersusView implements Page {
         "p",
         { class: "hint" },
         c.settings === "unknown"
-          ? `The settings of ${c.name} were never recorded, so they cannot be compared.`
-          : `${missing.length} settings of ${c.name} were never recorded, so they are not compared.`,
+          ? `The settings of ${c.name} were not recorded.`
+          : `${missing.length} settings of ${c.name} were not recorded.`,
       );
     const same = !rows.length && !unknown_a.length && !unknown_b.length;
     fill(
       this.details,
-      section("versus-results", "What came out", [
+      section("versus-results", "Results", [
         table("Results", results),
         results.some((line) => line.better != null) && h("p", { class: "hint" }, "Bold is better."),
         this.unplaced,
       ]).el,
-      section("versus-settings", "What differs", [
+      section("versus-settings", "Settings", [
         rows.length > 0 &&
           table(
             "Settings that differ",
             rows.map((r) => ({
-              name: settingName(r.flag),
+              name: r.label,
               values: [settingText(r.a), settingText(r.b)],
-              title: `${r.label} (${r.flag})`,
+              help: r.help,
             })),
           ),
-        same && h("p", null, "Both were made with the same settings."),
+        same && h("p", null, "Both have the same settings."),
         unknown(a, unknown_a),
         unknown(b, unknown_b),
       ]).el,
@@ -430,8 +435,7 @@ export class VersusView implements Page {
     if (!first) return;
     const together = second?.dataset === first.dataset && first.placed && second.placed;
     if (second && !together)
-      this.unplaced.textContent =
-        "How the two lie to each other is not known, so both are shown at the same size.";
+      this.unplaced.textContent = "The two have no common scale, so both are shown at the same size.";
     const { centre, radius } = first.model!;
     for (const side of open) {
       const { model } = side;
@@ -476,13 +480,13 @@ export class VersusView implements Page {
 
   get keys(): [key: string, what: string][] {
     const camera: [string, string][] = [
-      ["+ -", "closer, further away"],
-      [".", "back to the first view"],
+      ["+ -", "Closer, further away"],
+      [".", "Back to the first view"],
     ];
     if (!this.panes.length) return camera;
     return [
-      [`1 … ${SURFACES.length}`, "what the surface shows"],
-      ["\\", "side by side, or one over the other"],
+      [`1 … ${SURFACES.length}`, "Lit, colour and the other surfaces"],
+      ["\\", "Side by side, or one over the other"],
       ...camera,
     ];
   }

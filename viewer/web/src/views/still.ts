@@ -3,6 +3,7 @@ import { lightSource } from "../render/lighting";
 import type { Still } from "../render/still";
 import type { Viewport } from "../render/viewport";
 import { css, fill, h } from "../ui/dom";
+import { checkField, field, withDefault } from "../ui/tip";
 import type { Look } from "./look";
 import type { ViewContext } from "./view";
 
@@ -74,7 +75,7 @@ export class StillPanel {
   /** Why no picture can be made now, or null. */
   private get obstacle(): string | null {
     if (this.viewport?.backend !== "WebGPU") return "Needs WebGPU, which this browser does not offer here.";
-    return this.look.lit ? null : "Choose Lit or Solid: the others show stored values.";
+    return this.look.lit ? null : "Choose Lit or Solid first.";
   }
 
   private offer(): void {
@@ -96,15 +97,26 @@ export class StillPanel {
       h(
         "button",
         { type: "button", class: "primary", disabled: obstacle !== null, onclick: () => void this.render() },
-        "Make the picture",
+        "Render",
       ),
     );
     fill(
       this.el,
-      h("p", null, "Drawn with real light and soft shadows, from where you look now."),
-      h("label", { class: "field" }, h("span", null, "Size"), this.size),
-      h("label", { class: "field" }, h("span", null, "Quality"), this.samples),
-      h("label", { class: "check" }, this.denoise, "Remove remaining noise"),
+      field(
+        "Size",
+        withDefault("Width and height of the picture in pixels. More pixels take longer.", "as the view"),
+        this.size,
+      ),
+      field(
+        "Quality",
+        withDefault("Light paths per pixel. More take longer and leave less noise.", "Good, 256"),
+        this.samples,
+      ),
+      checkField(
+        "Remove noise",
+        withDefault("Smooths the noise that is left after the last sample.", "on"),
+        this.denoise,
+      ),
       this.actions,
       this.status,
     );

@@ -362,10 +362,10 @@ class Supervisor:
             return AttemptData(state="failed", exit_code=code)
         if self.child is not None and (status := self.child.returncode):
             if status < 0:
-                reason = f"killed by {signal.Signals(-status).name}"
+                reason = f"Ended by {signal.Signals(-status).name}. The log shows more."
                 return AttemptData(state="failed", exit_code=128 - status, reason=reason)
             return AttemptData(state="failed", exit_code=status)
-        return AttemptData(state="failed", reason="the pipeline ended without a result")
+        return AttemptData(state="failed", reason="The run ended without a result.")
 
     def end_log(self) -> None:
         """End log.txt with a whole line, which is what readers take."""

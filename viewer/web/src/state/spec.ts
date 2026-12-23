@@ -28,11 +28,12 @@ export function blockedBy(draft: Draft, override: Override): string | null {
     draft.preset.overrides.find((o) => o.context === override.context && o.name === name);
   for (const name of override.excludes) {
     const other = flagOf(name);
-    if (other && draft.values.has(overrideKey(other))) return `not together with ${other.flag}`;
+    if (other && draft.values.has(overrideKey(other))) return `Not together with “${other.label}”`;
   }
   for (const [name, wanted] of Object.entries(override.requires)) {
     const other = flagOf(name);
-    if (other && String(currentValue(draft, other)) !== wanted) return `needs ${other.flag} ${wanted}`;
+    if (other && String(currentValue(draft, other)) !== wanted)
+      return `Needs “${other.label}” set to ${wanted}`;
   }
   return null;
 }

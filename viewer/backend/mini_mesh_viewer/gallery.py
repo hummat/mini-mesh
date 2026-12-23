@@ -56,7 +56,7 @@ STATES: dict[AttemptStatus, RunState] = {
     "cancelled": "stopped",
     "unfinished": "stopped",
 }
-ELSEWHERE = "started elsewhere, and its end is not recorded"
+ELSEWHERE = "Started outside the app, without a recorded end."
 
 log = logging.getLogger("mini_mesh_viewer")
 
@@ -252,7 +252,7 @@ class Catalog:
             problem=problem,
             created=record.created,
             duration_s=sum(spent) / 1000 if spent and status != "running" else None,
-            preset=record.spec.preset,
+            preset=settings.preset_label(self.service.catalogue, record.spec.preset),
             settings="recorded",
             artifact=export.artifact if export else None,
             scores=self._scores(run_dir, attempts),
@@ -370,7 +370,7 @@ class Catalog:
                 name = f"{trained.name}/{trained.model}"
                 written = folder / "config.yml"
                 if not trained.complete:
-                    status, problem = "stopped", "no checkpoint of the last planned step"
+                    status, problem = "stopped", "There is no checkpoint of the last step."
             else:
                 continue
             id = hashlib.sha256(f"result:{dataset.id}/{relpath}".encode()).hexdigest()[:20]
@@ -419,7 +419,7 @@ class Catalog:
         if known is None or not known.dataset.path.is_dir():  # it may have been removed
             self.gallery()
         if id not in self.index.results:
-            raise Problem(404, "not_found", "there is no such result")
+            raise Problem(404, "not_found", "This result does not exist.")
         return self.index.results[id]
 
     def picture(self, id: str) -> pictures.Picture:
@@ -512,7 +512,7 @@ class Catalog:
 
     def run_settings(self, run: str) -> Settings:
         if self.result(run).run_dir is None:
-            raise Problem(404, "not_found", "there is no such run")
+            raise Problem(404, "not_found", "This run does not exist.")
         return self.settings(run).settings
 
     def diff(self, a: str, b: str) -> SettingsDiff:

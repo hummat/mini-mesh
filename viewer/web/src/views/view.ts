@@ -142,6 +142,21 @@ export function carried({ work, stood }: ViewContext, basis: Basis): Stand | nul
   return { eye, target, chosen: stand.chosen };
 }
 
+/** The tasks that the scripts report by a short name. */
+const TASKS: Record<string, string> = {
+  frames: "Taking photos",
+  features: "Finding features",
+  matching: "Matching photos",
+  mapping: "Placing cameras",
+  masks: "Masking photos",
+  "sam3.track": "Following the object",
+  "sam3.track_back": "Following the object backwards",
+  "sam3.write": "Writing masks",
+};
+export const taskName = (task: string): string => TASKS[task] ?? task.replaceAll(/[._]/g, " ");
+/** Frames and images are photos everywhere else on the page. */
+export const unitName = (unit: string): string => (/^(frames|images)$/.test(unit) ? "photos" : unit);
+
 /** Bars for what a stage is doing now. */
 export function progressBars(work: Work, stage: Stage): HTMLElement | null {
   const rows = work.run?.state.progress.filter((p) => p.data.stage === stage) ?? [];
@@ -153,13 +168,13 @@ export function progressBars(work: Work, stage: Stage): HTMLElement | null {
       const share = total ? Math.min(1, done / total) : null;
       const of = total ? ` / ${total.toLocaleString("en")}` : "";
       // What has no unit is one piece of work, done or not.
-      const amount = unit ? `${done.toLocaleString("en")}${of} ${unit}` : share === 1 ? "done" : "";
+      const amount = unit ? `${done.toLocaleString("en")}${of} ${unitName(unit)}` : share === 1 ? "done" : "";
       return h(
         "div",
         { class: "progress-row" },
-        h("span", null, task.replaceAll(/[._]/g, " ")),
+        h("span", null, taskName(task)),
         h("span", { class: "num" }, amount),
-        h("progress", { max: 1, ...(share === null ? {} : { value: share }), "aria-label": task }),
+        h("progress", { max: 1, ...(share === null ? {} : { value: share }), "aria-label": taskName(task) }),
       );
     }),
   );
@@ -169,13 +184,13 @@ export function progressBars(work: Work, stage: Stage): HTMLElement | null {
 export function emptyNotice(work: Work, stage: Stage, missing: string): HTMLElement {
   switch (stageState(work, stage)) {
     case "pending":
-      return notice("empty", work.live ? "This step has not started yet" : "This step did not run");
+      return notice("empty", work.live ? "This step has not started" : "This step did not run");
     case "running":
-      return notice("busy", "The first results appear here soon");
+      return notice("busy", "No results yet");
     case "stopped":
-      return notice("empty", "Stopped before there was anything to show");
+      return notice("empty", "Stopped before the first result");
     case "failed":
-      return notice("empty", "There is nothing to show from this step");
+      return notice("empty", "This step left no results");
     case "skipped": {
       const reason = work.stage(stage)?.reason;
       return notice(
@@ -208,13 +223,13 @@ export function problemOf(artifact: Artifact): HTMLElement | null {
     return notice(
       "superseded",
       "This file was replaced",
-      h("p", null, "A later run wrote a new version. Open that run to see it."),
+      h("p", null, "Open the later run that replaced it."),
     );
   if (artifact.status === "broken")
     return notice(
       "failed",
       "This file cannot be shown",
-      h("p", null, artifact.problem ?? "It was registered as broken."),
+      h("p", null, artifact.problem ?? "It is damaged or incomplete."),
     );
   return null;
 }
@@ -224,7 +239,7 @@ export function elapsed(status: StageStatus, now = Date.now()): string {
 }
 
 /** A table of names and values. */
-export const factsTable = (rows: [string, string][]): HTMLElement =>
+export const factsTable = (rows: [Node | string, string][]): HTMLElement =>
   h(
     "table",
     { class: "facts-table" },

@@ -49,7 +49,7 @@ export function kindOf(name: string, bytes: ArrayBuffer): FileKind {
   if (suffix === "glb" || suffix === "gltf") return "gltf";
   if (suffix === "obj") return "obj";
   if (["sog", "spz", "splat", "ksplat"].includes(suffix)) return "splat";
-  if (suffix !== "ply") throw new Error(`The viewer cannot open .${suffix} files.`);
+  if (suffix !== "ply") throw new Error(`The app cannot open .${suffix} files.`);
   const start = new TextDecoder("latin1").decode(bytes.slice(0, 16384));
   const end = start.indexOf("end_header");
   if (!start.startsWith("ply") || end < 0) throw new Error("This file has no valid PLY header.");

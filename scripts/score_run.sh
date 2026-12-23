@@ -18,7 +18,7 @@ shift 3
 finish_script() {
   local exit_code=$?
   if [ "$exit_code" -ne 0 ] && [ -n "$scoring" ] && ! [ -e "$MINI_MESH_ATTEMPT_DIR/stop" ]; then
-    emit stage stage=score state=failed reason="exit $exit_code"
+    emit stage stage=score state=failed "reason=Ended with exit code $exit_code. The log shows why."
   fi
   emit exit "code:=$exit_code"
 }

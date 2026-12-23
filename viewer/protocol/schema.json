@@ -2143,6 +2143,35 @@
    ],
    "type": "object"
   },
+  "FormField": {
+   "description": "The texts of a field of the app's form that is no override.",
+   "properties": {
+    "help": {
+     "type": "string"
+    },
+    "label": {
+     "type": "string"
+    },
+    "name": {
+     "enum": [
+      "preset",
+      "model",
+      "steps",
+      "name",
+      "mode",
+      "scene",
+      "stage"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "name",
+    "label",
+    "help"
+   ],
+   "type": "object"
+  },
   "FrameEdge": {
    "description": "The transform from frame `from` to frame `to`: x_to = matrix @ x_from.\n\nFrames: `sfm/<n>` and `sfm/final` (a COLMAP model revision), `data` (transforms.json),\n`train/<experiment>/<model>` (the field, its meshes and splats), `display` (+Y up).",
    "properties": {
@@ -2266,7 +2295,9 @@
      "type": "string"
     },
     "help": {
-     "default": "",
+     "type": "string"
+    },
+    "label": {
      "type": "string"
     },
     "max": {
@@ -2315,6 +2346,7 @@
    "required": [
     "context",
     "name",
+    "label",
     "flag",
     "type",
     "help",
@@ -2654,6 +2686,18 @@
     "evidence": {
      "type": "string"
     },
+    "fields": {
+     "items": {
+      "$ref": "#/$defs/FormField"
+     },
+     "type": "array"
+    },
+    "help": {
+     "type": "string"
+    },
+    "label": {
+     "type": "string"
+    },
     "model": {
      "type": "string"
     },
@@ -2685,6 +2729,8 @@
    },
    "required": [
     "name",
+    "label",
+    "help",
     "purpose",
     "evidence",
     "model",
@@ -2692,7 +2738,8 @@
     "steps",
     "needs_masks",
     "default_for",
-    "overrides"
+    "overrides",
+    "fields"
    ],
    "type": "object"
   },
@@ -2907,6 +2954,12 @@
     "run": {
      "$ref": "#/$defs/RunSummary"
     },
+    "settings": {
+     "items": {
+      "$ref": "#/$defs/SettingValue"
+     },
+     "type": "array"
+    },
     "state": {
      "$ref": "#/$defs/AttemptState"
     }
@@ -2915,7 +2968,8 @@
     "kind",
     "run",
     "attempts",
-    "state"
+    "state",
+    "settings"
    ],
    "type": "object"
   },
@@ -3376,6 +3430,9 @@
     "flag": {
      "type": "string"
     },
+    "help": {
+     "type": "string"
+    },
     "label": {
      "type": "string"
     }
@@ -3384,6 +3441,7 @@
     "context",
     "flag",
     "label",
+    "help",
     "a",
     "b"
    ],
@@ -3432,6 +3490,9 @@
     "flag": {
      "type": "string"
     },
+    "help": {
+     "type": "string"
+    },
     "label": {
      "type": "string"
     },
@@ -3465,6 +3526,7 @@
     "context",
     "flag",
     "label",
+    "help",
     "value",
     "default",
     "changed"

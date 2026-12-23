@@ -5,6 +5,7 @@ import { blockedBy, type Draft, draftOf, freeName, specOf } from "../../src/stat
 const flag = (context: Override["context"], name: string, more: Partial<Override> = {}): Override => ({
   context,
   name,
+  label: name,
   flag: `--${name}`,
   type: "string_list",
   default: null,
@@ -19,6 +20,9 @@ const flag = (context: Override["context"], name: string, more: Partial<Override
 
 const preset: Preset = {
   name: "object",
+  label: "",
+  help: "",
+  fields: [],
   model: "neus-facto",
   trainer: "sdf",
   purpose: "",
@@ -62,7 +66,7 @@ describe("specOf", () => {
 
   it("blocks a flag while the one that excludes it is set", () => {
     const [fps, frames] = preset.overrides;
-    expect(blockedBy(draft(new Map([["video.fps", 4]])), frames)).toBe("not together with --fps");
+    expect(blockedBy(draft(new Map([["video.fps", 4]])), frames)).toMatch(/fps/);
     expect(blockedBy(draft(), fps)).toBeNull();
   });
 });

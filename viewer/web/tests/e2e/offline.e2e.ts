@@ -67,7 +67,7 @@ test("what is folded or put away stays so at other steps and after a reload", as
   await page.goto(pageOf("run"));
   await page.click("[data-view=result]");
   const details = page.getByRole("complementary", { name: "Details" });
-  const light = details.getByLabel("Brightness");
+  const light = details.getByRole("slider", { name: "Brightness" });
   await expect(light).toBeVisible();
   await details.getByText("Light", { exact: true }).click();
   await expect(light).toBeHidden();
@@ -134,9 +134,9 @@ async function pixels(page: Page, stage: Locator, colour: [number, number, numbe
   );
 }
 
-test("the GT error channel colours a mesh by its distance to the ground truth", async ({ page }) => {
+test("the error channel colours a mesh by its distance to the exact mesh", async ({ page }) => {
   await page.goto(pageOf("original"));
-  const [stage, scale] = [page.locator(".panes"), page.getByLabel("Full scale")];
+  const [stage, scale] = [page.locator(".panes"), page.getByLabel("Full scale", { exact: true })];
   await expect(page.locator(".pane-label:visible")).toHaveCount(3);
   await page.locator(".tools summary").first().click();
   await page.getByRole("button", { name: /^Error/ }).click();
@@ -151,11 +151,11 @@ test("the GT error channel colours a mesh by its distance to the ground truth", 
   await expect.poll(() => pixels(page, stage, [253, 231, 37])).toBe(0);
 });
 
-test("a compressed comparison says why it has no GT error channel", async ({ page }) => {
+test("a compressed comparison says why it has no error channel", async ({ page }) => {
   await page.goto(pageOf("comparison"));
   await page.locator(".tools summary").first().click();
   await expect(page.getByRole("button", { name: /^Error/ })).toBeDisabled();
-  await expect(page.getByText("Export at full fidelity")).toBeVisible();
+  await expect(page.getByText("Export again without")).toBeVisible();
   await page.keyboard.press("9");
   await expect(page.getByRole("button", { name: "Lit", exact: true })).toHaveAttribute(
     "aria-pressed",

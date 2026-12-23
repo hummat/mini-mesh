@@ -9,6 +9,8 @@ import type { Viewport } from "../render/viewport";
 import { fill, h } from "../ui/dom";
 import { bytes, score } from "../ui/format";
 import type { Command } from "../ui/palette";
+import { scoreHelp } from "../ui/scores";
+import { term } from "../ui/tip";
 import { ErrorLegend } from "./errors";
 import { Look } from "./look";
 import { emptyNotice, notice, problemOf, type View, type ViewContext } from "./view";
@@ -69,7 +71,7 @@ export class CompareView implements View {
     const artifact = this.ctx.work.having("scores").at(-1);
     if (!artifact) {
       this.ctx.ready();
-      return fill(this.notice, emptyNotice(this.ctx.work, "score", "Nothing has been compared here"));
+      return fill(this.notice, emptyNotice(this.ctx.work, "score", "This scan has no comparison"));
     }
     const id = `${artifact.id}:${artifact.rev}:${artifact.status}`;
     if (id === this.shown) return;
@@ -85,7 +87,7 @@ export class CompareView implements View {
       const { assets } = await json<CompareManifest>(this.ctx.files, artifact);
       this.viewport = await this.look.attach(this.ctx.gpu);
       if (!this.shown.startsWith(`${artifact.id}:${artifact.rev}:`)) return;
-      if (!assets.length) return fill(this.notice, notice("empty", "The comparison lists no scenes"));
+      if (!assets.length) return fill(this.notice, notice("empty", "The comparison is empty"));
       this.artifact = artifact;
       fill(this.notice);
       this.viewport.layout = () => this.layout();
@@ -118,7 +120,7 @@ export class CompareView implements View {
     if (!viewport || !artifact) return;
     this.clear();
     this.panes = asset.panes.map((data) => ({
-      data,
+      data: data.gt ? { ...data, name: "Exact mesh" } : data,
       scene: new THREE.Scene(),
       rect: null,
       shown: true,
@@ -255,7 +257,7 @@ export class CompareView implements View {
             "tr",
             null,
             h("td", { class: "hint" }, best.size > 0 && "Bold is best"),
-            metrics.map((m) => h("th", { scope: "col" }, m)),
+            metrics.map((m) => h("th", { scope: "col" }, term(m, scoreHelp(m)))),
           ),
         ),
         h("tbody", null, this.panes.map(row)),
@@ -312,12 +314,12 @@ export class CompareView implements View {
   }
 }
 
-/** Why the panes of SCENE cannot show their distance to the ground truth, or null. */
+/** Why the panes of SCENE cannot show their distance to the exact mesh, or null. */
 function noErrors(artifact: Artifact, scene: CompareScene): string | null {
   if (artifact.meta.preview)
-    return "Not in a preview export: compression moves the vertices that were measured. Export at full fidelity for it.";
-  if (!scene.panes.some((p) => p.gt)) return "This scene has no ground-truth mesh to measure against.";
+    return "A compressed export has no distances. Export again without “Smaller file”.";
+  if (!scene.panes.some((p) => p.gt)) return "This scene has no exact mesh to measure against.";
   if (!scene.panes.some((p) => p.error))
-    return "This comparison was written without distances; scripts/benchmark_viewer.py adds them.";
+    return "This comparison has no distances. Write it again with scripts/benchmark_viewer.py to add them.";
   return null;
 }

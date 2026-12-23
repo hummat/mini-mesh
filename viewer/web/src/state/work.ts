@@ -8,6 +8,7 @@ import type {
   FrameEdge,
   RunDetail,
   RunSummary,
+  SettingValue,
   StageStatus,
 } from "../protocol.gen";
 import { between, type Matrix } from "../scene/frames";
@@ -35,7 +36,12 @@ export const meta = (artifact: Artifact): Partial<ArtifactMeta> => artifact.meta
 
 /** What the page has open: a run with one of its attempts, or a dataset processed elsewhere. */
 export class Work {
-  run: { summary: RunSummary; attempts: AttemptSummary[]; state: AttemptState } | null = null;
+  run: {
+    summary: RunSummary;
+    attempts: AttemptSummary[];
+    state: AttemptState;
+    settings: SettingValue[];
+  } | null = null;
   dataset: DatasetDetail | null = null;
 
   static of(detail: RunDetail | DatasetDetail, datasetArtifacts: Artifact[] = []): Work {
@@ -54,7 +60,8 @@ export class Work {
   inherited: Artifact[] = [];
 
   setRun(detail: RunDetail): void {
-    this.run = { summary: detail.run, attempts: detail.attempts, state: detail.state };
+    const { run: summary, attempts, state, settings } = detail;
+    this.run = { summary, attempts, state, settings };
   }
 
   setDataset(detail: DatasetDetail): void {

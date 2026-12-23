@@ -7,6 +7,7 @@ import { spritePoints } from "../render/shapes";
 import { css, fill, h, redraw, segmented } from "../ui/dom";
 import { count, fixed, percent, stem } from "../ui/format";
 import { textButton } from "../ui/icons";
+import { term } from "../ui/tip";
 import { CaptureScene } from "./canvas";
 import type { Cut } from "./photo";
 import { homeAt, placeOf } from "./sfm";
@@ -24,10 +25,11 @@ import {
 type Flag = PrepFrame["flags"][number];
 const FLAGS: Record<Flag, { label: string; colour: string }> = {
   empty: { label: "empty mask", colour: "--flag-empty" },
-  hull: { label: "does not fit the other photos", colour: "--flag-hull" },
+  hull: { label: "does not fit the other masks", colour: "--flag-hull" },
   border: { label: "touches the border", colour: "--flag-border" },
-  unposed: { label: "no place", colour: "--flag-unposed" },
+  unposed: { label: "no camera", colour: "--flag-unposed" },
 };
+const HULL = "The shape that all masks agree on: whatever one photo shows as background is cut away.";
 const worst = (frame: PrepFrame) => (frame.flags.length ? FLAGS[frame.flags[0]].colour : "--ok");
 
 /** The input image a frame was made from, where its name says more than the frame's own. */
@@ -86,9 +88,7 @@ export class PrepView implements View {
 
   constructor(ctx: ViewContext) {
     this.ctx = ctx;
-    this.panel = new CaptureScene(ctx, "Camera poses, SfM points and mask hull", "both", () =>
-      this.describe(),
-    );
+    this.panel = new CaptureScene(ctx, "Cameras, points and hull", "both", () => this.describe());
     this.panel.photo.cut = "tint";
     this.scene = this.panel.el;
     this.tools = h(
@@ -114,7 +114,7 @@ export class PrepView implements View {
   get titles() {
     return {
       photo: `Photo ${this.photo?.replace("frame_", "") ?? ""}`,
-      facts: "Rough shape",
+      facts: "Hull",
       layers: "Colours",
     };
   }
@@ -142,13 +142,10 @@ export class PrepView implements View {
     const inspect = !work.run || stageState(work, "process") === "skipped"; // a run makes its own preview
     if (inspect && prep?.state === "missing") this.ctx.buildPrep?.();
     if (inspect && (prep?.state === "building" || (prep?.state === "missing" && this.ctx.buildPrep)))
-      fill(
-        this.over,
-        notice("busy", "Checking every photo", h("p", null, "The first look at a dataset takes a while.")),
-      );
+      fill(this.over, notice("busy", "Checking the masks"));
     else if (inspect && prep?.state === "failed")
-      fill(this.over, notice("failed", "The check of the photos failed", h("p", null, prep.problem ?? "")));
-    else fill(this.over, emptyNotice(work, "process", "This dataset is not prepared for training yet"));
+      fill(this.over, notice("failed", "The masks could not be checked", h("p", null, prep.problem ?? "")));
+    else fill(this.over, emptyNotice(work, "process", "This scan is not prepared for training"));
   }
 
   private async show(artifact: Artifact): Promise<void> {
@@ -237,11 +234,11 @@ export class PrepView implements View {
   /** The numbers of the whole dataset. */
   private numbers(): HTMLElement {
     const { summary: s } = this.data!.scene;
-    const rows: [string, string][] = [["Photos in use", count(s.posed)]];
-    if (s.posed < s.inputs) rows.push(["Photos without a place", count(s.inputs - s.posed)]);
-    if (s.masked !== null) rows.push(["With a mask", count(s.masked)]);
+    const rows: [Node | string, string][] = [["Photos with a camera", count(s.posed)]];
+    if (s.posed < s.inputs) rows.push(["Photos without a camera", count(s.inputs - s.posed)]);
+    if (s.masked !== null) rows.push(["Photos with a mask", count(s.masked)]);
     if (s.voxels !== null)
-      rows.push(["Blocks in the rough shape", count(s.voxels)], ["Radius", fixed(s.radius, 4)]);
+      rows.push([term("Hull blocks", HULL), count(s.voxels)], ["Hull radius", fixed(s.radius, 4)]);
     return factsTable(rows);
   }
 
@@ -254,17 +251,17 @@ export class PrepView implements View {
         "p",
         null,
         flagged.length
-          ? `${flagged.length === 1 ? "One photo" : `${count(flagged.length)} photos`} may have a wrong mask. The worst comes first.`
-          : "Every mask fits the others.",
+          ? `${flagged.length === 1 ? "One photo" : `${count(flagged.length)} photos`} may have a wrong mask. What a mask leaves out can be missing from the model.`
+          : "No mask to check.",
       ),
-      flagged.length ? textButton("triangle-alert", "Go to the next one", () => this.nextFlagged()) : null,
+      flagged.length ? textButton("triangle-alert", "Next mask to check", () => this.nextFlagged()) : null,
       warnings.length
         ? h(
             "ul",
             { class: "warnings" },
             warnings.map((w) => h("li", null, w)),
           )
-        : h("p", { class: "fine" }, "No warnings"),
+        : null,
     ];
   }
 
@@ -283,7 +280,7 @@ export class PrepView implements View {
       const size = scale * (scene.bound ? scene.bound.radius * 0.012 : scene.distance * 0.004);
       layers.push({
         key: "points",
-        label: "SfM points",
+        label: "Points",
         object: spritePoints({ positions: points, colours, size }),
       });
     }
@@ -331,12 +328,12 @@ export class PrepView implements View {
     const flags = Object.entries(FLAGS)
       .filter(([key]) => scene.summary.masked !== null || key === "unposed") // unmasked data has no mask flags
       .map(([, { label, colour }]) => ({ label, colour }));
-    const rows = [...flags, { label: "no flag", colour: "--ok" }];
+    const rows = [...flags, { label: "nothing to check", colour: "--ok" }];
     if (scene.voxels) {
-      rows.push({ label: "hull, its outline in thumbnails", colour: "--hull" });
+      rows.push({ label: "hull", colour: "--hull" });
       rows.push({ label: "mask outside the hull", colour: "--extra" });
     }
-    if (scene.sphere) rows.push({ label: "sphere the object is scaled into", colour: "--pick" });
+    if (scene.sphere) rows.push({ label: "training sphere", colour: "--pick" });
     return h(
       "div",
       { class: "legend" },
@@ -364,7 +361,7 @@ export class PrepView implements View {
       panel.nearButton(),
       flagged.length > 0 &&
         textButton("triangle-alert", `${count(flagged.length)} to check`, () => this.nextFlagged(), {
-          tip: "Go to the next photo whose mask may be wrong",
+          tip: "Next photo whose mask may be wrong",
         }),
     ]);
     const { data } = this;
@@ -382,12 +379,37 @@ export class PrepView implements View {
     this.detail.hidden = !frame;
     if (!frame || !data) return;
     redraw(this.detail, `${photo}|${data.artifact.rev}`, () => {
-      const rows: [string, string][] = [
-        ["Object fills", percent(frame.mask)],
-        ["Fits the rough shape", fixed(frame.iou)],
-        ["Mask beyond the rough shape", percent(frame.extra)],
-        ["Rough shape beyond the mask", percent(frame.lost)],
-        ["Mask on the border", percent(frame.border)],
+      const { iou, extra, border } = data.scene.thresholds;
+      const rows: [Node | string, string][] = [
+        [term("Mask", "Share of the photo that the mask keeps."), percent(frame.mask)],
+        [
+          term(
+            "Fit with the hull",
+            `How well this mask agrees with the other masks. 1 is best; below ${iou} the photo is marked.`,
+          ),
+          fixed(frame.iou),
+        ],
+        [
+          term(
+            "Mask outside the hull",
+            `Share of this mask that other masks call background. Above ${percent(extra)} the photo is marked.`,
+          ),
+          percent(frame.extra),
+        ],
+        [
+          term(
+            "Hull outside the mask",
+            "Share of the hull that this mask leaves out. A high value means that the mask misses a part.",
+          ),
+          percent(frame.lost),
+        ],
+        [
+          term(
+            "Mask on the border",
+            `Share of the photo's border inside the mask. Above ${percent(border)} the photo is marked, since the object may be cut off.`,
+          ),
+          percent(frame.border),
+        ],
       ];
       return [
         h(

@@ -16,6 +16,7 @@ import { fill, h, redraw, segmented } from "../ui/dom";
 import { count, stem } from "../ui/format";
 import { icon, textButton } from "../ui/icons";
 import { item, menu } from "../ui/menu";
+import { why, withDefault } from "../ui/tip";
 import { Curves } from "./curves";
 import { Timeline } from "./timeline";
 import {
@@ -43,10 +44,10 @@ const LAST: Partial<Record<Snapshots, { role: string; file: string }>> = {
   splats: { role: "splat", file: "splat.ply" },
 };
 const MODES: { key: Mode; label: string; title: string }[] = [
-  { key: "field", label: "Live", title: "What the model shows now, from any side" },
-  { key: "meshes", label: "Meshes", title: "Coarse meshes from during training" },
-  { key: "splats", label: "Splats", title: "The Gaussians from during training, without gloss" },
-  { key: "evaluation", label: "Test photo", title: "Renders of a photo that is not trained on" },
+  { key: "field", label: "Live", title: "The model as it is now" },
+  { key: "meshes", label: "Meshes", title: "Coarse meshes from during the training" },
+  { key: "splats", label: "Splats", title: "Splats from during the training, without reflections" },
+  { key: "evaluation", label: "Test photo", title: "A photo that is not trained on, beside the model" },
 ];
 const LOOKS: Record<FieldLook, string> = {
   rgb: "Colour",
@@ -63,14 +64,14 @@ const FRONT = 5;
 /** How much of the time live work may take; `balanced` is what the run was started with. */
 type Level = "training" | "balanced" | "picture";
 const LEVELS: { key: Level; label: string; title: string }[] = [
-  { key: "training", label: "Faster training", title: "The view gets 3% of the time" },
-  {
-    key: "balanced",
-    label: "Both evenly",
-    title: "The view gets as much as the run was started with, usually 10%",
-  },
-  { key: "picture", label: "Best picture", title: "The view gets 40% of the time while you watch" },
+  { key: "training", label: "Faster training", title: "3% of the GPU time for the preview" },
+  { key: "balanced", label: "Balanced", title: "The share the run was started with, usually 10%" },
+  { key: "picture", label: "Sharper preview", title: "40% of the GPU time while you watch" },
 ];
+const SHARING = withDefault(
+  "Training and this preview share the GPU. The preview gets 3% of its time with Faster training, 40% with Sharper preview, and with Balanced what the run was started with, usually 10%. A higher share slows the training.",
+  "Balanced",
+);
 const LEVEL = "mm-live-level";
 /** The evaluation pictures that the trainer names, in the order of the buttons. */
 const PICTURES: Record<string, string> = {
@@ -206,11 +207,6 @@ export class Training implements View {
     return this.ctx.work.run!.state.train!;
   }
 
-  /** Whether the model is made of Gaussians, whose snapshots are splats. */
-  private get gaussians(): boolean {
-    return this.config.model.startsWith("splat");
-  }
-
   private get running(): boolean {
     return this.live !== null && stageState(this.ctx.work, "train") === "running";
   }
@@ -278,7 +274,7 @@ export class Training implements View {
     if (mode === "splats") void this.showSplats(this.choice(splats, this.chosen.splats)!);
     if (mode !== "splats")
       redraw(this.notice, `${mode === null}`, () =>
-        mode === null ? notice("empty", "This training reported no images or snapshots") : null,
+        mode === null ? notice("empty", "This training has no pictures or snapshots") : null,
       );
     if (this.viewport) this.arrange(this.viewport).catch(this.failed);
     if (solid && this.home)
@@ -311,14 +307,14 @@ export class Training implements View {
       periodic: `every ${count(config.snapshot_every)} steps`,
     }[config.snapshots];
     const rows: [string, string][] = [
-      ["Method", config.model],
+      ["Training method", config.model],
       [
         "Steps",
         config.start_step ? `${count(config.start_step)} to ${count(config.steps)}` : count(config.steps),
       ],
       ["Checkpoints kept", kept.join(", ") || "none"],
-      [this.gaussians ? "Splats kept" : "Shapes kept", meshes],
-      ["Time for training", `${Math.round(100 * config.train_share)}%, at least`],
+      ["Snapshots", meshes],
+      ["GPU share for training", `at least ${Math.round(100 * config.train_share)}%`],
     ];
     redraw(this.facts, JSON.stringify([rows, skipped]), () => [
       factsTable(rows),
@@ -345,7 +341,7 @@ export class Training implements View {
       h(
         "figcaption",
         null,
-        stem(name) === "img" && "Left the photo, right the model. ",
+        stem(name) === "img" && "Left: photo. Right: model. ",
         value != null && `PSNR ${value.toFixed(2)}`,
       ),
     ]);
@@ -441,7 +437,7 @@ export class Training implements View {
       this.orders,
       [mode === "field", live.held, live.shapes, this.level, usable, this.awaited].join(),
       () => [
-        mode === "field" && live.shapes && this.levels(),
+        mode === "field" && live.shapes && [this.levels(), why("the GPU share", SHARING)],
         mode === "field" &&
           !live.shapes &&
           h(
@@ -452,11 +448,11 @@ export class Training implements View {
               "aria-pressed": String(live.held),
               disabled: !usable,
               "data-tip":
-                "Training waits while the picture gets sharper, for five minutes at most after the last movement",
+                "Pauses the training for a sharper picture, for up to five minutes after the last movement",
               onclick: () => live.hold(!live.held),
             },
             icon(live.held ? "play" : "hand"),
-            live.held ? "Go on training" : "Hold for a sharp picture",
+            live.held ? "Continue training" : "Hold for a sharp picture",
           ),
         config.snapshots !== "off" &&
           h(
@@ -464,7 +460,7 @@ export class Training implements View {
             {
               type: "button",
               "data-tool": "mesh",
-              "data-tip": "Saves what the training has now, to look at later",
+              "data-tip": "Keeps the model as it is now, to look at later",
               disabled: !usable || this.awaited !== null,
               onclick: () => {
                 this.awaited = this.answer;
@@ -473,7 +469,7 @@ export class Training implements View {
               },
             },
             icon("box"),
-            this.awaited === null ? "Keep this shape" : "Saving it…",
+            this.awaited === null ? "Save a snapshot" : "Saving…",
           ),
       ],
     );
@@ -533,7 +529,7 @@ export class Training implements View {
           choice.dataset.tip = title;
           return choice;
         }),
-      "How the graphics card is shared between training and this view",
+      "GPU share of training and preview",
     ).el;
   }
 
@@ -884,23 +880,23 @@ export class Training implements View {
       off: "",
       connecting: "",
       open: problem
-        ? `The preview is off, training goes on: ${problem}`
+        ? `The preview is off, the training continues: ${problem}`
         : live.status?.state === "paused"
-          ? "Training waits while the picture gets sharper."
+          ? "The training is paused for a sharper picture."
           : live.shapes
             ? this.model.step === null
-              ? "Just started. The first shape comes in a moment."
+              ? "Waiting for the first shape."
               : ""
             : this.late && this.begun
-              ? "The next picture comes when training has had its share of the time."
+              ? "The next picture waits for the training."
               : this.begun && this.empty
-                ? "The model has nothing to show from here yet. You see the points from the photos."
+                ? "The model shows nothing from here yet. These are the points from the photos."
                 : this.begun
                   ? ""
                   : live.status
-                    ? `Just started. ${this.points ? "You see the points from the photos" : "The view stays empty"} until the model has a first shape.`
+                    ? `Waiting for the first shape.${this.points ? " These are the points from the photos." : ""}`
                     : "",
-      idle: "The preview rests, because nobody moved the view. Move it to go on.",
+      idle: "The preview is paused. Move the view to resume it.",
       // After its last step the trainer only saves, and the last picture stays.
       absent:
         steps?.done && steps.done === steps.total ? "" : "The trainer does not answer yet. Trying again.",
@@ -951,7 +947,7 @@ export class Training implements View {
             `${frame.w} × ${frame.h} pixels${frame.passes > 1 ? `, ${frame.passes} passes` : ""}`,
             `${time(this.delay)} until shown`,
           ]
-        : ["A coarse surface, renewed every second or two. It gets sharper while you hold still"]),
+        : ["Coarse surface. Keep the view still for a sharper picture"]),
       ...(behind > 0 ? [`${count(behind)} steps behind the training`] : []),
     ].join(" · ");
     redraw(this.sharp, String(level), () =>

@@ -429,31 +429,31 @@ def warnings(summary: dict, records: list[dict], has_points: bool) -> list[str]:
     out = []
     if count["unposed"]:
         out.append(
-            f"{count['unposed']} of {summary['inputs']} input images have no pose: "
-            "SfM could not place them, so training leaves them out"
+            f"Photos without a camera: {count['unposed']} of {summary['inputs']}. "
+            "Training leaves them out."
         )
     if count["empty"]:
-        out.append(f"{count['empty']} masks are empty")
+        out.append(f"Empty masks: {count['empty']}.")
     holds = sum((r["extra"] or 0) > HULL_EXTRA for r in records if "hull" in r["flags"])
     if holds:
         out.append(
-            f"{holds} masks hold parts the hull lost (magenta in the thumbnails): most other "
-            "masks drop those parts, so the mesh will likely miss them"
+            f"Masks with parts that most others leave out (magenta in the photo): {holds}. "
+            "The mesh will likely miss those parts."
         )
     if count["hull"] - holds:
         out.append(
-            f"{count['hull'] - holds} masks cover much less than the hull (IoU below {HULL_IOU}): "
-            "the mask drops a part the other masks keep, or the pose is off"
+            f"Masks much smaller than the hull: {count['hull'] - holds}. "
+            "They miss a part, or their camera is wrong."
         )
     if count["border"]:
-        out.append(f"{count['border']} masks touch the image border: the object may be cut off")
+        out.append(f"Masks that touch the border: {count['border']}. The object may be cut off.")
     if summary["masked"] is not None and summary["voxels"] is None:
         out.append(
-            f"no hull from {summary['masked']} posed images with a mask; "
-            "training falls back to the camera-based scale"
+            f"{summary['masked']} masks gave no hull. Training takes the size of the object from "
+            "the cameras instead."
         )
     if not has_points:
-        out.append("no SfM points: transforms.json names no readable ply_file_path")
+        out.append("No points: transforms.json names no readable ply_file_path.")
     return out
 
 

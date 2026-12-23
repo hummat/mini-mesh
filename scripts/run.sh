@@ -30,10 +30,11 @@ finish_script() {
   local exit_code=$?
   local status; status=$([ "$exit_code" -eq 0 ] && echo "SUCCESS" || echo "FAILED")
   if [ "$exit_code" -ne 0 ] && ! [ -e "${MINI_MESH_ATTEMPT_DIR:-}/stop" ]; then
+    local reason="Ended with exit code $exit_code. The log shows why."
     if [ "$stage_state" = running ]; then
-      stage_event failed "exit $exit_code"
+      stage_event failed "$reason"
     else
-      emit stage stage:=null state=failed reason="exit $exit_code"
+      emit stage stage:=null state=failed "reason=$reason"
     fi
   fi
   emit exit "code:=$exit_code"
@@ -58,7 +59,7 @@ if [ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]; then
   trap 'exit 143' TERM
 fi
 
-# stage_event STATE [REASON]: tell the viewer about the current stage, once per state.
+# stage_event STATE [REASON]: tell the app about the current stage, once per state.
 stage_event() {
   if [ "$stage_state" != "$1" ]; then
     stage_state="$1"
@@ -97,10 +98,11 @@ stage_run() {
 stage_skip() {
   if [[ "$2" == by\ * ]]; then
     echo "[INFO]: $1 stage skipped $2"
+    stage_event skipped
   else
     echo "[INFO]: $1 stage skipped: $2"
+    stage_event skipped "$2"
   fi
-  stage_event skipped "$2"
 }
 
 output_skip() {
@@ -428,8 +430,8 @@ function show_help {
   echo "                       --steps <int>                          Training steps; the preset's schedule ends scale with them"
   echo "                       --model <str>                          Train this method with its own settings instead of a preset"
   echo "                       --name <str>                           Experiment name (default: input directory name)"
-  echo "                       --live-train-share <float>             Runs started from the viewer: share of GPU time kept for training"
-  echo "                       --live-snapshots <str>                 Runs started from the viewer: coarse meshes (off, on-demand, periodic)"
+  echo "                       --live-train-share <float>             Runs started from the app: share of GPU time kept for training"
+  echo "                       --live-snapshots <str>                 Runs started from the app: coarse meshes (off, on-demand, periodic)"
   echo "                       --live-snapshot-every <int>            Steps between periodic snapshots"
   echo "                       --normal-prior <str>                   Monocular normal prior: moge3, metric3d, marigold"
   echo "                                                              (SDF models on masked data; computes the priors for"

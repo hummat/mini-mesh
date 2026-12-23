@@ -52,15 +52,15 @@ export class CaptureView implements View {
     const waiting = photo === null && work.live && (state === "pending" || state === "running");
     redraw(this.over, String(photo === null) + state, () => {
       if (photo !== null || (waiting && first)) return null;
-      if (waiting && state === "pending") return notice("busy", "The run is starting");
+      if (waiting && state === "pending") return notice("busy", "Starting");
       return emptyNotice(work, "video", "No photos found");
     });
     if (photo === null) {
       if (!waiting || !first) return;
       this.pane.showOther(first);
       return redraw(this.label, state, () => [
-        h("b", null, "The video"),
-        h("span", { class: "hint" }, `The photos are taken from it ${state === "running" ? "now" : "next"}`),
+        h("b", null, "Video"),
+        h("span", { class: "hint" }, "No photos taken yet"),
       ]);
     }
     this.pane.show(photo);
@@ -118,7 +118,7 @@ export class CaptureView implements View {
     } catch (error) {
       fill(
         this.chart,
-        notice("failed", "The sharpness scores did not load", h("p", null, (error as Error).message)),
+        notice("failed", "The sharpness did not load", h("p", null, (error as Error).message)),
       );
     }
   }
@@ -130,7 +130,7 @@ export class CaptureView implements View {
     this.plot?.destroy();
     const place = h("div");
     this.chart.replaceChildren(
-      h("p", { class: "hint" }, "The sharpest frame of each stretch of the video is taken. Click to see it."),
+      h("p", { class: "hint" }, "Sharpness over the video. Dots are the photos taken."),
       place,
     );
     const picked = new Set(data.picks);
