@@ -41,6 +41,22 @@ in 6 of 11 pairs and the generator in 3, and NeuS was "still this figure" in 9 o
 figure in a game, most answers were "same" (15 of 22). Generators therefore do not replace the scan. With only a
 handful of photos and a small figure on screen they are a reasonable choice.
 
+A day later the same person judged 19 pairs from studio turntable photos of three other figures, each model against the
+`object` preset on 36 photos (800 px):
+
+| against the scan, close up | looks better | still this figure |
+|---|---|---|
+| Tripo H3.5, 4 photos | Tripo 3 of 3 | Tripo 3 of 3 |
+| Rodin 2.5 | scan 2 of 3 | scan 3 of 3 |
+| Pixal3D, 8 photos | scan 3 of 3 | scan 3 of 3 |
+| Pixal3D, the same 8 photos, its colour tied to them | scan 3 of 3 | scan 3 of 3 |
+| Pixal3D, the same, its shape also tied to the scan | scan 2 of 3 | scan 2 of 3 |
+| Pixal3D from views drawn by four image models (one figure) | scan 4 of 4 | scan 4 of 4 |
+
+On photos held back from all of them the scan was closest every time, also against Tripo (LPIPS 0.147 against 0.207, 0.185
+against 0.215 and 0.173 against 0.209). The scans are darker and leave gaps where the photos see nothing, such as under a
+coat; Tripo closes them and lights the figure evenly. At game size Tripo and the scan were mostly "same" (5 of 6 answers).
+
 For materials, the numbers are base-colour PSNR on the seven lit synthetic objects, after one
 brightness scale per run, since no method can know how bright the light was.
 

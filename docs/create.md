@@ -11,7 +11,9 @@ Scan when you have the object and want this object. A minute of video and the `o
 generator invents detail even where it sees the surface. In a blind comparison of three painted miniatures, the scan
 looked better up close in 6 of 11 pairs and the generator in 3, and the scan was "still this figure" in 9 of 11. At
 the size of a figure on a game table most answers were "same"
-([the measurements](recon_and_generation.md#what-to-use-when)).
+([the measurements](recon_and_generation.md#what-to-use-when)). A second comparison used studio turntable photos of three
+other figures. The scan of 36 photos beat Pixal3D on all three, but the online service Tripo H3.5, with four photos, was
+preferred to the scan on all three.
 
 Create when you only have pictures, when a small figure on screen is all you need, or when the object is so glossy
 that a scan fails.
@@ -121,14 +123,15 @@ compares pictures from all round (lower is better).
 | made from | F@0.25 | LPIPS |
 |---|---|---|
 | one picture | 0.38 to 0.43 | 0.32 to 0.34 |
-| the same and three drawn sides, tool A | 0.31 to 0.38 | 0.39 to 0.40 |
-| the same and three drawn sides, tool B | 0.36 to 0.41 | 0.32 to 0.33 |
+| the same and three sides drawn by GPT Image 2.6 Sunburst | 0.31 to 0.38 | 0.39 to 0.40 |
+| the same and three sides drawn by Nano Banana 3 | 0.36 to 0.41 | 0.32 to 0.33 |
 | four pictures of the true sides (one seed) | 0.48 | 0.27 |
 
-With tool B's sides the horse got proper legs and a proper tail, but the shield stayed plain, since no tool can know
-what is painted on it. Tool A straightened the horse's legs, which contradicted the photo, and the model lost the stones
-under the hooves. On a moka pot the drawn sides evened out the colour and added small faults, such as a second valve. So
-we recommend neither tool, and drawn sides only where a neat back matters more than a true one.
+With Nano Banana 3's sides the horse got proper legs and a proper tail, but the shield stayed plain, since no tool can
+know what is painted on it. Sunburst straightened the horse's legs, which contradicted the photo, and the model lost the
+stones under the hooves. On a moka pot the drawn sides evened out the colour and added small faults, such as a second
+valve. So use drawn sides only where a neat back matters more than a true one. If you do, start with Nano Banana 3: one
+person who compared the drawings blind took its picture in 5 of 6 cases, though the models' F@0.25 ranges overlap.
 
 ```bash
 uv run scripts/create.py new minis/rider front=rider.jpg --about "a mounted warrior with a round shield"
