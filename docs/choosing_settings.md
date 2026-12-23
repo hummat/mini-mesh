@@ -74,6 +74,11 @@ So with at most 20 photos the object presets start from the hull, if the install
 body, and one of three earlier tarian runs her waist. The hull does not rescue 8 photos, and at 80 it changes nothing
 (0.913 against 0.917). The limit of 20 is a guess between the 16 and 80 photos we measured.
 
+**One side only.** If you cannot walk around the figure, say because it stands in a cabinet, spread the photos as wide
+as you can and use only the side they show. With 16 photos over 120 degrees and known poses, the photographed side of
+the two figures reached F@0.1 0.84 to 0.87 from the hull start and the rest 0.25 to 0.37: the far side gets a rough
+shape with invented detail. From a sphere, warrior-horseback was lost completely.
+
 **Lens distortion.** `sfm --undistort` turns the frames into pinhole frames after SfM, so every later step sees
 one camera model. On the same video, with mild distortion, it gained +0.005 / +0.007. One scene is too little
 to promise the gain for wider lenses, so it stays opt-in as well, recommended for phone video.
