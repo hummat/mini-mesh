@@ -1580,7 +1580,7 @@ class TestExportScriptSdfPostprocessing:
         result, lines, _ = self._run(tmp_path / "default", ["--no-clean"])
         assert result.returncode == 0, result.stderr
         texture = [line for line in lines if "sdf-texture-mesh" in line]
-        assert len(texture) == 1 and "--normal-fd-step 0.004" in texture[0]
+        assert len(texture) == 1 and "--normal-fd-step 0.001" in texture[0]
 
         result, lines, _ = self._run(tmp_path / "off", ["--no-clean", "--normal-fd-step", "None"])
         assert result.returncode == 0, result.stderr

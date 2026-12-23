@@ -215,10 +215,21 @@ millions; below 200,000 the loss becomes visible. Keeping all triangles made the
 longer and left its peak GPU memory below 10 GB. The plain files grow as well: `mesh.clean.glb` to about 60 MB and
 `mesh.obj` to about 300 MB on the larger figure.
 
-**Normal map.** It is baked with a step of 0.4% of the object's diagonal, which is coarser than the triangles of a full
-mesh. On tarian with a million triangles the map lowered the relief from 0.602 to 0.526 and on the full
-warrior-horseback from 0.707 to 0.622, i.e. most of the gain was gone again. The export therefore leaves the map out
-when the triangles are finer than the step.
+**Normal map.** It gives a reduced mesh back much of the relief it lost. We measured it like the table above, but on
+other runs of the two figures and in twelve views, so compare the columns with each other and not with the table:
+
+| `--target-num-faces` | Relief without the map | with it | Normal error without the map | with it |
+|---|---|---|---|---|
+| 500,000 | 0.660 / 0.767 | 0.661 / 0.770 | 11.4° / 6.4° | 11.5° / 6.5° |
+| 200,000 | 0.654 / 0.758 | 0.660 / 0.769 | 11.6° / 6.5° | 11.6° / 6.5° |
+| 50,000 | 0.604 / 0.688 | 0.645 / 0.762 | 13.6° / 8.0° | 12.2° / 6.7° |
+| 10,000 | 0.395 / 0.477 | 0.525 / 0.655 | 21.1° / 12.7° | 16.1° / 8.5° |
+
+The map holds differences of the surface over 0.1% of the object's diagonal in both directions. With 0.4%, the default
+up to version 0.7, it was blurrier than a mesh of 50,000 triangles and lowered tarian's relief to 0.589. A mesh whose
+edges are on average shorter than two steps gets no map, because the mesh shows as much by itself; on these figures
+that starts at about 400,000 to 500,000 triangles. The map also brings back the faults of the full mesh: on the smooth
+thermos, small dimples return that the reduction to 50,000 had removed.
 
 **The web copy.** `mesh.clean.web.glb` is made for web pages: 9.2 MB instead of 60 MB for the full warrior-horseback,
 with every triangle. It moves vertices by less than 0.001 mm and the normal error by 0.01°. On a desktop with an
