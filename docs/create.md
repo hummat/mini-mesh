@@ -1,0 +1,145 @@
+# Creating a model from pictures
+
+You have one picture of a figure, or a handful, and no way to film it from all round. `scripts/create.py` then lets a
+generator build the mesh: an AI model that has seen many 3D objects and makes up whatever your pictures leave open.
+You get a closed, textured GLB with base colour, roughness and metallic. It is a guess that agrees with your pictures,
+of course, and not a measurement.
+
+## Scan or create?
+
+Scan when you have the object and want this object. A minute of video and the `object` preset measure the surface; a
+generator invents detail even where it sees the surface. In a blind comparison of three painted miniatures, the scan
+looked better up close in 6 of 11 pairs and the generator in 3, and the scan was "still this figure" in 9 of 11. At
+the size of a figure on a game table most answers were "same"
+([the measurements](recon_and_generation.md#what-to-use-when)).
+
+Create when you only have pictures, when a small figure on screen is all you need, or when the object is so glossy
+that a scan fails.
+
+| what you see in the result | where it comes from |
+|---|---|
+| the outline and colours of a side you photographed | your picture, though fine detail is redrawn |
+| the depth of a side you photographed once | guessed from shading and experience |
+| sides without a picture, the underside, gaps behind arms and cloaks | invented |
+| lettering | redrawn, and usually unreadable |
+| roughness and metallic | invented; painted metal is often taken for real metal |
+| size | unknown: the longest side of the model is about 1 |
+
+An example from our trial, a rider with a shield on his back, made from one picture of his front: the side in the
+picture is right, but the shield's painted back came out plain, the horse's tail ended in red, and one foreleg ended
+in a stump. With four pictures the shield and all legs were right, while the tail stayed smooth and had scribbles on
+it.
+
+Don't measure on such a model, and say that it is generated when you pass it on. The file name, the GLB and the record
+next to it say so too.
+
+## Install a generator
+
+Generators are not part of mini-mesh. The first one is [Pixal3D](https://github.com/TencentARC/Pixal3D):
+
+```bash
+uv run scripts/create.py install
+```
+
+This needs Linux, 16 GB of RAM, an NVIDIA card of the RTX 20 to 40 series with 12 GB, `git`, `curl` and `uv`. The
+compilers come along, so nothing on your system changes. Allow 40 GB of disk and one to two hours: about 25 GB are
+weights, and most of the time goes into compiling. If it is cut off, run it again and it carries on. Everything goes
+into `.local/create/` in the checkout (`MINI_MESH_CREATE_HOME` picks another folder) and the weights into the Hugging
+Face cache (`HF_HOME`).
+
+The command shows the licences and waits for your yes. In short:
+
+- **European Union.** Pixal3D's model card carries the flag `extra_gated_eu_disallowed: true`. According to
+  [Hugging Face](https://huggingface.co/docs/hub/models-gated#restricting-access-for-eu-users) it blocks downloads
+  from the EU, but only for gated models, and this one is not gated. So the download works, the MIT licence itself has
+  no such condition, and the authors have still marked their weights as not meant for EU users. mini-mesh can't settle
+  that for you.
+- **No commercial use as installed.** Pixal3D's code and weights are MIT. nvdiffrast, which bakes the texture, is for
+  research and evaluation only. (Scans use it as well.)
+- **DINOv3**, the network that reads the pictures, allows commercial use but no military, nuclear, espionage or
+  weapons use. The weights come from the copy that Pixal3D's code names. Meta's own page asks for your contact details
+  first.
+- The rest is MIT, Apache-2.0 or BSD, apart from the CUDA compiler with NVIDIA's own terms. Pixal3D's own scripts
+  would also load RMBG-2.0 and MoGe-2, whose weights are for non-commercial use; mini-mesh leaves both out.
+
+These notes were read from the licences on 2026-12-22. They are no legal advice.
+
+## What it costs
+
+Measured on an RTX 4070 with 12 GB, with the network files already read once:
+
+| | time | GPU memory | RAM |
+|---|---|---|---|
+| cut out one picture (BiRefNet, on the CPU) | 1 min | none | 8.5 GB |
+| model from one picture | 3 to 5 min | 7.3 GB | 12 GB |
+| model from four pictures | 7 to 8 min | 8.3 GB | 12 GB |
+
+GPU memory is what PyTorch reserved; the texture step adds some. Most of the RAM is weight files the system can drop
+again. Up to 16 pictures are allowed, but only one and four were tried on this card.
+
+## One picture
+
+```bash
+uv run scripts/create.py new minis/rider rider.jpg
+uv run scripts/create.py model minis/rider
+```
+
+`new` copies the picture and cuts out the object. Look at `minis/rider/cutouts/front.png` before you go on, since a
+missing sword stays missing and a table that is still there becomes part of the model. BiRefNet, the default, keeps
+what the object stands on: our moka pot came with the bin under it. `--mask sam3 --mask-prompt teapot` cut out the pot
+alone. That is mini-mesh's SAM 3 step in the Docker image, and it leaves out what you don't name, such as a rider's
+saddle. A picture with a transparent background keeps its own mask.
+
+Take the picture that shows the most, usually a little from the side, with the whole object in it. If you looked down
+at the object, say by how much (`new ... --elevation 30`), or the model leans.
+
+## Several pictures
+
+```bash
+uv run scripts/create.py new minis/rider front=1.jpg left=2.jpg back=3.jpg right=4.jpg
+```
+
+Up to 16 pictures work. Left and right are the object's own, so `left=` shows the figure's left arm. Between the four
+sides there are `front-left` and so on, or degrees from the front towards the left (`30=5.jpg`). You may leave the names
+off: the first picture is then the front, and mini-mesh works out the rest.
+
+For several photos it predicts where each was taken from with MapAnything, which `uv` installs on first use (several
+GB). If every photo has a name, it also tries the names and keeps what fits the outlines better. `model --cameras
+sides` or `estimate` picks one. Either way `model` tells you when the outlines don't fit one object, though it may miss
+left and right being swapped.
+
+## Missing sides
+
+A picture of the back, even one from an image tool, keeps the generator from inventing it blindly, and you can check
+it before anything is built from it.
+
+```bash
+uv run scripts/create.py new minis/rider front=rider.jpg --about "a mounted warrior with a round shield"
+uv run scripts/create.py views minis/rider                 # writes views/left.txt, back.txt and right.txt
+```
+
+Give each prompt to the tool you like, together with the pictures `views/requests.json` lists, and save the answer as
+`views/left.png` and so on. Asking for one side at a time with the earlier ones attached worked better in our trial
+than one sheet with all sides. It also helps to say where things end up: `views minis/rider back --hint "the shield
+covers most of the back"`. You can edit the prompt files as well.
+
+Then decide about each picture:
+
+```bash
+uv run scripts/create.py review minis/rider left accept --by "name of the tool"
+uv run scripts/create.py review minis/rider back redo --note "the horse's tail is missing"
+uv run scripts/create.py review minis/rider right replace --picture better.png
+uv run scripts/create.py model minis/rider
+```
+
+`redo` keeps the dropped picture in `views/rejected/` and adds your note to the prompt. Sides without a picture are
+simply left out. mini-mesh calls no image model itself yet, neither a local one nor an online one.
+
+## If the result is off
+
+- **Hidden parts look wrong.** `model --seed 1` invents others. Every run gets its own folder, so nothing is lost.
+- **Doubled or smeared parts.** The pictures disagree. Leave one out with `--drop back`, or try the other
+  `--cameras`.
+- **The model leans.** Start again with `--elevation`.
+- **The file is too large, or too coarse.** `--faces` (300,000) and `--texture` (2048) set its size.
+- **Out of memory.** Close what else uses the card. Fewer pictures need less.

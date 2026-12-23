@@ -1,0 +1,247 @@
+"""Tests for creating a model from pictures (scripts/create.py), with a stand-in generator."""
+
+from __future__ import annotations
+
+import json
+import struct
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+import create  # noqa: E402
+import create_cameras as cameras  # noqa: E402
+
+# An L-shaped block: no two of its sides look alike.
+BLOCK = [((-0.5, -0.5, -0.2), (0.1, 0.5, 0.2)), ((0.1, -0.5, -0.2), (0.4, -0.1, 0.5))]
+
+
+def _photo(path: Path, azimuth: float, elevation: float = 0.0, shift: int = 0) -> Path:
+    """The block on a transparent ground, from AZIMUTH, SHIFT pixels off the picture's middle."""
+    points = np.concatenate(
+        [
+            np.stack(
+                np.meshgrid(*(np.linspace(a, b, 60) for a, b in zip(low, high, strict=True))), -1
+            ).reshape(-1, 3)
+            for low, high in BLOCK
+        ]
+    )
+    axes, focal = cameras.rotation(azimuth, elevation), 700.0
+    eye = 5 * axes[:, 2]
+    p = (points - eye) @ axes
+    u = (focal * p[:, 0] / -p[:, 2] + 150 + shift).round().astype(int)
+    v = (-focal * p[:, 1] / -p[:, 2] + 120).round().astype(int)
+    rgba = np.zeros((240, 300, 4), np.uint8)
+    for du in range(3):
+        for dv in range(3):
+            rgba[v + dv, u + du] = (180, 90, 40, 255)
+    Image.fromarray(rgba).save(path)
+    return path
+
+
+def _glb(path: Path) -> None:
+    text = b'{"asset":{"version":"2.0"}}'
+    text += b" " * (-len(text) % 4)
+    path.write_bytes(
+        struct.pack("<4sII", b"glTF", 2, 28 + len(text) + 4)
+        + struct.pack("<I4s", len(text), b"JSON")
+        + text
+        + struct.pack("<I4s", 4, b"BIN\0")
+        + b"mesh"
+    )
+
+
+@pytest.fixture
+def generator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    """An installed generator that writes an empty mesh; the list collects the jobs it got."""
+    home = tmp_path / "home"
+    (home / "pixal3d").mkdir(parents=True)
+    (home / "pixal3d" / "installed.json").write_text("{}")
+    monkeypatch.setenv("MINI_MESH_CREATE_HOME", str(home))
+    jobs: list[dict] = []
+
+    def run(command: list, log: Path | None) -> None:
+        words = [str(word) for word in command]
+        if words[1].endswith("generate.py"):
+            jobs.append(json.loads(Path(words[2]).read_text()))
+            out = Path(jobs[-1]["output"])
+            _glb(out)
+            result = {"models": ["m@1"], "settings": {}, "times": {}, "gpu_gib": 1, "ram_gib": 1}
+            (out.parent / "result.json").write_text(json.dumps(result))
+        elif words[1].endswith("clean_mesh.py"):
+            Path(words[-1]).write_bytes(Path(words[2]).read_bytes())
+        else:
+            raise AssertionError(f"unexpected command {words}")
+
+    monkeypatch.setattr(create, "run", run)
+    return jobs
+
+
+def _state(project: Path, capsys: pytest.CaptureFixture[str]) -> dict:
+    capsys.readouterr()
+    assert create.main(["status", str(project), "--json"]) == 0
+    return json.loads(capsys.readouterr().out)
+
+
+def test_one_picture_becomes_a_labelled_model(
+    tmp_path: Path, generator: list[dict], capsys: pytest.CaptureFixture[str]
+) -> None:
+    project, photo = tmp_path / "block", _photo(tmp_path / "a.png", 0)
+    assert create.main(["new", str(project), str(photo)]) == 0
+    assert create.main(["model", str(project), "--seed", "7"]) == 0
+    assert generator[0]["seed"] == 7 and len(generator[0]["views"]) == 1
+    result = _state(project, capsys)["models"][0]
+    glb = project / result["file"]
+    assert ".generated." in glb.name
+    data = glb.read_bytes()
+    length = struct.unpack_from("<I", data, 12)[0]
+    extras = json.loads(data[20 : 20 + length])["asset"]["extras"]["mini_mesh"]
+    assert extras["generated"] is True and extras["models"] == ["m@1"] and extras["seed"] == 7
+    assert struct.unpack_from("<I", data, 8)[0] == len(data) and data.endswith(b"BIN\0mesh")
+    assert (project / "pictures" / "front.png").read_bytes() == photo.read_bytes()
+    assert extras["views"][0]["sha256"] == create.digest(photo)
+
+
+def test_a_generated_side_is_used_only_once_accepted(
+    tmp_path: Path,
+    generator: list[dict],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(cameras, "fit", lambda found, _: found)  # slow, and tested below
+    project = tmp_path / "block"
+    create.main(["new", str(project), str(_photo(tmp_path / "a.png", 0)), "--about", "a block"])
+    assert create.main(["views", str(project)]) == 0
+    wanted = json.loads((project / "views" / "requests.json").read_text())
+    assert [w["side"] for w in wanted] == ["left", "back", "right"]
+    assert "a block" in (project / wanted[0]["prompt"]).read_text()
+
+    _photo(project / wanted[0]["save_as"], 90)
+    assert _state(project, capsys)["views"][1]["state"] == "proposed"
+    assert create.main(["model", str(project)]) == 1  # undecided
+    assert not generator
+
+    assert create.main(["review", str(project), "left", "redo", "--note", "longer arm"]) == 0
+    assert "longer arm" in (project / "views" / "left.txt").read_text()
+    assert (project / "views" / "rejected" / "left-1.png").is_file()
+    _photo(project / wanted[0]["save_as"], 90)
+    assert create.main(["review", str(project), "left", "accept", "--by", "tool x"]) == 0
+    other = _photo(tmp_path / "b.png", 180)
+    assert create.main(["review", str(project), "back", "replace", "--picture", str(other)]) == 0
+    assert create.main(["model", str(project)]) == 0
+    assert [v["name"] for v in generator[0]["views"]] == ["front", "left", "back"]
+    views = _state(project, capsys)["models"][0]["views"]
+    assert [v["origin"] for v in views] == ["given", "generated", "generated"]
+    assert views[1]["by"] == "tool x"
+    decisions = [h["decision"] for h in _state(project, capsys)["views"][1]["history"]]
+    assert decisions == ["redo", "accept"]
+
+
+@pytest.mark.parametrize("predicted, kept", [((0, 90), "estimate"), ((0, 40), "sides")])
+def test_photos_get_the_cameras_that_explain_their_outlines(
+    tmp_path: Path,
+    generator: list[dict],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    predicted: tuple[float, ...],
+    kept: str,
+) -> None:
+    def estimated(_project: Path, given: list[dict], _out: Path) -> tuple[list, list[float]]:
+        return [cameras.rotation(a, 0) for a in predicted], [20.0] * len(given)
+
+    fits = {90: 0.9, 40: 0.5}
+
+    def agreement(found: list[dict], _masks: list) -> float:
+        azimuth = round(cameras.angles(np.array(found[1]["c2w"])[:3, :3])[0])
+        return fits.get(azimuth, 0.7)
+
+    monkeypatch.setattr(create, "estimated", estimated)
+    monkeypatch.setattr(cameras, "fit", lambda found, _: found)
+    monkeypatch.setattr(cameras, "agreement", agreement)
+    project = tmp_path / "block"
+    photos = [_photo(tmp_path / "a.png", 0), _photo(tmp_path / "b.png", 90)]
+    named = [f"front={photos[0]}", f"front-left={photos[1]}"]
+    assert create.main(["new", str(project), *named]) == 0
+    assert create.main(["model", str(project)]) == 0
+    result = _state(project, capsys)["models"][0]
+    assert result["settings"]["cameras"] == kept
+
+
+@pytest.mark.parametrize(
+    ("pictures", "message"),
+    [
+        (["front={a}", "front={a}"], "Two pictures for front"),
+        (["inside={a}"], "is no side"),
+        (["{missing}"], "No picture at"),
+        (["{text}"], "cannot be read"),
+        (["{a}"] * 17, "at most 16"),
+    ],
+)
+def test_unusable_pictures_are_refused_and_leave_no_project(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], pictures: list[str], message: str
+) -> None:
+    text = tmp_path / "text.png"
+    text.write_text("no picture")
+    names = {"a": _photo(tmp_path / "a.png", 0), "missing": tmp_path / "no.png", "text": text}
+    given = [p.format(**names) for p in pictures]
+    assert create.main(["new", str(tmp_path / "project"), *given]) == 1
+    assert message in capsys.readouterr().err
+    assert not (tmp_path / "project").exists()
+
+
+def test_nothing_is_installed_without_accepting_the_licences(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MINI_MESH_CREATE_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(create, "run", lambda *_: pytest.fail("installed"))
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
+    assert create.main(["install"]) == 1
+    shown = capsys.readouterr().out
+    assert "European Union" in shown and "no commercial use" in shown
+    assert not (tmp_path / "home").exists()
+
+
+def test_a_service_is_paid_only_within_the_confirmed_amount(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sent: list[list[str]] = []
+    service = create.Service("svc", 0.1, "price page", lambda _, sides: sent.append(sides))
+    monkeypatch.setitem(create.SERVICES, "svc", service)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
+    project = tmp_path / "block"
+    create.main(["new", str(project), str(_photo(tmp_path / "a.png", 0))])
+    ask = ["views", str(project), "left", "back", "--source", "svc"]
+    assert create.main(ask) == 1
+    assert create.main([*ask, "--max-usd", "0.1"]) == 1
+    assert not sent and not (project / "costs.jsonl").exists()
+    assert create.main([*ask, "--max-usd", "0.2"]) == 0
+    assert sent == [["left", "back"]]
+    capsys.readouterr()
+    create.main([*ask, "--max-usd", "1"])
+    assert "so far: $0.20" in capsys.readouterr().err
+
+
+def test_cameras_fit_pictures_of_different_framing(tmp_path: Path) -> None:
+    """Pictures with the object off their middle end up around one object of the right size."""
+    sides = [0, 90, 180, 270]
+    paths = [_photo(tmp_path / f"{a}.png", a, 20, 5 * i) for i, a in enumerate(sides)]
+    masks = [np.asarray(Image.open(p).getchannel("A")) > 127 for p in paths]
+    right = cameras.place([cameras.rotation(a, 20) for a in sides], masks, [20.0] * 4)
+    assert cameras.agreement(right, masks) > 0.93
+    found = cameras.bounds(right, masks)
+    assert found["size"] == pytest.approx(1, abs=0.12)
+    assert 0.45 < found["reach"] < 0.8
+
+
+def test_predicted_cameras_are_stood_upright() -> None:
+    turn = np.linalg.qr(np.random.default_rng(0).normal(size=(3, 3)))[0]
+    turn *= np.linalg.det(turn)
+    truth = [(0, 40), (100, 30), (190, 50), (275, 20)]
+    axes = cameras.upright([turn @ cameras.rotation(*t) for t in truth], 0)
+    np.testing.assert_allclose(axes, [cameras.rotation(*t) for t in truth], atol=1e-6)
+    single = cameras.upright([turn @ cameras.rotation(70, 40)], 40)
+    np.testing.assert_allclose(cameras.angles(single[0])[1], 40, atol=1e-6)

@@ -1,0 +1,33 @@
+# Python packages of the Pixal3D environment, on top of Python 3.10. install.sh installs the locked
+# requirements.txt; after a change here run
+#   uv pip compile requirements.in -o requirements.txt --python-version 3.10 \
+#     --python-platform x86_64-manylinux_2_31 --generate-hashes --index-strategy unsafe-best-match
+--extra-index-url https://download.pytorch.org/whl/cu124
+torch==2.6.0+cu124
+torchvision==0.21.0+cu124
+numpy<2
+# Pixal3D
+easydict
+einops
+huggingface_hub<1
+opencv-python-headless
+pillow
+plyfile
+safetensors
+tqdm
+transformers==4.57.3
+trimesh
+zstandard
+flash-attn @ https://github.com/Dao-AILab/flash-attention/releases/download/v2.7.3/flash_attn-2.7.3+cu12torch2.6cxx11abiFALSE-cp310-cp310-linux_x86_64.whl
+utils3d @ https://github.com/LDYang694/Storages/releases/download/20260430/utils3d-0.0.2-py3-none-any.whl
+# scripts/clean_mesh.py
+open3d
+scikit-image
+scipy
+xatlas
+# cut-outs
+onnxruntime
+rembg==2.0.69
+# builds the CUDA extensions
+setuptools<81
+wheel

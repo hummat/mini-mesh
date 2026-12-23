@@ -12,7 +12,7 @@ echo "== shellcheck =="
 if ! command -v shellcheck >/dev/null 2>&1; then
   echo "WARNING: shellcheck not found, skipping shell linting"
 else
-  shellcheck -x -P SCRIPTDIR -e SC2034 scripts/*.sh docker/*.sh || status=$?
+  shellcheck -x -P SCRIPTDIR -e SC2034 scripts/*.sh scripts/generators/*/*.sh docker/*.sh || status=$?
 fi
 
 echo

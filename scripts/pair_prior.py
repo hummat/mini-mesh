@@ -69,7 +69,8 @@ def image_names(database: Path) -> dict[int, str]:
 
 
 def poses(images: Path, out: Path) -> None:
-    """Write MapAnything's world-to-camera rotation of every image."""
+    """Write MapAnything's world-to-camera rotation of every image, and its field of view in degrees
+    over the longer side."""
     import torch
     from mapanything.models import MapAnything
     from mapanything.utils.image import load_images
@@ -112,7 +113,16 @@ def poses(images: Path, out: Path) -> None:
             mask_edges=False,
         )
     c2w = np.stack([p["camera_poses"][0].float().cpu().numpy() for p in predictions])
-    np.savez(out, names=[p.name for p in paths], rotations=c2w[:, :3, :3].transpose(0, 2, 1))
+    fovs = []
+    for p in predictions:
+        longer = max(p["img_no_norm"].shape[1:3])
+        fovs.append(2 * np.degrees(np.arctan(longer / 2 / float(p["intrinsics"][0][0, 0]))))
+    np.savez(
+        out,
+        names=[p.name for p in paths],
+        rotations=c2w[:, :3, :3].transpose(0, 2, 1),
+        fovs=fovs,
+    )
 
 
 def gate(database: Path, rotations_file: Path, max_angle: float) -> None:

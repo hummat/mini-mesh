@@ -33,7 +33,10 @@ mini-mesh (scripts/, viewer/)
 ├── Instant Meshes ............. quad-dominant remeshing (export --retopo instant), prebuilt binary
 ├── glTF Transform ............. compressed web copy of a mesh (export), with Node from NODE_IMAGE
 │   └── own lock docker/gltf-transform/package-lock.json, the same version as in viewer/web
-└── ffmpeg ..................... video frame extraction
+├── ffmpeg ..................... video frame extraction
+└── TencentARC/Pixal3D ......... optional generator (scripts/create.py), never bundled or in the Docker image
+    └── own environment in .local/create/pixal3d, built by scripts/generators/pixal3d/install.sh with pinned commits
+        and its own lock: torch 2.6, TRELLIS.2's o-voxel, CuMesh, FlexGEMM, nvdiffrast, NATTEN, NAF
 ```
 
 ## Forked Repositories

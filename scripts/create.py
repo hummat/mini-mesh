@@ -1,0 +1,837 @@
+#!/usr/bin/env python3
+"""Create a 3D model from one or a few pictures of an object, with a generator instead of a scan.
+
+    create.py install                             # once; shows the licences and asks
+    create.py new minis/rider front=rider.jpg     # cut out the pictures
+    create.py views minis/rider                   # optional: ask for the sides no picture shows
+    create.py review minis/rider left accept      # decide about each of those
+    create.py model minis/rider                   # build and clean the mesh
+    create.py status minis/rider
+
+A project folder holds everything: `create.json` (pictures, decisions), `pictures/` (untouched
+copies), `cutouts/`, `views/` (prompts and proposed pictures) and one folder per result in
+`models/`. Every command takes `--json` and then prints the project's state for a program. The
+formats are in docs/create_design.md, the limits of the results in docs/create.md.
+
+Parts no picture shows are invented. Each result says so in its file name, inside the GLB and in
+the record next to it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from PIL import Image, ImageOps
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import create_cameras as cameras  # noqa: E402
+
+SCRIPTS = Path(__file__).resolve().parent
+REPO = SCRIPTS.parent
+SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
+MAX_VIEWS = 16
+# Degrees around the object from its front towards its own left side.
+SIDES = {
+    "front": 0,
+    "front-left": 45,
+    "left": 90,
+    "back-left": 135,
+    "back": 180,
+    "back-right": 225,
+    "right": 270,
+    "front-right": 315,
+}
+MAIN_SIDES = ("front", "left", "back", "right")
+
+
+class Problem(Exception):
+    """Something the user has to change; main prints it without a traceback."""
+
+
+# ---- generators and services ----
+
+
+@dataclass(frozen=True)
+class Backend:
+    """A local 3D generator: scripts/generators/<name>/ with install.sh and generate.py."""
+
+    name: str
+    title: str
+    disk: str
+    licences: tuple[tuple[str, str], ...]  # part, terms
+
+
+BACKENDS = {
+    "pixal3d": Backend(
+        "pixal3d",
+        "Pixal3D (Tencent ARC Lab and Tsinghua University)",
+        "about 40 GB of disk, an NVIDIA card with 12 GB, 16 GB of RAM and one to two hours",
+        (
+            (
+                "European Union",
+                "Pixal3D's model card carries the flag `extra_gated_eu_disallowed`: its authors "
+                "marked the weights as not for users in the EU. The licence itself (MIT) says "
+                "nothing of the kind, and Hugging Face does not enforce the flag while the model "
+                "is not gated. If you are in the EU, whether you may use it is for you to settle. "
+                "https://huggingface.co/TencentARC/Pixal3D",
+            ),
+            ("Pixal3D, code and weights", "MIT. https://github.com/TencentARC/Pixal3D"),
+            (
+                "nvdiffrast, which bakes the textures",
+                "NVIDIA Source Code License: research and evaluation only, no commercial use. "
+                "https://github.com/NVlabs/nvdiffrast/blob/v0.4.0/LICENSE.txt",
+            ),
+            (
+                "DINOv3 weights, which read the pictures",
+                "DINOv3 License: commercial use allowed; no military, nuclear, espionage or "
+                "weapons use, no use under trade sanctions. They come from the copy Pixal3D's own "
+                "code names, not from Meta's page, which asks for your contact details. "
+                "https://ai.meta.com/resources/models-and-libraries/dinov3-license",
+            ),
+            (
+                "Everything else",
+                "TRELLIS.2 (o-voxel), CuMesh, FlexGEMM, NATTEN, rembg and BiRefNet: MIT. NAF: "
+                "Apache-2.0. FlashAttention: BSD-3-Clause. CUDA toolkit: NVIDIA's EULA.",
+            ),
+        ),
+    ),
+}
+DEFAULT_BACKEND = "pixal3d"
+
+
+@dataclass(frozen=True)
+class Service:
+    """An online service. `send(project, sides)` makes the paid call and is reached only through
+    `spend`. `price` says where and when USD (per picture) was read."""
+
+    name: str
+    usd: float
+    price: str
+    send: Callable[[Path, list[str]], None]
+
+
+# No service is connected yet. One that is belongs here, with the user's own key in its `send`.
+SERVICES: dict[str, Service] = {}
+
+
+def spend(service: Service, project: Path, sides: list[str], limit: float | None) -> None:
+    """Show what SERVICE will cost for SIDES and send the request only once that is confirmed: by
+    typing yes, or beforehand by a LIMIT in USD that the estimate stays below. The booking goes
+    into costs.jsonl before the call, so that a call which fails half-way is counted too."""
+    book = project / "costs.jsonl"
+    lines = book.read_text(encoding="utf-8").splitlines() if book.is_file() else []
+    before = sum(json.loads(line)["usd"] for line in lines)
+    estimate = service.usd * len(sides)
+    print(
+        f"{service.name}: {len(sides)} picture(s) for about ${estimate:.2f} ({service.price}). "
+        f"This project so far: ${before:.2f}.",
+        file=sys.stderr,
+    )
+    if limit is None:
+        if not sys.stdin.isatty():
+            raise Problem(f"Nothing sent. Confirm the cost with --max-usd {estimate:.2f}")
+        print("Send it? Type yes: ", end="", file=sys.stderr, flush=True)
+        if input().strip().lower() != "yes":
+            raise Problem("Nothing sent")
+    elif estimate > limit:
+        raise Problem(f"Nothing sent: the estimate is above --max-usd {limit:g}")
+    entry = {"time": now(), "service": service.name, "sides": sides, "usd": estimate}
+    with book.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(entry) + "\n")
+    service.send(project, sides)
+
+
+def backend_home(name: str) -> Path:
+    base = os.environ.get("MINI_MESH_CREATE_HOME") or REPO / ".local" / "create"
+    return Path(base).expanduser().resolve() / name
+
+
+def backend_python(name: str) -> Path:
+    """The interpreter of an installed backend; Problem when it is not installed."""
+    if name not in BACKENDS:
+        raise Problem(f"No backend {name!r}; there is {', '.join(BACKENDS)}")
+    home = backend_home(name)
+    if not (home / "installed.json").is_file():
+        raise Problem(f"{name} is not installed. Run: uv run scripts/create.py install {name}")
+    return home / "env" / "bin" / "python"
+
+
+# ---- project ----
+
+
+def now() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def digest(path: Path) -> str:
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def write_json(path: Path, data: Any) -> None:
+    """Replace PATH in one step: the viewer may read while a command writes."""
+    part = path.with_name(path.name + ".part")
+    part.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+    part.replace(path)
+
+
+def load(project: Path) -> dict:
+    try:
+        state = json.loads((project / "create.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise Problem(f"{project} is not a project; start one with `create.py new`") from None
+    if state.get("v") != 1:
+        raise Problem(f"{project}/create.json is from another version of mini-mesh")
+    return state
+
+
+def save(project: Path, state: dict) -> None:
+    write_json(project / "create.json", state)
+
+
+def side_of(text: str) -> tuple[str, float]:
+    """Name and azimuth of a side: one of SIDES or degrees from the front towards its left."""
+    if text in SIDES:
+        return text, float(SIDES[text])
+    if re.fullmatch(r"\d{1,3}", text) and int(text) < 360:
+        return next((n for n, a in SIDES.items() if a == int(text)), text), float(text)
+    raise Problem(f"{text!r} is no side. Use {', '.join(SIDES)} or degrees from 0 to 359")
+
+
+def entry(state: dict, side: str) -> dict:
+    for view in state["views"]:
+        if view["side"] == side:
+            return view
+    raise Problem(f"The project has no view {side!r}")
+
+
+def picture_problem(path: Path) -> str | None:
+    if path.suffix.lower() not in SUFFIXES:
+        return f"{path} is not a {', '.join(s[1:] for s in SUFFIXES)} picture"
+    try:
+        with Image.open(path) as image:
+            image.load()
+    except (OSError, SyntaxError) as error:
+        return f"{path} cannot be read as a picture: {error}"
+    return None
+
+
+def field_of_view(image: Image.Image) -> float | None:
+    """Degrees over the longer side, from the 35 mm focal length phones and cameras record."""
+    focal = image.getexif().get_ifd(0x8769).get(0xA405)
+    return round(float(np.degrees(2 * np.arctan(18 / focal))), 2) if focal else None
+
+
+def take_picture(project: Path, view: dict, source: Path) -> None:
+    """Copy SOURCE into the project as the picture of VIEW."""
+    target = project / "pictures" / f"{view['side']}{source.suffix.lower()}"
+    target.parent.mkdir(exist_ok=True)
+    shutil.copyfile(source, target)
+    with Image.open(target) as image:
+        view["fov"] = field_of_view(image) if view["origin"] == "given" else None
+    view["picture"] = str(target.relative_to(project))
+    view["sha256"] = digest(target)
+
+
+def cut_out(project: Path, views: list[dict], mask: str, prompts: list[str]) -> None:
+    """Write the RGBA cut-out of each view's picture. Pictures that are transparent already keep
+    their own mask."""
+    folder = project / "cutouts"
+    folder.mkdir(exist_ok=True)
+    opaque = []
+    for view in views:
+        with Image.open(project / view["picture"]) as image:
+            image = ImageOps.exif_transpose(image)
+            target = folder / f"{view['side']}.png"
+            transparent = "A" in image.getbands() or "transparency" in image.info
+            rgba = image.convert("RGBA")
+            if transparent and np.asarray(rgba.getchannel("A")).min() < 128:
+                rgba.save(target)
+                view["mask"] = "own"
+            else:
+                rgba.convert("RGB").save(target)
+                view["mask"] = mask
+                opaque.append(target)
+        view["cutout"] = str(target.relative_to(project))
+    if opaque and mask == "sam3":
+        with_sam3(project, opaque, prompts)
+    elif opaque:
+        script = SCRIPTS / "generators" / "cutout.py"
+        run([backend_python(DEFAULT_BACKEND), script, *opaque], None)
+    for view in views:
+        with Image.open(project / view["cutout"]) as image:
+            alpha = np.asarray(image.getchannel("A")) > 127
+        share = float(alpha.mean())
+        if share < 0.005 or share > 0.95:
+            raise Problem(
+                f"The cut-out of {view['side']} holds {share:.0%} of the picture, so the object "
+                f"was not found. Look at {project / view['cutout']}; try --mask sam3 with "
+                "--mask-prompt, or give a picture with a transparent background"
+            )
+        rows, columns = alpha.any(1), alpha.any(0)
+        view["cropped"] = bool(rows[0] or rows[-1] or columns[0] or columns[-1])
+
+
+def with_sam3(project: Path, targets: list[Path], prompts: list[str]) -> None:
+    """Mask TARGETS with mini-mesh's own SAM 3 step, in its Docker image."""
+    work = project / "cutouts" / "sam3"
+    shutil.rmtree(work, ignore_errors=True)
+    (work / "in").mkdir(parents=True)
+    for target in targets:
+        target.rename(work / "in" / target.name)
+    inside = ["/data/sam3/in", "/data/sam3/out"]  # start.sh mounts the parent folder
+    command = ["python3", "/app/scripts/sam3_masks.py", *inside, "--prompt", *prompts]
+    run([REPO / "docker" / "start.sh", work, *command], None)
+    for target in targets:
+        (work / "out" / target.name).rename(target)
+    shutil.rmtree(work)
+
+
+def run(command: list[Any], log: Path | None) -> None:
+    """Run COMMAND; what it prints goes to stderr, and to LOG when there is one."""
+    environment = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONPATH")}
+    words = [str(word) for word in command]
+    print("+ " + " ".join(words), file=sys.stderr, flush=True)
+    child = subprocess.Popen(
+        words, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=environment
+    )
+    assert child.stdout is not None
+    with (log or Path(os.devnull)).open("ab") as file:
+        for line in child.stdout:
+            file.write(line)
+            sys.stderr.buffer.write(line)
+            sys.stderr.flush()
+    if child.wait():
+        where = f"; its output is in {log}" if log else ""
+        raise Problem(f"{Path(words[0]).name} failed with exit code {child.returncode}{where}")
+
+
+# ---- commands ----
+
+
+def install(args: argparse.Namespace) -> None:
+    if args.backend not in BACKENDS:
+        raise Problem(f"No backend {args.backend!r}; there is {', '.join(BACKENDS)}")
+    backend, home = BACKENDS[args.backend], backend_home(args.backend)
+    print(f"{backend.title} is not part of mini-mesh. This downloads it into\n  {home}\nand needs")
+    print(f"{backend.disk}. You accept these terms, not mini-mesh:\n")
+    for part, terms in backend.licences:
+        print(f"* {part}: {terms}\n")
+    if not args.accept_licences:
+        if not sys.stdin.isatty():
+            raise Problem("Nothing installed. Accept the terms with --accept-licences")
+        print("Do you accept them, and may you use the model where you are?")
+        if input("Type yes: ").strip().lower() != "yes":
+            raise Problem("Nothing installed")
+    home.mkdir(parents=True, exist_ok=True)
+    run(["bash", SCRIPTS / "generators" / args.backend / "install.sh", home], home / "install.log")
+    terms = [{"part": part, "terms": text} for part, text in backend.licences]
+    write_json(home / "installed.json", {"accepted": now(), "licences": terms})
+
+
+def new(args: argparse.Namespace) -> None:
+    project = args.project
+    if (project / "create.json").exists():
+        raise Problem(f"{project} exists already; choose another folder")
+    if len(args.pictures) > MAX_VIEWS:
+        raise Problem(f"{len(args.pictures)} pictures given; a generator takes at most {MAX_VIEWS}")
+    views: list[dict] = []
+    for i, text in enumerate(args.pictures):
+        name, _, rest = text.partition("=")
+        named = bool(rest) and not Path(text).exists()
+        source = Path(rest if named else text)
+        if not source.is_file():
+            raise Problem(f"No picture at {source}")
+        if problem := picture_problem(source):
+            raise Problem(problem)
+        if named:
+            side, azimuth = side_of(name)
+        else:
+            side, azimuth = ("front", 0.0) if i == 0 else (f"photo-{i + 1}", None)
+        if any(v["side"] == side for v in views):
+            raise Problem(f"Two pictures for {side}")
+        views.append(
+            {
+                "side": side,
+                "azimuth": azimuth,
+                "elevation": args.elevation,
+                "origin": "given",
+                "state": "accepted",
+                "source": source.name,
+            }
+        )
+        views[-1]["path"] = source
+    project.mkdir(parents=True, exist_ok=True)
+    for view in views:
+        take_picture(project, view, view.pop("path"))
+    cut_out(project, views, args.mask, args.mask_prompt)
+    state = {"v": 1, "generated": True, "about": args.about, "created": now(), "views": views}
+    save(project, state)
+    folder = project / "cutouts"
+    print(
+        f"[INFO]: Look at {folder} before you go on; the model shows what is in there",
+        file=sys.stderr,
+    )
+    for view in views:
+        if view["cropped"]:
+            print(
+                f"[WARN]: {view['side']} touches the picture's edge; what is cut off is invented",
+                file=sys.stderr,
+            )
+
+
+def covered(state: dict, azimuth: float) -> bool:
+    """Whether an accepted picture looks from within 45 degrees of AZIMUTH."""
+    known = [v["azimuth"] for v in state["views"] if v["azimuth"] is not None]
+    return any(abs((a - azimuth + 180) % 360 - 180) < 45 for a in known)
+
+
+def prompt_for(state: dict, side: str, hint: str | None) -> str:
+    """What to ask an image tool for, together with the pictures `requests.json` lists."""
+    seen = {
+        "back": "from behind",
+        "front": "from the front",
+        "left": "from its own left side",
+        "right": "from its own right side",
+    }.get(side, f"turned {side_of(side)[1]:g} degrees, from its front towards its own left side")
+    lines = [
+        f"The same object as in the attached pictures, seen {seen}.",
+        f"The object: {state['about']}." if state["about"] else "",
+        f"In this view: {hint}." if hint else "",
+        "Keep its pose, proportions, parts, colours and materials exactly; add nothing. "
+        "The camera is at the height of the object's middle and far away (long lens, no "
+        "perspective distortion). The whole object is in the picture with a margin, upright, at "
+        "the same size as in the first picture, on a plain white background, evenly lit, without "
+        "a shadow on the ground. One object, one view, no text.",
+    ]
+    return "\n".join(line for line in lines if line) + "\n"
+
+
+def write_requests(project: Path, state: dict) -> None:
+    """views/requests.json: what is still wanted, for a person, the viewer or a program."""
+    accepted = [v["picture"] for v in state["views"] if v["state"] == "accepted"]
+    wanted = [
+        {
+            "side": v["side"],
+            "azimuth": v["azimuth"],
+            "prompt": v["prompt"],
+            "attach": accepted,
+            "save_as": f"views/{v['side']}.png",
+        }
+        for v in state["views"]
+        if v["state"] == "requested"
+    ]
+    write_json(project / "views" / "requests.json", wanted)
+
+
+def views(args: argparse.Namespace) -> None:
+    project, state = args.project, load(args.project)
+    if args.source != "manual" and args.source not in SERVICES:
+        known = ", ".join(["manual", *SERVICES])
+        raise Problem(f"No source {args.source!r} for pictures in this version; there is {known}")
+    sides = args.sides or [s for s in MAIN_SIDES if not covered(state, SIDES[s])]
+    folder = project / "views"
+    folder.mkdir(exist_ok=True)
+    asked = []
+    for text in sides:
+        side, azimuth = side_of(text)
+        view = next((v for v in state["views"] if v["side"] == side), None)
+        if view and view["state"] == "accepted":
+            raise Problem(f"{side} has an accepted picture; `review {side} redo` drops it first")
+        if view is None:
+            view = {
+                "side": side,
+                "azimuth": azimuth,
+                "elevation": 0.0,
+                "origin": "generated",
+                "prompt": f"views/{side}.txt",
+                "history": [],
+            }
+            state["views"].append(view)
+        view["state"] = "requested"
+        prompt = project / view["prompt"]
+        if args.hint or not prompt.exists():  # an edited prompt stays
+            prompt.write_text(prompt_for(state, side, args.hint), encoding="utf-8")
+        asked.append(side)
+    if len(state["views"]) > MAX_VIEWS:
+        raise Problem(f"A generator takes at most {MAX_VIEWS} pictures")
+    save(project, state)
+    write_requests(project, state)
+    if args.source != "manual" and asked:
+        spend(SERVICES[args.source], project, asked, args.max_usd)
+
+
+def proposed(project: Path, side: str) -> Path | None:
+    """The picture someone put into views/ for SIDE."""
+    found = [project / "views" / f"{side}{s}" for s in SUFFIXES]
+    found = [p for p in found if p.is_file()]
+    if len(found) > 1:
+        raise Problem(f"Two pictures for {side}: {found[0].name} and {found[1].name}; keep one")
+    return found[0] if found else None
+
+
+def review(args: argparse.Namespace) -> None:
+    project, state = args.project, load(args.project)
+    side = side_of(args.side)[0]
+    view = entry(state, side)
+    if view["origin"] == "given":
+        raise Problem(f"{side} is your own picture; start a new project to change it")
+    offered = proposed(project, side)
+    if args.decision == "replace":
+        if args.picture is None:
+            raise Problem("replace needs --picture FILE")
+        source = args.picture
+    else:
+        source = offered
+        if args.decision == "accept" and source is None:
+            raise Problem(f"There is no picture for {side}; save one as {project}/views/{side}.png")
+    note = {"time": now(), "decision": args.decision, "note": args.note, "by": args.by}
+    if args.decision == "redo":
+        dropped = source or (project / view["picture"] if view.get("picture") else None)
+        if dropped is None:
+            raise Problem(f"There is no picture for {side} to redo")
+        old = project / "views" / "rejected"
+        old.mkdir(exist_ok=True)
+        kept = old / f"{side}-{len(view['history']) + 1}{dropped.suffix}"
+        dropped.rename(kept)
+        note |= {"sha256": digest(kept), "picture": str(kept.relative_to(project))}
+        if view.get("cutout"):
+            (project / view["cutout"]).unlink(missing_ok=True)
+        for key in ("picture", "cutout", "sha256", "by", "mask", "cropped", "fov"):
+            view.pop(key, None)
+        view["state"] = "requested"
+        if args.note:
+            with (project / view["prompt"]).open("a", encoding="utf-8") as file:
+                file.write(f"Correct this from the last attempt: {args.note}\n")
+    else:
+        assert source is not None
+        if not source.is_file():
+            raise Problem(f"No picture at {source}")
+        if problem := picture_problem(source):
+            raise Problem(problem)
+        take_picture(project, view, source)
+        cut_out(project, [view], args.mask, args.mask_prompt)
+        if offered:
+            offered.unlink()
+        note |= {"sha256": view["sha256"]}
+        view |= {"state": "accepted", "by": args.by}
+    view["history"].append(note)
+    save(project, state)
+    write_requests(project, state)
+
+
+def estimated(project: Path, given: list[dict], out: Path) -> tuple[list[np.ndarray], list[float]]:
+    """Camera axes and fields of view that MapAnything predicts for the GIVEN pictures. It sees them
+    whole: what surrounds the object helps it more than a clean cut-out would."""
+    folder = out / "poses"
+    folder.mkdir()
+    for i, view in enumerate(given):
+        with Image.open(project / view["picture"]) as image:
+            upright = ImageOps.exif_transpose(image).convert("RGB")
+        upright.thumbnail((1536, 1536))
+        upright.save(folder / f"{i:02d}.png")
+    script = ["uv", "run", "--script", SCRIPTS / "pair_prior.py", "poses", folder]
+    run([*script, out / "poses.npz"], out / "log.txt")
+    with np.load(out / "poses.npz") as data:
+        flip = np.diag([1.0, -1.0, -1.0])  # OpenCV to OpenGL axes
+        turns = [r.T @ flip for r in data["rotations"]]
+        fovs = data["fovs"].tolist()
+    return cameras.upright(turns, given[0]["elevation"]), fovs
+
+
+def pose(
+    project: Path, used: list[dict], masks: list[np.ndarray], how: str, out: Path
+) -> tuple[list[dict], str, float | None]:
+    """Cameras of the USED views, how they were found and how well they explain the MASKS. `auto`
+    tries both ways on several photos and keeps the one whose outlines agree better."""
+    given = [v for v in used if v["origin"] == "given"]
+    unnamed = [v["side"] for v in given if v["azimuth"] is None]
+    if how == "sides" and unnamed:
+        raise Problem(f"--cameras sides needs a side for every picture: {', '.join(unnamed)}")
+    fovs = {v["side"]: v.get("fov") for v in used}
+    ways: dict[str, dict[str, np.ndarray]] = {}
+    if how != "sides" and len(given) > 1:
+        axes, wide = estimated(project, given, out)
+        ways["estimate"] = {v["side"]: a for v, a in zip(given, axes, strict=True)}
+        for view, fov in zip(given, wide, strict=True):
+            fovs[view["side"]] = fovs[view["side"]] or fov
+    if not ways or (how == "auto" and not unnamed):
+        ways["sides"] = {}
+    best = None
+    for name, turns in ways.items():
+        axes = [
+            turns[v["side"]]
+            if v["side"] in turns
+            else cameras.rotation(v["azimuth"], v["elevation"])
+            for v in used
+        ]
+        found = cameras.place(axes, masks, [fovs[v["side"]] or cameras.FOV for v in used])
+        fits = cameras.agreement(found, masks) if len(used) > 1 else None
+        if len(ways) > 1:
+            print(f"[INFO]: Outlines agree to {fits:.0%} with cameras from {name}", file=sys.stderr)
+        if best is None or (fits or 0) > (best[2] or 0):
+            best = found, name, fits
+    assert best is not None
+    return best
+
+
+def label(glb: Path, record: dict) -> None:
+    """Write RECORD into the `asset.extras` of the GLB, which every glTF tool keeps readable."""
+    data = glb.read_bytes()
+    length = struct.unpack_from("<I", data, 12)[0]
+    document = json.loads(data[20 : 20 + length])
+    document["asset"].setdefault("extras", {})["mini_mesh"] = record
+    text = json.dumps(document, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    rest = data[20 + length :]
+    part = glb.with_name(glb.name + ".part")
+    with part.open("wb") as file:
+        file.write(struct.pack("<4sII", b"glTF", 2, 20 + len(text) + len(rest)))
+        file.write(struct.pack("<I4s", len(text), b"JSON") + text + rest)
+    part.replace(glb)
+
+
+def model(args: argparse.Namespace) -> None:
+    project, state = args.project, load(args.project)
+    python = backend_python(args.backend)
+    waiting = [
+        v["side"]
+        for v in state["views"]
+        if v["state"] == "requested" and proposed(project, v["side"]) is not None
+    ]
+    if waiting:
+        raise Problem(f"Decide first about {', '.join(waiting)}: create.py review {project} ...")
+    left_out = [v["side"] for v in state["views"] if v["state"] == "requested"]
+    if left_out:
+        names = ", ".join(left_out)
+        print(f"[INFO]: No picture yet for {names}; building without", file=sys.stderr)
+    used = [v for v in state["views"] if v["state"] == "accepted" and v["side"] not in args.drop]
+    if not used:
+        raise Problem("No accepted picture is left")
+    started = time.monotonic()
+    number = max([int(p.name) for p in (project / "models").glob("[0-9]*")], default=0) + 1
+    out = (project / "models" / f"{number:03d}").resolve()
+    out.mkdir(parents=True)
+    log = out / "log.txt"
+    pictures = [str((project / v["cutout"]).resolve()) for v in used]
+    masks = []
+    for path in pictures:
+        with Image.open(path) as image:
+            masks.append(np.asarray(image.getchannel("A")) > 127)
+    found, how, fits = pose(project, used, masks, args.cameras, out)
+    if fits is not None and fits < 0.75:
+        print(
+            f"[WARN]: The outlines agree on one shape only to {fits:.0%}. Check the sides, or "
+            "leave a picture out with --drop",
+            file=sys.stderr,
+        )
+    try:
+        place = cameras.bounds(found, masks)
+    except ValueError as error:
+        raise Problem(str(error)) from None
+    raw = out / "raw.glb"
+    job = place | {
+        "output": str(raw),
+        "seed": args.seed,
+        "faces": args.faces,
+        "texture": args.texture,
+        "views": [
+            camera | {"name": view["side"], "image": path}
+            for camera, view, path in zip(found, used, pictures, strict=True)
+        ],
+    }
+    write_json(out / "job.json", job)
+    # The same file a scan's export writes, for the same clean-up.
+    frame = {
+        "transform": np.eye(4)[:3].tolist(),
+        "scale_factor": 1.0,
+        "masked": True,
+        "frames": [c | {"image": p, "mask": p} for c, p in zip(found, pictures, strict=True)],
+    }
+    write_json(out / "mesh_frame.json", frame)
+    run([python, SCRIPTS / "generators" / args.backend / "generate.py", out / "job.json"], log)
+    result = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", project.resolve().name)
+    final = out / f"{name}.generated.glb"
+    clean = [SCRIPTS / "clean_mesh.py", raw, "--frame", out / "mesh_frame.json", "-o", final]
+    run([python, *clean], log)
+    record = {
+        "generated": True,
+        "notice": "Generated by an AI model from pictures. Parts no picture shows are invented.",
+        "time": now(),
+        "backend": args.backend,
+        "models": result["models"],
+        "seed": args.seed,
+        "settings": result["settings"]
+        | {"faces": args.faces, "texture": args.texture, "cameras": how},
+        "views": [
+            {k: v.get(k) for k in ("side", "origin", "by", "sha256")}
+            | dict(zip(("azimuth", "elevation"), direction(camera), strict=True))
+            for v, camera in zip(used, found, strict=True)
+        ],
+    }
+    label(final, record)
+    record |= {
+        "about": state["about"],
+        "file": final.name,
+        "outlines_agree": None if fits is None else round(fits, 3),
+        "times": result["times"] | {"total_s": round(time.monotonic() - started, 1)},
+        "gpu_gib": result["gpu_gib"],
+        "ram_gib": result["ram_gib"],
+        "mini_mesh": revision(),
+    }
+    write_json(final.with_suffix(".json"), record)
+    shutil.copyfile(project / "create.json", out / "create.json")
+
+
+def direction(camera: dict) -> tuple[int, int]:
+    azimuth, elevation = cameras.angles(np.asarray(camera["c2w"])[:, :3])
+    return round(azimuth) % 360, round(elevation)
+
+
+def revision() -> str | None:
+    command = ["git", "-C", str(REPO), "describe", "--always", "--dirty"]
+    found = subprocess.run(command, capture_output=True, text=True, check=False)
+    return found.stdout.strip() or None
+
+
+def summary(project: Path) -> dict:
+    """The project as the viewer reads it: create.json, what waits for a decision, the results."""
+    state = load(project)
+    for view in state["views"]:
+        if view["state"] == "requested" and (offered := proposed(project, view["side"])):
+            view |= {"state": "proposed", "proposal": str(offered.relative_to(project))}
+    results = []
+    for path in sorted((project / "models").glob("[0-9]*/*.generated.json")):
+        record = json.loads(path.read_text(encoding="utf-8"))
+        results.append(record | {"file": str(path.with_name(record["file"]).relative_to(project))})
+    return state | {"models": results}
+
+
+def show(state: dict, project: Path) -> None:
+    for view in state["views"]:
+        text = {
+            "accepted": "ready" if view["origin"] == "given" else "generated, accepted",
+            "proposed": f"look at {view.get('proposal')}, then accept, redo or replace it",
+            "requested": f"wanted: prompt in {view.get('prompt')}, save the picture as "
+            f"views/{view['side']}.png",
+        }[view["state"]]
+        print(f"{view['side']:12} {text}")
+    for result in state["models"]:
+        times = result["times"]
+        print(f"model        {project / result['file']} ({times['total_s'] / 60:.1f} min)")
+    if not state["models"]:
+        print("model        none yet")
+
+
+def parser() -> argparse.ArgumentParser:
+    top = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    commands = top.add_subparsers(dest="command", required=True)
+
+    def command(name: str, run: Callable, text: str) -> argparse.ArgumentParser:
+        sub = commands.add_parser(name, help=text, description=text)
+        sub.set_defaults(run=run)
+        return sub
+
+    def masking(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument(
+            "--mask",
+            choices=("rembg", "sam3"),
+            default="rembg",
+            help="How to cut out the object: rembg with BiRefNet, or SAM 3 in the Docker image "
+            "with --mask-prompt. A transparent picture keeps its own mask",
+        )
+        sub.add_argument("--mask-prompt", nargs="+", default=["figurine with base", "weapon"])
+
+    sub = command("install", install, "Install a generator, after showing its licences")
+    sub.add_argument("backend", nargs="?", default=DEFAULT_BACKEND)
+    sub.add_argument("--accept-licences", action="store_true", help="Accept the terms it shows")
+
+    sub = command("new", new, "Start a project from 1 to 16 pictures of one object")
+    sub.add_argument("project", type=Path)
+    sub.add_argument(
+        "pictures",
+        nargs="+",
+        metavar="[SIDE=]PICTURE",
+        help=f"SIDE is {', '.join(SIDES)} or degrees; left and right are the object's own. "
+        "The first picture is the front unless you say otherwise",
+    )
+    sub.add_argument("--about", default="", help="What the object is, for the prompts")
+    sub.add_argument(
+        "--elevation", type=float, default=0.0, help="Degrees the camera looked down (0: level)"
+    )
+    masking(sub)
+
+    sub = command("views", views, "Ask for pictures of the sides that are missing")
+    sub.add_argument("project", type=Path)
+    sub.add_argument("sides", nargs="*", metavar="SIDE", help="Default: those no picture shows")
+    sub.add_argument("--hint", help="Where parts end up in this view, e.g. 'the shield is hidden'")
+    sub.add_argument(
+        "--source", default="manual", help="manual: you put the pictures into views/ yourself"
+    )
+    sub.add_argument("--max-usd", type=float, help="Confirm a paid request up to this estimate")
+
+    sub = command("review", review, "Accept, redo or replace a picture of a missing side")
+    sub.add_argument("project", type=Path)
+    sub.add_argument("side")
+    sub.add_argument("decision", choices=("accept", "redo", "replace"))
+    sub.add_argument("--picture", type=Path, help="The file to use instead (replace)")
+    sub.add_argument("--note", help="Why; with redo it is added to the prompt")
+    sub.add_argument("--by", help="The tool or model that made the picture, for the record")
+    masking(sub)
+
+    sub = command("model", model, "Build the mesh from the accepted pictures and clean it")
+    sub.add_argument("project", type=Path)
+    sub.add_argument("--backend", default=DEFAULT_BACKEND, help=f"Default: {DEFAULT_BACKEND}")
+    sub.add_argument("--seed", type=int, default=0, help="Another seed invents other hidden parts")
+    sub.add_argument("--faces", type=int, default=300_000)
+    sub.add_argument("--texture", type=int, default=2048, choices=(1024, 2048, 4096))
+    sub.add_argument("--drop", nargs="+", default=[], metavar="SIDE", help="Leave these out")
+    sub.add_argument(
+        "--cameras",
+        choices=("auto", "estimate", "sides"),
+        default="auto",
+        help="estimate: predict where photos were taken from; sides: trust the sides they are "
+        "named after; auto: for several photos, what fits their outlines better",
+    )
+
+    sub = command("status", lambda _: None, "Show the project")
+    sub.add_argument("project", type=Path)
+    for name, sub in commands.choices.items():
+        if name != "install":
+            sub.add_argument("--json", action="store_true", help="Print the state for a program")
+    return top
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    try:
+        args.run(args)
+        if args.command != "install":
+            state = summary(args.project)
+            print(json.dumps(state)) if args.json else show(state, args.project)
+    except Problem as problem:
+        print(f"[ERROR]: {problem}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

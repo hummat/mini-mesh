@@ -55,3 +55,9 @@ Yes: put RGBA frames in `masks/`, with the photo in RGB and the object in alpha,
 **Can I change a preset?**
 Train arguments after `--preset` override it for one run. For a lasting change, copy a file from `config/` and
 pass its path: `train --preset ./my-preset.sh`. `train --model NAME` trains any method with its own settings.
+
+**Can I make a model from a single picture?**
+Yes, with a generator you install separately: `scripts/create.py`, see [Creating a model from
+pictures](create.md). Everything the picture doesn't show is invented, and the result is labelled as generated. Scan
+the object if you have it. Read the licence notes first: the generator's authors marked it as not meant for users in
+the EU, and the installed set is for non-commercial use.
