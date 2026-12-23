@@ -107,8 +107,8 @@ masks before you change training settings, and film in diffuse light if you can.
 
 ## Shiny parts are dented or noisy
 
-Try `train --normal-prior moge3` first (its weights are for non-commercial use). On two shiny objects of the DTU benchmark
-it turned a torn and a shapeless mesh into complete ones ([Choosing settings](choosing_settings.md#objects)).
+Try `train --normal-prior moge3` first, or `marigold` for commercial use. On two shiny objects of the DTU benchmark
+either one turned a torn and a shapeless mesh into complete ones ([Choosing settings](choosing_settings.md#objects)).
 
 Highlights that burn out to white carry no colour the model can match. Train with `--preset glossy`, which ignores
 clipped pixels, and film in more diffuse light.

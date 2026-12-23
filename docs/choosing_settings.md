@@ -17,7 +17,7 @@ steel thermos among them). Most comparisons ran once per scene and seed; two see
 | The same, for the final mesh | add `train --preset object-best` |
 | A first look before a long run | `train --preset preview` |
 | An asset for a game engine or renderer, with material maps | `train --preset asset-pbr` |
-| A dark, shiny or metallic object, or a warning about a soft surface | add `train --normal-prior moge3` (non-commercial) |
+| A dark, shiny or metallic object, or a warning about a soft surface | add `train --normal-prior moge3`, or `marigold` for commercial use |
 | A glossy or partly metallic object with blown highlights | `train --preset glossy` |
 | A scene or object you cannot mask | no `process --mask` (trains `unmasked`) |
 | A scene to look at rather than measure | `train --preset splat`, or `splat-web` for a web page |
@@ -168,17 +168,17 @@ one capture with blown highlights, it tied (-0.001 / +0.001), so it is a choice 
 you can see burn out, not a measured improvement.
 
 **Normal prior.** `train --normal-prior moge3` predicts a normal map per frame and pulls the surface towards it
-until step 5000 (halfway through shorter runs). Of all options this one helps most, if its non-commercial licence
-suits you. On five scans of the DTU benchmark (49 or 64 photos from the front, 10k steps) the mean distance to the
-laser scan, in mm, fell from 2.24 to 0.67:
+until step 5000 (halfway through shorter runs). Of all options this one helps most. On five scans of the DTU benchmark
+(49 or 64 photos from the front, 10k steps) the mean distance to the laser scan, in mm, fell from 2.24 to 0.67.
+`marigold`, whose licence allows commercial use, rescues the same two scans:
 
-| Scan | without | with `moge3` |
-|---|---|---|
-| gold figure in the dark (110) | 3.03 | 0.93 and 1.00 |
-| glazed snowmen (69) | 5.99 | 0.61 and 0.62 |
-| shiny fruit (63) | 1.05 | 0.92 |
-| pale Buddha (114) | 0.49 | 0.35 |
-| plaster birds (106) | 0.62 | 0.48 |
+| Scan | without | with `moge3` | with `marigold` |
+|---|---|---|---|
+| gold figure in the dark (110) | 3.03 | 0.93 and 1.00 | 0.96 and 0.97 |
+| glazed snowmen (69) | 5.99 | 0.61 and 0.62 | 0.65 and 0.71 |
+| shiny fruit (63) | 1.05 | 0.92 | 0.86 |
+| pale Buddha (114) | 0.49 | 0.35 | not run |
+| plaster birds (106) | 0.62 | 0.48 | not run |
 
 The first two fail without it, with either seed: the snowmen become a wall and the figure is torn. The training warns at
 step 2000 when a surface forms too slowly. Without the prior, `--pipeline.model.sdf-field.appearance radiance` saves the
@@ -189,7 +189,7 @@ On figures photographed all round, which work without it, it gained +0.011 / +0.
 warrior-horseback and +0.003 on c3po. Relief gained more than these scores suggest: it matched the truth better on
 seven of eight rendered objects (one run each, two on tarian), most on a glazed vase (0.84 against 0.68), brass goblets
 (0.68 against 0.47) and a steel thermos (0.37 against 0.22). A model ship with thin rigging lost surface instead.
-`metric3d` and `marigold` gained on warrior-horseback only.
+Of these figures, `metric3d` and `marigold` gained on warrior-horseback only.
 Each model downloads about 5 GB of weights, and the weights carry their own licences: MoGe-3's are
 CC BY-NC-SA 4.0 (non-commercial use only), Metric3D's code is BSD 2-Clause and its weights state no licence,
 and Marigold's are CreativeML Open RAIL++-M. So the prior stays opt-in. A prior at constant weight lost badly

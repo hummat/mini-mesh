@@ -37,8 +37,8 @@ Not through a preset. On polished metal the plain colour head broke the surface 
 **What does the normal prior do, and may I use it commercially?**
 `train --normal-prior moge3` pulls the surface towards predicted normals early in training. It saves dark and shiny
 objects that otherwise come out torn or not at all, and it sharpens the relief of most others. MoGe-3's weights are for
-non-commercial use only; `marigold` (CreativeML Open RAIL++-M) allows
-commercial use under its use restrictions.
+non-commercial use only. `marigold` (CreativeML Open RAIL++-M) allows commercial use under its use restrictions; it saves
+dark and shiny objects as well, but adds less relief on others.
 
 **What do dense match points do, and may I use them commercially?**
 `train --dense-points roma` finds matching pixels between the training photos, turns them into 3D points and pulls

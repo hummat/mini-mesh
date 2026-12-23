@@ -453,7 +453,8 @@ F@0.1 mm by 0.011 and 0.015 and F@0.05 mm by 0.014 and 0.026 (10 000 steps), and
 0.003, where runs differ by 0.002 to 0.004 between seeds. `metric3d` and `marigold` gained on one of the sculpts
 only, and Marigold at a constant weight cost up to 0.09 at 0.1 mm
 ([recon_and_generation.md](docs/recon_and_generation.md#miniatures), item 5). Fine relief and shiny surfaces gain more
-than these scores show ([choosing_settings.md](docs/choosing_settings.md#objects)). MoGe-3's weights are for
+than these scores show, and on dark or shiny objects `marigold` helps as much as `moge3`
+([choosing_settings.md](docs/choosing_settings.md#objects)). MoGe-3's weights are for
 non-commercial use only and each model downloads about 5 GB on first use, so the prior stays off by default.
 
 The weights come with their own licences. MoGe-3's ([`microsoft/moge-3-vitg`](https://huggingface.co/microsoft/moge-3-vitg))
