@@ -233,7 +233,12 @@ def load_pipeline():
     # Four networks of 5 GB each. Keep their weights in the mapped files instead of copying them
     # into RAM, halve them on the card, and drop each one after its stage: none is needed twice.
     load_state_dict = torch.nn.Module.load_state_dict
-    torch.nn.Module.load_state_dict = functools.partialmethod(load_state_dict, assign=True)
+
+    def load_mapped(self, weights, strict=True, assign=False):
+        large = sum(w.numel() for w in weights.values()) > 1e9
+        return load_state_dict(self, weights, strict, assign or large)
+
+    torch.nn.Module.load_state_dict = load_mapped
     try:
         pipe = inference_mv.init_pipeline(model, CONFIG, low_vram=True)
     finally:
