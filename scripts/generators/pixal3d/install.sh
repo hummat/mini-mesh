@@ -69,7 +69,8 @@ if [[ ! -x "$env/bin/nvcc" ]]; then
   chmod +x "$target/bin/micromamba"
   MAMBA_ROOT_PREFIX="$target/mamba" "$target/bin/micromamba" create -y -q -p "$env" -c conda-forge \
     python=3.10 gcc=12 gxx=12 ninja cmake cuda-version=12.4 cuda-nvcc cuda-cudart-dev \
-    cuda-driver-dev cuda-nvrtc-dev cuda-profiler-api libcurand-dev
+    cuda-driver-dev cuda-nvrtc-dev cuda-profiler-api libcublas-dev \
+    libcufft-dev libcurand-dev libcusolver-dev libcusparse-dev
   rm -rf "$target/mamba"
 fi
 # What activating the environment would set. Its scripts are not written for errexit and nounset.
@@ -103,9 +104,11 @@ extension nvdiffrast.torch nvdiffrast
 extension cumesh CuMesh
 extension flex_gemm FlexGEMM
 extension o_voxel TRELLIS.2/o-voxel
-# Hundreds of files, but small ones.
-NATTEN_CUDA_ARCH="$arch" NATTEN_N_WORKERS="$((jobs * 3))" CMAKE_BUILD_PARALLEL_LEVEL="$((jobs * 3))" \
-  extension natten NATTEN
+# Hundreds of files, but small ones. The folder keeps them for the next try if this is cut off.
+mkdir -p "$target/build-natten"
+NATTEN_CUDA_ARCH="$arch" NATTEN_N_WORKERS="$((jobs * 3))" NATTEN_BUILD_DIR="$target/build-natten" \
+  CMAKE_BUILD_PARALLEL_LEVEL="$((jobs * 3))" extension natten NATTEN
+rm -rf "$target/build-natten"
 
 step "Weights (27 GB, kept in the Hugging Face cache)"
 "$env/bin/python" "$here/generate.py" --download
