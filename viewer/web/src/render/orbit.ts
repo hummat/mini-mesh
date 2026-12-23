@@ -5,6 +5,7 @@ const SLOW_MS = 40; // mean frame interval while moving above which the resoluti
 const MIN_SCALE = 0.5;
 const FLIGHT_MS = 900; // the camera's way to another place
 const CLOSER = 0.45; // share of the distance that is left after a double click
+const FITS = 0.25; // how far from the best view, as a share of the distance, a scene still counts as in view
 const CIRCLE_S = 75; // one turn around a finished object that nobody touches
 const Y = new THREE.Vector3(0, 1, 0);
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -300,8 +301,8 @@ export abstract class OrbitView {
     return { eye: camera.position.clone(), target: controls.target.clone(), chosen };
   }
 
-  /** Go on from a stand in another scene. Unless the user chose it, the camera then moves to have the whole of this
-   * scene in view, from the same side. */
+  /** Go on from a stand in another scene. Unless the user chose it, the camera then moves where this scene
+   * would not be well in view, and keeps its side. */
   set stand({ eye, target, chosen }: Stand) {
     this.camera.position.copy(eye);
     this.controls.target.copy(target);
@@ -317,7 +318,9 @@ export abstract class OrbitView {
     first.theta = now.theta;
     const offset = new THREE.Vector3().setFromSpherical(first).applyQuaternion(level.invert());
     this.home = { ...home, eye: offset.add(home.centre) };
-    this.reset();
+    const aside = target.distanceTo(home.centre) / first.radius;
+    const nearer = Math.abs(Math.log(now.radius / first.radius));
+    if (aside > FITS || nearer > FITS) this.reset();
   }
 
   /** The scene grew or shrank and is best seen from HOME now. */
