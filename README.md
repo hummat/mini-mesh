@@ -485,11 +485,10 @@ to 3 million, because reducing them to 50,000 (the default up to version 0.7) re
 and facial features. `--target-num-faces 200000` reduces the mesh for programs that cannot take that many;
 [Choosing settings](docs/choosing_settings.md#export) shows what each count loses.
 
-The normal map uses finite differences of the SDF with a step of 0.4% of the object's diagonal, which drops the
-autodiff gradient's high-frequency ripple (per-channel spread of a test normal map: 8.9 / 8.9 / 7.6 with finite
-differences against 15.0 / 15.0 / 7.7). Only a coarse mesh (about 50,000 triangles) gets this map. When the triangles
-are finer than the step, as they are by default, the export leaves it out because it would be blurrier than the mesh.
-`export --normal-fd-step None` bakes the autodiff normals for any mesh, and any other value sets the step.
+The normal map uses finite differences of the SDF with a step of 0.1% of the object's diagonal. Only a reduced mesh, up
+to about 400,000 triangles, gets this map, and it brings back much of the relief the reduction removed. The full mesh
+carries that relief itself, so by default the export leaves the map out. `export --normal-fd-step None` bakes the
+autodiff normals for any mesh, and any other value sets the step.
 
 **Export method selector** (`export --method <name>`):
 - `poisson` — Reconstructs smooth surface from rendered point cloud (default)

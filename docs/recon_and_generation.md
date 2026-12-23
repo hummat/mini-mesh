@@ -475,9 +475,10 @@ bounds what one run per variant can show.
    to 0.539 mm on the brass goblets, from 0.096 to 0.053 on the steel thermos and from 0.228 to
    0.185 on c3po (F@0.25 vis 0.809 to 0.824). Filling the hollows no camera sees would also close
    the plastic thermos (0.455 to 0.031 mm), but it fills the vase's neck and knight-polearm's base
-   recess (0.366 to 0.461 mm), so the fill stays off. The normal map now comes from finite
-   differences of the SDF over about 0.2 mm, which removes the ripple of the analytic gradient (the
-   per-channel spread of knight-polearm's map falls from 15.0 to 8.9).
+   recess (0.366 to 0.461 mm), so the fill stays off. The normal map comes from finite differences of
+   the SDF. Their first step of about 0.2 mm removed the ripple of the analytic gradient (the
+   per-channel spread of knight-polearm's map fell from 15.0 to 8.9), but relief along with it, so the
+   default is now a quarter of that ([choosing_settings.md](choosing_settings.md#export)).
 
 ### Generation pinned to the reconstruction
 

@@ -477,7 +477,7 @@ function show_help {
   echo "                       --mesh-only                                Extract mesh but skip texturing (SDF only)"
   echo "                       --texture-only                             Texture existing mesh, skip extraction (SDF only)"
   echo "                       --input-mesh-filename <path>               Custom mesh file for texturing (requires --texture-only)"
-  echo "                       --normal-fd-step <float|None>              SDF normal map from finite differences (default: 0.004 of the diagonal)"
+  echo "                       --normal-fd-step <float|None>              SDF normal map from finite differences (default: 0.001 of the diagonal)"
   echo "                       --delight <none|idarb>                     SDF only: bake IDArb albedo and material (masked data, GPU)"
   echo "                       --no-web-copy                              Skip the compressed copy of an SDF mesh for web pages"
   echo "                       --no-clean                                 Skip splat cleanup and SDF mesh cleanup after export"

@@ -56,7 +56,7 @@ Key fork changes:
 - Texture bake from the training cameras that face each texel (`--num-cameras`), not along the normal
 - v0.11.0: mask loss on the object's opacity only, bf16 NeRF background (mixed precision with or without a
   background model), PBR colour model with ray-traced occlusion, finite-difference normal bake
-  (`--normal-fd-step`, mini-mesh default 0.004), alpha-channel masks (`fg_mask_from_alpha`), monocular normal priors
+  (`--normal-fd-step`, mini-mesh default 0.001), alpha-channel masks (`fg_mask_from_alpha`), monocular normal priors
 - v0.11.1: BakedSDF and BakedAngelo apply the mask loss and the monocular priors
 - v0.11.2: trains with matplotlib 3.11, which removed `cm.get_cmap`
 - v0.11.3: fixes resuming a run and declares its matplotlib dependency
@@ -68,7 +68,8 @@ Key fork changes:
 - after v0.12.0: `scripts/datasets/dense_points.py` and points in nerfstudio-format data
   (`--pipeline.model.sparse-points-sdf-loss-mult`), which `train --dense-points` needs
 - after v0.12.0: textures meshes of any size (UV layout carried over from a 50,000-face copy), writes shared vertices,
-  leaves out a normal map coarser than the triangles, and points the map's green channel up as glTF asks
+  leaves out a normal map when two of its steps are longer than a triangle's edge, and points the map's green channel
+  up as glTF asks
 - CPU/CUDA variant selection via pip extras
 - CI, docs, and release infrastructure
 

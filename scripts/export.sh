@@ -449,7 +449,7 @@ function show_help {
   echo "                                                                        Nothing is cropped unless one of these is given"
   echo "                              --downscale-factor <int>                  Image downscale factor for TSDF extraction (default: 2)"
   echo "                              --normal-fd-step <float|None>             SDF normal map from SDF finite differences over this share of the mesh diagonal;"
-  echo "                                                                        None bakes the analytic gradient (default: 0.004)"
+  echo "                                                                        None bakes the analytic gradient (default: 0.001)"
   echo "                              --delight <none|idarb>                    SDF only: bake IDArb's albedo, roughness and metallic onto the mesh"
   echo "                                                                        (needs masked data and a GPU; writes mesh[.clean].idarb.glb; default: none)"
   echo "                              --no-web-copy                             SDF only: skip the compressed copy of the final mesh"
@@ -490,10 +490,9 @@ exp_path="$1"
 shift
 export_args=("$@")
 extract_mesh_args=()
-# The analytic SDF gradient follows the hash grid's high-frequency bumps. Finite
-# differences over 0.004 of the mesh diagonal smooth them out of the baked normal
-# map: per-channel spread 8.9/8.9/7.6 against 15.0/15.0/7.7 on a benchmark knight.
-texture_mesh_args=("${EXPORT_DEFAULTS[@]}" --normal-fd-step 0.004)
+# Finite differences keep the hash grid's finest ripple out of the baked normal map, but blur relief finer than two
+# steps: at 0.004 of the mesh diagonal the map of a 50,000-face figure was blurrier than the mesh itself.
+texture_mesh_args=("${EXPORT_DEFAULTS[@]}" --normal-fd-step 0.001)
 nerf_args=()
 nerf_tsdf_args=()
 splatfactow_args=()
