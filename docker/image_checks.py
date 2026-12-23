@@ -2,7 +2,7 @@
 
 Each subcommand prints what it checked and exits non-zero on the first failure, so test.sh can
 report it as one named check. The script runs under the image's interpreters (Python 3.11) and
-imports only what the image ships.
+imports only the standard library and what the checked environment holds.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from importlib import metadata
 from pathlib import Path
 
 LOCK_DIR = Path("/opt/mini-mesh/lock")
-SITE = Path("/opt/conda/lib/python3.11/site-packages")
+SITE = Path("/opt/venv/lib/python3.11/site-packages")
 # The NVIDIA driver mounts libcuda into GPU containers; a CPU container has none.
 DRIVER_LIBS = {"libcuda.so.1"}
 
@@ -32,37 +32,21 @@ def canonical(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def requirement_lines(path: Path) -> list[str]:
-    """Requirement lines of a pip requirements file: continuations joined, options dropped."""
-    lines = path.read_text(encoding="utf-8").replace("\\\n", " ").splitlines()
-    kept = []
-    for line in lines:
-        line = line.split(" #", 1)[0].strip()
-        if not line or line.startswith(("#", "-")):
-            continue
-        kept.append(re.sub(r"\s--hash[= ]\S+", "", line).strip())
-    return kept
-
-
-def locked_names(path: Path) -> set[str]:
+def cmd_locks(args: argparse.Namespace) -> None:
+    """The environment holds exactly its record: every pin at that version or VCS commit, and
+    no distribution besides them."""
     from packaging.requirements import Requirement
 
-    return {canonical(Requirement(line).name) for line in requirement_lines(path)}
-
-
-def check_pins(path: Path) -> int:
-    """Every pin in a lock file is installed at exactly that version or VCS commit."""
-    from packaging.requirements import Requirement
-
+    path = LOCK_DIR / f"{args.environment}.txt"
     if not path.is_file():
         fail(f"{path} missing")
     problems = []
-    count = 0
-    for line in requirement_lines(path):
+    listed = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
         req = Requirement(line)
         if req.marker is not None and not req.marker.evaluate():
             continue
-        count += 1
+        listed.add(canonical(req.name))
         try:
             dist = metadata.distribution(req.name)
         except metadata.PackageNotFoundError:
@@ -83,36 +67,12 @@ def check_pins(path: Path) -> int:
             problems.append(f"{req.name}: not an exact pin: {line}")
         elif not req.specifier.contains(dist.version, prereleases=True):
             problems.append(f"{req.name}: installed {dist.version}, locked {specs[0].version}")
+    installed = {canonical(dist.metadata["Name"]) for dist in metadata.distributions()}
+    if unlisted := sorted(installed - listed):
+        problems.append(f"installed but not recorded: {', '.join(unlisted)}")
     if problems:
         fail(f"{path}: " + "; ".join(problems))
-    return count
-
-
-def cmd_locks(args: argparse.Namespace) -> None:
-    files = ["base.txt", "system.txt", "local.txt"] + (
-        ["idarb.txt", "priors.txt"] if args.variant == "full" else []
-    )
-    missing = [name for name in files if not (LOCK_DIR / name).is_file()]
-    if missing:
-        fail(f"missing lock files in {LOCK_DIR}: {', '.join(missing)}")
-    for name in ("system.txt", "local.txt"):
-        print(f"{name}: {check_pins(LOCK_DIR / name)} pins installed as locked")
-    listed = set().union(
-        *(locked_names(LOCK_DIR / name) for name in ("base.txt", "system.txt", "local.txt"))
-    )
-    installed = {canonical(dist.metadata["Name"]) for dist in metadata.distributions()}
-    unlisted = sorted(installed - listed)
-    if unlisted:
-        fail(f"installed but in no lock file: {', '.join(unlisted)}")
-    print(f"{len(installed)} installed distributions, all listed")
-
-
-def cmd_idarb_locks(_: argparse.Namespace) -> None:
-    print(f"idarb.txt: {check_pins(LOCK_DIR / 'idarb.txt')} pins installed as locked")
-
-
-def cmd_priors_locks(_: argparse.Namespace) -> None:
-    print(f"priors.txt: {check_pins(LOCK_DIR / 'priors.txt')} pins installed as locked")
+    print(f"{path.name}: {len(installed)} distributions installed as locked")
 
 
 def cmd_versions(_: argparse.Namespace) -> None:
@@ -124,15 +84,6 @@ def cmd_versions(_: argparse.Namespace) -> None:
     )
     if torch.version.cuda is None:
         fail("torch is not a CUDA build")
-    base = LOCK_DIR / "base.txt"
-    if not base.is_file():
-        print(f"no {base}; torch not compared with the base image")
-        return
-    pins = dict(line.split("==", 1) for line in requirement_lines(base) if "==" in line)
-    for name in ("torch", "torchvision"):
-        if pins.get(name) != metadata.version(name):
-            fail(f"{name} {metadata.version(name)} differs from the base image's {pins.get(name)}")
-    print("torch and torchvision are the base image's")
 
 
 def cmd_sdfstudio_commit(_: argparse.Namespace) -> None:
@@ -452,8 +403,6 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     for name, func in [
         ("locks", cmd_locks),
-        ("idarb-locks", cmd_idarb_locks),
-        ("priors-locks", cmd_priors_locks),
         ("versions", cmd_versions),
         ("sdfstudio-commit", cmd_sdfstudio_commit),
         ("sdfstudio-origin", cmd_sdfstudio_origin),
@@ -469,7 +418,9 @@ def main() -> None:
     ]:
         command = sub.add_parser(name, help=func.__doc__)
         command.set_defaults(func=func)
-        if name in ("locks", "libs"):
+        if name == "locks":
+            command.add_argument("environment", choices=["main", "idarb", "priors"])
+        if name == "libs":
             command.add_argument("--variant", choices=["full", "slim"], required=True)
         if name == "scene":
             command.add_argument("out", type=Path)

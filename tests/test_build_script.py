@@ -27,7 +27,7 @@ def _write_fake_torch(path: Path) -> None:
     """A torch stand-in for the CUDA package stamp, which records the torch build."""
     path.joinpath("torch").mkdir(parents=True)
     path.joinpath("torch", "__init__.py").write_text(
-        "__version__ = '2.5.1+cu124'\n\n\nclass version:\n    cuda = '12.4'\n",
+        "__version__ = '2.6.0+cu124'\n\n\nclass version:\n    cuda = '12.4'\n",
         encoding="utf-8",
     )
 

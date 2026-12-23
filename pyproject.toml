@@ -53,33 +53,31 @@ mini-mesh-viewer = "mini_mesh_viewer.__main__:main"
 [project.optional-dependencies]
 # Core pipeline deps. scripts/build.sh and docker/Dockerfile prebuild the CUDA
 # wheels that sdfstudio expects but cannot resolve correctly from PyPI.
-# torch and torchvision match the Docker base image exactly (pytorch/pytorch
-# 2.5.1-cuda12.4); the image keeps the base's copies and checks they agree.
-# ninja replaces the base image's ninja, whose metadata fails pip check.
+# torch and torchvision are the CUDA 12.4 builds, the same in the two Docker
+# venvs' locks (docker/idarb, docker/priors) and in the image's builder stage.
 core = [
     "numpy<2",
     "pillow==13.0.0",
-    "torch==2.5.1",
-    "torchvision==0.20.1",
+    "torch==2.6.0",
+    "torchvision==0.21.0",
     "ninja==1.13.0",
     "scikit-build-core>=0.11",
     "pybind11>=2.6",
-    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@053a726880dc5b31abf09fa10f059a13be03f8e0",
+    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@eaad3102ee81e33b0853bd802582bdcd559c1f1c",
 ]
 # Background removal. onnxruntime-gpu 1.20 is the last release built against
-# CUDA 12.x in general; 1.21 and later need CUDA 12.8, the base image has 12.4.
+# CUDA 12.x in general; 1.21 and later need CUDA 12.8, torch 2.6 brings 12.4.
 rembg = ["rembg[gpu,cli]==2.0.69", "onnxruntime-gpu==1.20.2"]
 # NeRF/Gaussian splatting methods
 nerf = [
-    "nerfstudio @ git+https://github.com/hummat/nerfstudio.git@c8354d2b15685f374fb3533462da92798bf3ee90",
+    "nerfstudio @ git+https://github.com/hummat/nerfstudio.git@ca8d3ed3ddd2c553dffec31d04b774e260ab2358",
 ]
 # Gaussian splatting plugins
 splat = [
     "mini-mesh[nerf]",
     "splatfacto-w @ git+https://github.com/KevinXu02/splatfacto-w.git@119a3bfb3aa03669278e174ff11c4dfdcbcf97d7",
 ]
-# SAM 3 text-prompted masking (scripts/sam3_masks.py). 5.17 is the newest release that
-# installs on the Docker base image's torch 2.5 and huggingface-hub 1.16 unchanged.
+# SAM 3 text-prompted masking (scripts/sam3_masks.py).
 sam3 = ["transformers==5.17.0", "scipy>=1.11"]
 # VGGSfM for visual-geometry-grounded SfM
 vggsfm = [

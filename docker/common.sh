@@ -202,7 +202,7 @@ mini_mesh_set_app_entrypoint() {
 # image's installed copies (read-only), to try fork changes without rebuilding the image.
 mini_mesh_add_sdfstudio_src_args() {
   local src="${MINI_MESH_SDFSTUDIO_SRC:-}"
-  local site=/opt/conda/lib/python3.11/site-packages
+  local site=/opt/venv/lib/python3.11/site-packages
   [[ -n "$src" ]] || return 0
   [[ -d "$src/sdfstudio" && -d "$src/scripts" ]] ||
     mini_mesh_die "MINI_MESH_SDFSTUDIO_SRC must be an sdfstudio checkout (no sdfstudio/ and scripts/ in $src)"
@@ -248,7 +248,7 @@ mini_mesh_build_docker_args() {
     -e HOME=/tmp
     -e HF_HOME=/.cache/huggingface
     -e LOGNAME=mini-mesh
-    -e MINI_MESH_VENV_BIN=/opt/conda/bin
+    -e MINI_MESH_VENV_BIN=/opt/venv/bin
     -e MINI_MESH_LOCAL_PREFIX=/usr/local
     -e PYTORCH_CUDA_ALLOC_CONF
     -e TORCH_HOME=/.cache/torch

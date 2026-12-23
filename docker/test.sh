@@ -18,7 +18,7 @@ usage() {
   cat <<EOF
 Usage: docker/test.sh [--gpu] <image>
 
-Runs the CPU stage (lock files, pip check, versions, the sdfstudio fork's fast tests, imports,
+Runs the CPU stage (lock files, uv pip check, versions, the sdfstudio fork's fast tests, imports,
 shared libraries) and with --gpu also the GPU stage (CUDA kernels and a short pipeline run on a
 synthetic scene). A passing stage writes .docker-build/qualified/<image id>.cpu or .gpu.
 
@@ -100,7 +100,7 @@ check_fork_tests() {
   [[ "$(git -C "$clone" rev-parse HEAD)" == "$commit" ]] || { echo "checked out the wrong commit"; return 1; }
   mkdir -p "$tools" "$HOME/.cache/torch"
   cpu_run -v "$tools:/qa/tools" "$image_id" \
-    python -m pip install -q --no-deps --no-cache-dir --target /qa/tools "${test_tools[@]}"
+    uv pip install -q --python /opt/venv --no-deps --no-cache --target /qa/tools "${test_tools[@]}"
   local fork_run=(cpu_run -v "$clone:/qa/sdfstudio:ro" -v "$tools:/qa/tools:ro"
     -v "$HOME/.cache/torch:/.cache/torch" -e TORCH_HOME=/.cache/torch
     -e PYTHONPATH=/qa/tools -w /qa/sdfstudio "$image_id")
@@ -109,12 +109,13 @@ check_fork_tests() {
       -m "not integration and not slow" tests
 }
 
-check_pip_idarb() {
-  cpu_run "$image_id" /opt/idarb/bin/python -m pip check
+check_deps() {
+  cpu_run "$image_id" uv pip check --no-cache --python "$1"
 }
 
-check_pip_priors() {
-  cpu_run "$image_id" /opt/priors/bin/python -m pip check
+check_record() {
+  local python="$1" environment="$2"
+  cpu_run "$image_id" "$python" /qa/image_checks.py locks "$environment"
 }
 
 check_pipeline() {
@@ -162,12 +163,12 @@ full=false
 [[ "$checks_variant" == full ]] && full=true
 
 echo "=== CPU stage"
-check "pip check" cpu_run "$image_id" python -m pip check
-$full && check "pip check (IDArb)" check_pip_idarb
-$full && check "pip check (priors)" check_pip_priors
-check "lock files" cpu_run "$image_id" python /qa/image_checks.py locks --variant "$checks_variant"
-$full && check "lock files (IDArb)" cpu_run "$image_id" /opt/idarb/bin/python /qa/image_checks.py idarb-locks
-$full && check "lock files (priors)" cpu_run "$image_id" /opt/priors/bin/python /qa/image_checks.py priors-locks
+check "uv pip check" check_deps /opt/venv
+$full && check "uv pip check (IDArb)" check_deps /opt/idarb
+$full && check "uv pip check (priors)" check_deps /opt/priors
+check "lock record" check_record python main
+$full && check "lock record (IDArb)" check_record /opt/idarb/bin/python idarb
+$full && check "lock record (priors)" check_record /opt/priors/bin/python priors
 check "torch and CUDA" cpu_run "$image_id" python /qa/image_checks.py versions
 check "sdfstudio tests" check_fork_tests
 $full && check "imports" cpu_run "$image_id" python /qa/image_checks.py imports

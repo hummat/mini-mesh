@@ -21,7 +21,6 @@ echo "Job started on:    $start_time"
 echo "Current directory: $(pwd)"
 echo "Current user:      $(whoami)"
 echo "Python version:    $(python -c 'import sys; print(sys.version)')"
-echo "pip version:       $(pip --version)"
 
 if command -v nvidia-smi >/dev/null 2>&1; then
   nvidia-smi

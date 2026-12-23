@@ -23,11 +23,11 @@ mini-mesh (scripts/, viewer/)
 ├── Lizb6626/IDArb ............. multi-view albedo/roughness/metallic (export --delight idarb)
 │   └── own venv /opt/idarb, own lock docker/idarb/uv.lock: diffusers 0.31 + transformers 4.46 (clashes with SAM 3's 5.x)
 ├── microsoft/MoGe, Metric3D v2, Marigold ... monocular normal priors (train --normal-prior, via the fork's mono_priors.py)
-│   └── own venv /opt/priors, own lock docker/priors/uv.lock: torch 2.6 + numpy 2 (MoGe-3), base nvidia-* linked in
+│   └── own venv /opt/priors, own lock docker/priors/uv.lock: numpy 2 (MoGe-3), shared packages linked in
 ├── facebookresearch/map-anything ... camera poses that rule out false image pairs (sfm --pair-prior, scripts/pair_prior.py)
 │   └── shares /opt/priors; the commit is also pinned in scripts/pair_prior.py for local uv runs
 ├── Parskatt/RoMaV2 ............ dense matches between frames (train --dense-points, via the fork's dense_points.py)
-│   └── source at ROMAV2_REF in /opt/git/RoMaV2, full image only, run by the system Python; weights and DINOv3 code from torch.hub
+│   └── source at ROMAV2_REF in /opt/git/RoMaV2, full image only, run by the main environment's Python; weights and DINOv3 code from torch.hub
 ├── rembg ...................... automatic background removal
 ├── nvdiffrast ................. NVIDIA differentiable rasterizer (GPU texture baking)
 ├── Instant Meshes ............. quad-dominant remeshing (export --retopo instant), prebuilt binary
@@ -79,6 +79,7 @@ Key fork changes:
   leaves out a normal map when two of its steps are longer than a triangle's edge, and points the map's green channel
   up as glTF asks
 - CPU/CUDA variant selection via pip extras
+- Allows PyTorch 2.6 and uses the CPU build of Open3D on x86-64 Linux (after `v0.13.0`)
 - CI, docs, and release infrastructure
 
 ### hummat/nerfstudio
@@ -86,14 +87,16 @@ Key fork changes:
 | | |
 |---|---|
 | **Upstream** | [nerfstudio-project/nerfstudio](https://github.com/nerfstudio-project/nerfstudio) |
-| **Fork** | [hummat/nerfstudio](https://github.com/hummat/nerfstudio) `@c8354d2` |
+| **Fork** | [hummat/nerfstudio](https://github.com/hummat/nerfstudio) `@ca8d3ed` |
 | **Role** | NeRF (nerfacto) and Gaussian splatting (splatfacto) training + export |
-| **Divergence** | 6 commits, 14 files changed |
+| **Divergence** | 7 commits |
 
 Key fork changes:
 - Fixed deprecated PyTorch imports (GradScaler, amp decorators)
 - Added method documentation
 - Minor exporter fixes
+- Resumes its checkpoints on PyTorch 2.6 (`weights_only=False`)
+- Depends on `open3d-cpu` and no longer on JupyterLab
 - splatfacto options for phone photos: `use-ppisp` (learned exposure, white balance, vignetting and response curve) and
   `use-calibration-warp` (a small smooth distortion per photo)
 
@@ -148,7 +151,6 @@ extraction and matching through a COLMAP-like SfM pipeline.
 | **Model** | [`facebook/sam3`](https://huggingface.co/facebook/sam3) (gated, Meta SAM License) |
 | **Role** | Text-prompted background masking (`--mask sam3`, `scripts/sam3_masks.py`) |
 
-5.20 and later require torch 2.6; the Docker base image ships 2.5.1.
 `facebook/sam3.1` ships only a native checkpoint, so
 `Sam3VideoModel.from_pretrained` cannot load it.
 
@@ -163,7 +165,7 @@ log to Weights & Biases.
 ### onnxruntime-gpu (rembg)
 
 Pinned to 1.20.2 in the `rembg` extra. 1.21 and later are built with CUDA 12.8
-and need it at run time; the base image has CUDA 12.4 and cuDNN 9.1, which 1.20
+and need it at run time; torch 2.6.0 brings CUDA 12.4 and cuDNN 9.1, which 1.20
 supports ([requirements](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements)).
 With a newer build rembg silently falls back to the CPU.
 
@@ -174,11 +176,10 @@ and viser ask for `opencv-python`, which installs the same `cv2` module and
 overwrites it. `override-dependencies` in `pyproject.toml` removes
 `opencv-python` with a never-true marker, so the headless build is the only
 `cv2`. The override changes only the resolution, not the installed packages'
-metadata, so pip check would still report `opencv-python` missing. The full
-image therefore writes a metadata-only `opencv-python` (same version, no files,
-requires `opencv-python-headless` at that version) and lists it in
-`/opt/mini-mesh/lock/local.txt`. Every later install step is `--no-deps` from
-the lock files, so nothing replaces it with the real wheel.
+metadata, so `uv pip check` would still report `opencv-python` missing. The image
+therefore declares it with `docker/absent_packages.py`: metadata only, same
+version, no files. Every install step is `--no-deps` from the lock files, so
+nothing replaces it with the real wheel.
 
 ## C/C++ Dependencies (built from source)
 
@@ -231,42 +232,64 @@ the image build checks the two agree.
 
 ### How the image installs the lock
 
-`docker/requirements.sh` exports the locks into requirement files (the Docker
-build runs it in its `requirements` stage with a pinned uv image):
+The runtime image is Ubuntu 22.04 with Python from uv. It has no conda. PyTorch
+and the CUDA libraries come from the lock like every other package. The builder
+stage uses the `pytorch/pytorch` image of the same torch and CUDA versions to
+compile the extension wheels.
 
-| File | Contents | Installed with |
-|---|---|---|
-| `core.txt`, `full.txt` | registry packages with hashes (`core` extra; every image extra) | `pip install --require-hashes --no-deps` |
-| `core-vcs.txt`, `full-vcs.txt` | git packages pinned to commits (sdfstudio, Nerfstudio, LightGlue, ...) | `pip install --no-deps` |
-| `base-pins.txt` | torch, torchvision, triton, nvidia-* | not installed: the base image provides them |
-| `sources.txt` | gsplat, HLoc | built in the builder stage or from a clone |
-| `idarb.txt`, `idarb-base-pins.txt` | the same for the IDArb venv | the IDArb venv's pip |
+`docker/requirements.sh` exports the locks into the files the image installs
+(the Docker build runs it in its `requirements` stage). Each group has a
+`pylock.<group>.toml`, installed with `uv pip install --no-deps` (hashes
+checked), and a `<group>.txt` listing the same pins:
 
-Nothing resolves during the build: every install is `--no-deps` from these
-files. The slim image installs `core.txt`, the full image `full.txt` on top, at
-the same versions. `pip install --no-index -r base-pins.txt` succeeds only while
-the installed torch stack is exactly the lock's, so the build runs it before the
-first install and after the last; if the base image and the lock disagree, the
-build stops. The IDArb venv does not see the system site-packages:
-`docker/idarb/link_base.py` links in only the base image's torch stack.
+| Group | Contents |
+|---|---|
+| `torch` | torch, torchvision, nvidia-* |
+| `core` | the rest of the `core` extra |
+| `full` | what the full image adds |
+| `idarb`, `priors` | what that venv needs and the main environment does not hold |
 
-The image records what it installed in `/opt/mini-mesh/lock/`: `base.txt` (the
-base image's `pip list`), `system.txt` (the requirement files installed into
-the system environment), `local.txt` (wheels built in the image and HLoc) and
-`idarb.txt`. `docker/test.sh` checks the image against them; `docker/build.sh`
-runs it after every build.
+| File | Contents |
+|---|---|
+| `core-vcs.txt`, `full-vcs.txt`, `priors-vcs.txt` | git packages pinned to commits (sdfstudio, Nerfstudio, ...) |
+| `sources.txt`, `fpsample-hashed.txt` | gsplat, fpsample and HLoc, built in the builder stage or from a clone |
+| `idarb-linked.txt`, `priors-linked.txt` | packages a venv takes from the main environment |
+| `*-absent.txt` | requirements declared as installed without any code |
+
+Nothing resolves during the build. The slim image installs `torch` and `core`,
+the full image `full` on top, at the same versions.
+
+`/opt/idarb` and `/opt/priors` are venvs of the image's Python. A package whose
+locked version is the same as in the main environment is not installed again:
+`docker/link_shared.py` links its files from the main environment, for both
+venvs alike. This keeps one PyTorch in the image. Entry point scripts of linked
+packages are not created. `uv pip check --python <venv>` still checks each
+environment on its own.
+
+Some requirements have no use in an image, such as `opencv-python` (see above),
+triton in the slim image, or Gradio and Rerun in the priors venv.
+`docker/absent_packages.py` declares them, so `uv pip check` passes and still
+reports every other gap.
+
+The image records what each environment holds in `/opt/mini-mesh/lock/`:
+`main.txt`, and `idarb.txt` and `priors.txt` in the full image.
+`docker/test.sh` checks the environments against them; `docker/build.sh` runs it
+after every build.
 
 ### Upgrading a dependency
 
-1. Change the requirement in `pyproject.toml` (or `docker/idarb/pyproject.toml`).
-2. Relock just that package: `uv lock --upgrade-package <name>` (for IDArb add
-   `--project docker/idarb`). Review the lock diff; it shows every version that
-   moved with it.
-3. Keep torch and torchvision equal to the base image's. Moving them means a new
-   base image (`BUILDER_IMAGE`, `RUNTIME_IMAGE` in `docker/Dockerfile`) and new
-   pins in both projects at once.
-4. CI fails while `uv.lock` is stale (`uv lock --check`).
-5. Rebuild with `docker/build.sh full` and `docker/build.sh slim`; the build
+1. Change the requirement in `pyproject.toml` (or `docker/idarb/pyproject.toml`,
+   `docker/priors/pyproject.toml`).
+2. Relock just that package: `uv lock --upgrade-package <name>` (for the venvs
+   add `--project docker/idarb` or `--project docker/priors`). Review the lock
+   diff; it shows every version that moved with it.
+3. A venv shares a package only at the same version. Where it can use the main
+   environment's version, move it there with
+   `uv lock -P <name>==<version> --project docker/<venv>`.
+4. Move torch and torchvision in all three projects and the builder image
+   (`BUILDER_IMAGE` in `docker/Dockerfile`) together.
+5. CI fails while `uv.lock` is stale (`uv lock --check`).
+6. Rebuild with `docker/build.sh full` and `docker/build.sh slim`; the build
    tests the image.
 
 For a fork or a source build also check the fork's history for breaking

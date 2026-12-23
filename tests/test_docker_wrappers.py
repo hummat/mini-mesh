@@ -128,7 +128,7 @@ def test_run_wrapper_masks_host_checkout_dependency_paths(tmp_path: Path) -> Non
     assert result.returncode == 0, result.stderr
     assert f"{repo_root}:/app" in docker_args
     assert "/app/scripts/run.sh" in docker_args
-    assert "MINI_MESH_VENV_BIN=/opt/conda/bin" in docker_args
+    assert "MINI_MESH_VENV_BIN=/opt/venv/bin" in docker_args
     assert "MINI_MESH_LOCAL_PREFIX=/usr/local" in docker_args
     assert "USER=mini-mesh" in docker_args
     assert "LOGNAME=mini-mesh" in docker_args
@@ -294,8 +294,8 @@ def test_run_wrapper_mounts_sdfstudio_checkout_over_installed_copy(tmp_path: Pat
     checkout = tmp_path / "sdfstudio"
     (checkout / "sdfstudio").mkdir(parents=True)
     (checkout / "scripts").mkdir()
-    sdfstudio_mount = f"{checkout}/sdfstudio:/opt/conda/lib/python3.11/site-packages/sdfstudio:ro"
-    scripts_mount = f"{checkout}/scripts:/opt/conda/lib/python3.11/site-packages/scripts:ro"
+    sdfstudio_mount = f"{checkout}/sdfstudio:/opt/venv/lib/python3.11/site-packages/sdfstudio:ro"
+    scripts_mount = f"{checkout}/scripts:/opt/venv/lib/python3.11/site-packages/scripts:ro"
 
     result, docker_args, _ = _run_wrapper(
         repo_root,

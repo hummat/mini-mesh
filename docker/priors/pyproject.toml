@@ -1,9 +1,7 @@
 # Python environment for the monocular normal priors (train --normal-prior, the sdfstudio fork's
-# scripts/datasets/mono_priors.py), installed into the image's /opt/priors venv. MoGe-3 imports
-# flex-gemm, whose triton kernels need triton 3.2 and so torch 2.6, while the base image ships
-# torch 2.5.1; MoGe also needs numpy 2, while the main environment keeps numpy 1.26. The venv
-# therefore has its own torch, torchvision and triton. torch 2.6.0 asks for the same nvidia-*
-# CUDA 12.4 libraries as the base image's torch 2.5.1, so the Dockerfile links those in instead.
+# scripts/datasets/mono_priors.py), installed into the image's /opt/priors venv. MoGe-3 needs
+# numpy 2, while the main environment keeps numpy 1.26, so it gets its own lock. The image links
+# every package the main lock holds at the same version into the venv and installs only the rest.
 [project]
 name = "mini-mesh-priors"
 version = "0"
@@ -24,8 +22,6 @@ dependencies = [
     # MapAnything (sfm --pair-prior mapanything); its uniception asks for any torchaudio, and
     # transformers fails to import with one built for another torch
     "torchaudio==2.6.0",
-    # MapAnything pins opencv-python-headless to this version; both packages install the same cv2
-    "opencv-python==4.10.0.84",
     "mapanything @ git+https://github.com/facebookresearch/map-anything.git@3d10cf7a3016fc0f9bb13a071ee66c47b10be0d9",
     "numpy>=2",
     "pillow",
@@ -35,7 +31,28 @@ dependencies = [
 
 [tool.uv]
 package = false
-# PyPI's torch 2.6.0 is the CUDA 12.4 build. Sources stay off: MoGe's own pyproject.toml points
-# torch at the CUDA 13.0 index.
-no-sources = true
 environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+# The never-true marker drops a package wherever a dependency asks for it:
+# - gradio (MoGe) and rerun-sdk (MapAnything, uniception) only serve their demo and
+#   visualisation code, which the priors and the pair prior never import.
+# - opencv-python (mmengine) installs the same cv2 as opencv-python-headless.
+# The image declares them as empty placeholders (docker/absent_packages.py).
+# torch and torchvision are repeated here because MoGe's own pyproject.toml points
+# them at the CUDA 13.0 index, and an override takes this project's source.
+override-dependencies = [
+    "torch==2.6.0",
+    "torchvision==0.21.0",
+    "gradio; sys_platform == 'never'",
+    "rerun-sdk; sys_platform == 'never'",
+    "opencv-python; sys_platform == 'never'",
+]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu124" }
+torchvision = { index = "pytorch-cu124" }
+torchaudio = { index = "pytorch-cu124" }
+
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true

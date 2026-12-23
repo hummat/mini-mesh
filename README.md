@@ -59,10 +59,10 @@ docker/run.sh /path/to/video.mp4 video --sharpest sfm --undistort process --mask
 <details markdown="1">
 <summary><strong>Image variants</strong></summary>
 
-| Image | Size | Use when |
-|-------|------|----------|
-| `hummat/mini-mesh:latest` | ~25GB | Default — includes all features |
-| `hummat/mini-mesh:slim` | ~15GB | Limited VRAM or disk space (no rembg, nerfstudio, SAM 3, hloc, vggsfm) |
+| Image | Download | On disk | Use when |
+|-------|----------|---------|----------|
+| `hummat/mini-mesh:latest` | ~0.0GB | ~0.0GB | Default — includes all features |
+| `hummat/mini-mesh:slim` | ~0.0GB | ~0.0GB | Limited VRAM or disk space (no rembg, nerfstudio, SAM 3, hloc, vggsfm) |
 
 The full image prebuilds CUDA wheels for `nvdiffrast` and `gsplat`, so texture baking and
 nerfstudio Gaussian splatting methods do not compile CUDA extensions at runtime.
@@ -469,8 +469,8 @@ RAIL++-M, which allows commercial use under its use restrictions; use `marigold`
 use out.
 
 The option needs the sdfstudio fork at `v0.12.0` or later. In Docker the full image runs
-the script in its own environment (`/opt/priors`, about 4.3 GB, locked by `docker/priors/uv.lock`), since MoGe-3 needs
-torch 2.6 and numpy 2; the slim image does not have it. `sfm --pair-prior` shares it.
+the script in its own environment (`/opt/priors`, locked by `docker/priors/uv.lock`), since MoGe-3 needs
+numpy 2; the slim image does not have it. `sfm --pair-prior` shares it.
 A local install runs the script with `uv run --script`, which builds that environment from the script's inline
 metadata.
 

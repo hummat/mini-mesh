@@ -3,6 +3,8 @@
 !pyproject.toml
 !uv.lock
 !docker/requirements.sh
+!docker/link_shared.py
+!docker/absent_packages.py
 !docker/gltf-transform/
 !docker/idarb/
 !docker/priors/pyproject.toml

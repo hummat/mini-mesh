@@ -6,15 +6,14 @@ set -euo pipefail
 # PoseLib/COLMAP/GLOMAP, CUDA extension wheels, runtime libraries, wheel
 # installs, then Python dependencies.
 #
-# Usage (inside a container based on pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel
+# Usage (inside a container based on pytorch/pytorch:2.6.0-cuda12.4-cudnn9-devel
 # or a close equivalent):
 #   bash docker/debug.sh              # from the repo root if mounted
 # or, if the repo is mounted at /app:
 #   cd /app && bash docker/debug.sh
 #
-# Python packages come from the same requirement files as the image, exported
-# from the locks by docker/requirements.sh (needs uv on PATH). To run without uv
-# in the container, export them on the host and point REQUIREMENTS_DIR there.
+# Python packages come from the same files as the image's, exported from the locks by
+# docker/requirements.sh, and uv installs them into ${WORKDIR}/venv (needs uv on PATH).
 #
 # You can override these environment variables (must roughly match
 # docker/Dockerfile):
@@ -23,6 +22,7 @@ set -euo pipefail
 #   MAX_JOBS             (default: 8)
 #   WORKDIR              (default: current working directory)
 #   REQUIREMENTS_DIR     (default: ${WORKDIR}/requirements, exported if missing)
+#   PYTHON_VERSION       (default: 3.11.18)
 #   INSTALL_OPTIONAL_DEPS (default: ON)
 #   INSTALL_SYSTEM_DEPS   (default: ON)
 #   INSTALL_PYTHON_DEPS   (default: ON)
@@ -38,6 +38,7 @@ INSTALL_SYSTEM_DEPS="${INSTALL_SYSTEM_DEPS:-ON}"
 INSTALL_PYTHON_DEPS="${INSTALL_PYTHON_DEPS:-ON}"
 REQUIREMENTS_DIR="${REQUIREMENTS_DIR:-${WORKDIR}/requirements}"
 WITH_GUI="${WITH_GUI:-ON}"
+PYTHON_VERSION="${PYTHON_VERSION:-3.11.18}"
 COMPILE_POSELIB="${COMPILE_POSELIB:-ON}"
 COMPILE_COLMAP="${COMPILE_COLMAP:-ON}"
 COMPILE_GLOMAP="${COMPILE_GLOMAP:-ON}"
@@ -254,17 +255,16 @@ if [ "${INSTALL_SYSTEM_DEPS}" = "ON" ]; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update
     apt-get install -y --no-install-recommends --no-install-suggests \
-      git libboost-program-options1.74.0 \
-      libboost-filesystem1.74.0 libboost-system1.74.0 \
-      libceres2 libfreeimage3 libglew2.2 libgoogle-glog0v5 \
-      libcurl4 ffmpeg libopengl0 libsqlite3-0 build-essential cmake
+      ca-certificates ffmpeg git libatomic1 libboost-filesystem1.74.0 \
+      libboost-program-options1.74.0 libboost-system1.74.0 libceres2 libcurl4 \
+      libfreeimage3 libglew2.2 libgoogle-glog0v5 libopengl0 libsqlite3-0 libvulkan1
   '
   if [ "${WITH_GUI:-ON}" = "ON" ]; then
     run_step 5a "apt-get runtime libs (qt)" bash -c '
       export DEBIAN_FRONTEND=noninteractive
       apt-get update
       apt-get install -y --no-install-recommends --no-install-suggests \
-        libqt5core5a libqt5gui5 libqt5widgets5 libqt5opengl5
+        libqt5core5a libqt5gui5 libqt5opengl5 libqt5widgets5
     '
   else
     echo "=== Step 5a: SKIPPED Qt runtime libs (WITH_GUI=${WITH_GUI}) ==="
@@ -280,86 +280,89 @@ if [ "${INSTALL_PYTHON_DEPS}" = "ON" ]; then
     run_step 6 "export requirements from the locks" "${DOCKER_DIR}/requirements.sh" "${REQ}"
   fi
 
-  echo "=== Step 7: core Python deps (Dockerfile core layer) ==="
-  run_step 7a "base image provides the locked torch stack" \
-    pip install --no-deps --no-index -r "${REQ}/base-pins.txt"
-  run_step 7b "pip install core (hashed)" pip install --require-hashes --no-deps -r "${REQ}/core.txt"
-  run_step 7c "pip install core VCS packages" pip install --no-deps -r "${REQ}/core-vcs.txt"
+  echo "=== Step 7: core Python deps (Dockerfile torch and core layers) ==="
+  venv="${WORKDIR}/venv"
+  run_step 7a "create the main venv" uv venv --clear --python "${PYTHON_VERSION}" "${venv}"
+  run_step 7b "install torch and CUDA libraries" \
+    uv pip install --python "${venv}" --no-deps -r "${REQ}/pylock.torch.toml"
+  run_step 7c "install core" uv pip install --python "${venv}" --no-deps -r "${REQ}/pylock.core.toml"
 
   echo "=== Step 8: CUDA extension wheels from ${WORKDIR}/wheels ==="
   shopt -s nullglob
   core_wheels=("${WORKDIR}"/wheels/tinycudann-*.whl "${WORKDIR}"/wheels/nvdiffrast-*.whl)
   if [ "${#core_wheels[@]}" -gt 0 ]; then
-    run_step 8 "pip install tiny-cuda-nn and nvdiffrast wheels" pip install --no-deps "${core_wheels[@]}"
+    run_step 8 "install tiny-cuda-nn and nvdiffrast wheels" \
+      uv pip install --python "${venv}" --no-deps "${core_wheels[@]}"
   else
     echo "WARNING: no tiny-cuda-nn or nvdiffrast wheel under ${WORKDIR}/wheels" >&2
   fi
 
+  variant=core
   if [ "${INSTALL_OPTIONAL_DEPS}" = "ON" ]; then
+    variant=full
     echo "=== Step 9: optional Python deps (Dockerfile optional layers) ==="
-    run_step 9a "pip install full (hashed)" pip install --require-hashes --no-deps -r "${REQ}/full.txt"
-    run_step 9b "pip install full VCS packages" pip install --no-deps -r "${REQ}/full-vcs.txt"
-
-    gsplat_wheels=("${WORKDIR}"/wheels/gsplat-*.whl)
-    if [ "${#gsplat_wheels[@]}" -gt 0 ]; then
-      run_step 9c "pip install gsplat wheel" pip install --no-deps "${gsplat_wheels[@]}"
-      run_step 9d "gsplat matches the lock" \
-        pip install --no-deps --no-index "$(awk '/^gsplat==/' "${REQ}/sources.txt")"
-    else
-      echo "WARNING: no gsplat wheel under ${WORKDIR}/wheels" >&2
-    fi
+    run_step 9a "install full" uv pip install --python "${venv}" --no-deps -r "${REQ}/pylock.full.toml"
+    run_step 9b "build the fpsample wheel" \
+      pip wheel --no-deps --require-hashes -r "${REQ}/fpsample-hashed.txt" -w "${WORKDIR}/wheels"
+    optional_wheels=("${WORKDIR}"/wheels/gsplat-*.whl "${WORKDIR}"/wheels/fpsample-*.whl)
+    run_step 9c "install gsplat and fpsample wheels" \
+      uv pip install --python "${venv}" --no-deps "${optional_wheels[@]}"
 
     hloc_ref="$(sed -n 's/^hloc @ git+.*@\([0-9a-f]\{40\}\) .*/\1/p' "${REQ}/sources.txt")"
     rm -rf Hierarchical-Localization
-    run_step 9e "clone hloc" git clone --recursive https://github.com/cvg/Hierarchical-Localization.git
+    run_step 9d "clone hloc" git clone --recursive https://github.com/cvg/Hierarchical-Localization.git
     cd Hierarchical-Localization
-    run_step 9f "checkout hloc ${hloc_ref}" git checkout "${hloc_ref}"
+    run_step 9e "checkout hloc ${hloc_ref}" git checkout "${hloc_ref}"
     git submodule update --init --recursive
-    run_step 9g "pip install hloc (editable)" pip install --no-deps --no-build-isolation -e .
+    run_step 9f "install hloc (editable)" \
+      uv pip install --python "${venv}" --no-deps --no-build-isolation -e .
     cd "${WORKDIR}/git"
 
     echo "=== Step 10: IDArb venv ==="
     rm -rf "${WORKDIR}/idarb" IDArb
-    run_step 10a "create IDArb venv" python -m venv "${WORKDIR}/idarb"
-    run_step 10b "link base torch stack" python "${DOCKER_DIR}/idarb/link_base.py" \
-      "${REQ}/idarb-base-pins.txt" "${WORKDIR}/idarb/lib/python3.11/site-packages"
-    run_step 10c "IDArb venv sees the locked torch stack" \
-      "${WORKDIR}/idarb/bin/pip" install --no-deps --no-index -r "${REQ}/idarb-base-pins.txt"
-    run_step 10d "pip install IDArb deps (hashed)" \
-      "${WORKDIR}/idarb/bin/pip" install --require-hashes --no-deps -r "${REQ}/idarb.txt"
-    run_step 10e "pip check (IDArb venv)" "${WORKDIR}/idarb/bin/pip" check
+    run_step 10a "create IDArb venv" uv venv --python "${venv}/bin/python" "${WORKDIR}/idarb"
+    run_step 10b "install IDArb deps" \
+      uv pip install --python "${WORKDIR}/idarb" --no-deps -r "${REQ}/pylock.idarb.toml"
+    run_step 10c "link the main environment's packages" "${venv}/bin/python" \
+      "${DOCKER_DIR}/link_shared.py" "${REQ}/idarb-linked.txt" \
+      "${WORKDIR}/idarb/lib/python3.11/site-packages"
+    run_step 10d "check IDArb venv" uv pip check --python "${WORKDIR}/idarb"
     git init -q IDArb
-    run_step 10f "fetch IDArb ${IDARB_REF}" git -C IDArb fetch -q --depth 1 https://github.com/Lizb6626/IDArb.git "${IDARB_REF}"
+    run_step 10e "fetch IDArb ${IDARB_REF}" git -C IDArb fetch -q --depth 1 https://github.com/Lizb6626/IDArb.git "${IDARB_REF}"
     git -C IDArb checkout -q FETCH_HEAD
     echo "IDArb: IDARB_PYTHON=${WORKDIR}/idarb/bin/python IDARB_ROOT=${WORKDIR}/git/IDArb"
 
-    echo "=== Step 10g: priors venv ==="
+    echo "=== Step 10f: priors venv ==="
     rm -rf "${WORKDIR}/priors"
-    run_step 10g "create priors venv" python -m venv "${WORKDIR}/priors"
-    run_step 10h "link base nvidia-* libraries" python "${DOCKER_DIR}/idarb/link_base.py" \
-      "${REQ}/priors-base-pins.txt" "${WORKDIR}/priors/lib/python3.11/site-packages"
-    run_step 10i "priors venv sees the linked libraries" \
-      "${WORKDIR}/priors/bin/pip" install --no-deps --no-index -r "${REQ}/priors-base-pins.txt"
-    run_step 10j "pip install priors deps (hashed)" \
-      "${WORKDIR}/priors/bin/pip" install --require-hashes --no-deps -r "${REQ}/priors.txt"
-    run_step 10k "pip install priors VCS packages" \
-      "${WORKDIR}/priors/bin/pip" install --no-deps -r "${REQ}/priors-vcs.txt"
-    run_step 10l "pip check (priors venv)" "${WORKDIR}/priors/bin/pip" check
+    run_step 10f "create priors venv" uv venv --python "${venv}/bin/python" "${WORKDIR}/priors"
+    run_step 10g "install priors deps" \
+      uv pip install --python "${WORKDIR}/priors" --no-deps -r "${REQ}/pylock.priors.toml"
+    run_step 10h "install priors VCS packages" \
+      uv pip install --python "${WORKDIR}/priors" --no-deps -r "${REQ}/priors-vcs.txt"
+    run_step 10i "link the main environment's packages" "${venv}/bin/python" \
+      "${DOCKER_DIR}/link_shared.py" "${REQ}/priors-linked.txt" \
+      "${WORKDIR}/priors/lib/python3.11/site-packages"
+    run_step 10j "declare the left out packages" "${WORKDIR}/priors/bin/python" \
+      "${DOCKER_DIR}/absent_packages.py" "${REQ}/priors-absent.txt"
+    run_step 10k "check priors venv" uv pip check --python "${WORKDIR}/priors"
     echo "priors: MONO_PRIORS_PYTHON=${WORKDIR}/priors/bin/python"
 
-    echo "=== Step 10m: RoMa v2 ==="
+    echo "=== Step 10l: RoMa v2 ==="
     rm -rf RoMaV2
     git init -q RoMaV2
-    run_step 10m "fetch RoMa v2 ${ROMAV2_REF}" git -C RoMaV2 fetch -q --depth 1 https://github.com/Parskatt/RoMaV2.git "${ROMAV2_REF}"
+    run_step 10l "fetch RoMa v2 ${ROMAV2_REF}" git -C RoMaV2 fetch -q --depth 1 https://github.com/Parskatt/RoMaV2.git "${ROMAV2_REF}"
     git -C RoMaV2 checkout -q FETCH_HEAD
     echo "RoMa v2: ROMAV2_ROOT=${WORKDIR}/git/RoMaV2"
   else
     echo "=== Step 9-10: SKIPPED (INSTALL_OPTIONAL_DEPS=${INSTALL_OPTIONAL_DEPS}) ==="
   fi
 
-  echo "=== Step 11: final checks (Dockerfile last Python layer) ==="
-  run_step 11a "torch stack unchanged" pip install --no-deps --no-index -r "${REQ}/base-pins.txt"
-  run_step 11b "pip check" pip check
+  echo "=== Step 11: VCS packages and final check (Dockerfile last Python layers) ==="
+  run_step 11a "install VCS packages" \
+    uv pip install --python "${venv}" --no-deps -r "${REQ}/${variant}-vcs.txt"
+  run_step 11b "declare the left out packages" "${venv}/bin/python" \
+    "${DOCKER_DIR}/absent_packages.py" "${REQ}/${variant}-absent.txt"
+  run_step 11c "uv pip check" uv pip check --python "${venv}"
 else
   echo "=== Step 6-11: SKIPPED (INSTALL_PYTHON_DEPS=${INSTALL_PYTHON_DEPS}) ==="
 fi

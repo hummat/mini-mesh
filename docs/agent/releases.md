@@ -115,16 +115,16 @@ Rebuild when:
 ### Build Variants
 
 ```bash
-docker/build.sh full    # Multi-GPU, all deps (~25GB)
-docker/build.sh slim    # Multi-GPU, core only (~15GB)
+docker/build.sh full    # Multi-GPU, all deps
+docker/build.sh slim    # Multi-GPU, core only
 docker/build.sh local   # Single GPU, native optimizations (don't publish!)
 ```
 
-| Variant | Tag | Size | GPU Support | Optional Deps |
-|---------|-----|------|-------------|---------------|
-| `full` | `hummat/mini-mesh:latest` | ~25GB | GTX 16xx / RTX 20xx – RTX 40xx, H100/H200 | Yes |
-| `slim` | `hummat/mini-mesh:slim` | ~15GB | GTX 16xx / RTX 20xx – RTX 40xx, H100/H200 | No |
-| `local` | `hummat/mini-mesh:local` | ~8GB | Your GPU only | Yes |
+| Variant | Tag | GPU Support | Optional Deps |
+|---------|-----|-------------|---------------|
+| `full` | `hummat/mini-mesh:latest` | GTX 16xx / RTX 20xx – RTX 40xx, H100/H200 | Yes |
+| `slim` | `hummat/mini-mesh:slim` | GTX 16xx / RTX 20xx – RTX 40xx, H100/H200 | No |
+| `local` | `hummat/mini-mesh:local` | Your GPU only | Yes |
 
 **Options:**
 ```bash
@@ -159,9 +159,9 @@ docker/publish.sh <version>
 `docker/build.sh` writes the ID of the image it built to `.docker-build/<variant>.iid`.
 `docker/test.sh [--gpu] <image>` runs:
 
-- **CPU stage** (every image, no GPU): `pip check` in the system environment and the
-  IDArb venv; the lock files in `/opt/mini-mesh/lock` installed exactly, with nothing
-  installed that no lock file lists; the torch and CUDA versions; the sdfstudio fork's
+- **CPU stage** (every image, no GPU): `uv pip check` in each Python environment; the
+  packages recorded in `/opt/mini-mesh/lock` installed exactly, with nothing
+  installed that the record does not list; the torch and CUDA versions; the sdfstudio fork's
   fast tests at the installed commit against the installed package; on the full image,
   the imports of SAM 3, the Nerfstudio methods, hloc, VGGSfM, rembg and IDArb; and no
   unresolved shared libraries in the native extensions.
