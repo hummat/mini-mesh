@@ -61,8 +61,8 @@ docker/run.sh /path/to/video.mp4 video --sharpest sfm --undistort process --mask
 
 | Image | Download | On disk | Use when |
 |-------|----------|---------|----------|
-| `hummat/mini-mesh:latest` | ~0.0GB | ~0.0GB | Default — includes all features |
-| `hummat/mini-mesh:slim` | ~0.0GB | ~0.0GB | Limited VRAM or disk space (no rembg, nerfstudio, SAM 3, hloc, vggsfm) |
+| `hummat/mini-mesh:latest` | 5.1GB | 16GB | Default — includes all features |
+| `hummat/mini-mesh:slim` | 4.0GB | 12GB | Limited VRAM or disk space (no rembg, nerfstudio, SAM 3, hloc, vggsfm) |
 
 The full image prebuilds CUDA wheels for `nvdiffrast` and `gsplat`, so texture baking and
 nerfstudio Gaussian splatting methods do not compile CUDA extensions at runtime.
