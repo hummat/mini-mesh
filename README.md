@@ -323,8 +323,8 @@ models; it fails if no checkpoint is present instead of silently starting over.
 ### Creating a model from pictures
 
 With only one or a few pictures of an object there is nothing to reconstruct from. `scripts/create.py` generates a
-model instead, with an AI model you install separately. The sides no picture shows are invented, so scan whenever you
-have the object.
+model instead, with an AI model you install separately or a paid one online. The sides no picture shows are invented, so
+scan whenever you have the object.
 
 ```bash
 uv run scripts/create.py install                        # once: shows the licences and asks
@@ -332,10 +332,11 @@ uv run scripts/create.py new minis/rider rider.jpg      # or front=1.jpg left=2.
 uv run scripts/create.py model minis/rider              # minis/rider/models/001/rider.generated.glb
 ```
 
-The first generator is [Pixal3D](https://github.com/TencentARC/Pixal3D). It is not part of mini-mesh, needs 12 GB of
+The default generator is [Pixal3D](https://github.com/TencentARC/Pixal3D). It is not part of mini-mesh, needs 12 GB of
 GPU memory, and its authors marked the weights as not meant for users in the EU. The installed set is for
-non-commercial use because of nvdiffrast. [Creating a model from pictures](docs/create.md) has the details, the limits
-and how to add pictures of missing sides from an image tool.
+non-commercial use because of nvdiffrast. `model --backend tripo` orders from Tripo H3.5 online instead. That costs about
+$0.55 a model, needs your own fal.ai key and no installation, and asks before it spends anything. [Creating a model from
+pictures](docs/create.md) has the details, the limits and how to add pictures of missing sides from an image tool.
 
 ### Batch processing
 
@@ -483,7 +484,7 @@ and -0.011 on warrior-horseback). `--normal-prior moge3` gained as much on warri
 have not trained with both. Matching 84 frames takes about 4 minutes and 7.6 GB on an RTX 4070, after a 1.1 GB
 download on first use.
 
-The option needs an sdfstudio fork newer than `v0.12.0` and stops before the first stage if the installed one is older.
+The option needs the sdfstudio fork at `v0.13.0` or later and stops before the first stage if the installed one is older.
 In Docker, the full image has RoMa's source, the slim image does not. A local install runs the script with `uv run --script`.
 
 RoMa's code is [MIT](https://github.com/Parskatt/RoMaV2/blob/main/LICENSE). Its weights contain Meta's DINOv3
@@ -562,7 +563,7 @@ textured from the nearest surface. On a thermos scan the cut takes the chamfer d
 table: faces within 3% of the object's bounding-box diagonal above the plane that lie outside the mask in at least
 half the views seeing them. A run without a mask loss also forms the table around the object; on a Gandalf capture
 trained that way the carve takes the held-out silhouette IoU from 0.84 to 0.93, and on the same capture trained on
-cut-outs it removes 4 faces. Without masks only the size rule runs (parts above 5% of the area) and nothing is
+masks it removes 4 faces. Without masks only the size rule runs (parts above 5% of the area) and nothing is
 carved, and without SfM points or a plane around the object the cut is skipped; the log says which. The script
 needs `mesh_frame.json`, which `scripts/mesh_frame.py` writes from the run's config: the training cameras, masks
 and SfM transform in the mesh's frame. `export --no-clean` skips both cleanups.

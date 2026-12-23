@@ -8,7 +8,7 @@ page is for whoever extends the command or builds its screens in the viewer.
 | command | does | writes |
 |---|---|---|
 | `install [BACKEND]` | shows the licences, asks, installs the generator | `.local/create/<backend>/` with `installed.json` (what was accepted, when) |
-| `new PROJECT [SIDE=]PICTURE...` | copies the pictures and cuts out the object | `pictures/`, `cutouts/`, `create.json` |
+| `new PROJECT [SIDE=]PICTURE...` | copies the pictures and masks the object | `pictures/`, `masked/`, `create.json` |
 | `views PROJECT [SIDE...]` | asks for the missing sides | `views/<side>.txt` (the prompt), `views/requests.json` |
 | `review PROJECT SIDE accept\|redo\|replace` | takes or drops a picture of a missing side | the decision in `create.json`; dropped pictures in `views/rejected/` |
 | `model PROJECT` | cameras, generation, clean-up | `models/<n>/` |
@@ -49,7 +49,7 @@ A generator is a folder in `scripts/generators/` with `install.sh FOLDER` and `g
 `BACKENDS` with its licences. `model --backend NAME` picks one and `DEFAULT_BACKEND` sets the default. `generate.py
 job.json` runs in the generator's own environment (`FOLDER/env/bin/python`). The job gives
 
-- `views`: the cut-outs with their cameras, the front first. The frame is glTF's, y up and the front towards +z;
+- `views`: the masked pictures with their cameras, the front first. The frame is glTF's, y up and the front towards +z;
 - `centre` and `size` of the object, and `reach`, half the side of the cube turned like the first camera that holds it;
 - `seed`, `faces`, `texture` and `output`.
 
@@ -57,9 +57,15 @@ It writes the mesh to `output` in the same frame, and `result.json` with `models
 `ram_gib`. The clean-up is the scan's `clean_mesh.py` without a table: it drops loose parts under 5% of the surface
 unless two masks support them.
 
-An online service for pictures is an entry in `SERVICES`: a price with its source and a `send` function. `spend` is
-the only way to it. It shows the estimate and what the project has cost so far, and sends nothing until the user types
-yes or has passed `--max-usd`. The booking goes to `costs.jsonl` before the call. No service is connected yet.
+A generator online is an entry in `SERVICES` (price with its source, name of the key's variable, what the user should
+know) and a `generate.py` with its dependencies in the header, which `uv` runs. Tripo H3.5 on fal.ai is the only one. Its
+job has `backend`, `seed`, `faces` (or null), `output` and `views` with name, picture and the picture's SHA-256, without
+cameras. It turns the mesh into the same frame, front towards +z, and nothing cleans it afterwards.
+
+`spend` is the only way to an order. It shows the price and what the project has cost so far, and returns only when the
+user types yes or has passed `--max-usd`. The booking goes to `costs.jsonl` before the order. `generate.py` writes the
+order's number to `request.json` before it waits. As long as there is no `result.json` beside it, `model` with the same
+job fetches that order instead of placing a new one. A request the service turned down becomes `request.failed.json`.
 
 ## The viewer
 
@@ -70,4 +76,4 @@ has to gain first:
 - stages for a create run (`pictures`, `views`, `model`, `clean`) next to the six of a scan in `protocol.py`, and
   records from `create.py` and `generate.py` through `events.py`;
 - list `*.generated.json` in the gallery with `route: "created"`, which the protocol has already;
-- accept a picture upload into `views/`, and serve cut-outs, proposals and rejected pictures.
+- accept a picture upload into `views/`, and serve masked pictures, proposals and rejected pictures.

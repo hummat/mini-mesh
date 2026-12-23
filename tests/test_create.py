@@ -66,14 +66,15 @@ def generator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
 
     def run(command: list, log: Path | None) -> None:
         words = [str(word) for word in command]
-        if words[1].endswith("generate.py"):
-            jobs.append(json.loads(Path(words[2]).read_text()))
+        words = words[3:] if words[0] == "uv" else words[1:]
+        if words[0].endswith("generate.py"):
+            jobs.append(json.loads(Path(words[1]).read_text()))
             out = Path(jobs[-1]["output"])
             _glb(out)
             result = {"models": ["m@1"], "settings": {}, "times": {}, "gpu_gib": 1, "ram_gib": 1}
             (out.parent / "result.json").write_text(json.dumps(result))
-        elif words[1].endswith("clean_mesh.py"):
-            Path(words[-1]).write_bytes(Path(words[2]).read_bytes())
+        elif words[0].endswith("clean_mesh.py"):
+            Path(words[-1]).write_bytes(Path(words[1]).read_bytes())
         else:
             raise AssertionError(f"unexpected command {words}")
 
@@ -205,24 +206,45 @@ def test_nothing_is_installed_without_accepting_the_licences(
     assert not (tmp_path / "home").exists()
 
 
-def test_a_service_is_paid_only_within_the_confirmed_amount(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_an_online_model_is_ordered_once_and_only_for_the_confirmed_price(
+    tmp_path: Path,
+    generator: list[dict],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    sent: list[list[str]] = []
-    service = create.Service("svc", 0.1, "price page", lambda _, sides: sent.append(sides))
-    monkeypatch.setitem(create.SERVICES, "svc", service)
     monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
-    project = tmp_path / "block"
-    create.main(["new", str(project), str(_photo(tmp_path / "a.png", 0))])
-    ask = ["views", str(project), "left", "back", "--source", "svc"]
-    assert create.main(ask) == 1
-    assert create.main([*ask, "--max-usd", "0.1"]) == 1
-    assert not sent and not (project / "costs.jsonl").exists()
-    assert create.main([*ask, "--max-usd", "0.2"]) == 0
-    assert sent == [["left", "back"]]
-    capsys.readouterr()
-    create.main([*ask, "--max-usd", "1"])
-    assert "so far: $0.20" in capsys.readouterr().err
+    monkeypatch.delenv("FAL_KEY", raising=False)
+    project, price = tmp_path / "block", create.SERVICES["tripo"].usd
+    angles = {"back": 180, "right": 270, "front": 0, "left": 90}
+    photos = [f"{side}={_photo(tmp_path / f'{side}.png', a)}" for side, a in angles.items()]
+    assert create.main(["new", str(project), *photos]) == 0
+    order = ["model", str(project), "--backend", "tripo"]
+    assert create.main([*order, "--max-usd", "9"]) == 1
+    assert "FAL_KEY" in capsys.readouterr().err
+    monkeypatch.setenv("FAL_KEY", "k")
+    assert create.main(order) == 1  # not confirmed
+    assert create.main([*order, "--max-usd", str(price - 0.01)]) == 1
+    assert create.main([*order, "--max-usd", "9", "--drop", "back"]) == 1  # three sides
+    assert not generator and not (project / "models").exists()
+    assert not (project / "costs.jsonl").exists()
+
+    finish = create.run
+
+    def cut_off(command: list, _log: Path | None) -> None:
+        (Path(command[-1]).parent / "request.json").write_text("{}")
+        raise create.Problem("connection lost")
+
+    monkeypatch.setattr(create, "run", cut_off)
+    assert create.main([*order, "--max-usd", str(price)]) == 1
+    monkeypatch.setattr(create, "run", finish)
+    assert create.main(order) == 0  # the ordered one, without asking for money again
+    assert [v["name"] for v in generator[0]["views"]] == ["front", "left", "back", "right"]
+    assert create.main([*order, "--seed", "1"]) == 1  # another model, another price
+    assert create.main([*order, "--seed", "1", "--max-usd", str(price)]) == 0
+    assert len((project / "costs.jsonl").read_text().splitlines()) == 2
+    models = _state(project, capsys)["models"]
+    assert [m["seed"] for m in models] == [0, 1] and models[0]["backend"] == "tripo"
+    assert [v["azimuth"] for v in models[0]["views"]] == [0, 90, 180, 270]
 
 
 def test_cameras_fit_pictures_of_different_framing(tmp_path: Path) -> None:

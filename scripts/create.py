@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Create a 3D model from one or a few pictures of an object, with a generator instead of a scan.
 
-    create.py install                             # once; shows the licences and asks
-    create.py new minis/rider front=rider.jpg     # cut out the pictures
+    create.py install                             # once, for Pixal3D; shows the licences and asks
+    create.py new minis/rider front=rider.jpg     # mask the pictures
     create.py views minis/rider                   # optional: ask for the sides no picture shows
     create.py review minis/rider left accept      # decide about each of those
     create.py model minis/rider                   # build and clean the mesh
+    create.py model minis/rider --backend tripo   # or have it built online, for money
     create.py status minis/rider
 
 A project folder holds everything: `create.json` (pictures, decisions), `pictures/` (untouched
-copies), `cutouts/`, `views/` (prompts and proposed pictures) and one folder per result in
+copies), `masked/`, `views/` (prompts and proposed pictures) and one folder per result in
 `models/`. Every command takes `--json` and then prints the project's state for a program. The
 formats are in docs/create_design.md, the limits of the results in docs/create.md.
 
@@ -63,7 +64,7 @@ class Problem(Exception):
     """Something the user has to change; main prints it without a traceback."""
 
 
-# ---- generators and services ----
+# ---- generators ----
 
 
 @dataclass(frozen=True)
@@ -116,44 +117,52 @@ DEFAULT_BACKEND = "pixal3d"
 
 @dataclass(frozen=True)
 class Service:
-    """An online service. `send(project, sides)` makes the paid call and is reached only through
-    `spend`. `price` says where and when USD (per picture) was read."""
+    """A 3D generator online, paid with the user's own key: scripts/generators/<name>/generate.py,
+    which uv runs. `usd` is the price of a model with the settings in there."""
 
-    name: str
+    title: str
+    key: str  # environment variable
+    key_page: str
     usd: float
-    price: str
-    send: Callable[[Path, list[str]], None]
+    price: str  # where and when it was read
+    notice: str
 
 
-# No service is connected yet. One that is belongs here, with the user's own key in its `send`.
-SERVICES: dict[str, Service] = {}
+SERVICES = {
+    "tripo": Service(
+        "Tripo H3.5 on fal.ai",
+        "FAL_KEY",
+        "https://fal.ai/dashboard/keys",
+        0.55,
+        "https://fal.ai/models/tripo3d/h3.5/multiview-to-3d, read 2026-12-23",
+        "Your masked pictures are uploaded to fal.ai, which passes them on to Tripo. They and the "
+        "model stay on fal.ai for a day, and whoever has their address can open them",
+    )
+}
 
 
-def spend(service: Service, project: Path, sides: list[str], limit: float | None) -> None:
-    """Show what SERVICE will cost for SIDES and send the request only once that is confirmed: by
-    typing yes, or beforehand by a LIMIT in USD that the estimate stays below. The booking goes
-    into costs.jsonl before the call, so that a call which fails half-way is counted too."""
-    book = project / "costs.jsonl"
+def spend(name: str, project: Path, limit: float | None) -> None:
+    """Show what a model from service NAME costs and return only once that is confirmed: by typing
+    yes, or beforehand by a LIMIT in USD that the price does not exceed. The booking goes into
+    costs.jsonl before the order, so that an order which fails half-way is counted too."""
+    service, book = SERVICES[name], project / "costs.jsonl"
     lines = book.read_text(encoding="utf-8").splitlines() if book.is_file() else []
     before = sum(json.loads(line)["usd"] for line in lines)
-    estimate = service.usd * len(sides)
     print(
-        f"{service.name}: {len(sides)} picture(s) for about ${estimate:.2f} ({service.price}). "
-        f"This project so far: ${before:.2f}.",
+        f"{service.title}: one model for about ${service.usd:.2f} ({service.price}). This project "
+        f"so far: ${before:.2f}.\n{service.notice}.",
         file=sys.stderr,
     )
     if limit is None:
         if not sys.stdin.isatty():
-            raise Problem(f"Nothing sent. Confirm the cost with --max-usd {estimate:.2f}")
-        print("Send it? Type yes: ", end="", file=sys.stderr, flush=True)
+            raise Problem(f"Nothing ordered. Confirm the cost with --max-usd {service.usd:.2f}")
+        print("Order it? Type yes: ", end="", file=sys.stderr, flush=True)
         if input().strip().lower() != "yes":
-            raise Problem("Nothing sent")
-    elif estimate > limit:
-        raise Problem(f"Nothing sent: the estimate is above --max-usd {limit:g}")
-    entry = {"time": now(), "service": service.name, "sides": sides, "usd": estimate}
+            raise Problem("Nothing ordered")
+    elif service.usd > limit:
+        raise Problem(f"Nothing ordered: the price is above --max-usd {limit:g}")
     with book.open("a", encoding="utf-8") as file:
-        file.write(json.dumps(entry) + "\n")
-    service.send(project, sides)
+        file.write(json.dumps({"time": now(), "service": name, "usd": service.usd}) + "\n")
 
 
 def backend_home(name: str) -> Path:
@@ -163,8 +172,6 @@ def backend_home(name: str) -> Path:
 
 def backend_python(name: str) -> Path:
     """The interpreter of an installed backend; Problem when it is not installed."""
-    if name not in BACKENDS:
-        raise Problem(f"No backend {name!r}; there is {', '.join(BACKENDS)}")
     home = backend_home(name)
     if not (home / "installed.json").is_file():
         raise Problem(f"{name} is not installed. Run: uv run scripts/create.py install {name}")
@@ -248,10 +255,10 @@ def take_picture(project: Path, view: dict, source: Path) -> None:
     view["sha256"] = digest(target)
 
 
-def cut_out(project: Path, views: list[dict], mask: str, prompts: list[str]) -> None:
-    """Write the RGBA cut-out of each view's picture. Pictures that are transparent already keep
-    their own mask."""
-    folder = project / "cutouts"
+def mask_pictures(project: Path, views: list[dict], mask: str, prompts: list[str]) -> None:
+    """Write each view's picture with the object's mask as alpha. Pictures that are transparent
+    already keep their own mask."""
+    folder = project / "masked"
     folder.mkdir(exist_ok=True)
     opaque = []
     for view in views:
@@ -267,20 +274,19 @@ def cut_out(project: Path, views: list[dict], mask: str, prompts: list[str]) -> 
                 rgba.convert("RGB").save(target)
                 view["mask"] = mask
                 opaque.append(target)
-        view["cutout"] = str(target.relative_to(project))
+        view["masked"] = str(target.relative_to(project))
     if opaque and mask == "sam3":
         with_sam3(project, opaque, prompts)
     elif opaque:
-        script = SCRIPTS / "generators" / "cutout.py"
-        run([backend_python(DEFAULT_BACKEND), script, *opaque], None)
+        run(["uv", "run", "--script", SCRIPTS / "generators" / "mask.py", *opaque], None)
     for view in views:
-        with Image.open(project / view["cutout"]) as image:
+        with Image.open(project / view["masked"]) as image:
             alpha = np.asarray(image.getchannel("A")) > 127
         share = float(alpha.mean())
         if share < 0.005 or share > 0.95:
             raise Problem(
-                f"The cut-out of {view['side']} holds {share:.0%} of the picture, so the object "
-                f"was not found. Look at {project / view['cutout']}; try --mask sam3 with "
+                f"The mask of {view['side']} covers {share:.0%} of the picture, so the object "
+                f"was not found. Look at {project / view['masked']}; try --mask sam3 with "
                 "--mask-prompt, or give a picture with a transparent background"
             )
         rows, columns = alpha.any(1), alpha.any(0)
@@ -289,7 +295,7 @@ def cut_out(project: Path, views: list[dict], mask: str, prompts: list[str]) -> 
 
 def with_sam3(project: Path, targets: list[Path], prompts: list[str]) -> None:
     """Mask TARGETS with mini-mesh's own SAM 3 step, in its Docker image."""
-    work = project / "cutouts" / "sam3"
+    work = project / "masked" / "sam3"
     shutil.rmtree(work, ignore_errors=True)
     (work / "in").mkdir(parents=True)
     for target in targets:
@@ -325,8 +331,6 @@ def run(command: list[Any], log: Path | None) -> None:
 
 
 def install(args: argparse.Namespace) -> None:
-    if args.backend not in BACKENDS:
-        raise Problem(f"No backend {args.backend!r}; there is {', '.join(BACKENDS)}")
     backend, home = BACKENDS[args.backend], backend_home(args.backend)
     print(f"{backend.title} is not part of mini-mesh. This downloads it into\n  {home}\nand needs")
     print(f"{backend.disk}. You accept these terms, not mini-mesh:\n")
@@ -379,10 +383,10 @@ def new(args: argparse.Namespace) -> None:
     project.mkdir(parents=True, exist_ok=True)
     for view in views:
         take_picture(project, view, view.pop("path"))
-    cut_out(project, views, args.mask, args.mask_prompt)
+    mask_pictures(project, views, args.mask, args.mask_prompt)
     state = {"v": 1, "generated": True, "about": args.about, "created": now(), "views": views}
     save(project, state)
-    folder = project / "cutouts"
+    folder = project / "masked"
     print(
         f"[INFO]: Look at {folder} before you go on; the model shows what is in there",
         file=sys.stderr,
@@ -441,13 +445,9 @@ def write_requests(project: Path, state: dict) -> None:
 
 def views(args: argparse.Namespace) -> None:
     project, state = args.project, load(args.project)
-    if args.source != "manual" and args.source not in SERVICES:
-        known = ", ".join(["manual", *SERVICES])
-        raise Problem(f"No source {args.source!r} for pictures in this version; there is {known}")
     sides = args.sides or [s for s in MAIN_SIDES if not covered(state, SIDES[s])]
     folder = project / "views"
     folder.mkdir(exist_ok=True)
-    asked = []
     for text in sides:
         side, azimuth = side_of(text)
         view = next((v for v in state["views"] if v["side"] == side), None)
@@ -467,13 +467,10 @@ def views(args: argparse.Namespace) -> None:
         prompt = project / view["prompt"]
         if args.hint or not prompt.exists():  # an edited prompt stays
             prompt.write_text(prompt_for(state, side, args.hint), encoding="utf-8")
-        asked.append(side)
     if len(state["views"]) > MAX_VIEWS:
         raise Problem(f"A generator takes at most {MAX_VIEWS} pictures")
     save(project, state)
     write_requests(project, state)
-    if args.source != "manual" and asked:
-        spend(SERVICES[args.source], project, asked, args.max_usd)
 
 
 def proposed(project: Path, side: str) -> Path | None:
@@ -510,9 +507,9 @@ def review(args: argparse.Namespace) -> None:
         kept = old / f"{side}-{len(view['history']) + 1}{dropped.suffix}"
         dropped.rename(kept)
         note |= {"sha256": digest(kept), "picture": str(kept.relative_to(project))}
-        if view.get("cutout"):
-            (project / view["cutout"]).unlink(missing_ok=True)
-        for key in ("picture", "cutout", "sha256", "by", "mask", "cropped", "fov"):
+        if view.get("masked"):
+            (project / view["masked"]).unlink(missing_ok=True)
+        for key in ("picture", "masked", "sha256", "by", "mask", "cropped", "fov"):
             view.pop(key, None)
         view["state"] = "requested"
         if args.note:
@@ -525,7 +522,7 @@ def review(args: argparse.Namespace) -> None:
         if problem := picture_problem(source):
             raise Problem(problem)
         take_picture(project, view, source)
-        cut_out(project, [view], args.mask, args.mask_prompt)
+        mask_pictures(project, [view], args.mask, args.mask_prompt)
         if offered:
             offered.unlink()
         note |= {"sha256": view["sha256"]}
@@ -537,7 +534,7 @@ def review(args: argparse.Namespace) -> None:
 
 def estimated(project: Path, given: list[dict], out: Path) -> tuple[list[np.ndarray], list[float]]:
     """Camera axes and fields of view that MapAnything predicts for the GIVEN pictures. It sees them
-    whole: what surrounds the object helps it more than a clean cut-out would."""
+    whole: what surrounds the object helps it more than a masked picture would."""
     folder = out / "poses"
     folder.mkdir()
     for i, view in enumerate(given):
@@ -590,12 +587,14 @@ def pose(
     return best
 
 
-def label(glb: Path, record: dict) -> None:
-    """Write RECORD into the `asset.extras` of the GLB, which every glTF tool keeps readable."""
+def edit_glb(glb: Path, change: Callable[[dict], None]) -> None:
+    """Let CHANGE edit the GLB's JSON document; the binary part stays as it is."""
     data = glb.read_bytes()
+    if data[:4] != b"glTF":
+        raise ValueError(f"{glb} is not a GLB")
     length = struct.unpack_from("<I", data, 12)[0]
     document = json.loads(data[20 : 20 + length])
-    document["asset"].setdefault("extras", {})["mini_mesh"] = record
+    change(document)
     text = json.dumps(document, separators=(",", ":")).encode()
     text += b" " * (-len(text) % 4)
     rest = data[20 + length :]
@@ -606,9 +605,17 @@ def label(glb: Path, record: dict) -> None:
     part.replace(glb)
 
 
-def model(args: argparse.Namespace) -> None:
-    project, state = args.project, load(args.project)
-    python = backend_python(args.backend)
+def label(glb: Path, record: dict) -> None:
+    """Write RECORD into the `asset.extras` of the GLB, which every glTF tool keeps readable."""
+
+    def change(document: dict) -> None:
+        document["asset"].setdefault("extras", {})["mini_mesh"] = record
+
+    edit_glb(glb, change)
+
+
+def to_build_from(project: Path, state: dict, drop: list[str]) -> list[dict]:
+    """The accepted views without those to DROP."""
     waiting = [
         v["side"]
         for v in state["views"]
@@ -620,20 +627,36 @@ def model(args: argparse.Namespace) -> None:
     if left_out:
         names = ", ".join(left_out)
         print(f"[INFO]: No picture yet for {names}; building without", file=sys.stderr)
-    used = [v for v in state["views"] if v["state"] == "accepted" and v["side"] not in args.drop]
+    used = [v for v in state["views"] if v["state"] == "accepted" and v["side"] not in drop]
     if not used:
         raise Problem("No accepted picture is left")
-    started = time.monotonic()
+    return used
+
+
+def new_result(project: Path) -> Path:
     number = max([int(p.name) for p in (project / "models").glob("[0-9]*")], default=0) + 1
     out = (project / "models" / f"{number:03d}").resolve()
     out.mkdir(parents=True)
+    return out
+
+
+def final_name(project: Path) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", project.resolve().name) + ".generated.glb"
+
+
+def build(args: argparse.Namespace, project: Path, used: list[dict]) -> tuple[Path, dict]:
+    """Make the model on this machine. Returns its folder and the generator's result.json with the
+    `directions` of the cameras added."""
+    python = backend_python(args.backend)
+    faces, texture, cameras_from = args.faces or 300_000, args.texture or 2048, args.cameras
+    out = new_result(project)
     log = out / "log.txt"
-    pictures = [str((project / v["cutout"]).resolve()) for v in used]
+    pictures = [str((project / v["masked"]).resolve()) for v in used]
     masks = []
     for path in pictures:
         with Image.open(path) as image:
             masks.append(np.asarray(image.getchannel("A")) > 127)
-    found, how, fits = pose(project, used, masks, args.cameras, out)
+    found, how, fits = pose(project, used, masks, cameras_from or "auto", out)
     if fits is not None and fits < 0.75:
         print(
             f"[WARN]: The outlines agree on one shape only to {fits:.0%}. Check the sides, or "
@@ -648,8 +671,8 @@ def model(args: argparse.Namespace) -> None:
     job = place | {
         "output": str(raw),
         "seed": args.seed,
-        "faces": args.faces,
-        "texture": args.texture,
+        "faces": faces,
+        "texture": texture,
         "views": [
             camera | {"name": view["side"], "image": path}
             for camera, view, path in zip(found, used, pictures, strict=True)
@@ -666,10 +689,73 @@ def model(args: argparse.Namespace) -> None:
     write_json(out / "mesh_frame.json", frame)
     run([python, SCRIPTS / "generators" / args.backend / "generate.py", out / "job.json"], log)
     result = json.loads((out / "result.json").read_text(encoding="utf-8"))
-    name = re.sub(r"[^A-Za-z0-9._-]+", "-", project.resolve().name)
-    final = out / f"{name}.generated.glb"
+    final = out / final_name(project)
     clean = [SCRIPTS / "clean_mesh.py", raw, "--frame", out / "mesh_frame.json", "-o", final]
     run([python, *clean], log)
+    result["settings"] |= {"faces": faces, "texture": texture, "cameras": how}
+    result["directions"] = [direction(camera) for camera in found]
+    result["outlines_agree"] = None if fits is None else round(fits, 3)
+    return out, result
+
+
+def four_sides(used: list[dict]) -> list[dict]:
+    """USED in the order Tripo takes it: one picture, or the four main sides."""
+    if len(used) == 1:
+        return used
+    named = {v["side"]: v for v in used}
+    if set(named) != set(MAIN_SIDES):
+        raise Problem(
+            f"Tripo takes one picture or {', '.join(MAIN_SIDES)}; here there is "
+            f"{', '.join(named)}. Name the photos in `new`, or leave some out with --drop"
+        )
+    return [named[side] for side in MAIN_SIDES]
+
+
+def buy(args: argparse.Namespace, project: Path, used: list[dict]) -> tuple[Path, dict]:
+    """Have the model made by an online service, once the user has confirmed the price. The same
+    order again, after a wait that was cut off, fetches the model without paying twice."""
+    service = SERVICES[args.backend]
+    if args.texture or args.cameras:
+        raise Problem(f"--texture and --cameras have no effect with {args.backend}; leave them out")
+    if not os.environ.get(service.key):
+        raise Problem(
+            f"{service.title} needs your own key in {service.key}; make one at {service.key_page}"
+        )
+    used[:] = four_sides(used)
+    job = {
+        "backend": args.backend,
+        "seed": args.seed,
+        "faces": args.faces,
+        "views": [
+            {"name": v["side"], "image": str(path), "sha256": digest(path)}
+            for v in used
+            for path in [(project / v["masked"]).resolve()]
+        ],
+    }
+    for out in sorted((project / "models").resolve().glob("[0-9]*"), reverse=True):
+        open_order = (out / "request.json").is_file() and not (out / "result.json").is_file()
+        asked = job | {"output": str(out / final_name(project))}
+        if open_order and json.loads((out / "job.json").read_text(encoding="utf-8")) == asked:
+            print(f"[INFO]: Fetching the model ordered in {out}", file=sys.stderr)
+            break
+    else:
+        spend(args.backend, project, args.max_usd)
+        out = new_result(project)
+        write_json(out / "job.json", job | {"output": str(out / final_name(project))})
+    script = SCRIPTS / "generators" / args.backend / "generate.py"
+    run(["uv", "run", "--script", script, out / "job.json"], out / "log.txt")
+    result = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    result["settings"] |= {"faces": args.faces}
+    result["directions"] = [(v["azimuth"], v["elevation"]) for v in used]
+    return out, result
+
+
+def model(args: argparse.Namespace) -> None:
+    project, state = args.project, load(args.project)
+    used = to_build_from(project, state, args.drop)
+    started = time.monotonic()
+    out, result = (buy if args.backend in SERVICES else build)(args, project, used)
+    final = out / final_name(project)
     record = {
         "generated": True,
         "notice": "Generated by an AI model from pictures. Parts no picture shows are invented.",
@@ -677,22 +763,21 @@ def model(args: argparse.Namespace) -> None:
         "backend": args.backend,
         "models": result["models"],
         "seed": args.seed,
-        "settings": result["settings"]
-        | {"faces": args.faces, "texture": args.texture, "cameras": how},
+        "settings": result["settings"],
         "views": [
             {k: v.get(k) for k in ("side", "origin", "by", "sha256")}
-            | dict(zip(("azimuth", "elevation"), direction(camera), strict=True))
-            for v, camera in zip(used, found, strict=True)
+            | dict(zip(("azimuth", "elevation"), angles, strict=True))
+            for v, angles in zip(used, result["directions"], strict=True)
         ],
     }
     label(final, record)
     record |= {
         "about": state["about"],
         "file": final.name,
-        "outlines_agree": None if fits is None else round(fits, 3),
+        "outlines_agree": result.get("outlines_agree"),
         "times": result["times"] | {"total_s": round(time.monotonic() - started, 1)},
-        "gpu_gib": result["gpu_gib"],
-        "ram_gib": result["ram_gib"],
+        "gpu_gib": result.get("gpu_gib"),
+        "ram_gib": result.get("ram_gib"),
         "mini_mesh": revision(),
     }
     write_json(final.with_suffix(".json"), record)
@@ -755,13 +840,13 @@ def parser() -> argparse.ArgumentParser:
             "--mask",
             choices=("rembg", "sam3"),
             default="rembg",
-            help="How to cut out the object: rembg with BiRefNet, or SAM 3 in the Docker image "
+            help="How to mask the object: rembg with BiRefNet, or SAM 3 in the Docker image "
             "with --mask-prompt. A transparent picture keeps its own mask",
         )
         sub.add_argument("--mask-prompt", nargs="+", default=["figurine with base", "weapon"])
 
     sub = command("install", install, "Install a generator, after showing its licences")
-    sub.add_argument("backend", nargs="?", default=DEFAULT_BACKEND)
+    sub.add_argument("backend", nargs="?", choices=BACKENDS, default=DEFAULT_BACKEND)
     sub.add_argument("--accept-licences", action="store_true", help="Accept the terms it shows")
 
     sub = command("new", new, "Start a project from 1 to 16 pictures of one object")
@@ -783,10 +868,6 @@ def parser() -> argparse.ArgumentParser:
     sub.add_argument("project", type=Path)
     sub.add_argument("sides", nargs="*", metavar="SIDE", help="Default: those no picture shows")
     sub.add_argument("--hint", help="Where parts end up in this view, e.g. 'the shield is hidden'")
-    sub.add_argument(
-        "--source", default="manual", help="manual: you put the pictures into views/ yourself"
-    )
-    sub.add_argument("--max-usd", type=float, help="Confirm a paid request up to this estimate")
 
     sub = command("review", review, "Accept, redo or replace a picture of a missing side")
     sub.add_argument("project", type=Path)
@@ -799,17 +880,27 @@ def parser() -> argparse.ArgumentParser:
 
     sub = command("model", model, "Build the mesh from the accepted pictures and clean it")
     sub.add_argument("project", type=Path)
-    sub.add_argument("--backend", default=DEFAULT_BACKEND, help=f"Default: {DEFAULT_BACKEND}")
+    sub.add_argument(
+        "--backend",
+        choices=(*BACKENDS, *SERVICES),
+        default=DEFAULT_BACKEND,
+        help=f"Default: {DEFAULT_BACKEND}, on this machine. tripo: online, about "
+        f"${SERVICES['tripo'].usd:.2f} a model, with your key in {SERVICES['tripo'].key}",
+    )
+    sub.add_argument("--max-usd", type=float, help="Confirm the price of an online model up front")
     sub.add_argument("--seed", type=int, default=0, help="Another seed invents other hidden parts")
-    sub.add_argument("--faces", type=int, default=300_000)
-    sub.add_argument("--texture", type=int, default=2048, choices=(1024, 2048, 4096))
+    sub.add_argument(
+        "--faces", type=int, help="Triangles. Default: 300000, or up to 5 million from tripo"
+    )
+    sub.add_argument(
+        "--texture", type=int, choices=(1024, 2048, 4096), help="Pixels a side. Default: 2048"
+    )
     sub.add_argument("--drop", nargs="+", default=[], metavar="SIDE", help="Leave these out")
     sub.add_argument(
         "--cameras",
         choices=("auto", "estimate", "sides"),
-        default="auto",
         help="estimate: predict where photos were taken from; sides: trust the sides they are "
-        "named after; auto: for several photos, what fits their outlines better",
+        "named after; auto, the default: for several photos, what fits their outlines better",
     )
 
     sub = command("status", lambda _: None, "Show the project")

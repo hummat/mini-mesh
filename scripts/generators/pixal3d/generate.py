@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a textured mesh from posed cut-outs with Pixal3D's multi-view models.
+"""Generate a textured mesh from posed, masked pictures with Pixal3D's multi-view models.
 
 `create.py model` calls this in the environment install.sh made: `generate.py job.json`. The job's
 format is in docs/create_design.md. Writes the GLB the job names, in the frame of its cameras, and
@@ -225,7 +225,7 @@ def load_pipeline():
             self.naf_model.eval().requires_grad_(False)
 
     projection.DinoV3ProjMultiViewFeatureExtractor._load_naf = load_naf
-    # The cut-outs are made already. This keeps the pipeline from loading its own matting model,
+    # The pictures are masked already. This keeps the pipeline from loading its own matting model,
     # RMBG-2.0, which is gated and for non-commercial use only.
     from pixal3d.pipelines import rembg
 
@@ -364,12 +364,10 @@ def main() -> None:
     args = parser.parse_args()
     if args.download:
         import inference_mv  # noqa: F401
-        import rembg
         import torch
 
         weights()
         torch.hub.load(str(HOME / "src" / "NAF"), "naf", source="local")
-        rembg.new_session("birefnet-general", providers=["CPUExecutionProvider"])
         return
     if args.job is None:
         parser.error("name a job.json or pass --download")

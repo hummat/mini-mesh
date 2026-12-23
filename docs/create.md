@@ -37,7 +37,9 @@ next to it say so too.
 
 ## Install a generator
 
-Generators are not part of mini-mesh. The first one is [Pixal3D](https://github.com/TencentARC/Pixal3D):
+Generators are not part of mini-mesh. [Pixal3D](https://github.com/TencentARC/Pixal3D) runs on your own computer and
+costs nothing. [Tripo H3.5](#online-with-tripo) runs online, costs about $0.55 a model and needs no graphics card. This
+installs Pixal3D:
 
 ```bash
 uv run scripts/create.py install
@@ -47,7 +49,8 @@ This needs Linux, 16 GB of RAM, an NVIDIA card of the RTX 20 to 40 series with 1
 compilers come along, so nothing on your system changes. Allow 40 GB of disk and one to two hours: about 25 GB are
 weights, and most of the time goes into compiling. If it is cut off, run it again and it carries on. Everything goes
 into `.local/create/` in the checkout (`MINI_MESH_CREATE_HOME` picks another folder) and the weights into the Hugging
-Face cache (`HF_HOME`).
+Face cache (`HF_HOME`). BiRefNet, which masks the pictures for both generators, comes with the first picture: 1 GB in `~/.u2net`,
+or where `U2NET_HOME` points.
 
 The command shows the licences and waits for your yes. In short:
 
@@ -66,18 +69,44 @@ The command shows the licences and waits for your yes. In short:
 
 These notes were read from the licences on 2026-12-22. They are no legal advice.
 
-## What it costs
+## What Pixal3D needs
 
 Measured on an RTX 4070 with 12 GB, with the network files already read once:
 
 | | time | GPU memory | RAM |
 |---|---|---|---|
-| cut out one picture (BiRefNet, on the CPU) | 1 min | none | 8.5 GB |
+| mask one picture (BiRefNet, on the CPU) | 1 min | none | 8.5 GB |
 | model from one picture | 3 to 5 min | 7.3 GB | 12 GB |
 | model from four pictures | 7 to 8 min | 8.3 GB | 12 GB |
 
 GPU memory is what PyTorch reserved; the texture step adds some. Most of the RAM is weight files the system can drop
 again. Up to 16 pictures are allowed, but only one and four were tried on this card.
+
+## Online with Tripo
+
+Tripo H3.5 is a paid service. mini-mesh orders from it through [fal.ai](https://fal.ai), with your own account:
+
+```bash
+export FAL_KEY=...                                          # from https://fal.ai/dashboard/keys
+uv run scripts/create.py new minis/rider front=1.jpg left=2.jpg back=3.jpg right=4.jpg
+uv run scripts/create.py model minis/rider --backend tripo
+```
+
+Before it orders anything, the command shows the price and what this project has cost so far, and waits for your yes. In
+a script, `--max-usd 0.55` says yes up to that price. A model took 5 to 10 minutes in our tests. If the wait is cut off,
+run the same command again: it fetches the model you have paid for. Another `--seed` or other pictures are a new order.
+
+- **Pictures.** Tripo takes one picture, or all four sides with their names. We compared it with scans using four real
+  photos. With one picture it is untested: we know neither how good the model is nor whether it faces the front.
+- **Result.** You get up to 5 million triangles and a file of about 150 MB. `--faces 300000` asks for a smaller one, which we
+  haven't compared. The mesh stays as Tripo made it, without mini-mesh's clean-up. `--texture` and `--cameras` don't apply.
+- **Privacy.** Your masked pictures go to fal.ai and from there to Tripo. mini-mesh asks fal.ai to delete the pictures and the
+  model after a day. Until then anybody with their address can open them, and fal.ai keeps the request itself for 90 days.
+- **Terms.** fal.ai says models made through it
+  [may be used commercially](https://fal.ai/tripo-h3.5). Its [terms](https://fal.ai/legal/terms-of-service) apply, and so do
+  the rights to whatever your pictures show.
+
+Price and terms were read on 2026-12-23.
 
 ## One picture
 
@@ -86,9 +115,9 @@ uv run scripts/create.py new minis/rider rider.jpg
 uv run scripts/create.py model minis/rider
 ```
 
-`new` copies the picture and cuts out the object. Look at `minis/rider/cutouts/front.png` before you go on, since a
+`new` copies the picture and masks the object. Look at `minis/rider/masked/front.png` before you go on, since a
 missing sword stays missing and a table that is still there becomes part of the model. BiRefNet, the default, keeps
-what the object stands on: our moka pot came with the bin under it. `--mask sam3 --mask-prompt teapot` cut out the pot
+what the object stands on: our moka pot came with the bin under it. `--mask sam3 --mask-prompt teapot` kept the pot
 alone. That is mini-mesh's SAM 3 step in the Docker image, and it leaves out what you don't name, such as a rider's
 saddle. A picture with a transparent background keeps its own mask.
 
@@ -156,7 +185,7 @@ uv run scripts/create.py model minis/rider
 
 `redo` keeps the dropped picture in `views/rejected/` and adds your note to the prompt. Sides without a picture are
 simply left out. Drop a side when the tool gets it wrong twice: one of ours kept drawing the side the photo showed
-already. mini-mesh calls no image model itself yet, neither a local one nor an online one.
+already. mini-mesh calls no image model itself, neither a local one nor an online one.
 
 ## If the result is off
 

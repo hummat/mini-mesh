@@ -22,7 +22,8 @@ suggest that each direction suits a different capture budget.
 
 These recommendations sum up the [December 2026 experiments](#the-december-2026-experiments).
 F@0.25 seen is the F-score at 0.25 mm on the part of the true surface the training cameras see.
-Pixal3D is not part of mini-mesh, but `scripts/create.py` can install and run it ([create.md](create.md)).
+Pixal3D and Tripo are not part of mini-mesh, but `scripts/create.py` can install and run the first and order models from
+the second ([create.md](create.md)).
 
 | capture | use | measured |
 |---|---|---|

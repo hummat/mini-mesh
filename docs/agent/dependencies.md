@@ -35,9 +35,11 @@ mini-mesh (scripts/, viewer/)
 ├── splat-transform ............ SOG file of a splat (export --sog), on the GPU through Vulkan
 │   └── both locked in docker/gltf-transform/package-lock.json, the same versions as in viewer/web
 ├── ffmpeg ..................... video frame extraction
-└── TencentARC/Pixal3D ......... optional generator (scripts/create.py), never bundled or in the Docker image
-    └── own environment in .local/create/pixal3d, built by scripts/generators/pixal3d/install.sh with pinned commits
-        and its own lock: torch 2.6, TRELLIS.2's o-voxel, CuMesh, FlexGEMM, nvdiffrast, NATTEN, NAF
+├── TencentARC/Pixal3D ......... optional generator (scripts/create.py), never bundled or in the Docker image
+│   └── own environment in .local/create/pixal3d, built by scripts/generators/pixal3d/install.sh with pinned commits
+│       and its own lock: torch 2.6, TRELLIS.2's o-voxel, CuMesh, FlexGEMM, nvdiffrast, NATTEN, NAF
+└── Tripo H3.5 on fal.ai ....... optional paid generator (scripts/create.py), called with fal-client
+    └── uv script scripts/generators/tripo/generate.py; the masks for both generators: scripts/generators/mask.py
 ```
 
 ## Forked Repositories
@@ -47,7 +49,7 @@ mini-mesh (scripts/, viewer/)
 | | |
 |---|---|
 | **Upstream** | [autonomousvision/sdfstudio](https://github.com/autonomousvision/sdfstudio) (last commit 2023, effectively abandoned) |
-| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@d5c67cb`, newer than `v0.12.0` |
+| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `v0.13.0` |
 | **Role** | NeuS/VolSDF/BakedSDF surface reconstruction, mesh extraction, texture baking |
 | **Divergence** | ~40 commits, 320 files changed |
 
@@ -69,11 +71,11 @@ Key fork changes:
   and Marigold normal priors, which `train --normal-prior` needs. One choice per concern replaces the per-idea
   training flags (`appearance`, `background`, `iid-priors`), the `neus-grid` method is added, and configs saved by
   0.11 load through a migration
-- after v0.12.0: `scripts/datasets/dense_points.py` and points in nerfstudio-format data
+- v0.13.0: `scripts/datasets/dense_points.py` and points in nerfstudio-format data
   (`--pipeline.model.sparse-points-sdf-loss-mult`), which `train --dense-points` needs
-- after v0.12.0: `--pipeline.model.hull-init`, an opaque background model, a warning when the surface is still fog at step
+- v0.13.0: `--pipeline.model.hull-init`, an opaque background model, a warning when the surface is still fog at step
   2000, and a live preview that sends the surface as a mesh
-- after v0.12.0: textures meshes of any size (UV layout carried over from a 50,000-face copy), writes shared vertices,
+- v0.13.0: textures meshes of any size (UV layout carried over from a 50,000-face copy), writes shared vertices,
   leaves out a normal map when two of its steps are longer than a triangle's edge, and points the map's green channel
   up as glTF asks
 - CPU/CUDA variant selection via pip extras

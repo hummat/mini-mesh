@@ -1,8 +1,11 @@
-#!/usr/bin/env python3
+# /// script
+# requires-python = "==3.11.*"
+# dependencies = ["numpy", "onnxruntime==1.23.2", "pillow", "rembg==2.0.69"]
+# ///
 """Give pictures the object's mask as alpha, in place: rembg with BiRefNet, on the CPU.
 
-Runs in a generator's environment. The colours stay as they are; rembg's own cut-outs are black off
-the object, which shows at the edges.
+create.py runs this with uv. The colours stay as they are; rembg's own results are black off the
+object, which shows at the edges.
 """
 
 import sys

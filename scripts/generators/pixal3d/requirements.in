@@ -25,9 +25,6 @@ open3d
 scikit-image
 scipy
 xatlas
-# cut-outs
-onnxruntime
-rembg==2.0.69
 # builds the CUDA extensions
 setuptools<81
 wheel
