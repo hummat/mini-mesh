@@ -46,8 +46,8 @@ the surface to them. It helped recesses on one of the two figures we measured (+
 with a DINOv3 backbone, whose licence allows commercial use but bars military, nuclear, espionage and weapons uses.
 
 **My GPU runs out of memory.**
-Lower `--pipeline.datamanager.train-num-rays-per-batch` first. `--downscale-factor 2` also fits, but half the
-resolution cost about 0.05 F@0.1 mm on the figures we measured.
+Lower `--pipeline.datamanager.train-num-rays-per-batch` first. `--downscale-factor 2` also fits. Half the resolution
+costs nothing measurable with `preview`, but it costs fine detail with `object` and longer runs.
 
 **Can I use my own masks?**
 Yes: put RGBA frames in `masks/`, with the photo in RGB and the object in alpha, and pass `process --mask true`.

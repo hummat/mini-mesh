@@ -86,9 +86,20 @@ colours in RGB and mark the object in alpha; SAM 3 and rembg masks are written t
 
 **Resolution.** The presets train on every pixel, and you should give them the full resolution. On a rendered figure
 about 885 pixels tall in the photos, half the resolution merged small eyelets and a buckle that the full resolution
-kept, although F@0.05 fell by only 0.010 at 10k steps. A quarter cost 0.076 and lost them. Twice the resolution
-gained +0.019. Enlarging small photos before training, with Lanczos or an AI upscaler (SwinIR), did not improve the
-mesh. The number of steps and rays sets the training time, so smaller photos save memory and little time.
+kept. How much it costs depends on the length of the run. The table shows the error of the surface direction in
+degrees, lower is better; differences below 0.3 are noise:
+
+| Steps | tarian, full / half | warrior-horseback, full / half |
+|-------|---------------------|--------------------------------|
+| 2.5k | 14.8 / 14.8 | 9.8 / 9.7 |
+| 5k (`preview`) | 12.9 / 13.1 | 8.4 / 8.4 |
+| 10k (`object`) | 11.6 / 12.2 | 7.1 / 7.5 |
+| 30k | 10.4 / 11.4 | 6.1 / 6.7 |
+
+Smaller photos save memory but no time, since the steps and rays set that. Photos of twice the resolution lowered the
+error by another 1.6 at 30k steps (one figure, one run). Enlarging photos with an AI upscaler (SwinIR) made no
+visible difference, and Lanczos made half-size photos worse. A finer hash grid alone gained nothing at 30k steps, and
+extracting the mesh at 2048³ instead of 1024³ only added noise.
 
 ## Objects
 
