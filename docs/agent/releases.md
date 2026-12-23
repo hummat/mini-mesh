@@ -115,15 +115,15 @@ Rebuild when:
 ### Build Variants
 
 ```bash
-docker/build.sh full    # Multi-GPU, all deps (~18GB)
-docker/build.sh slim    # Multi-GPU, core only (~14.5GB)
+docker/build.sh full    # Multi-GPU, all deps (~25GB)
+docker/build.sh slim    # Multi-GPU, core only (~15GB)
 docker/build.sh local   # Single GPU, native optimizations (don't publish!)
 ```
 
 | Variant | Tag | Size | GPU Support | Optional Deps |
 |---------|-----|------|-------------|---------------|
-| `full` | `hummat/mini-mesh:latest` | ~18GB | GTX 16xx / RTX 20xx – RTX 40xx, H100/H200 | Yes |
-| `slim` | `hummat/mini-mesh:slim` | ~14.5GB | GTX 16xx / RTX 20xx – RTX 40xx, H100/H200 | No |
+| `full` | `hummat/mini-mesh:latest` | ~25GB | GTX 16xx / RTX 20xx – RTX 40xx, H100/H200 | Yes |
+| `slim` | `hummat/mini-mesh:slim` | ~15GB | GTX 16xx / RTX 20xx – RTX 40xx, H100/H200 | No |
 | `local` | `hummat/mini-mesh:local` | ~8GB | Your GPU only | Yes |
 
 **Options:**
