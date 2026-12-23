@@ -8,7 +8,9 @@ import logging
 import os
 import shlex
 import threading
-from collections.abc import Mapping, Sequence
+from collections import Counter
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -16,8 +18,8 @@ from typing import Any
 
 from . import journal, registry, runs
 from .artifacts import IMAGES, Served, from_journal, mark_preferred
-from .datasets import Dataset, Library, dataset_id, find_datasets
-from .paths import inside
+from .datasets import Dataset, Library, cache_dir, dataset_id, find_datasets
+from .paths import REMOVED, inside
 from .protocol import (
     ApiError,
     Artifact,
@@ -72,6 +74,8 @@ class Service:
         self.library = Library(self.roots, repo)
         self.artifacts: dict[tuple[str, int], Entry] = {}
         self.exporting = threading.Lock()  # one export is written at a time
+        self.moving = threading.Lock()  # held while a scan is moved, and to claim one
+        self.used: Counter[str] = Counter()  # datasets that an export is being made from
         self.states: dict[Path, tuple[int, AttemptState]] = {}
         self.reported = 0  # records in this process's producer files
 
@@ -216,6 +220,25 @@ class Service:
                 return dataset
         raise Problem(404, "not_found", "there is no such dataset")
 
+    @contextmanager
+    def using(self, id: str) -> Iterator[None]:
+        """Keep the dataset ID in its place while it is read for an export. One that was moved
+        just before is not found by whatever reads it next."""
+        with self.moving:
+            self.used[id] += 1
+        try:
+            yield
+        finally:
+            with self.moving:
+                self.used[id] -= 1
+
+    def forget(self, dataset: Dataset) -> None:
+        """Stop serving the artifacts of DATASET, which was moved, the converted ones too."""
+        folders = (dataset.path, cache_dir() / dataset.id)
+        for key, entry in list(self.artifacts.items()):
+            if any(p.is_relative_to(f) for p in entry.served.paths.values() for f in folders):
+                self.artifacts.pop(key, None)
+
     def dataset_detail(self, id: str) -> tuple[DatasetDetail, list[Served]]:
         detail, served = self.library.scan(self.dataset(id))
         for s in served:
@@ -250,6 +273,7 @@ class Service:
         artifact = entry.served.artifact
         if (
             entry.attempt_dir is None
+            or not entry.attempt_dir.is_dir()  # the scan was removed
             or artifact.status == "superseded"
             or runs.imported(entry.attempt_dir.parents[1])
             or journal.ended(entry.attempt_dir) is not None
@@ -282,11 +306,13 @@ class Service:
 
     def browse(self, label: str, path: str) -> BrowseListing:
         folder = self.inside_root(label, path)
-        if not folder.is_dir():
-            raise Problem(404, "not_found", "there is no such directory", "path")
         root, found = self.roots[label], []
+        if REMOVED in folder.relative_to(root).parts or not folder.is_dir():
+            raise Problem(404, "not_found", "there is no such directory", "path")
         for entry in sorted(folder.iterdir(), key=lambda p: p.name.lower()):
             if entry.name.startswith(".") or not inside(entry, [root]):
+                continue
+            if REMOVED in entry.resolve().relative_to(root).parts:  # a link into it
                 continue
             relpath = str((folder / entry.name).relative_to(root))
             if entry.is_dir():

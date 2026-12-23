@@ -42,6 +42,7 @@ export interface Viewer {
   log: LogDelta;
   prep: PrepScene;
   presets: Preset[];
+  removal: Removal;
   resume: ResumeRequest;
   run_detail: RunDetail;
   run_index: RunIndex;
@@ -736,6 +737,14 @@ export interface Override {
     [k: string]: string;
   };
   type: "bool" | "int" | "float" | "choice" | "string_list";
+}
+/**
+ * POST /api/datasets/{id}/remove, which moves a scan out of the gallery, and
+ * POST /api/removals/{removal}/undo, which moves it back.
+ */
+export interface Removal {
+  folder: string;
+  removal: string;
 }
 export interface ResumeRequest {
   step: number | null;

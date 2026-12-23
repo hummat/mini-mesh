@@ -1,7 +1,8 @@
 import type { Api } from "../net/api";
-import type { Capture, Card, Settings, SettingValue } from "../protocol.gen";
+import type { Capture, Card, Removal, Settings, SettingValue } from "../protocol.gen";
 import type { Page } from "../shell";
 import type { Item, Scans } from "../state/scans";
+import { dialog } from "../ui/dialog";
 import { fill, h, redraw, segmented } from "../ui/dom";
 import { bytes, date, duration, score, settingName } from "../ui/format";
 import { icon, iconButton } from "../ui/icons";
@@ -424,6 +425,8 @@ export class LibraryPage implements Page {
   private readonly list = h("div");
   private readonly tiles = h("div", { class: "tiles" });
   private readonly table = h("div", { class: "table-scroll" });
+  /** One line per scan that was removed here, to undo it. */
+  private readonly removed = h("div", { class: "removed", role: "status" });
   private readonly fresh: HTMLElement;
   private readonly made = new Made(true);
   /** The captures with several results, by dataset. */
@@ -461,7 +464,7 @@ export class LibraryPage implements Page {
       this.render();
     });
     this.find = h("div", { class: "find" }, icon("search"), this.search);
-    this.stage = h("div", { class: "page" }, this.find, this.list);
+    this.stage = h("div", { class: "page" }, this.find, this.list, this.removed);
     const { launcher, upload_limit } = api.session;
     this.fresh = h(
       "a",
@@ -612,11 +615,13 @@ export class LibraryPage implements Page {
     this.tiles.classList.toggle("picking", this.picked.length > 0);
   }
 
-  private group({ dataset, name, runs }: Capture): { el: HTMLElement; tiles: HTMLElement } {
+  private group(capture: Capture): { el: HTMLElement; tiles: HTMLElement } {
+    const { dataset, name, runs } = capture;
     let group = this.groups.get(dataset);
     if (!group) {
       const [title, tiles] = [h("h2"), h("div", { class: "tiles" })];
-      group = { el: h("section", { class: "capture" }, title, tiles), title, tiles };
+      const head = h("div", { class: "capture-head" }, title, this.removeButton(capture));
+      group = { el: h("section", { class: "capture" }, head, tiles), title, tiles };
       this.groups.set(dataset, group);
     }
     group.el.setAttribute("aria-label", name);
@@ -632,7 +637,8 @@ export class LibraryPage implements Page {
     const key = keyOf(item);
     const name = nameOf(item);
     const open = this.open === key;
-    return this.made.of(item, [name, this.picked.includes(key), open], (picture) =>
+    const alone = capture.runs.length < 2; // else the capture's heading removes it
+    return this.made.of(item, [name, this.picked.includes(key), open, alone], (picture) =>
       h(
         "article",
         { class: `tile${open ? " open" : ""}` },
@@ -650,8 +656,19 @@ export class LibraryPage implements Page {
         progressOf(item, name),
         card && this.pick(card, name),
         card && this.info(card, name),
+        alone && this.removeButton(capture, key),
       ),
     );
+  }
+
+  /** The button that takes the scan of CAPTURE out of the gallery; a comparison is no scan. */
+  private removeButton({ dataset, name, kind }: Capture, of = dataset): HTMLElement | null {
+    if (kind !== "dataset") return null;
+    return iconButton("folder-minus", `Remove ${name}`, () => this.askRemove(dataset), {
+      class: "quiet square remove",
+      "data-tip": "Remove from the gallery",
+      "data-of": `remove-${of}`,
+    });
   }
 
   /** The box that picks a result to compare; one without a finished file cannot be. */
@@ -721,8 +738,91 @@ export class LibraryPage implements Page {
       h("td", { class: "num" }, card ? date(card.created) : ""),
       h("td", { class: "num" }, card?.duration_s ? duration(1000 * card.duration_s) : ""),
       h("td", null, scores.join(", ")),
-      h("td", null, card && h("div", { class: "quick" }, this.pick(card, name), this.info(card, name))),
+      h(
+        "td",
+        null,
+        h(
+          "div",
+          { class: "quick" },
+          card && this.pick(card, name),
+          card && this.info(card, name),
+          this.removeButton(capture, key),
+        ),
+      ),
     );
+  }
+
+  // ---- remove ----
+
+  private askRemove(dataset: string): void {
+    const capture = this.source.captures?.find((c) => c.dataset === dataset);
+    if (!capture) return;
+    const root = this.api.session.roots.find((r) => r.label === capture.root)!.name;
+    const problem = h("p", { class: "problem", role: "alert" });
+    const remove = async () => {
+      problem.textContent = "";
+      go.disabled = true;
+      try {
+        const removal = await this.api.remove(dataset);
+        await this.source.refresh();
+        box.close();
+        this.offerUndo(capture, removal);
+      } catch (error) {
+        problem.textContent = (error as Error).message;
+        go.disabled = false;
+      }
+    };
+    const go = h("button", { type: "button", class: "danger", onclick: () => remove() }, "Remove");
+    const box = dialog(
+      `Remove ${capture.name}?`,
+      h(
+        "p",
+        null,
+        `The scan leaves the gallery. Its files are moved into the .removed folder in ${root}. Nothing is deleted.`,
+      ),
+      capture.runs.length > 1 && h("p", null, `All its ${capture.runs.length} results go with it.`),
+      problem,
+      h(
+        "div",
+        { class: "buttons" },
+        go,
+        h("button", { type: "button", onclick: () => box.close() }, "Keep it"),
+      ),
+    );
+  }
+
+  private offerUndo({ dataset, name }: Capture, { removal, folder }: Removal): void {
+    const problem = h("p", { class: "problem", role: "alert" });
+    const undo = h("button", { type: "button", onclick: () => back() }, "Undo");
+    const line = h(
+      "div",
+      null,
+      h("p", null, `Removed ${name}. Its files are in ${folder}.`),
+      undo,
+      iconButton("x", "Dismiss", () => {
+        line.remove();
+        this.search.focus();
+      }),
+      problem,
+    );
+    const back = async () => {
+      problem.textContent = "";
+      undo.disabled = true;
+      try {
+        await this.api.undoRemoval(removal);
+      } catch (error) {
+        problem.textContent = (error as Error).message;
+        undo.disabled = false;
+        return;
+      }
+      await this.source.refresh();
+      line.remove();
+      const item = this.source.items.find((i) => i.capture.dataset === dataset);
+      const link = item && this.list.querySelector<HTMLElement>(`a[data-of="${CSS.escape(keyOf(item))}"]`);
+      (link ?? this.search).focus(); // a filter may hide it
+    };
+    this.removed.append(line);
+    undo.focus();
   }
 
   // ---- compare ----

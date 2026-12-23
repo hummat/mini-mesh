@@ -80,7 +80,8 @@ def artifact_id(dataset: str, role: str, key: str) -> str:
     return hashlib.sha256(f"{dataset}/{role}/{key}".encode()).hexdigest()[:20]
 
 
-def _kind(folder: Path) -> str | None:
+def kind_of(folder: Path) -> str | None:
+    """What FOLDER holds, if it is a dataset."""
     if (folder / "manifest.json").is_file() and (folder / "files.json").is_file():
         return "benchmark"
     if (folder / "transforms.json").is_file() or any(
@@ -100,7 +101,7 @@ def find_datasets(roots: Mapping[str, Path]) -> list[Dataset]:
             folder, depth = queue.pop()
             if folder in found:
                 continue
-            if kind := _kind(folder):
+            if kind := kind_of(folder):
                 relpath = str(folder.relative_to(root))
                 found[folder] = Dataset(dataset_id(folder), kind, label, folder, relpath)
             elif depth < MAX_DEPTH:
@@ -111,7 +112,7 @@ def find_datasets(roots: Mapping[str, Path]) -> list[Dataset]:
                             for e in entries
                             if e.is_dir(follow_symlinks=False) and not SKIPPED.match(e.name)
                         ]
-                except PermissionError:
+                except (FileNotFoundError, PermissionError):  # it may have been moved just now
                     continue
     return sorted(found.values(), key=lambda d: (d.root, d.relpath))
 
@@ -332,11 +333,20 @@ class Library:
         with self.lock:
             if out in self.builds and self.builds[out] is None:
                 return
+            if not (dataset.path / "transforms.json").is_file():  # the scan was just removed
+                return
             self.builds[out] = None
         if wait:
             self._run_prep(dataset, out)
         else:
             threading.Thread(target=self._run_prep, args=(dataset, out), daemon=True).start()
+
+    def building(self, id: str) -> bool:
+        """Whether the data preview of the dataset ID is being made. The caller holds `lock`."""
+        return any(
+            out.parent.name == id and error is None and not (out / "prep.json").is_file()
+            for out, error in self.builds.items()
+        )
 
     def _run_prep(self, dataset: Dataset, out: Path) -> None:
         work = out.with_name(f"{out.name}.{os.getpid()}.tmp")

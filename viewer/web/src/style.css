@@ -793,11 +793,19 @@ div.about-scan {
   gap: 8px;
   padding: 4px 0 8px;
 }
-.capture > h2 {
+.capture-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.capture-head > h2 {
   display: flex;
   gap: 8px;
 }
-.capture > h2 small {
+.capture-head > .remove {
+  color: var(--muted);
+}
+.capture-head h2 small {
   font-weight: 400;
   line-height: 18px;
 }
@@ -840,7 +848,8 @@ div.about-scan {
   height: 3px;
 }
 .tile .pick,
-.tile .about {
+.tile .about,
+.tile .remove {
   position: absolute;
   top: 8px;
   opacity: 0;
@@ -851,17 +860,52 @@ div.about-scan {
   left: 8px;
   padding: 0 6px;
 }
-.tile .about {
+.tile .about,
+.tile .remove {
   right: 8px;
 }
-.tile:is(:hover, :focus-within, .open) :is(.pick, .about),
+/* Under the info button, where a result has one. */
+.tile .about ~ .remove {
+  top: calc(12px + var(--row));
+}
+.tile:is(:hover, :focus-within, .open) :is(.pick, .about, .remove),
 .picking .pick {
   opacity: 1;
 }
 @media (hover: none) {
-  .tile :is(.pick, .about) {
+  .tile :is(.pick, .about, .remove) {
     opacity: 1;
   }
+}
+/* Stays in sight at the foot of the page. */
+.removed {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.removed:empty {
+  margin: 0;
+}
+.removed > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  width: min(560px, 100%);
+  padding: 8px 8px 8px 14px;
+  border-radius: 7px;
+  background: var(--over);
+  box-shadow: 0 0 0 1px var(--edge);
+}
+.removed p {
+  flex: 1 1 200px;
+  overflow-wrap: anywhere;
+}
+.removed .problem {
+  flex-basis: 100%;
 }
 .tile.new {
   align-items: center;
@@ -911,6 +955,9 @@ div.about-scan {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.list td > .quick > .remove {
+  color: var(--muted);
 }
 .list td > .quick {
   display: flex;

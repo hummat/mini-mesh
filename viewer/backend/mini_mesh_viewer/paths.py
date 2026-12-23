@@ -12,6 +12,10 @@ from collections.abc import Iterable
 from pathlib import Path
 
 
+# The folder in a root that removed scans are moved into. Nothing in it is listed.
+REMOVED = ".removed"
+
+
 class Outside(ValueError):
     """A path that leads out of the directories the viewer may read."""
 

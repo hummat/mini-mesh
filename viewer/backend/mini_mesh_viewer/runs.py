@@ -33,7 +33,7 @@ from typing import cast, get_args
 
 from . import registry
 from .journal import now, open_plain, write_atomic
-from .paths import inside
+from .paths import REMOVED, inside
 from .protocol import (
     AttemptRecord,
     AttemptState,
@@ -211,6 +211,8 @@ def _resolve_input(spec: RunSpec, roots: Mapping[str, Path]) -> Path:
     path = (root / spec.input).resolve()
     if not path.is_relative_to(root) or not path.parent.is_relative_to(root):
         raise SpecError("input", "lies outside the root, or its directory does")
+    if REMOVED in path.relative_to(root).parts:
+        raise SpecError("input", "lies among the removed scans")
     if not path.exists():
         raise SpecError("input", f"{spec.input} does not exist")
     if path.name != "images" and (path / "images").is_dir():  # a dataset stands for its photos
@@ -377,11 +379,48 @@ def _describe(repo: Path) -> str:
 
 
 @contextmanager
+def _launch_lock() -> Iterator[None]:
+    with (registry.state_dir() / "launch.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
+def at_rest(folder: Path) -> Iterator[None]:
+    """Hold off every start and supervisor while FOLDER is moved; Busy while a run uses it, as
+    its dataset or as the scene to score on."""
+    with _launch_lock():
+        held: list[int] = []
+        try:
+            try:
+                known = registry.launches()
+            except registry.Unreadable as error:
+                raise Busy(str(error)) from error
+            for launch in known:
+                used = (launch.dataset, launch.score_scene)
+                if not any(path and Path(path).is_relative_to(folder) for path in used):
+                    continue
+                # A supervisor holds its lock until it has written the end of the attempt.
+                lock = None
+                if launch.outcome is not None:
+                    lock = registry.try_lock(launch.control("lock"))
+                if lock is None:
+                    raise Busy(
+                        f"A run is using this scan: {launch.run}. Wait for it to end, or stop "
+                        "it, then remove the scan."
+                    )
+                held.append(lock)
+            yield
+        finally:
+            for lock in held:
+                os.close(lock)
+
+
+@contextmanager
 def _admission() -> Iterator[None]:
     """Hold the launch lock once no attempt is unfinished. An attempt keeps the GPU until its
     supervisor has seen its processes and its container gone, whoever has died meanwhile."""
-    with (registry.state_dir() / "launch.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with _launch_lock():
         try:
             known = registry.launches()
         except registry.Unreadable as error:
@@ -478,6 +517,9 @@ def create_run(
     if runs_dir.resolve() != runs_dir:
         raise SpecError("input", f"{RUNS} next to it is a link")
     with _admission():
+        # A scan may have been removed since the check; starting would make its folder again.
+        if not path.exists() or (scene is not None and not scene.is_dir()):
+            raise SpecError("input", "was moved or removed just now")
         run_id = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{secrets.token_hex(4)}"
         launch = _launch(spec, roots, repo, preset, argv, scene, run=run_id, attempt=1)
     return launch.run_dir, launch.attempt

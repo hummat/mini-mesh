@@ -2795,6 +2795,22 @@
    ],
    "type": "object"
   },
+  "Removal": {
+   "description": "POST /api/datasets/{id}/remove, which moves a scan out of the gallery, and\nPOST /api/removals/{removal}/undo, which moves it back.",
+   "properties": {
+    "folder": {
+     "type": "string"
+    },
+    "removal": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "removal",
+    "folder"
+   ],
+   "type": "object"
+  },
   "Resource": {
    "description": "One file of an artifact, served at /artifacts/<id>/<rev>/<name>.",
    "properties": {
@@ -4537,6 +4553,9 @@
    },
    "type": "array"
   },
+  "removal": {
+   "$ref": "#/$defs/Removal"
+  },
   "resume": {
    "$ref": "#/$defs/ResumeRequest"
   },
@@ -4589,6 +4608,7 @@
   "dataset_detail",
   "session",
   "run_ref",
+  "removal",
   "command_preview",
   "resume",
   "stop",

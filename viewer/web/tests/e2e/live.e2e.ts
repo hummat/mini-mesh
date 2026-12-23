@@ -354,3 +354,31 @@ test.describe("the gallery", () => {
     expect(stored).toHaveLength(3);
   });
 });
+
+test.describe("removing a scan", () => {
+  test.use({ args: ["--gallery"] });
+
+  test("moves it out of the gallery, and Undo brings it back", async ({ page, service }) => {
+    await open(page, service, "#/");
+    const scan = page.getByRole("link", { name: /^unscanned/ });
+    const remove = page.getByRole("button", { name: "Remove unscanned" });
+
+    await remove.press("Enter");
+    const question = page.getByRole("dialog", { name: "Remove unscanned?" });
+    await expect(question).toContainText("moved into the .removed folder in data. Nothing is deleted.");
+    await question.getByRole("button", { name: "Keep it" }).click();
+    await expect(scan).toBeVisible();
+
+    await remove.click();
+    await question.getByRole("button", { name: "Remove" }).click();
+    await expect(scan).toHaveCount(0);
+    const notice = page.getByRole("status").filter({ hasText: "Removed unscanned." });
+    await expect(notice).toContainText("data/.removed/unscanned");
+    const undo = notice.getByRole("button", { name: "Undo" });
+    await expect(undo).toBeFocused();
+
+    await undo.press("Enter");
+    await expect(scan).toBeFocused();
+    await expect(notice).toHaveCount(0);
+  });
+});

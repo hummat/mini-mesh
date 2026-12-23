@@ -36,6 +36,7 @@ from starlette.websockets import WebSocket
 from . import export, journal, live, pictures, registry, runs
 from .artifacts import IMAGES, Gone, thumbnail
 from .gallery import Catalog
+from .removal import Removals
 from .service import VIDEOS, Problem, Service, package_version
 from .protocol import (
     ApiError,
@@ -345,6 +346,16 @@ async def dataset_prep(request: Request) -> Response:
     return reply((await run_in_threadpool(service.dataset_detail, dataset.id))[0], 202)
 
 
+async def dataset_remove(request: Request) -> Response:
+    removals: Removals = request.app.state.removals
+    return reply(await run_in_threadpool(removals.remove, request.path_params["id"]))
+
+
+async def removal_undo(request: Request) -> Response:
+    removals: Removals = request.app.state.removals
+    return reply(await run_in_threadpool(removals.undo, request.path_params["removal"]))
+
+
 async def browse(request: Request) -> Response:
     query = request.query_params
     listing = await run_in_threadpool(
@@ -619,6 +630,8 @@ def create_app(
         Route("/api/runs/{run}/resume", run_resume, methods=["POST"]),
         Route("/api/datasets/{id}", dataset_detail),
         Route("/api/datasets/{id}/prep", dataset_prep, methods=["POST"]),
+        Route("/api/datasets/{id}/remove", dataset_remove, methods=["POST"]),
+        Route("/api/removals/{removal}/undo", removal_undo, methods=["POST"]),
         Route("/api/browse", browse),
         Route("/api/uploads", upload, methods=["POST"]),
         Route("/api/exports", make_export, methods=["POST"]),
@@ -636,4 +649,5 @@ def create_app(
     app.add_middleware(Guard, access=access)
     app.state.service, app.state.access = service, access
     app.state.catalog = Catalog(service)
+    app.state.removals = Removals(service)
     return app

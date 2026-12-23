@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import errno
 import hashlib
 import json
 import os
@@ -18,6 +19,7 @@ import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -25,17 +27,20 @@ import httpx
 import pytest
 import uvicorn
 from mini_mesh_viewer import app as web
-from mini_mesh_viewer import artifacts, export, registry, runs
-from mini_mesh_viewer.datasets import Library, find_datasets
+from mini_mesh_viewer import artifacts, export, registry, removal, runs
+from mini_mesh_viewer.datasets import Library, cache_dir, find_datasets
 from mini_mesh_viewer.protocol import (
     ArtifactEvent,
     ArtifactOffer,
+    AttemptData,
     DatasetDetail,
     ExportRequest,
+    RunSpec,
     dump,
     parse_event,
 )
-from mini_mesh_viewer.service import Service
+from mini_mesh_viewer.removal import Removals
+from mini_mesh_viewer.service import Problem, Service
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -759,3 +764,302 @@ def test_inputs_only_export_leaves_results_out(root: Path, tmp_path: Path, templ
         service, ExportRequest(source=RUN), tmp_path / "prep.html", results=False
     )
     assert {s.name for s in sections} == {"app", "sharpness", "prep", "sfm_model"}
+
+
+# ---- removing a scan ----
+
+
+def _files(folder: Path) -> dict[str, str]:
+    """Every file under FOLDER by name, with its content's hash."""
+    return {
+        str(path.relative_to(folder)): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in folder.rglob("*")
+        if path.is_file()
+    }
+
+
+def _scan(client: TestClient, path: str = "statue") -> str:
+    found = client.get("/api/runs").json()["datasets"]
+    return next(d["id"] for d in found if d["path"] == path)
+
+
+def _remove(client: TestClient, path: str = "statue") -> httpx.Response:
+    return client.post(f"/api/datasets/{_scan(client, path)}/remove", json={})
+
+
+def _listed(client: TestClient) -> set[str]:
+    index = client.get("/api/runs").json()
+    gallery = client.get("/api/gallery").json()["captures"]
+    browsed = client.get("/api/browse", params={"root": "data"}).json()["entries"]
+    return (
+        {d["path"] for d in index["datasets"]}
+        | {r["path"] for r in index["runs"]}
+        | {c["name"] for c in gallery}
+        | {e["path"] for e in browsed}
+    )
+
+
+def test_a_removed_scan_is_gone_until_the_removal_is_undone(client: TestClient, root: Path) -> None:
+    id = _scan(client)
+    before = _files(root / "statue")
+    run_artifact = _url(_artifact(client, "mesh"))
+    detail = client.get(f"/api/datasets/{id}").json()
+    converted = _url(next(a for a in detail["artifacts"] if a["role"] == "sfm_model"))
+    result = client.get("/api/gallery").json()["captures"]
+    result = next(c for c in result if c["name"] == "statue")["runs"][0]["result"]
+    assert client.get(converted).status_code == 200
+
+    removed = client.post(f"/api/datasets/{id}/remove", json={})
+
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["folder"] == "data/.removed/statue"
+    assert not (root / "statue").exists()
+    assert _files(root / ".removed" / "statue") == before
+    assert not {"statue", ".removed", ".removed/statue"} & _listed(client)
+    for gone in (
+        f"/api/datasets/{id}",
+        f"/api/datasets/{id}/photo",
+        f"/api/runs/{RUN}",
+        f"/api/results/{result}/settings",
+        run_artifact,
+        converted,
+    ):
+        assert client.get(gone).status_code == 404, gone
+    for path in (".removed", ".removed/statue"):
+        browsed = client.get("/api/browse", params={"root": "data", "path": path})
+        assert browsed.status_code == 404
+    spec = {"root": "data", "input": ".removed/statue/images", "mode": "local", "preset": "x"}
+    assert "removed scans" in client.post("/api/runs/preview", json=spec).json()["message"]
+
+    undone = client.post(f"/api/removals/{removed.json()['removal']}/undo", json={})
+
+    assert undone.status_code == 200, undone.text
+    assert _files(root / "statue") == before
+    assert client.get(f"/api/runs/{RUN}").status_code == 200
+    assert client.get(run_artifact).status_code == 200
+    assert "statue" in _listed(client)
+    again = client.post(f"/api/removals/{removed.json()['removal']}/undo", json={})
+    assert again.status_code == 404
+
+
+def test_a_link_into_the_removed_scans_is_not_browsed(client: TestClient, root: Path) -> None:
+    assert _remove(client).status_code == 200
+    (root / "back").symlink_to(root / ".removed" / "statue")
+
+    assert "back" not in _listed(client)
+
+
+def test_removing_never_writes_over_what_is_there(client: TestClient, root: Path) -> None:
+    (root / ".removed" / "statue").mkdir(parents=True)  # empty, which a bare rename replaces
+    (root / ".removed" / "statue-2").write_text("kept")
+    taken = (root / ".removed" / "statue").stat().st_ino
+
+    removed = _remove(client)
+
+    assert removed.json()["folder"] == "data/.removed/statue-3"
+    assert (root / ".removed" / "statue").stat().st_ino == taken
+    assert not list((root / ".removed" / "statue").iterdir())
+    assert (root / ".removed" / "statue-2").read_text() == "kept"
+
+
+@pytest.mark.parametrize("in_the_way", ["folder", "file", "link"])
+def test_undo_is_refused_when_something_else_is_there(
+    client: TestClient, root: Path, in_the_way: str
+) -> None:
+    removal = _remove(client).json()["removal"]
+    place = root / "statue"
+    if in_the_way == "folder":
+        place.mkdir()
+    elif in_the_way == "file":
+        place.write_text("new")
+    else:
+        place.symlink_to("nowhere")
+
+    refused = client.post(f"/api/removals/{removal}/undo", json={})
+
+    assert refused.status_code == 409
+    assert "Something else is at statue now" in refused.json()["message"]
+    assert (root / ".removed" / "statue" / "transforms.json").is_file()
+    assert place.is_symlink() or place.exists()
+
+
+def test_undo_is_refused_when_another_folder_took_the_removed_ones_name(
+    client: TestClient, root: Path
+) -> None:
+    removal = _remove(client).json()["removal"]
+    (root / ".removed" / "statue").rename(root / "kept-elsewhere")
+    (root / ".removed" / "statue").mkdir()
+
+    refused = client.post(f"/api/removals/{removal}/undo", json={})
+
+    assert refused.status_code == 409
+    assert not (root / "statue").exists()
+
+
+def test_a_scan_that_a_run_uses_stays(client: TestClient, root: Path) -> None:
+    _started_here(root)  # no outcome: starting, running or being stopped
+
+    refused = _remove(client)
+
+    assert refused.status_code == 409
+    assert refused.json()["error"] == "busy"
+    assert RUN in refused.json()["message"]
+    assert (root / "statue").is_dir() and not (root / ".removed").exists()
+
+    launch = registry.load(RUN, 1)
+    launch.outcome = AttemptData(state="cancelled")
+    registry.save(launch)
+    supervisor = registry.try_lock(launch.control("lock"))  # still writing the end
+    assert supervisor is not None
+    assert _remove(client).json()["error"] == "busy"
+    os.close(supervisor)
+    assert _remove(client).status_code == 200
+    assert client.get("/api/runs").json()["runs"] == []
+
+
+def test_a_scene_that_a_run_is_scored_on_stays(client: TestClient, root: Path) -> None:
+    _started_here(root, "other")
+    launch = registry.load(RUN, 1)
+    launch.score_scene = str(root / "statue")
+    registry.save(launch)
+
+    assert _remove(client).json()["error"] == "busy"
+
+
+def test_a_run_does_not_bring_back_a_scan_that_was_just_removed(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admission = runs._admission
+
+    @contextmanager
+    def removed_first() -> Iterator[None]:
+        (root / "statue").rename(root / "gone")  # between the check and the lock
+        with admission():
+            yield
+
+    monkeypatch.setattr(runs, "_admission", removed_first)
+    spec = RunSpec(root="data", input="statue/images", mode="local", preset="unmasked", name="new")
+
+    with pytest.raises(runs.SpecError, match="just now"):
+        runs.create_run(spec, {"data": root}, REPO, runs.load_catalogue(REPO))
+
+    assert not (root / "statue").exists()
+
+
+@pytest.mark.parametrize(
+    ("work", "said"),
+    [("export", "export is being made"), ("preview", "data preview of this scan")],
+)
+def test_a_scan_that_is_being_read_stays(
+    client: TestClient, root: Path, work: str, said: str
+) -> None:
+    service: Service = client.app.state.service  # type: ignore[attr-defined]
+    id = _scan(client)
+    claim = service.using(id) if work == "export" else nullcontext()
+    if work == "preview":
+        service.library.builds[cache_dir() / id / "prep-x"] = None
+
+    with claim:
+        refused = client.post(f"/api/datasets/{id}/remove", json={})
+
+    assert refused.status_code == 409 and said in refused.json()["message"]
+    assert (root / "statue").is_dir()
+
+
+def test_an_export_claims_its_scan(
+    client: TestClient, root: Path, template: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service: Service = client.app.state.service  # type: ignore[attr-defined]
+    id = _scan(client)
+    write_page, seen = export.write_page, []
+
+    def watched(*args: Any, **kwargs: Any) -> Any:
+        seen.append(client.post(f"/api/datasets/{id}/remove", json={}).status_code)
+        return write_page(*args, **kwargs)
+
+    monkeypatch.setattr(export, "write_page", watched)
+
+    export.for_browser(service, ExportRequest(source=RUN))
+
+    assert seen == [409] and not service.used[id]
+    assert _remove(client).status_code == 200
+
+
+def test_the_root_itself_is_not_removed(root: Path, access: web.Access) -> None:
+    client = TestClient(
+        web.create_app({"data": root / "statue"}, REPO, [], access), base_url=ORIGIN
+    )
+    session = client.get("/api/session", params={"token": access.token})
+    client.headers.update({"Origin": ORIGIN, "X-CSRF-Token": session.json()["csrf"]})
+
+    refused = _remove(client, ".")
+
+    assert refused.status_code == 409 and "root folder itself" in refused.json()["message"]
+    assert (root / "statue" / "transforms.json").is_file()
+    assert not (root / "statue" / ".removed").exists()
+
+
+def test_a_scan_that_holds_a_root_is_not_removed(root: Path, access: web.Access) -> None:
+    roots = {"data": root, "inner": root / "statue" / "train"}
+    removals = Removals(Service(roots, REPO, []))
+    id = next(d.id for d in removals.service.datasets() if d.relpath == "statue")
+
+    with pytest.raises(Problem, match="Another root"):
+        removals.remove(id)
+
+
+def test_scans_within_scans_are_not_removed(client: TestClient, root: Path) -> None:
+    inner = root / "statue" / "extra" / "inner"
+    (inner / "images").mkdir(parents=True)
+
+    assert "holds another scan, extra/inner" in _remove(client).json()["message"]
+
+    # A run of the inner one makes it a scan of its own in the gallery.
+    run = inner / ".mini-mesh" / "runs" / "20261221T130000Z-00000000"
+    shutil.copytree(_attempt(root).parents[1], run)
+    shutil.rmtree(_attempt(root).parents[1])
+    refused = _remove(client, "statue/extra/inner")
+    assert "lies inside another scan, statue" in refused.json()["message"]
+    assert inner.is_dir() and not (root / ".removed").exists()
+
+
+def test_a_rename_that_fails_moves_nothing(
+    client: TestClient, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def across(*_: object) -> None:
+        raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
+
+    id, before = _scan(client), _files(root / "statue")
+    monkeypatch.setattr(os, "rename", across)
+
+    refused = client.post(f"/api/datasets/{id}/remove", json={})
+
+    assert refused.status_code == 409 and "cross-device" in refused.json()["message"]
+    assert _files(root / "statue") == before
+    assert not list((root / ".removed").iterdir())
+
+
+def test_a_linked_removed_folder_is_refused(client: TestClient, root: Path, tmp_path: Path) -> None:
+    (tmp_path / "outside").mkdir()
+    (root / ".removed").symlink_to(tmp_path / "outside")
+
+    refused = _remove(client)
+
+    assert refused.status_code == 409 and "is a link" in refused.json()["message"]
+    assert (root / "statue").is_dir() and not list((tmp_path / "outside").iterdir())
+
+
+def test_a_link_moves_only_while_it_still_points_at_its_target(tmp_path: Path) -> None:
+    """The catalogue lists no linked folder, so this is the mover's own guard."""
+    (tmp_path / "real").mkdir()
+    removed = tmp_path / "root" / ".removed"
+    removed.mkdir(parents=True)
+    relative, absolute = tmp_path / "root" / "relative", tmp_path / "root" / "absolute"
+    relative.symlink_to("../real")
+    absolute.symlink_to(tmp_path / "real")
+
+    with pytest.raises(Problem, match="point nowhere"):
+        removal._move(relative, removed)
+    moved = removal._move(absolute, removed)
+
+    assert relative.is_symlink() and moved.is_symlink() and moved.samefile(tmp_path / "real")

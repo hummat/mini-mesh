@@ -415,7 +415,8 @@ class Catalog:
         }
 
     def result(self, id: str) -> Result:
-        if id not in self.index.results:
+        known = self.index.results.get(id)
+        if known is None or not known.dataset.path.is_dir():  # it may have been removed
             self.gallery()
         if id not in self.index.results:
             raise Problem(404, "not_found", "there is no such result")

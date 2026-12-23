@@ -242,6 +242,8 @@ shipped, so old run directories stay readable, and rejects live peers with anoth
    | `GET /api/settings/diff?a=&b=` | The settings of two results that differ, and what either side does not record. |
    | `GET`, `PUT /api/results/{id}/picture` | The strip of square views a browser rendered of a result. |
    | `GET /api/datasets/{id}/photo` | One input photo, scaled down. |
+   | `POST /api/datasets/{id}/remove` | Moves the scan's folder to `.removed` in its root (below). |
+   | `POST /api/removals/{removal}/undo` | Moves it back. |
    | `POST /api/exports` | One-file export (section 3); returns an artifact. |
    | `GET /artifacts/<id>/<rev>/<name>` | 1.4. |
    | `POST /api/native/…` | P4 start/stop/signaling. |
@@ -252,6 +254,21 @@ only what its trainer's `config.yml` states (method, steps, checkpoint interval)
 marked `unknown`. A picture is named after the size and time of the result file it shows, so a rewritten result
 has none. It is stored in the run's directory, or in the user's cache for a result without a record; a run that
 was started elsewhere takes none. `viewer/fixture/make_gallery.py` writes a root to develop against.
+
+**Removing a scan.** The gallery page moves a scan's folder to `<root>/.removed/<name>`, with a number if the name is
+taken, by one rename. Nothing is copied or deleted, and there is no move to another file system: if the rename fails,
+the page says why. Nothing under `.removed` is listed, browsed, run or served. There is no trash page: the page offers
+Undo while it is open, and the folder can always be moved back by hand. The service remembers its removals until it
+stops, and the browser names one by its id, never by a path. Undo is refused when anything is at the old place.
+A removal is refused:
+
+- for a root itself, or a scan with another root in it;
+- for a scan that holds another scan or lies inside one;
+- while a run uses the scan, as its dataset or as the scene to score on, until its supervisor has written the end;
+- while an export or the data preview is being made from it.
+
+Starts and removals share the launch lock, and a start looks for its input again under it. Only this viewer's runs,
+exports and previews are known: a `run.sh` or `mini-mesh-viewer export` started from a shell is not.
 
 2. **SSE** `GET /api/runs/{run}/events?attempt=&since=<seq>`: committed events after the watermark, then live; each SSE
    message carries `id: <attempt>:<seq>`, so the browser's `Last-Event-ID` resumes reconnects. Log deltas go on a
@@ -331,6 +348,9 @@ What follows for run control:
   listed in any case.
 - Before a start or a resume, the dataset and the scene to score on are searched for links that lead out of the roots.
   One is enough to refuse, because the stages write into these directories and over the files in them.
+- Removing a scan renames its folder and does nothing else to it. The folder is one the catalogue lists, named by its
+  id. The new name is taken before the rename, so nothing is ever written over, and a `.removed` that is a link is
+  refused.
 - Loading a `config.yml` or a checkpoint can run code. The private records therefore hold inode, size, modification and
   change time of every such file that a training started here wrote. If the experiment holds any other, a resume is
   refused, and a new run must take another name or overwrite the training. This also covers trainings from the command

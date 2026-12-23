@@ -922,6 +922,14 @@ class RunIndex(Model):
     datasets: list[DatasetSummary]
 
 
+class Removal(Model):
+    """POST /api/datasets/{id}/remove, which moves a scan out of the gallery, and
+    POST /api/removals/{removal}/undo, which moves it back."""
+
+    removal: str  # names it, to undo it
+    folder: str  # where the files were moved: the root's folder name, `.removed`, the scan's
+
+
 class RunRef(Model):
     """The response to starting, resuming or stopping a run."""
 
@@ -1125,6 +1133,7 @@ class Viewer(Model):
     dataset_detail: DatasetDetail
     session: Session
     run_ref: RunRef
+    removal: Removal
     command_preview: CommandPreview
     resume: ResumeRequest
     stop: StopRequest

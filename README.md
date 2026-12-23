@@ -217,8 +217,10 @@ replaces COLMAP's model whatever it looks like, and `sfm --fallback none` keeps
 it.
 
 The browser viewer opens on the scan that is running or was made last, and lists
-all others beside it; it shows the settings of each and compares any two. It
-starts the same pipeline: you say what you filmed, change any setting you like,
+all others beside it; it shows the settings of each and compares any two. On the
+page of all scans you can remove one: its folder moves to `.removed` in its root,
+nothing is deleted, and you can undo it. It
+also starts the same pipeline: you say what you filmed, change any setting you like,
 and see the command it runs. The view in the middle follows the run from the
 photos to the finished model and always shows the newest state. You can go back
 to an earlier step at any time while the run goes on. One run at a time uses the GPU. A run goes on when you close

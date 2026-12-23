@@ -336,7 +336,8 @@ def for_browser(service: Service, request: ExportRequest) -> ExportResult:
     id = hashlib.sha256(f"export/{asked}".encode()).hexdigest()[:20]
     folder = cache_dir().resolve() / "exports" / id
     page = folder / secrets.token_hex(8) / f"{name}.html"
-    with service.exporting:
+    dataset = detail.run.dataset_id if isinstance(detail, RunDetail) else detail.dataset.id
+    with service.using(dataset), service.exporting:
         size, sections = write_page(service, request, page)
         with page.open("rb") as f:
             entry = resource(f, page.name, hashed=False)

@@ -9,6 +9,7 @@ import type {
   Gallery,
   LogDelta,
   Preset,
+  Removal,
   ResumeRequest,
   RunDetail,
   RunIndex,
@@ -77,6 +78,11 @@ export class Api {
   resume = (id: string, request: ResumeRequest) =>
     this.post<RunRef>(`/api/runs/${encodeURIComponent(id)}/resume`, request);
   exportPage = (request: ExportRequest) => this.post<ExportResult>("/api/exports", request);
+
+  /** Move a scan's folder into its root's `.removed` folder; nothing is deleted. */
+  remove = (id: string) => this.post<Removal>(`/api/datasets/${encodeURIComponent(id)}/remove`, {});
+  undoRemoval = (removal: string) =>
+    this.post<Removal>(`/api/removals/${encodeURIComponent(removal)}/undo`, {});
 
   /** Ask for a dataset's preview to be built. */
   buildPrep = (id: string) => this.post<unknown>(`/api/datasets/${encodeURIComponent(id)}/prep`, {});
