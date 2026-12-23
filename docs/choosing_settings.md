@@ -111,14 +111,14 @@ extracting the mesh at 2048³ instead of 1024³ only added noise.
 
 **Why `object`.** The object presets train `neus-grid`, NeuS on a hash grid, on crops around the mask
 (`process --crop-factor auto`) with the photo's background rendered past the object's box. Against the same
-model on cut-outs this gained F@0.1 +0.033, +0.036 and +0.011 on tarian, warrior-horseback and knight-polearm.
+model on masked photos this gained F@0.1 +0.033, +0.036 and +0.011 on tarian, warrior-horseback and knight-polearm.
 The NeuS sampler also leaves no inner shell in a steel thermos, where `neus-facto` builds one (chamfer 0.03
 against 0.38 mm).
 
 **Object against a plain backdrop.** Product photos on white can train into a mesh with walls around the object. On
 photos of one miniature against white this happened in four of eight runs (8 to 36 photos), in two of four on the
-photos and in two of four on cut-outs (`train --pipeline.model.background cutout`), so neither choice prevents it.
-Where both worked, at 36 photos, they were close (LPIPS 0.158 on the photos, 0.147 on cut-outs). Look at the mesh
+photos and in two of four on masked photos (`train --pipeline.model.background cutout`), so neither choice prevents it.
+Where both worked, at 36 photos, they were close (LPIPS 0.158 on the photos, 0.147 on masked photos). Look at the mesh
 before you use it. The walls appear when the background model turns transparent during training: the surface is then
 the only thing left that can show the white backdrop. Since version 0.8 the background stays
 opaque, and none of 11 shorter runs (4,000 steps, walls appear before that) on the same photos built walls. Few photos

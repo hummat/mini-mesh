@@ -101,7 +101,7 @@ export interface View {
 export const STAGE_LABEL: Record<Stage, string> = {
   video: "Photos",
   sfm: "Cameras",
-  process: "Cut-out",
+  process: "Mask",
   train: "Shape",
   export: "Model",
   score: "Compare",

@@ -76,7 +76,7 @@ const STEPS: Step[] = [
     view: "prep",
     stage: "process",
     label: STAGE_LABEL.process,
-    doing: "Cutting out the object",
+    doing: "Masking the object",
     why: "The object is separated from the table and the room.",
     done: "Ready for training",
     after: "Look at the marked photos. If parts are missing there, the model will miss them too.",
@@ -373,7 +373,7 @@ export class Workspace implements Page {
     return Boolean(training) || work.having(...ROLES[view]).length > 0;
   }
 
-  /** Whether nothing is cut out of the photos. */
+  /** Whether no photo has a mask. */
   private get whole(): boolean {
     const { work } = this.ctx;
     return !work.having("masks").length && WHOLE_SCENE.test(work.run?.summary.spec.preset ?? "");
@@ -815,8 +815,7 @@ export class Workspace implements Page {
       case "pending":
         return [say(work.live ? `This step comes later. ${step.why}` : "The run ended before this step.")];
       case "running":
-        if (!work.run)
-          return [title("Checking the photos"), say("This looks for photos with a wrong cut-out.")];
+        if (!work.run) return [title("Checking the photos"), say("This looks for photos with a wrong mask.")];
         return [title(step.doing), say(step.why)];
       case "stopped":
         return [title(`${step.doing} was stopped`), reason !== "" && say(reason)];

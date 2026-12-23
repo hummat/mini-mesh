@@ -23,7 +23,7 @@ import {
 
 type Flag = PrepFrame["flags"][number];
 const FLAGS: Record<Flag, { label: string; colour: string }> = {
-  empty: { label: "nothing cut out", colour: "--flag-empty" },
+  empty: { label: "empty mask", colour: "--flag-empty" },
   hull: { label: "does not fit the other photos", colour: "--flag-hull" },
   border: { label: "touches the border", colour: "--flag-border" },
   unposed: { label: "no place", colour: "--flag-unposed" },
@@ -56,12 +56,12 @@ async function read(files: Files, artifact: Artifact): Promise<Data> {
 }
 
 const CUTS: { key: Cut; label: string; title: string }[] = [
-  { key: "tint", label: "Tint", title: "The cut-out as a colour over the photo" },
-  { key: "out", label: "Cut out", title: "Only what is cut out" },
+  { key: "tint", label: "Tint", title: "The mask as a colour over the photo" },
+  { key: "out", label: "Masked", title: "Only what the mask keeps" },
   { key: "off", label: "Photo only", title: "The photo as it is" },
 ];
 
-/** Is the processed data fit for training? Every photo with its cut-out beside the poses, points and hull. */
+/** Is the processed data fit for training? Every photo with its mask beside the poses, points and hull. */
 export class PrepView implements View {
   private readonly ctx: ViewContext;
   private readonly panel: CaptureScene;
@@ -119,7 +119,7 @@ export class PrepView implements View {
     };
   }
 
-  /** The chosen photo, or else the one whose cut-out is the most doubtful. */
+  /** The chosen photo, or else the one whose mask is the most doubtful. */
   get photo(): string | null {
     const { frame } = this.ctx.selection;
     return frame ?? this.data?.scene.frames[0]?.name ?? this.ctx.photos.all[0]?.frame ?? null;
@@ -239,13 +239,13 @@ export class PrepView implements View {
     const { summary: s } = this.data!.scene;
     const rows: [string, string][] = [["Photos in use", count(s.posed)]];
     if (s.posed < s.inputs) rows.push(["Photos without a place", count(s.inputs - s.posed)]);
-    if (s.masked !== null) rows.push(["With a cut-out", count(s.masked)]);
+    if (s.masked !== null) rows.push(["With a mask", count(s.masked)]);
     if (s.voxels !== null)
       rows.push(["Blocks in the rough shape", count(s.voxels)], ["Radius", fixed(s.radius, 4)]);
     return factsTable(rows);
   }
 
-  /** The photos whose cut-out may be wrong, and what else is odd about the data. */
+  /** The photos whose mask may be wrong, and what else is odd about the data. */
   private doubts(): (Node | null)[] {
     const { warnings } = this.data!.scene;
     const { flagged } = this;
@@ -254,8 +254,8 @@ export class PrepView implements View {
         "p",
         null,
         flagged.length
-          ? `${flagged.length === 1 ? "One photo" : `${count(flagged.length)} photos`} may have a wrong cut-out. The worst comes first.`
-          : "Every cut-out fits the others.",
+          ? `${flagged.length === 1 ? "One photo" : `${count(flagged.length)} photos`} may have a wrong mask. The worst comes first.`
+          : "Every mask fits the others.",
       ),
       flagged.length ? textButton("triangle-alert", "Go to the next one", () => this.nextFlagged()) : null,
       warnings.length
@@ -354,7 +354,7 @@ export class PrepView implements View {
     redraw(this.extra, `${masked}|${panel.mode}|${panel.photo.cut}`, () => [
       masked &&
         panel.mode !== "scene" &&
-        segmented("Cut-out", CUTS, panel.photo.cut, (cut) => {
+        segmented("Mask", CUTS, panel.photo.cut, (cut) => {
           panel.photo.cut = cut;
           this.describe();
           this.extra.querySelector<HTMLElement>(`[data-key=${cut}]`)?.focus();
@@ -364,7 +364,7 @@ export class PrepView implements View {
       panel.nearButton(),
       flagged.length > 0 &&
         textButton("triangle-alert", `${count(flagged.length)} to check`, () => this.nextFlagged(), {
-          tip: "Go to the next photo whose cut-out may be wrong",
+          tip: "Go to the next photo whose mask may be wrong",
         }),
     ]);
     const { data } = this;
@@ -375,7 +375,7 @@ export class PrepView implements View {
         h(
           "span",
           { class: "hint" },
-          `${count(data.scene.summary.masked)} of ${count(data.scene.summary.inputs)} cut out`,
+          `${count(data.scene.summary.masked)} of ${count(data.scene.summary.inputs)} masked`,
         ),
     ]);
     const frame = data?.scene.frames.find((f) => f.name === photo);
@@ -385,9 +385,9 @@ export class PrepView implements View {
       const rows: [string, string][] = [
         ["Object fills", percent(frame.mask)],
         ["Fits the rough shape", fixed(frame.iou)],
-        ["Cut-out beyond the rough shape", percent(frame.extra)],
-        ["Rough shape beyond the cut-out", percent(frame.lost)],
-        ["Cut-out on the border", percent(frame.border)],
+        ["Mask beyond the rough shape", percent(frame.extra)],
+        ["Rough shape beyond the mask", percent(frame.lost)],
+        ["Mask on the border", percent(frame.border)],
       ];
       return [
         h(

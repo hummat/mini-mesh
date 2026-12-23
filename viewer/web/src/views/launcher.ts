@@ -30,7 +30,7 @@ const GOALS: {
   {
     key: "object",
     label: "An object",
-    text: "A 3D model of one thing, cut out from what is around it",
+    text: "A 3D model of one thing, without what is around it",
     kinds: [
       ["object", "Standard"],
       ["object-best", "Finest detail"],

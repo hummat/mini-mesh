@@ -523,7 +523,7 @@ downloads when a newer revision arrives, virtualised thumbnail grids, explicit `
 its parts to one shell (`shell.ts`), which places them.
 
 - *Top*: the scan and what can be done with it, the steps of the pipeline with how each stands (Photos, Cameras,
-  Cut-out, Shape, Model, Compare), and one main action at the right end: export, back to live, go on, try again.
+  Mask, Shape, Model, Compare), and one main action at the right end: export, back to live, go on, try again.
 - *Left*: all scans, as pictures or with their names.
 - *Middle*: the tools of the step, then the view. During a run it follows the newest state and says what is being
   computed. A step that has nothing to show yet leaves the last picture in place, so the view is never empty. The

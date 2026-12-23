@@ -16,8 +16,8 @@ export interface Mark {
   text: string;
 }
 const FLAGS = {
-  empty: "the cut-out is empty",
-  hull: "the cut-out does not fit the other photos",
+  empty: "the mask is empty",
+  hull: "the mask does not fit the other photos",
   border: "the object touches the border",
   unposed: "it has no place, so training leaves it out",
 };
@@ -100,7 +100,7 @@ export class Photos {
           if (flags.includes("unposed")) marks.set(name, { kind: "unused", text: FLAGS.unposed });
           else if (flags.length)
             marks.set(name, { kind: "flagged", text: `to check: ${flags.map((f) => FLAGS[f]).join(", ")}` });
-          else if (this.masks.has(name)) marks.set(name, { kind: "cut", text: "cut out" });
+          else if (this.masks.has(name)) marks.set(name, { kind: "cut", text: "masked" });
         }
     } catch (error) {
       console.warn("The photos have no marks:", error); // the step's own view says what is wrong

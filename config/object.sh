@@ -7,7 +7,7 @@
 # instead of a sphere; empty for never), PROCESS, CONFIG and EXPORT (arguments for the process stage,
 # the trainer and the export).
 PURPOSE="Geometry and colour of a masked object filmed all round"
-EVIDENCE="Hash-grid NeuS on photo crops beat cut-outs at F@0.1 mm by +0.033, +0.036 and +0.011 on three rendered figures, and leaves no inner shell where neus-facto does (steel thermos chamfer 0.03 against 0.38 mm)"
+EVIDENCE="Hash-grid NeuS on photo crops beat masked photos at F@0.1 mm by +0.033, +0.036 and +0.011 on three rendered figures, and leaves no inner shell where neus-facto does (steel thermos chamfer 0.03 against 0.38 mm)"
 MODEL=neus-grid
 MASKS=required
 STEPS=10000

@@ -24,7 +24,7 @@ Works on the textured `mesh.glb` that `sdf-texture-mesh` writes and the run's
    signed-distance field closes the hole with a cap. Faces stay as trained
    except within GROW_VOXELS voxels of where the cut changed the field, so the
    result is the trained mesh plus a cap, not a re-extraction.
-3. Carve. Without a mask loss (a run on the photos instead of cut-out frames)
+3. Carve. Without a mask loss (a run on the photos instead of masked frames)
    the field also forms the table around the object. Its uneven surface sits
    partly above the fitted plane, so the cut leaves pieces of it, and the cap
    joins some of them to the base. With masks, a face (kept or cap) within
