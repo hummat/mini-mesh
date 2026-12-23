@@ -70,7 +70,7 @@ core = [
 rembg = ["rembg[gpu,cli]==2.0.69", "onnxruntime-gpu==1.20.2"]
 # NeRF/Gaussian splatting methods
 nerf = [
-    "nerfstudio @ git+https://github.com/hummat/nerfstudio.git@ca8d3ed3ddd2c553dffec31d04b774e260ab2358",
+    "nerfstudio @ git+https://github.com/hummat/nerfstudio.git@988d4c313228a96a18f1301b7bfe2c379bfb9c64",
 ]
 # Gaussian splatting plugins
 splat = [

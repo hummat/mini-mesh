@@ -1462,7 +1462,7 @@ requires-dist = [
     { name = "hloc-cli", marker = "extra == 'hloc'", git = "https://github.com/hummat/hloc-cli.git?rev=1b714e1183bbc3cb6f4031ddedcc4bd5190ece29" },
     { name = "mini-mesh", extras = ["core", "rembg", "splat", "sam3", "vggsfm"], marker = "extra == 'local'" },
     { name = "mini-mesh", extras = ["nerf"], marker = "extra == 'splat'" },
-    { name = "nerfstudio", marker = "extra == 'nerf'", git = "https://github.com/hummat/nerfstudio.git?rev=ca8d3ed3ddd2c553dffec31d04b774e260ab2358" },
+    { name = "nerfstudio", marker = "extra == 'nerf'", git = "https://github.com/hummat/nerfstudio.git?rev=988d4c313228a96a18f1301b7bfe2c379bfb9c64" },
     { name = "ninja", marker = "extra == 'core'", specifier = "==1.13.0" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "numpy", marker = "extra == 'core'", specifier = "<2" },
@@ -1612,7 +1612,7 @@ wheels = [
 [[package]]
 name = "nerfstudio"
 version = "1.1.5"
-source = { git = "https://github.com/hummat/nerfstudio.git?rev=ca8d3ed3ddd2c553dffec31d04b774e260ab2358#ca8d3ed3ddd2c553dffec31d04b774e260ab2358" }
+source = { git = "https://github.com/hummat/nerfstudio.git?rev=988d4c313228a96a18f1301b7bfe2c379bfb9c64#988d4c313228a96a18f1301b7bfe2c379bfb9c64" }
 dependencies = [
     { name = "appdirs" },
     { name = "av" },

@@ -87,9 +87,9 @@ Key fork changes:
 | | |
 |---|---|
 | **Upstream** | [nerfstudio-project/nerfstudio](https://github.com/nerfstudio-project/nerfstudio) |
-| **Fork** | [hummat/nerfstudio](https://github.com/hummat/nerfstudio) `@ca8d3ed` |
+| **Fork** | [hummat/nerfstudio](https://github.com/hummat/nerfstudio) `@988d4c3` |
 | **Role** | NeRF (nerfacto) and Gaussian splatting (splatfacto) training + export |
-| **Divergence** | 7 commits |
+| **Divergence** | 8 commits |
 
 Key fork changes:
 - Fixed deprecated PyTorch imports (GradScaler, amp decorators)
