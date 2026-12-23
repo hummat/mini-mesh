@@ -564,7 +564,11 @@ function meshFacts(loaded: Loaded): [string, string][] {
   if (loaded.kind === "points") facts.push(["points", count(loaded.vertices)]);
   else facts.push(["triangles", count(loaded.triangles)], ["vertices", count(loaded.vertices)]);
   facts.push(["colour", loaded.colour]);
-  for (const t of loaded.textures) facts.push([t.map, `${t.width} × ${t.height}`]);
+  // Parts of a model can have textures of their own.
+  const sizes = new Map<string, Set<string>>();
+  for (const { map, width, height } of loaded.textures)
+    sizes.set(map, (sizes.get(map) ?? new Set()).add(`${width} × ${height}`));
+  for (const [map, all] of sizes) facts.push([map, [...all].join(", ")]);
   return facts;
 }
 
