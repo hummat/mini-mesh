@@ -314,7 +314,8 @@ RUN --mount=type=bind,from=builder,source=/wheels/core,target=/tmp/wheels \
     uv pip install --python /opt/venv --no-cache --no-deps /tmp/wheels/*.whl
 
 # Optional deps: rembg, Nerfstudio, Splatfacto-W, SAM 3 (transformers), VGGSfM, HLoc.
-# - triton's library carries 350 MB of symbols.
+# - triton's library carries 350 MB of symbols. It compiles its GPU driver with cc on first use, which
+#   MoGe-3's import and splatfacto's torch.compile both trigger.
 # - imageio-ffmpeg brings its own ffmpeg; IMAGEIO_FFMPEG_EXE points it at the system's.
 # - rembg's first import compiles pymatting with numba, for half a minute. Do it here: numba
 #   drops a cache whose source mtime has sub-second digits, which image layers do not keep, and
@@ -330,9 +331,9 @@ RUN --mount=type=bind,from=requirements,source=/requirements/pylock.full.toml,ta
     ls /tmp/wheels/gsplat-*.whl /tmp/wheels/fpsample-*.whl >/dev/null && \
     uv pip install --python /opt/venv --no-cache --no-deps /tmp/wheels/*.whl && \
     site=/opt/venv/lib/python3.11/site-packages && \
-    apt-get update && apt-get install -y --no-install-recommends binutils && \
+    apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && \
+    rm -rf /var/lib/apt/lists/* && \
     strip --strip-unneeded "$site"/triton/_C/*.so && \
-    apt-get purge -y --auto-remove binutils && rm -rf /var/lib/apt/lists/* && \
     rm "$site"/imageio_ffmpeg/binaries/ffmpeg-* && \
     find "$site/pymatting" -name '*.py' -exec bash -c 'for f; do touch -m -d "@$(stat -c %Y "$f")" "$f"; done' _ {} + && \
     python -c 'import rembg' && \
