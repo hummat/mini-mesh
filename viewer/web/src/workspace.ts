@@ -96,8 +96,8 @@ const STEPS: Step[] = [
     view: "result",
     stage: "export",
     label: STAGE_LABEL.export,
-    doing: "Saving the model",
-    why: "The shape becomes a file that other programs can open.",
+    doing: "Extracting the model",
+    why: "The surface is computed from what the training learned, then painted. This takes a few minutes.",
     done: "Your model is ready",
     after: "Drag to look at it from all sides.",
     make: (ctx) => new ResultView(ctx),
@@ -748,7 +748,7 @@ export class Workspace implements Page {
     this.note.hidden = !text && !view?.note?.childNodes.length;
   }
 
-  /** What the running STEP does; the tasks of saving tell more than its name. */
+  /** What the running STEP does; the tasks of the extraction tell more than its name. */
   private doing(step: Step): string {
     const task = progressOf(this.ctx.work, step.stage)?.task;
     const text = step.stage === "export" && task ? task.replaceAll(/[._]/g, " ") : step.doing;
