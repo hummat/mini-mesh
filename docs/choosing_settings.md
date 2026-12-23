@@ -326,6 +326,11 @@ constant light it cost nothing. Away from it, white veils became rarer: 0 and 9 
 without. It assumes one camera for all photos. nerfstudio's older `use-bilateral-grid` thins veils as well but costs 0.5
 to 1.7 dB, so prefer PPISP; the two cannot be combined.
 
+PPISP and the distortion per photo work together. On the three phone captures above, the pair scored the same or slightly
+better than the distortion alone (LPIPS after a colour fit 0.114 against 0.116, 0.319 against 0.322, 0.289 against 0.289;
+one seed each), and fewer views were hazy (151 against 199 of 630, a difference that comes mostly from the gramophone). For a
+phone video, switch on both.
+
 Haze varies a lot from seed to seed, so compare more than one run. We measured `splat` only, not the 250k cap of
 `splat-web`. Starting from a dense PatchMatch cloud instead of the SfM points made an indoor scene worse (-1.3 dB, more
 haze). 200,000 extra points from the RoMa matcher made one scene worse with both seeds and changed nothing on another.
