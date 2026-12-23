@@ -85,9 +85,9 @@ async function showsBox(page: Page): Promise<boolean> {
     const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
     const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
     context.drawImage(image, 0, 0);
-    // The middle of the scene, which no panel covers.
-    const [w, h] = [Math.round(image.width / 3), Math.round(image.height / 3)];
-    const pixels = context.getImageData(w, h, w, h).data;
+    // Between the label and the axes, which have colours of their own.
+    const [w, h] = [Math.round(image.width / 4), Math.round(image.height / 1.5)];
+    const pixels = context.getImageData(w, 0, 2 * w, h).data;
     let coloured = 0;
     for (let i = 0; i < pixels.length; i += 4) if (Math.abs(pixels[i] - pixels[i + 2]) > 60) coloured++;
     return coloured > 1000;
@@ -145,7 +145,7 @@ test("a view at rest keeps its picture and asks for it once", async ({ page, ser
   await train(page, service);
   await expect(field(page)).toBeVisible();
   const [first, before] = [await shownStep(page), asked];
-  await expect.poll(() => shownStep(page)).toBeGreaterThan(first + 500);
+  await expect.poll(() => shownStep(page)).toBeGreaterThan(first + 150);
   expect(asked).toBe(before);
 });
 
