@@ -285,7 +285,7 @@ test("a scan starts from a goal, and shows and resets what differs from its pres
   await expect(command).toContainText("--preset object-best");
 
   await page.keyboard.press("Control+k");
-  await page.keyboard.type("faces after");
+  await page.keyboard.type("many triangles");
   await page.keyboard.press("Enter");
   const faces = page.getByLabel("Target num faces");
   await expect(faces).toBeFocused();
