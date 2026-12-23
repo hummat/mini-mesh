@@ -63,7 +63,8 @@ THUMB_LIMIT = 2048  # pixels
 HDRIS = "https://dl.polyhaven.org"
 HEADERS = {
     "Content-Security-Policy": (
-        f"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; media-src 'self' blob:; "
+        f"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; "
+        "media-src 'self' blob:; "
         f"style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: {HDRIS}; "
         f"connect-src 'self' blob: data: {HDRIS}; object-src 'none'; base-uri 'none'; "
         f"form-action 'none'; frame-ancestors 'none'"
