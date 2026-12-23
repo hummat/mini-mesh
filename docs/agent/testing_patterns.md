@@ -22,7 +22,7 @@ make test        # run tests (pytest)
 uv run pytest tests/ -v               # verbose output
 uv run pytest tests/ -k test_name     # run specific tests
 uv run pytest tests/ --cov-report=term-missing
-npm test --prefix viewer/web           # the viewer's web client
+npm test --prefix viewer/web           # the app's web client
 ```
 
 ## Package Management
@@ -34,24 +34,24 @@ uv run <command>             # run in uv environment
 ```
 
 ## Test Organization
-- One file per script or viewer module: `tests/test_<name>.py`; the web client's tests are under `viewer/web/`
+- One file per script or app module: `tests/test_<name>.py`; the web client's tests are under `viewer/web/`
 - Core CI installs only the default/dev dependency set. Tests that need optional
   ML packages such as Torch must import them lazily with `pytest.importorskip`
   inside the specific test or fixture, never at module import time.
 
-## Viewer Test Data
+## App Test Data
 - `viewer/fixture/data/` is a small rendered dataset with a recorded run and a comparison; `viewer/fixture/make.py`
   writes it, so change the script and regenerate rather than editing the files
 - `viewer/fixture/make_gallery.py OUT` adds further runs and captures to a copy of it, for the gallery;
   `live.py --gallery --running` serves that with a run in progress
 - `make web-check` tests the web client; `npm run e2e --prefix viewer/web` opens exports of the test data in Chromium
-  and Firefox with the network off, and follows a pretended training (`viewer/fixture/live.py`) in the running viewer
+  and Firefox with the network off, and follows a pretended training (`viewer/fixture/live.py`) in the running app
 - `npm run quality --prefix viewer/web` compares path-traced pictures with long references; it needs a graphics card
   with WebGPU and takes about two minutes, so run it by hand after changing `render/still.ts` or its libraries
 - `scripts/check_wheel.sh` installs the wheel into an empty environment, serves the test data and exports it
 
 ## What Gets Tested
-- The commands that `run.sh`, the Docker wrappers and the viewer build, up to the start of the real tools
+- The commands that `run.sh`, the Docker wrappers and the app build, up to the start of the real tools
 - The run lifecycle (`tests/test_supervise.py`): a stand-in pipeline whose web service, supervisor or container
   dies or is stopped, with no event lost or doubled and no process left
 - NOT the underlying 3D reconstruction pipeline (that's integration territory)

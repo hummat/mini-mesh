@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the wheel, install it into an empty environment and open the viewer's test data with it.
+# Build the wheel, install it into an empty environment and open the app's test data with it.
 # Run `make web` first: the wheel ships the built web app.
 set -euo pipefail
 
@@ -43,7 +43,7 @@ for _ in range(300):
         break
     time.sleep(0.1)
 else:
-    sys.exit("the viewer did not print its address")
+    sys.exit("the app did not print its address")
 address, token = match.groups()
 browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
 
@@ -59,7 +59,7 @@ def get(path: str) -> bytes:
             if not isinstance(error.reason, ConnectionRefusedError):
                 raise
         time.sleep(0.1)
-    sys.exit("the viewer does not answer")
+    sys.exit("the app does not answer")
 
 
 page = get("/").decode()

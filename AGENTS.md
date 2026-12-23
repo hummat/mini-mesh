@@ -27,20 +27,20 @@ Pipeline orchestrated by Bash scripts (`scripts/`). Configuration in `config/*.s
 
 - `scripts/run.sh` — canonical pipeline entry point
 - `config/defaults.sh` — base defaults for all model types; the other `config/*.sh` are use-case presets (`scripts/preset.sh` loads them, `scripts/presets.py` lists them); `train --preset` resolves bare names in `config/` only, a custom file needs a path with `/`
-- `viewer/` — browser viewer (`mini-mesh-viewer`): `backend/mini_mesh_viewer/runs.py` turns a preset and its overrides into a run.sh command, `supervise.py` owns the process and writes the journal, `viewer/web/` is the TypeScript client; design in `docs/viewer_design.md`
-- `scripts/events.{py,sh}` — records the pipeline writes for the viewer when `MINI_MESH_ATTEMPT_DIR` is set, nothing otherwise
+- `viewer/` — the app in the browser (`mini-mesh-viewer`): `backend/mini_mesh_viewer/runs.py` turns a preset and its overrides into a run.sh command, `supervise.py` owns the process and writes the journal, `viewer/web/` is the TypeScript client; design in `docs/viewer_design.md`
+- `scripts/events.{py,sh}` — records the pipeline writes for the app when `MINI_MESH_ATTEMPT_DIR` is set, nothing otherwise
 - `docker/run.sh` — Docker wrapper for run.sh; `docker/common.sh` holds the shared defaults (X11 off unless `--show`, viewer port on 127.0.0.1, only the model caches mounted, tokens forwarded per feature). Keep them least-privilege
 - `scripts/clean_splat.py` — post-export splat filter (opacity, size, anisotropy, outliers)
 - `scripts/mesh_frame.py` — writes `mesh_frame.json` (training cameras, masks, SfM transform in the SDF mesh frame)
 - `scripts/clean_mesh.py` — SDF mesh cleanup: drops small parts the masks don't support, cuts at the table plane, caps the cut (`mesh.clean.glb`)
-- `scripts/web_copy.py` — compressed copy of the final mesh for web pages (`*.web.glb`); keeps every triangle, so never call `gltf-transform optimize` for it. Shared with the viewer's preview export (`viewer/backend/mini_mesh_viewer/web_copy.py`)
+- `scripts/web_copy.py` — compressed copy of the final mesh for web pages (`*.web.glb`); keeps every triangle, so never call `gltf-transform optimize` for it. Shared with the app's preview export (`viewer/backend/mini_mesh_viewer/web_copy.py`)
 - `scripts/idarb_delight.py` — `export --delight idarb`: IDArb maps per frame (`predict`, GPU, runs under `IDARB_PYTHON`) and bake onto the mesh (`bake`)
 - `scripts/camera_path.py`: writes a run's photo cameras as a Nerfstudio camera path in the export's frame, for Blender (`docs/blender.md`)
 - `scripts/sam3_masks.py` — SAM 3 text-prompted background masks (`process --mask sam3`)
 - `scripts/object_bound.py` — masked `process`: carves the visual hull from the masks and writes `object_bound` into `transforms.json` (the fork scales the object by it; `train --object-radius`)
-- `scripts/prep_viewer.py` — end of `process`: the data behind the viewer's Prep view and `prep.html` (poses, SfM points, mask hull, per-frame masks against the hull, flagged frames first). `mini-mesh-viewer export --inputs-only` writes `prep.html` next to `transforms.json`; a failure only warns
+- `scripts/prep_viewer.py` — end of `process`: the data behind the app's Prep view and `prep.html` (poses, SfM points, mask hull, per-frame masks against the hull, flagged frames first). `mini-mesh-viewer export --inputs-only` writes `prep.html` next to `transforms.json`; a failure only warns
 - `scripts/create.py` — models from one or a few pictures (`docs/create.md`, formats in `docs/create_design.md`): project state, review of missing sides, call of the generator, clean-up, label; `create_cameras.py` places the pictures; `generators/<name>/` installs and runs a generator outside mini-mesh's environment, and its weights and code are never bundled
-- `scripts/benchmark_viewer.py` — lays scored benchmark runs out for the viewer's Compare view
+- `scripts/benchmark_viewer.py` — lays scored benchmark runs out for the app's Compare view
 
 Key flows:
 - `video` → extract frames (ffmpeg)
@@ -99,7 +99,7 @@ See `docs/agent/releases.md` for full details.
 1. **Before editing**: read files first; understand existing code
 2. **After code changes**: `make check` (or `scripts/lint.sh`)
 3. **Doc check**: explicitly verify if docs need updating
-4. **Pipeline changes**: update `README.md`, `scripts/presets.py` (what the viewer offers), Docker wrappers
+4. **Pipeline changes**: update `README.md`, `scripts/presets.py` (what the app offers, with `label` and `help` for its tooltip), Docker wrappers
 5. **Reconstruction changes** (defaults, configs, sampling, losses, masks): tests show that the code
    runs, not that it reconstructs better. Benchmark the change on the scenes `docs/benchmark.md`
    ("Choosing scenes") picks for it, fixed before the runs, and on every scene before it becomes a

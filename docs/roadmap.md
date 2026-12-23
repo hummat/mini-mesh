@@ -99,7 +99,7 @@ reaches 0.90 and 0.87 in about 9 minutes (estimated) and keeps more relief.
 
 | Issue | Summary |
 |-------|---------|
-| [#54](https://github.com/hummat/mini-mesh/issues/54) | Browser viewer for the whole pipeline |
+| [#54](https://github.com/hummat/mini-mesh/issues/54) | Browser app for the whole pipeline |
 | [#57](https://github.com/hummat/mini-mesh/issues/57) | Create models from pictures, next to scanning |
 | [#58](https://github.com/hummat/mini-mesh/issues/58) | Low-poly meshes for games and editing |
 | [#51](https://github.com/hummat/mini-mesh/issues/51) | Learned and generative components for reconstruction, with one issue per topic |

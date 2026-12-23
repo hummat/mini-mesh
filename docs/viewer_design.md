@@ -1,4 +1,4 @@
-# Viewer design
+# App design
 
 Status: phases P1a, P1b, P2 and P3 are built (December 2026); P4 is design only. "Built differently" at the end of
 section 1 lists where the code departs from the text.
@@ -267,7 +267,7 @@ A removal is refused:
 - while a run uses the scan, as its dataset or as the scene to score on, until its supervisor has written the end;
 - while an export or the data preview is being made from it.
 
-Starts and removals share the launch lock, and a start looks for its input again under it. Only this viewer's runs,
+Starts and removals share the launch lock, and a start looks for its input again under it. Only this app's runs,
 exports and previews are known: a `run.sh` or `mini-mesh-viewer export` started from a shell is not.
 
 2. **SSE** `GET /api/runs/{run}/events?attempt=&since=<seq>`: committed events after the watermark, then live; each SSE
@@ -334,7 +334,7 @@ does not), so each has its own adapter.
 **Threat model.** The contents of a dataset are untrusted, however they got there: a dataset may be a download, and a
 `.mini-mesh` directory may come with it. So is any web page that the browser has open. Neither may start a command,
 signal a process, remove a container, load a checkpoint, or read or write a file outside the configured roots. Another
-process of the same user that runs at the same time is not defended against: it could do all of that without the viewer.
+process of the same user that runs at the same time is not defended against: it could do all of that without the app.
 There is therefore no protection against links that are swapped between a check and its use.
 
 What follows for run control:
@@ -371,6 +371,9 @@ What follows for run control:
   output that lists the presets (#53 implements it); `RunSpec → argv` is one pure function that rejects anything else.
   There are no free-form `extra_args` in the web API: an argv array blocks shell injection but not dangerous CLI
   options (`train --preset ./file.sh` sources a shell file). Unrestricted arguments remain a CLI feature.
+- **Tooltips**: the same output gives every preset, override and form field a `label` and a `help` text: the effect, when
+  to change it, and the cost. The front end adds the default and the flag. A test fails when one lacks its text. Scores
+  and view controls have no catalogue entry, so `ui/scores.ts` and the views hold their texts.
 - **Names**: `name` must match `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`, because `run.sh:792,814–816` builds and removes
   directories from it.
 - **One active run**, enforced when a run is admitted (1.1).
@@ -386,7 +389,7 @@ What follows for run control:
   removed, and `train --resume[-step]`. The spec is checked against the current roots again, and the checkpoint and the
   experiment's `config.yml` must be the files that this run's own training wrote (see the threat model), also when only
   the export is left. The exports are written again. Resume is offered only for runs the
-  viewer created; it never loads configs or checkpoints from uploaded or foreign datasets.
+  app created; it never loads configs or checkpoints from uploaded or foreign datasets.
 - **Security, even on loopback** ([OWASP WebSocket cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html#origin-header-validation)):
   bind 127.0.0.1 by default; reject requests whose `Host` is not the bound name; check `Origin` on every state-changing
   request, SSE and WebSocket handshake; the start-up URL carries a random token that `/api/session` trades for an
@@ -592,7 +595,7 @@ the app follows the active stage until the user opens an earlier one):
   ordered by node, primitive and vertex of the glTF. The colour scale is shared by all panes; by default it ends at
   the distance three in four vertices stay below, rounded up. Meshes with packed or quantised positions have none. It
   is labelled as a diagnostic: the scored numbers come from area-weighted surface samples (`:975–1000`), not vertices.
-- **Render** (in the Result view of the running viewer): `WebGPUPathTracer` still of the current view, BVH built in a worker, sample budget, stop,
+- **Render** (in the Result view of the running app): `WebGPUPathTracer` still of the current view, BVH built in a worker, sample budget, stop,
   OIDN denoise (`oidn-webgpu`, MIT code, Apache-2.0 OIDN weights, bundled with a pinned weight set and documented colour
   space; [API](https://github.com/gkjohnson/three-gpu-pathtracer/blob/main/src/webgpu/API.md)), PNG at a chosen size
   and spp. On the reference machine a 50k-triangle mesh at 972×789 takes 3 s with 64 spp and 4 s with 256; 3840×2160
@@ -1066,7 +1069,7 @@ Frame Generation, raster + SR and native field upscaling are not part of P4 acce
 
 Open questions, with the answer this design assumes:
 
-- **Preset grammar**: whatever #53 decides. The viewer needs `--list-presets --json` to list the presets *and* their
+- **Preset grammar**: whatever #53 decides. The app needs `--list-presets --json` to list the presets *and* their
   allowed overrides, so it never defines either itself.
 - **Radix instead of Spark**: not now; reconsider once an alternative meets the format, quality and stability needs.
 - **Field over WebRTC**: no; binary WebSocket first, revisited only if measurements call for it.

@@ -17,7 +17,7 @@
 │   ├── ffmpeg.sh             # video frame extraction
 │   ├── sfm.sh                # structure-from-motion (COLMAP/GLOMAP)
 │   ├── dl_sfm.sh             # advanced SfM methods (hloc/vggsfm)
-│   ├── events.py, events.sh  # what the pipeline reports to the viewer
+│   ├── events.py, events.sh  # what the pipeline reports to the app
 │   ├── score_run.sh          # run bound to a benchmark scene: pipeline, then benchmark.py score
 │   ├── batch.sh              # sequential batch wrapper around run.sh/docker/run.sh
 │   ├── scene.sh              # multi-video same-scene assembler around run.sh/docker/run.sh
@@ -29,12 +29,12 @@
 │   ├── Dockerfile            # canonical image build
 │   ├── run.sh                # docker wrapper around scripts/run.sh
 │   └── Dockerfile_bak        # legacy backup (do not edit)
-├── viewer/                   # browser viewer
+├── viewer/                   # the app in the browser
 │   ├── backend/mini_mesh_viewer/  # web service, run supervisor, artifact and frame readers
 │   ├── protocol/             # JSON Schema generated from protocol.py
 │   └── web/                  # TypeScript client
 ├── pyproject.toml           # Python config (hatchling build, dev deps, tooling)
-├── tests/                    # pytest suite: scripts, Docker wrappers, viewer backend
+├── tests/                    # pytest suite: scripts, Docker wrappers, app backend
 └── README.md                 # project documentation
 ```
 
@@ -59,7 +59,7 @@ The `run.sh` script orchestrates a 5-stage pipeline:
 - All other entrypoints (`docker/run.sh`, `viewer/`, `scripts/batch.sh`, `scripts/scene.sh`) are thin wrappers around it
 - Do not duplicate pipeline logic; extend `run.sh` patterns instead
 
-## Browser viewer
+## The app
 
 `mini-mesh-viewer` (`viewer/backend/mini_mesh_viewer`) serves the TypeScript app in `viewer/web`.
 `runs.py` builds the `run.sh` argv from a preset and the overrides `run.sh --list-presets --json`
@@ -75,7 +75,7 @@ reasons are in [`viewer_design.md`](../viewer_design.md).
   documents its variables (PURPOSE, EVIDENCE, MODEL, MASKS, STEPS, SCHEDULE, HULL_PHOTOS, PROCESS, CONFIG,
   EXPORT)
 - `scripts/preset.sh` resolves and loads presets and scales SCHEDULE ends with `--steps`;
-  `scripts/presets.py` prints them (`run.sh --list-presets [--json]`, read by the viewer)
+  `scripts/presets.py` prints them (`run.sh --list-presets [--json]`, read by the app)
 - `scripts/run.sh` picks the preset (`object` on masked data, `unmasked` otherwise) and adds its PROCESS and
   EXPORT args; `scripts/train.sh` loads it again and dispatches:
   - SDF models → `sdf-train` (SDFStudio)

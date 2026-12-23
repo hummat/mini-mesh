@@ -74,7 +74,7 @@ Before making changes, read the architecture docs:
 `scripts/run.sh` is the canonical reference for the pipeline. When adding flags:
 
 1. Add to `scripts/run.sh` first
-2. Add it to the catalogue in `scripts/presets.py` if the browser viewer should offer it
+2. Add it to the catalogue in `scripts/presets.py` if the app should offer it, with a `label` and a `help` text for its tooltip
 3. Update `docker/run.sh` if needed
 4. Update `README.md` documentation
 

@@ -34,4 +34,4 @@ Closes: #<!-- issue number, if applicable -->
 - [ ] I have read the [Contributing Guidelines](CONTRIBUTING.md)
 - [ ] My code follows the existing style (2-space indent for Bash, 4-space for Python)
 - [ ] I have updated documentation if needed (README, Docker wrappers)
-- [ ] New flags are reflected in all entry points (`scripts/run.sh`, `docker/run.sh`, `scripts/presets.py` for the viewer)
+- [ ] New flags are reflected in all entry points (`scripts/run.sh`, `docker/run.sh`, `scripts/presets.py` for the app)

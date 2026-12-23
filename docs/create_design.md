@@ -1,7 +1,7 @@
 # Create: design
 
 How `scripts/create.py` makes a model from pictures (issue #57). [create.md](create.md) is the guide for users. This
-page is for whoever extends the command or builds its screens in the viewer.
+page is for whoever extends the command or builds its screens in the app.
 
 ## Commands
 
@@ -67,9 +67,9 @@ user types yes or has passed `--max-usd`. The booking goes to `costs.jsonl` befo
 order's number to `request.json` before it waits. As long as there is no `result.json` beside it, `model` with the same
 job fetches that order instead of placing a new one. A request the service turned down becomes `request.failed.json`.
 
-## The viewer
+## The app
 
-The viewer starts these commands and reads the files. It needs no second implementation of any step. What the backend
+The app starts these commands and reads the files. It needs no second implementation of any step. What the backend
 has to gain first:
 
 - run `create.py` under the supervisor that runs `run.sh`, so that one lock covers both and a create run can be stopped;

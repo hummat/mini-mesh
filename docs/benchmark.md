@@ -456,14 +456,14 @@ uv run mini-mesh-viewer --root compare runs /data/benchmark/scenes
 
 `benchmark_viewer.py` takes the same `metrics.json` files as `report`, plus the directory that
 holds their scenes, and writes `manifest.json` and `files.json` into `--out`. Meshes stay where they
-are, since they run to tens of MB, so the viewer needs a `--root` for each of the three places; if
+are, since they run to tens of MB, so the app needs a `--root` for each of the three places; if
 one is missing, the comparison says which. A mesh that refers to a file outside its own directory
 or to a URL is skipped. A real scene's ground truth exists only as
 `gt_mesh.npz`, so the script writes it to `--out/gt/` as a GLB, double-sided with flat normals
 because CAD and hand-modelled meshes often have inconsistent winding. Only `.glb` and `.gltf`
 meshes show up; the script skips runs in other formats and says so.
 
-Open the comparison from the viewer's start page and pick a scene. Each run gets a pane, next to
+Open the comparison from the app's start page and pick a scene. Each run gets a pane, next to
 the ground truth where the scene has one, named after the method's `name` and `views` in
 `metrics.json` (runs that share both get the differing part of their path appended). Every mesh
 sits where the alignment of `score` put it, and all panes share one camera, so dragging in any pane
@@ -486,7 +486,7 @@ uv run mini-mesh-viewer export compare --root runs --root /data/benchmark/scenes
   --with-gt --mode preview -o compare.html
 ```
 
-As in the viewer, `--root` names the places the comparison may refer to; it reads no file elsewhere.
+As in the app, `--root` names the places the comparison may refer to; it reads no file elsewhere.
 GT error needs an export without `--mode preview`, whose compression moves the vertices that were measured.
 
 `--mode preview` recompresses the meshes with some loss, which took one scene with three runs from

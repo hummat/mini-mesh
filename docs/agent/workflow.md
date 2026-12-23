@@ -69,7 +69,7 @@ Area labels are auto-applied by `issue-labeler.yml` based on issue form dropdown
 | `sfm` | SfM methods |
 | `training` | Training models |
 | `export` | Export/texturing |
-| `webui` | Browser viewer |
+| `webui` | The app |
 | `docker` | Docker |
 
 ### Topic

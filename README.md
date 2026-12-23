@@ -180,7 +180,7 @@ docker/run.sh /path/to/your/video/or/images
 # Manual/local
 scripts/run.sh /path/to/your/video/or/images
 
-# Browser viewer (`make web` needs Node 22 or newer, once per checkout)
+# The app, in the browser (`make web` needs Node 22 or newer, once per checkout)
 make deps web
 uv run mini-mesh-viewer --root /path/to/your/data
 ```
@@ -216,20 +216,20 @@ poses stay, with a warning, if nothing better is found. `sfm --fallback always`
 replaces COLMAP's model whatever it looks like, and `sfm --fallback none` keeps
 it.
 
-The browser viewer opens on the scan that is running or was made last, and lists
+The app opens on the scan that is running or was made last, and lists
 all others beside it; it shows the settings of each and compares any two. On the
 page of all scans you can remove one: its folder moves to `.removed` in its root,
 nothing is deleted, and you can undo it. It
-also starts the same pipeline: you say what you filmed, change any setting you like,
-and see the command it runs. The view in the middle follows the run from the
+also starts the same pipeline: you pick a preset, change any setting, and see the
+command it runs. Every setting has a tooltip with its effect, its cost and its default. The view in the middle follows the run from the
 photos to the finished model and always shows the newest state. You can go back
 to an earlier step at any time while the run goes on. One run at a time uses the GPU. A run goes on when you close
-the browser or restart the viewer; you can stop it, and resume it from its last
+the browser or restart the app; you can stop it, and resume it from its last
 training checkpoint. While a model trains, you see its curves and evaluation
 images, and can look at it from any side; training keeps 90 % of the time
 (`train --live-train-share`) unless you hold it for a full-size picture.
 `--live-snapshots periodic` also saves a coarse mesh, or the splats, every 1000
-steps. The viewer prints the address to open and reaches nothing
+steps. The app prints the address to open and reaches nothing
 outside the `--root` directories. For access from another machine, put a reverse
 proxy with TLS in front and pass its address with `--origin`, or forward the port
 over SSH.

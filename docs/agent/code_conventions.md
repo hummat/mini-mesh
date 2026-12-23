@@ -28,7 +28,7 @@
 - Minimal diffs; don't reformat unrelated code
 - Match existing patterns in the file you're editing
 - For multi-file edits: label filenames clearly, keep changes localized
-- When adding/modifying flags: update `README.md`, `AGENTS.md`, `scripts/presets.py` (what the viewer offers), and Docker wrappers
+- When adding/modifying flags: update `README.md`, `AGENTS.md`, `scripts/presets.py` (what the app offers, with `label` and `help` for its tooltip), and Docker wrappers
 - Keep old spellings/semantics working; add new flags instead of repurposing
 
 ## Principles
