@@ -37,6 +37,11 @@ const ROLE: Record<Snapshots, string> = {
   splats: "splat_snapshot",
   evaluation: "eval_image",
 };
+/** What the finished run saved of the last step, before anything was done to it. */
+const LAST: Partial<Record<Snapshots, { role: string; file: string }>> = {
+  meshes: { role: "mesh", file: "mesh.ply" },
+  splats: { role: "splat", file: "splat.ply" },
+};
 const MODES: { key: Mode; label: string; title: string }[] = [
   { key: "field", label: "Live", title: "What the model shows now, from any side" },
   { key: "meshes", label: "Meshes", title: "Coarse meshes from during training" },
@@ -85,7 +90,6 @@ const SAME = 1e-3; // of the distance to the centre, and in radians: about a pix
 const Z_UP: Matrix = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1];
 const time = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
 const id = (a: Artifact) => `${a.id}:${a.rev}`;
-const step = (a: Artifact) => meta(a).step ?? 0;
 
 /** Where a view was taken from, to tell whether it moved. */
 interface Pose {
@@ -217,10 +221,23 @@ export class Training implements View {
   }
 
   private having(kind: Snapshots): Artifact[] {
-    return this.ctx.work
-      .having(ROLE[kind])
+    const { work } = this.ctx;
+    const last = work.live ? undefined : LAST[kind];
+    return [
+      ...work.having(ROLE[kind]),
+      ...(last
+        ? work
+            .having(last.role)
+            .filter((a) => a.frame === this.config.frame && a.resources[0]?.name === last.file)
+            .slice(-1)
+        : []),
+    ]
       .filter((a) => a.status === "ok")
-      .sort((a, b) => step(a) - step(b));
+      .sort((a, b) => this.step(a) - this.step(b));
+  }
+
+  private step(artifact: Artifact): number {
+    return meta(artifact).step ?? this.config.steps;
   }
 
   update(): void {
@@ -238,7 +255,7 @@ export class Training implements View {
       evaluation: images.length > 0,
     };
     const modes = MODES.filter((m) => has[m.key]);
-    const preferred: Mode[] = ["field", "evaluation", "meshes", "splats"];
+    const preferred: Mode[] = ["field", "meshes", "splats", "evaluation"];
     this.mode = this.picked && has[this.picked] ? this.picked : (preferred.find((m) => has[m]) ?? null);
     const { mode } = this;
 
@@ -319,11 +336,11 @@ export class Training implements View {
     const name =
       names.find((n) => stem(n) === this.pictureName) ?? names.find((n) => stem(n) === "img") ?? names[0];
     const psnr = this.ctx.work.run!.state.scalars.find((s) => s.name === "Eval Images Metrics/psnr");
-    const value = psnr?.values[psnr.steps.indexOf(step(shown))];
+    const value = psnr?.values[psnr.steps.indexOf(this.step(shown))];
     redraw(this.picture, `${id(shown)}/${name}/${value}`, () => [
       largeImage(
         this.ctx.files.url(shown, name),
-        `Evaluation at step ${count(step(shown))}: ${PICTURES[stem(name)] ?? stem(name)}`,
+        `Evaluation at step ${count(this.step(shown))}: ${PICTURES[stem(name)] ?? stem(name)}`,
       ),
       h(
         "figcaption",
@@ -350,7 +367,7 @@ export class Training implements View {
       steps: config.steps,
       done: this.done,
       curve: curve ?? null,
-      stops: from.map(step),
+      stops: from.map((a) => this.step(a)),
       at: this.mode === "field" ? null : from.indexOf(this.choice(from, this.chosen[kept])!),
     });
   }
@@ -641,7 +658,7 @@ export class Training implements View {
     this.model.group.visible = field;
     if (this.points) this.points.visible = field && this.model.step === null;
     // The last mesh from during training stands in where the trainer sends no surface.
-    if (this.mesh) this.mesh.visible = !shapes && this.model.step === null;
+    if (this.mesh) this.mesh.visible = !field || (!shapes && this.model.step === null);
     // The field's colours hold the light already, like a photo.
     this.viewport?.setToneMapping(!field || this.look === "lit");
     this.scene.dataset.shows = !field
@@ -674,7 +691,7 @@ export class Training implements View {
       this.dress();
     } catch (error) {
       if (this.disposed || this.meshShown !== wanted) return;
-      this.meshProblem = `The mesh of step ${count(step(artifact))} did not load: ${(error as Error).message}`;
+      this.meshProblem = `The mesh of step ${count(this.step(artifact))} did not load: ${(error as Error).message}`;
       this.read();
     }
   }
@@ -903,7 +920,13 @@ export class Training implements View {
     const from = mode && mode !== "field" ? this.having(mode) : [];
     const shown = mode && mode !== "field" ? this.choice(from, this.chosen[mode]) : null;
     const pictured = this.frame !== null && this.model.pictured;
-    const at = shown ? step(shown) : mode !== "field" ? null : pictured ? this.frame!.step : this.model.step;
+    const at = shown
+      ? this.step(shown)
+      : mode !== "field"
+        ? null
+        : pictured
+          ? this.frame!.step
+          : this.model.step;
     if (at === null)
       return redraw(this.label, "", () => (mode === "field" ? h("b", null, "Points from the photos") : null));
     redraw(this.label, `${mode === "field"}|${shown ? id(shown) : ""}|${shown === from.at(-1)}`, () => [

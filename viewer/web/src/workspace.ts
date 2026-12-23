@@ -89,7 +89,7 @@ const STEPS: Step[] = [
     doing: "Building the shape",
     why: "The model learns to look like the photos. It starts as a lump and gets sharper.",
     done: "Training finished",
-    after: "Drag along the line below the view to see how the shape grew.",
+    after: "The line below the view goes back to earlier shapes, where any were kept.",
     make: (ctx) => (ctx.work.run?.state.train ? new Training(ctx) : new TrainView(ctx)),
   },
   {

@@ -38,7 +38,7 @@ export function placeOf(
 export function homeAt(centre: THREE.Vector3, first: THREE.Vector3 | undefined, distance: number): Home {
   const from = (first ?? new THREE.Vector3(0.35, 0, 1).add(centre)).clone().sub(centre).setY(0);
   if (from.lengthSq() < 1e-12) from.set(0.35, 0, 1);
-  const eye = from.normalize().setY(0.35).setLength(distance).add(centre);
+  const eye = from.normalize().setY(0.45).setLength(distance).add(centre);
   return { centre, eye, up: Y, near: distance / 300, far: distance * 100 };
 }
 
@@ -160,7 +160,7 @@ export class SfmView implements View {
       centre,
     );
     this.recolour();
-    const home = homeAt(centre, rig.frustums[0]?.apex, 1.25 * distance);
+    const home = homeAt(centre, rig.frustums[0]?.apex, 1.9 * distance);
     if (!before) this.panel.start(home, basis);
     // Solving can start over with another size and place, which would leave the camera looking at nothing.
     else if (Math.abs(Math.log(scene.distance / before.distance)) > 1) this.panel.viewport!.setHome(home);
