@@ -47,7 +47,7 @@ mini-mesh (scripts/, viewer/)
 | | |
 |---|---|
 | **Upstream** | [autonomousvision/sdfstudio](https://github.com/autonomousvision/sdfstudio) (last commit 2023, effectively abandoned) |
-| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@866cd4c`, newer than `v0.12.0` |
+| **Fork** | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) `@d5c67cb`, newer than `v0.12.0` |
 | **Role** | NeuS/VolSDF/BakedSDF surface reconstruction, mesh extraction, texture baking |
 | **Divergence** | ~40 commits, 320 files changed |
 
