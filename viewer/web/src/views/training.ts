@@ -24,6 +24,7 @@ import {
   factsTable,
   largeImage,
   notice,
+  progressOf,
   stageState,
   type View,
   type ViewContext,
@@ -861,6 +862,7 @@ export class Training implements View {
     this.sharpness(pictured ? frame : null);
     if (this.saving) return redraw(this.note, "saving", () => null);
     const problem = live.status?.problem;
+    const steps = progressOf(this.ctx.work, "train");
     const texts: Record<FieldState, string> = {
       off: "",
       connecting: "",
@@ -882,7 +884,9 @@ export class Training implements View {
                     ? `Just started. ${this.points ? "You see the points from the photos" : "The view stays empty"} until the model has a first shape.`
                     : "",
       idle: "The preview rests, because nobody moved the view. Move it to go on.",
-      absent: "The trainer does not answer yet. Trying again.",
+      // After its last step the trainer only saves, and the last picture stays.
+      absent:
+        steps?.done && steps.done === steps.total ? "" : "The trainer does not answer yet. Trying again.",
       lost: "The connection was lost. Trying again.",
       replaced: "Another window shows this preview now.",
     };

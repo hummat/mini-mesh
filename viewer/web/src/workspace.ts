@@ -751,7 +751,8 @@ export class Workspace implements Page {
   /** What the running STEP does; the tasks of saving tell more than its name. */
   private doing(step: Step): string {
     const task = progressOf(this.ctx.work, step.stage)?.task;
-    return step.stage === "export" && task ? task.replaceAll(/[._]/g, " ") : step.doing.toLowerCase();
+    const text = step.stage === "export" && task ? task.replaceAll(/[._]/g, " ") : step.doing;
+    return text[0].toLowerCase() + text.slice(1);
   }
 
   // ---- details ----
