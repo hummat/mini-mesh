@@ -17,7 +17,7 @@ miniature holds). Name your object, e.g. `--mask-prompt "coffee pot"`. The textu
 
 ## Check first, then the final mesh
 
-`preview` trains half as long as `object`. Look at its mesh and at `prep.html`, then train `object-best` into a new
+`preview` trains half as long as `object` and saves a smaller mesh and texture. Look at its mesh and at `prep.html`, then train `object-best` into a new
 experiment:
 
 ```bash

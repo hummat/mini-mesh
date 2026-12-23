@@ -419,7 +419,7 @@ preset with the measurement behind it, and `--list-presets --json` adds the opti
 |--------|--------------|------------|
 | `object` | `neus-grid`, 10k | Mesh and colour of a masked object filmed all round (default on masked data) |
 | `object-best` | `neus-grid`, 20k | The final mesh of an object, at twice the training time |
-| `preview` | `neus-grid`, 5k | Checking masks, poses and framing before a full run |
+| `preview` | `neus-grid`, 5k, smaller mesh and texture | Checking masks, poses and framing before a full run |
 | `asset-pbr` | `neus-grid`, 10k | A textured asset: base colour, roughness, metallic and ambient occlusion maps |
 | `glossy` | `neus-grid`, 10k | Glossy or partly metallic objects with blown highlights |
 | `unmasked` | `neus-facto`, 20k | A capture without masks, background and all (default without masks) |
