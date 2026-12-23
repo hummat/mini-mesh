@@ -80,7 +80,7 @@ BACKENDS = {
     "pixal3d": Backend(
         "pixal3d",
         "Pixal3D (Tencent ARC Lab and Tsinghua University)",
-        "about 45 GB of disk, an NVIDIA card with 12 GB, 16 GB of RAM and about an hour",
+        "about 40 GB of disk, an NVIDIA card with 12 GB, 16 GB of RAM and one to two hours",
         (
             (
                 "European Union",
@@ -808,8 +808,8 @@ def parser() -> argparse.ArgumentParser:
         "--cameras",
         choices=("auto", "estimate", "sides"),
         default="auto",
-        help="estimate: predict where photos were taken from (default for several); "
-        "sides: trust the sides they are named after",
+        help="estimate: predict where photos were taken from; sides: trust the sides they are "
+        "named after; auto: for several photos, what fits their outlines better",
     )
 
     sub = command("status", lambda _: None, "Show the project")

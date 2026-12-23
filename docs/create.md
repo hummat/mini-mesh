@@ -21,8 +21,14 @@ that a scan fails.
 | the outline and colours of a side you photographed | your picture, though fine detail is redrawn |
 | the depth of a side you photographed once | guessed from shading and experience |
 | sides without a picture, the underside, gaps behind arms and cloaks | invented |
+| lettering | redrawn, and usually unreadable |
 | roughness and metallic | invented; painted metal is often taken for real metal |
 | size | unknown: the longest side of the model is about 1 |
+
+An example from our trial, a rider with a shield on his back, made from one picture of his front: the side in the
+picture is right, but the shield's painted back came out plain, the horse's tail ended in red, and one foreleg ended
+in a stump. With four pictures the shield and all legs were right, while the tail stayed smooth and had scribbles on
+it.
 
 Don't measure on such a model, and say that it is generated when you pass it on. The file name, the GLB and the record
 next to it say so too.
@@ -35,9 +41,11 @@ Generators are not part of mini-mesh. The first one is [Pixal3D](https://github.
 uv run scripts/create.py install
 ```
 
-This needs Linux, 16 GB of RAM, an NVIDIA card of the RTX 20 to 40 series with 12 GB, `git`, `curl` and `uv`. The compilers
-come along, so nothing on your system changes. Compiling one of the libraries, NATTEN, takes most of the time. Everything goes into `.local/create/` in the checkout
-(`MINI_MESH_CREATE_HOME` picks another folder) and the weights into the Hugging Face cache (`HF_HOME`).
+This needs Linux, 16 GB of RAM, an NVIDIA card of the RTX 20 to 40 series with 12 GB, `git`, `curl` and `uv`. The
+compilers come along, so nothing on your system changes. Allow 40 GB of disk and one to two hours: about 25 GB are
+weights, and most of the time goes into compiling. If it is cut off, run it again and it carries on. Everything goes
+into `.local/create/` in the checkout (`MINI_MESH_CREATE_HOME` picks another folder) and the weights into the Hugging
+Face cache (`HF_HOME`).
 
 The command shows the licences and waits for your yes. In short:
 
@@ -56,6 +64,19 @@ The command shows the licences and waits for your yes. In short:
 
 These notes were read from the licences on 2026-12-22. They are no legal advice.
 
+## What it costs
+
+Measured on an RTX 4070 with 12 GB, with the network files already read once:
+
+| | time | GPU memory | RAM |
+|---|---|---|---|
+| cut out one picture (BiRefNet, on the CPU) | 1 min | none | 8.5 GB |
+| model from one picture | 3 min | 7.3 GB | 12 GB |
+| model from four pictures | 8 min | 8.3 GB | 11 GB |
+
+GPU memory is what PyTorch reserved; the texture step adds some. Most of the RAM is weight files the system can drop
+again. Up to 16 pictures are allowed, but only one and four were tried on this card.
+
 ## One picture
 
 ```bash
@@ -64,8 +85,10 @@ uv run scripts/create.py model minis/rider
 ```
 
 `new` copies the picture and cuts out the object. Look at `minis/rider/cutouts/front.png` before you go on, since a
-missing sword stays missing and a table that is still there becomes part of the model. A picture with a transparent background keeps its own mask, and `--mask sam3
---mask-prompt "figurine with base" sword` uses mini-mesh's SAM 3 step in the Docker image instead of BiRefNet.
+missing sword stays missing and a table that is still there becomes part of the model. BiRefNet, the default, keeps
+what the object stands on: our moka pot came with the bin under it. `--mask sam3 --mask-prompt teapot` cut out the pot
+alone. That is mini-mesh's SAM 3 step in the Docker image, and it leaves out what you don't name, such as a rider's
+saddle. A picture with a transparent background keeps its own mask.
 
 Take the picture that shows the most, usually a little from the side, with the whole object in it. If you looked down
 at the object, say by how much (`new ... --elevation 30`), or the model leans.
@@ -80,10 +103,10 @@ Up to 16 pictures work. Left and right are the object's own, so `left=` shows th
 sides there are `front-left` and so on, or degrees from the front towards the left (`30=5.jpg`). You may leave the names
 off: the first picture is then the front, and mini-mesh works out the rest.
 
-For several photos it predicts where each was taken from with MapAnything, which `uv` installs on first use (several GB). If every
-photo has a name, it also tries the names and keeps what fits the outlines better. `model --cameras sides` or
-`estimate` picks one. Either way `model` tells you when the outlines don't fit one object, though it may miss left and
-right being swapped.
+For several photos it predicts where each was taken from with MapAnything, which `uv` installs on first use (several
+GB). If every photo has a name, it also tries the names and keeps what fits the outlines better. `model --cameras
+sides` or `estimate` picks one. Either way `model` tells you when the outlines don't fit one object, though it may miss
+left and right being swapped.
 
 ## Missing sides
 
