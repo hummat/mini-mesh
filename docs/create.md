@@ -110,8 +110,25 @@ left and right being swapped.
 
 ## Missing sides
 
-A picture of the back, even one from an image tool, keeps the generator from inventing it blindly, and you can check
-it before anything is built from it.
+A real photo of another side is what helps most. If you can't get one, an image tool can draw it, and you can check
+the drawing before anything is built from it. Try the model from one picture first, though: drawn sides make the hidden
+parts tidier, not truer.
+
+We tested that on the rider, whose true model we have, with two online image tools and three seeds each. F@0.25 says
+how much of the surface lies within 0.25 mm on a figure 55 mm tall, after fitting the size (higher is better). LPIPS
+compares pictures from all round (lower is better).
+
+| made from | F@0.25 | LPIPS |
+|---|---|---|
+| one picture | 0.38 to 0.43 | 0.32 to 0.34 |
+| the same and three drawn sides, tool A | 0.31 to 0.38 | 0.39 to 0.40 |
+| the same and three drawn sides, tool B | 0.36 to 0.41 | 0.32 to 0.33 |
+| four pictures of the true sides (one seed) | 0.48 | 0.27 |
+
+With tool B's sides the horse got proper legs and a proper tail, but the shield stayed plain, since no tool can know
+what is painted on it. Tool A straightened the horse's legs, which contradicted the photo, and the model lost the stones
+under the hooves. On a moka pot the drawn sides evened out the colour and added small faults, such as a second valve. So
+we recommend neither tool, and drawn sides only where a neat back matters more than a true one.
 
 ```bash
 uv run scripts/create.py new minis/rider front=rider.jpg --about "a mounted warrior with a round shield"
@@ -119,9 +136,11 @@ uv run scripts/create.py views minis/rider                 # writes views/left.t
 ```
 
 Give each prompt to the tool you like, together with the pictures `views/requests.json` lists, and save the answer as
-`views/left.png` and so on. Asking for one side at a time with the earlier ones attached worked better in our trial
-than one sheet with all sides. It also helps to say where things end up: `views minis/rider back --hint "the shield
-covers most of the back"`. You can edit the prompt files as well.
+`views/left.png` and so on. Name your photo by the side people would call it: for a moka pot the front is the spout,
+so a photo with the spout on the right is `right=`, not `front=`. Otherwise the tool draws other sides than the ones
+you asked for. Asking for one side at a time with the earlier ones attached worked better in our trial than one sheet
+with all sides. It also helps to say where things end up: `views minis/rider back --hint "the shield covers most of
+the back"`. You can edit the prompt files as well.
 
 Then decide about each picture:
 
@@ -133,7 +152,8 @@ uv run scripts/create.py model minis/rider
 ```
 
 `redo` keeps the dropped picture in `views/rejected/` and adds your note to the prompt. Sides without a picture are
-simply left out. mini-mesh calls no image model itself yet, neither a local one nor an online one.
+simply left out. Drop a side when the tool gets it wrong twice: one of ours kept drawing the side the photo showed
+already. mini-mesh calls no image model itself yet, neither a local one nor an online one.
 
 ## If the result is off
 
