@@ -3,6 +3,7 @@
   "private": true,
   "license": "MIT",
   "dependencies": {
-    "@gltf-transform/cli": "4.5.1"
+    "@gltf-transform/cli": "4.5.1",
+    "@playcanvas/splat-transform": "3.13.1"
   }
 }

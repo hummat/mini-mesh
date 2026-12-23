@@ -45,7 +45,7 @@ RUN python -m zipfile -e /tmp/instant-meshes.zip /tmp && \
     install -m 755 "/tmp/Instant Meshes" /usr/local/bin/instant-meshes
 
 ############################
-# glTF Transform (the export's web copy) with the Node it runs on
+# glTF Transform (the export's web copy) and splat-transform (its SOG file) with the Node they run on
 ############################
 FROM ${NODE_IMAGE} AS gltf-transform
 
@@ -241,6 +241,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends --no-install-su
     ffmpeg \
     libopengl0 \
     libsqlite3-0 \
+    libatomic1 \
+    libvulkan1 \
     && rm -rf /var/lib/apt/lists/*
 
 # GUI runtime deps only if WITH_GUI=ON
@@ -258,8 +260,13 @@ COPY --from=builder /workspace/glomap /usr/local
 COPY --from=instant-meshes /usr/local/bin/instant-meshes /usr/local/bin/instant-meshes
 COPY --from=gltf-transform /usr/local/bin/node /usr/local/bin/node
 COPY --from=gltf-transform /opt/gltf-transform /opt/gltf-transform
-RUN ln -s /opt/gltf-transform/node_modules/.bin/gltf-transform /usr/local/bin/gltf-transform && \
-    gltf-transform --version
+RUN ln -s /opt/gltf-transform/node_modules/.bin/gltf-transform /opt/gltf-transform/node_modules/.bin/splat-transform \
+    /usr/local/bin/ && \
+    gltf-transform --version && splat-transform --version
+
+# splat-transform clusters on the GPU through Vulkan, which needs the driver's graphics part. Its CPU
+# mode took over four minutes for 149,000 splats, the GPU two seconds.
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics
 
 # Python packages come from the locks only (docs/agent/dependencies.md). Registry
 # packages install with hash checking, VCS packages and locally built wheels with
