@@ -73,6 +73,51 @@ prior_decay_end() {
   echo $((half < 5000 ? half : 5000))
 }
 
+# train --fixed-light, for photos taken under one light fixed to the object: the exposure and white balance of each
+# photo (PPISP) in place of the appearance embedding, which gives every photo a light of its own.
+FIXED_LIGHT_ARGS=(
+  --pipeline.model.use-ppisp True
+  --pipeline.model.sdf-field.use-appearance-embedding False
+)
+FIXED_LIGHT_SCHEDULE=(--optimizers.ppisp.scheduler.max-steps 1)
+
+# check_fixed_light MODEL PRESET ARG...: fails with the reason unless train --fixed-light can train MODEL as PRESET
+# and no ARG, of the preset or the train args, sets one of its options otherwise.
+check_fixed_light() {
+  local model="$1" preset="$2" i want value
+  shift 2
+  if [ "$model" != neus-grid ] && [ "$model" != neus-facto ]; then
+    echo "[ERROR]: train --fixed-light is for the surface presets, not $model" \
+      "(splats learn the exposure per photo with --pipeline.model.use-ppisp True)" >&2
+    return 1
+  fi
+  if [ -z "$preset" ]; then
+    echo "[ERROR]: train --fixed-light needs a preset: it scales a schedule to the preset's steps" >&2
+    return 1
+  fi
+  local args=("$@")
+  for ((i = 0; i < ${#args[@]}; i++)); do
+    for ((want = 0; want < ${#FIXED_LIGHT_ARGS[@]}; want += 2)); do
+      case "${args[i]}" in
+        "${FIXED_LIGHT_ARGS[want]}") value="${args[i + 1]:-}" ;;
+        "${FIXED_LIGHT_ARGS[want]}"=*) value="${args[i]#*=}" ;;
+        *) continue ;;
+      esac
+      if [ "$value" != "${FIXED_LIGHT_ARGS[want + 1]}" ]; then
+        echo "[ERROR]: train --fixed-light sets ${FIXED_LIGHT_ARGS[want]} ${FIXED_LIGHT_ARGS[want + 1]}," \
+          "but it is also set to '$value'; drop one of the two" >&2
+        return 1
+      fi
+    done
+  done
+  if ! python3 -c 'import sys, importlib.util as u
+sys.exit(not u.find_spec("sdfstudio.model_components.lib_ppisp"))' 2>/dev/null; then
+    echo "[ERROR]: train --fixed-light needs a newer sdfstudio fork, with PPISP for surfaces; in Docker," \
+      "MINI_MESH_SDFSTUDIO_SRC can mount such a checkout" >&2
+    return 1
+  fi
+}
+
 # Nerfstudio trains NeRF and splat methods (ns-train); everything else is an sdfstudio SDF model.
 uses_nerfstudio_trainer() {
   [[ "$1" == *nerf* ]] || [[ "$1" == *splat* ]] || [[ "$1" == *ngp* ]]

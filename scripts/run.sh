@@ -434,6 +434,10 @@ function show_help {
   echo "                       --live-train-share <float>             Runs started from the app: share of GPU time kept for training"
   echo "                       --live-snapshots <str>                 Runs started from the app: coarse meshes (off, on-demand, periodic)"
   echo "                       --live-snapshot-every <int>            Steps between periodic snapshots"
+  echo "                       --fixed-light                          Surface presets: learn each photo's exposure and white"
+  echo "                                                              balance instead of a light per photo; for photos from a"
+  echo "                                                              camera walked round the object in room light or daylight,"
+  echo "                                                              not for a turntable, flash, torch or a light that moved"
   echo "                       --normal-prior <str>                   Monocular normal prior: moge3, metric3d, marigold"
   echo "                                                              (SDF models on masked data; computes the priors for"
   echo "                                                              the processed frames and trains with the measured"
@@ -538,6 +542,7 @@ steps=""
 run_steps=""
 normal_prior=""
 dense_points=""
+fixed_light=false
 name=$(basename "$input_dir")
 
 video_skip=false
@@ -673,6 +678,16 @@ while [ $# -gt 0 ]; do
         shift 2
       else
         echo "Error: --steps can only be used with the train context"
+        exit 1
+      fi
+      ;;
+    --fixed-light)
+      if [ "$current_context" = "train" ]; then
+        fixed_light=true
+        train_args+=("$1")
+        shift
+      else
+        echo "Error: --fixed-light can only be used with the train context"
         exit 1
       fi
       ;;
@@ -832,6 +847,9 @@ if [ -n "$normal_prior" ] && uses_nerfstudio_trainer "$model"; then
 fi
 if [ -n "$dense_points" ] && [ "$train_skip" != true ]; then
   require_dense_points
+fi
+if [ "$fixed_light" = true ] && [ "$train_skip" != true ]; then
+  check_fixed_light "$model" "$preset" "${CONFIG[@]}" "${train_args[@]}" || exit 1
 fi
 
 # Set up logging if --mail is specified

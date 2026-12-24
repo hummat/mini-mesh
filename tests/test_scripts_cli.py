@@ -2250,6 +2250,70 @@ class TestRunScript:
             in result.stdout
         )
 
+    def _run_fixed_light(
+        self, tmp_path: Path, train: list[str]
+    ) -> tuple[subprocess.CompletedProcess[str], list[str] | None]:
+        """Run the train stage on a processed masked scene; the trainer's arguments, or None."""
+        scene = tmp_path / "scene"
+        scene.mkdir()
+        (scene / "transforms.json").write_text(
+            json.dumps({"frames": [], "fg_mask_from_alpha": True}), encoding="utf-8"
+        )
+        fork = tmp_path / "fork" / "sdfstudio"
+        (fork / "model_components").mkdir(parents=True)
+        (fork / "__init__.py").write_text("", encoding="utf-8")
+        (fork / "model_components" / "lib_ppisp.py").write_text("", encoding="utf-8")
+        result, log = self._run_train(
+            tmp_path, ["process", "--skip", "train", *train], {"PYTHONPATH": str(fork.parent)}
+        )
+        trains = [line.split() for line in log.splitlines() if "-train " in line]
+        return result, trains[0] if trains else None
+
+    @pytest.mark.parametrize(
+        ("train", "steps"),
+        [
+            (["--fixed-light"], "10000"),
+            (["--fixed-light", "--steps", "200"], "200"),
+            (["--preset", "unmasked", "--fixed-light"], "20000"),
+        ],
+    )
+    def test_run_script_fixed_light_replaces_the_embedding_with_ppisp(
+        self, tmp_path: Path, train: list[str], steps: str
+    ) -> None:
+        result, flags = self._run_fixed_light(tmp_path, train)
+        assert result.returncode == 0, result.stderr
+        assert flags is not None
+
+        def values(option: str) -> list[str]:
+            return [flags[i + 1] for i, flag in enumerate(flags) if flag == option]
+
+        # The last value of an option is the one the trainer takes.
+        assert values("--pipeline.model.use-ppisp")[-1] == "True"
+        assert values("--pipeline.model.sdf-field.use-appearance-embedding")[-1] == "False"
+        assert values("--optimizers.ppisp.scheduler.max-steps") == [steps]
+        assert "--fixed-light" not in flags
+
+    @pytest.mark.parametrize(
+        ("train", "error"),
+        [
+            (["--preset", "splat", "--fixed-light"], "for the surface presets, not splatfacto"),
+            (["--model", "nerfacto", "--fixed-light"], "for the surface presets, not nerfacto"),
+            (["--model", "neus-grid", "--fixed-light"], "needs a preset"),
+            (
+                ["--fixed-light", "--pipeline.model.sdf-field.use-appearance-embedding", "True"],
+                "but it is also set to 'True'",
+            ),
+            (["--pipeline.model.use-ppisp=False", "--fixed-light"], "also set to 'False'"),
+        ],
+    )
+    def test_run_script_fixed_light_refuses_runs_it_cannot_train(
+        self, tmp_path: Path, train: list[str], error: str
+    ) -> None:
+        result, flags = self._run_fixed_light(tmp_path, train)
+        assert result.returncode != 0
+        assert error in result.stdout + result.stderr
+        assert flags is None
+
     def _run_train(
         self, tmp_path: Path, extra: list[str], env: dict[str, str] | None = None
     ) -> tuple[subprocess.CompletedProcess[str], str]:
@@ -2602,10 +2666,12 @@ class TestRunScript:
         assert "none" not in object_overrides["process.mask"]["choices"]
         assert "train.normal_prior" in object_overrides
         assert "train.dense_points" in object_overrides
+        assert "train.fixed_light" in object_overrides
         splat_overrides = {f"{o['context']}.{o['name']}" for o in presets["splat"]["overrides"]}
         assert "export.sog" in splat_overrides and "export.resolution" not in splat_overrides
         assert "train.normal_prior" not in splat_overrides
         assert "train.dense_points" not in splat_overrides
+        assert "train.fixed_light" not in splat_overrides
 
     def test_every_option_the_app_offers_has_a_tooltip(self) -> None:
         repo_root = Path(__file__).resolve().parents[1]

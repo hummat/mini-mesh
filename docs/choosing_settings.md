@@ -19,12 +19,19 @@ steel thermos among them). Most comparisons ran once per scene and seed; two see
 | An asset for a game engine or renderer, with material maps | `train --preset asset-pbr` |
 | A dark, shiny or metallic object, or a warning about a soft surface | add `train --normal-prior moge3`, or `marigold` for commercial use |
 | A glossy or partly metallic object with blown highlights | `train --preset glossy` |
+| A camera walked round the object under room light or daylight | add `train --fixed-light` |
 | A scene or object you cannot mask | no `process --mask` (trains `unmasked`) |
 | A scene to look at rather than measure | `train --preset splat`, or `splat-web` for a web page |
 
 `scripts/run.sh --list-presets` prints the same presets with one line of evidence each.
 
 ## Capture
+
+**Light.** If you walk round an object under room light or daylight, `train --fixed-light` recovers its colour better:
+it learns each photo's exposure and white balance instead of a light per photo. Do not use it for a turntable, flash,
+torch or a light that moved, where the shape fails. On six lit test scenes the base colour gained 2 to 3 dB (PSNR), but a
+steel thermos and brass goblets took on a stronger colour tint. A vase turning on a turntable came out ruined in both
+runs.
 
 **Frames.** By default `video` keeps the sharpest frame of each 1/fps window. `video --uniform` takes the frame a
 fixed time step lands on instead. Handheld video blurs often: on four of six test videos, 36 to 42% of the frames a

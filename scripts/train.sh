@@ -38,6 +38,7 @@ shift 3
 # dataparser. --live-* configure what a run started from the browser viewer reports while it trains.
 PRESET=""
 STEPS_OVERRIDE=""
+FIXED_LIGHT=false
 LIVE_ARGS=()
 TRAIN_ARGS=()
 while [ $# -gt 0 ]; do
@@ -49,6 +50,10 @@ while [ $# -gt 0 ]; do
     --steps)
       STEPS_OVERRIDE="$2"
       shift 2
+      ;;
+    --fixed-light)
+      FIXED_LIGHT=true
+      shift
       ;;
     --live-train-share|--live-snapshots|--live-snapshot-every)
       LIVE_ARGS+=("--live.${1#--live-}" "$2")
@@ -87,6 +92,11 @@ if [ -n "$PRESET" ]; then
   if uses_nerfstudio_trainer "$MODEL_NAME"; then
     length_option=--max-num-iterations
   fi
+  if [ "$FIXED_LIGHT" = true ]; then
+    check_fixed_light "$MODEL_NAME" "$PRESET" "${CONFIG[@]}" "${TRAIN_ARGS[@]}" || exit 1
+    SCHEDULE+=("${FIXED_LIGHT_SCHEDULE[@]}")
+    CONFIG+=("${FIXED_LIGHT_ARGS[@]}")
+  fi
   mapfile -t schedule < <(scaled_schedule "$steps" "${SCHEDULE[@]}")
   CONFIG=("$length_option" "$steps" "${schedule[@]}" "${CONFIG[@]}")
   echo "[INFO] Preset $PRESET ($preset_file): $MODEL_NAME for $steps steps"
@@ -94,6 +104,9 @@ elif [ -n "$STEPS_OVERRIDE" ]; then
   echo "[ERROR] --steps needs a preset: it scales the preset's schedule ends" >&2
   exit 1
 else
+  if [ "$FIXED_LIGHT" = true ]; then
+    check_fixed_light "$MODEL_NAME" "" || exit 1
+  fi
   echo "[INFO] No preset; $MODEL_NAME trains with its own configuration and defaults.sh"
 fi
 # shellcheck source=config/defaults.sh

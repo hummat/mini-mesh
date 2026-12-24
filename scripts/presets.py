@@ -310,6 +310,18 @@ OVERRIDES: list[dict[str, Any]] = [
     },
     {
         "context": "train",
+        "name": "fixed_light",
+        "label": "Fixed light",
+        "flag": "--fixed-light",
+        "type": "bool",
+        "trainers": ["sdf"],
+        "default": False,
+        "help": "Learns each photo's exposure and white balance, not a light per photo. Turn it on "
+        "after walking round the object in room light or daylight; a turntable, flash or moving "
+        "light ruins the shape. It gained 2 to 3 dB of base colour.",
+    },
+    {
+        "context": "train",
         "name": "photo_colours",
         "label": "Exposure per photo",
         "flag": "--pipeline.model.use-ppisp",
