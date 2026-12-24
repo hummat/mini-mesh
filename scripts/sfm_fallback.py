@@ -59,6 +59,7 @@ MIN_INLIER_SHARE = 0.6  # of all matched observations, ring fit
 MIN_DIRECTION_MARGIN = 1.2  # the other direction of turn must fit this much worse
 MIN_ELEVATION = -10.0  # degrees: turntable cameras are level with the object or above it
 MAX_DEPTH_RATIO = 3.0  # of the points' extent along the view to that across it
+MAX_FOCAL_ASPECT = 1.05  # between the two focal lengths of a camera with square pixels
 BACKDROP_TOLERANCE = 16  # grey levels around the backdrop colour
 MIN_FRAME_OBSERVATIONS = 20
 MIN_TRACKS = 100
@@ -131,10 +132,16 @@ def plain_backdrop(files: Sequence[Path]) -> bool:
 
 
 def model_faults(model: SparseModel, layout: Layout) -> list[str]:
-    """`turntable_faults` of a COLMAP model, and whether its points are stretched along the view:
+    """`turntable_faults` of a COLMAP model, whether its camera has two different focal lengths
+    (a level ring cannot tell the object's height from the vertical one, so it comes out
+    stretched at a fine reprojection error), and whether its points are stretched along the view:
     with a long lens COLMAP can tilt the turntable and pull the object far apart in depth, which
     leaves the turns consistent."""
     faults = turntable_faults({image.name: image.c2w for image in model.images}, layout)
+    for camera in model.cameras.values():
+        fx, fy = camera.intrinsics()[:2]
+        if max(fx, fy) > MAX_FOCAL_ASPECT * min(fx, fy):
+            faults.append(f"the focal length is {fx:.0f} px across and {fy:.0f} px down")
     ratios = []
     for image in model.images:
         seen = (model.points - image.c2w[:3, 3]) @ image.c2w[:3, :3]
@@ -556,6 +563,12 @@ def long_focal_mapping(
 ) -> tuple[Path | None, list[str]]:
     """Map again with fixed long focal lengths, then free the lens in a bundle adjustment of the
     finished model; the best model that passes, and what was tried."""
+    # One focal length and no distortion, whatever the database's camera model: a level ring leaves
+    # a second focal length free, and a long lens barely constrains distortion, so both run away at
+    # a fine reprojection error. Fisheye lenses keep their model.
+    if camera.model in RING_MODELS:
+        camera = Camera(camera.id, "SIMPLE_PINHOLE", camera.width, camera.height, [0.0] * 3)
+    model_id = next(i for i, (name, _) in MODELS.items() if name == camera.model)
     tried = []
     passing: list[tuple[int, float, Path]] = []
     side = max(camera.width, camera.height)
@@ -566,8 +579,8 @@ def long_focal_mapping(
         params = camera.with_focal(multiple * side)
         db = sqlite3.connect(run / "database.db")
         db.execute(
-            "UPDATE cameras SET params = ?, prior_focal_length = 1",
-            (struct.pack(f"<{len(params)}d", *params),),
+            "UPDATE cameras SET model = ?, params = ?, prior_focal_length = 1",
+            (model_id, struct.pack(f"<{len(params)}d", *params)),
         )
         db.commit()
         db.close()

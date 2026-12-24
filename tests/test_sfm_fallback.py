@@ -161,7 +161,7 @@ def test_backdrop(tmp_path: Path, backgrounds: list[int | None], plain: bool) ->
     assert fallback.plain_backdrop(_photos(tmp_path / "photos", backgrounds)) is plain
 
 
-@pytest.mark.parametrize("wrong", [None, "folded", "stretched"])
+@pytest.mark.parametrize("wrong", [None, "folded", "stretched", "two focal lengths"])
 def test_a_registered_studio_set_goes_to_the_fallback_only_when_wrong(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wrong: str | None
 ) -> None:
@@ -181,7 +181,8 @@ def test_a_registered_studio_set_goes_to_the_fallback_only_when_wrong(
         cloud[:, 2] *= 20
     sparse = tmp_path / "sparse"
     sparse.mkdir()
-    (sparse / "cameras.txt").write_text("1 SIMPLE_PINHOLE 800 800 6000 400 400\n")
+    down = 3300 if wrong == "two focal lengths" else 6000
+    (sparse / "cameras.txt").write_text(f"1 PINHOLE 800 800 6000 {down} 400 400\n")
     poses = []
     for i, (rotation, centre) in enumerate(zip(rotations, centres, strict=True), 1):
         q = fallback.quaternion(rotation.T)
@@ -196,6 +197,37 @@ def test_a_registered_studio_set_goes_to_the_fallback_only_when_wrong(
 
     assert fallback.verify(tmp_path / "database.db", images, sparse) == 0
     assert bool(handed_over) is (wrong is not None)
+
+
+def test_long_focal_mapping_gives_the_camera_one_focal_length_and_no_distortion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A level ring cannot tell height from a vertical focal length: with COLMAP's default OPENCV
+    camera one figure came out 1.8 times too tall."""
+    database = tmp_path / "database.db"
+    db = sqlite3.connect(database)
+    db.execute("CREATE TABLE cameras (model INTEGER, params BLOB, prior_focal_length INTEGER)")
+    db.execute("INSERT INTO cameras VALUES (4, x'', 0)")  # 4 = OPENCV
+    db.commit()
+    db.close()
+    mapped = []
+
+    def colmap(log: Path, command: str, *args: object) -> int:
+        db = sqlite3.connect(args[args.index("--database_path") + 1])
+        mapped.append(db.execute("SELECT model, params FROM cameras").fetchone())
+        db.close()
+        return 0  # no model
+
+    monkeypatch.setattr(fallback, "colmap", colmap)
+    camera = fallback.Camera(1, "OPENCV", 800, 800, [960.0, 960.0, 400.0, 400.0, 0, 0, 0, 0])
+    layout = fallback.ring_layout(_names(1, 12))
+
+    fallback.long_focal_mapping(tmp_path, database, tmp_path, camera, layout, 12)
+
+    assert mapped
+    for model, params in mapped:
+        assert model == 0  # SIMPLE_PINHOLE: f, cx, cy
+        assert np.frombuffer(params)[1:].tolist() == [400.0, 400.0]
 
 
 @pytest.mark.parametrize("wrong", [None, "a camera is 90 degrees off its turntable step"])
