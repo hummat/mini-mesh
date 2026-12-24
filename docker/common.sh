@@ -210,6 +210,13 @@ mini_mesh_add_sdfstudio_src_args() {
   docker_args+=(-v "$src/sdfstudio:$site/sdfstudio:ro" -v "$src/scripts:$site/scripts:ro")
 }
 
+# MINI_MESH_DOCKER_ARGS: more `docker run` options, split at blanks, such as memory limits.
+mini_mesh_add_extra_args() {
+  local extra=()
+  read -r -a extra <<<"${MINI_MESH_DOCKER_ARGS:-}"
+  docker_args+=("${extra[@]}")
+}
+
 # For the viewer's supervisor (viewer/backend/mini_mesh_viewer/supervise.py): the attempt's
 # directory, which lies in the dataset, as the container sees it, and the ID file and label by which
 # the supervisor finds the container again to stop it. The trainer's preview socket goes into
@@ -264,4 +271,5 @@ mini_mesh_build_docker_args() {
   docker_args+=(-v "$mini_mesh_input_mount:/data")
   mini_mesh_add_attempt_args
   mini_mesh_add_sdfstudio_src_args
+  mini_mesh_add_extra_args
 }

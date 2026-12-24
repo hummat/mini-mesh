@@ -17,6 +17,7 @@ Environment:
   MINI_MESH_DOCKER_PORT Viewer port: a host port bound on 127.0.0.1, ADDRESS:PORT
                         (0.0.0.0:7007 for all interfaces), or none (default: 7007)
   MINI_MESH_SDFSTUDIO_SRC  sdfstudio checkout mounted over the image's installed copy (default: none)
+  MINI_MESH_DOCKER_ARGS  more \`docker run\` options, split at blanks (default: none)
 
 Mounts ~/.cache/huggingface, ~/.cache/torch and ~/.cache/u2net for model weights.
 Forwards HF_TOKEN only to SAM 3 commands (--mask sam3, sam3_masks.py) and WANDB_API_KEY only with --vis *wandb*.

@@ -350,7 +350,7 @@ or with estimated poses, goes through ICP.
 Geometry, for scenes with a ground-truth mesh, in millimetres, from 200,000 area-weighted samples
 on each surface:
 accuracy is the mean distance from prediction to ground truth, completeness the reverse, Chamfer
-their mean, and F-scores combine both at 0.1 and 0.25 mm. Floaters and leftover background count
+their mean, and F-scores combine both at 0.05, 0.1 and 0.25 mm. Floaters and leftover background count
 against accuracy, and one missing thin part can dominate Chamfer, so read the F-scores first.
 Normal consistency (`NC`) is the mean |cos| between the surface normal at each sample and at the
 nearest sample on the other surface, both ways, with normals averaged over 0.25 mm so that the
@@ -364,6 +364,16 @@ sample's own surface and against the table under the ground-truth base. Most ass
 underneath or hollow under a cloak, while NeuS closes every surface, so its cap under the base
 can hold most of its error beyond 1 mm although no camera could check it. The visible scores
 drop such caps; dents and filled concavities in view still count against them.
+
+Relief, the surface detail a viewer sees, is scored in the held-out views (six of them). Both
+meshes are shaded with smooth vertex normals, and only pixels where the two surfaces lie within
+0.5 mm (or 1.25 % of the object's diagonal, if larger) of each other along the ray count, so that
+missing or floating parts stay the job of the distance scores; `relief_seen` is that share of the
+figure. `relief_err_deg` is the mean angle between the two normals. `relief_corr` correlates what
+is left of the normals after their 4 px blur is subtracted, and `relief_amount` is the ratio of
+its strength, so that lost eyelets and facets show which F@0.05 mm barely registers. The score
+runs on the mesh that `score` is given, usually the cleaned export; decimation costs relief, so an
+unreduced mesh scores higher.
 
 Images, both tiers, on the held-out frames: the aligned prediction is rendered unlit from each
 held-out camera. IoU compares the silhouettes, PSNR covers the pixels inside the ground-truth mask,
@@ -383,16 +393,17 @@ texture keeps its correlation and loses amplitude, and a gain error changes the 
 which `detail_amp_scaled` removes. `low_corr` correlates the band coarser than 8 px, where shading
 and broad highlights baked into a texture show, along with ordinary colour errors; read a drop
 as baked lighting only beside a run that has the same colours without it. A ground truth with a
-flat detail band in a frame gets no detail scores there. The band widths are in pixels, so compare
-them between runs on one scene, not between scenes with objects of different size.
+flat detail band in a frame gets no detail scores there. `fine_corr` and `fine_amp` are the same
+pair for the band below it, σ 0.5 to 2 px, the finest detail a render holds. A render shifted by
+half a pixel already costs that band much of its correlation, so read it only between meshes placed
+in the same frame. The band widths are in pixels, so compare them between runs on one scene, not
+between scenes with objects of different size.
 
 On real scenes the held-out frames are photos, which carry shading that an unlit render of a
 de-lit texture lacks. Methods that output albedo (TRELLIS.2 and its derivatives) lose PSNR and
 low-band correlation there for reasons unrelated to reconstruction, and a texture with the photos'
 lighting baked in gains both; the detail pair is affected least. `metrics.json` keeps the
-per-frame values, so the paired comparisons from [evaluation.md](evaluation.md) apply. `report`
-shows the scaled PSNR, the detail correlation, the scaled detail amplitude and the low-band
-correlation beside the raw scores.
+per-frame values, so the paired comparisons from [evaluation.md](evaluation.md) apply.
 
 Materials, on lit scenes and `.glb` predictions: the held-out frames show the asset's base colour
 unlit, and `score` renders the roughness and metallic of the ground truth and of the prediction at
@@ -405,8 +416,17 @@ scale fitted in linear RGB (`albedo_scale`): light intensity and albedo trade of
 whose base colour is uniformly darker has made no decomposition error. A per-channel fit would
 also forgive a colour cast, so there is only one scale. `roughness_mae` and `metallic_mae` are mean
 absolute errors on 0 to 1, next to the prediction's means. A GLB without materials counts as
-glTF's default, roughness 1 and metallic 1. The `report` table adds these columns when any of its
-runs has them.
+glTF's default, roughness 1 and metallic 1. Where the ground truth's map has detail,
+`roughness_detail_corr` and `_amp` (and the `fine` pair, and the same for `metallic`) score the two
+band pairs above on that map, so a map that came out as one average value scores 0 amplitude
+although its mean error is small. The `report` table adds these columns when any of its runs has
+them.
+
+Photos of real scenes, for methods that render views (splats and NeRFs): `benchmark.py photos GT
+PRED --out DIR` compares the renders in PRED with the held-out photos of the same name in GT, with
+PSNR, SSIM, LPIPS with AlexNet and with VGG (`lpips`, `lpips_vgg`) and the band scores above, over
+the whole frame less a 2 % border. A phone capture's poses are only good to a pixel or two, so
+every score is also given as `*_aligned`, after a small smooth warp of the render onto the photo.
 
 Relit, with `score --relit` on synthetic scenes: the ground-truth GLB and the prediction are
 rendered with their own materials at the held-out cameras under environments no scene is lit by
@@ -417,6 +437,46 @@ fitted in linear RGB over every HDRI at once (`relit.scale`): one material has t
 light, and a scale per HDRI would forgive a wrong balance between them. These renders took about
 two minutes per HDRI on an RTX 4070 for 12 held-out frames, and far longer on the CPU, hence the
 flag. `report` shows the scaled PSNR and LPIPS averaged over the HDRIs.
+
+## The fixed suite
+
+One table that later changes are measured against. All methods of a test use the same photos,
+masks, resolution and scorer.
+
+| Test | Question | Scenes | Scores |
+|---|---|---|---|
+| A | shape of objects | `tarian`, `warrior-horseback`, steel thermos, glazed vase; DTU 63, 69, 110 | the scores above; DTU by the official protocol |
+| B | new views of scenes | Mip-NeRF 360 counter, garden, bicycle (every eighth photo held out); three phone captures (a contiguous quarter of the path held out) | PSNR, SSIM, LPIPS, model size, time, memory |
+| C | surfaces of whole scenes, postponed | Tanks and Temples barn, truck, meetingroom | the official F-score |
+
+`scripts/bench_cells.tsv` lists the cells. `scripts/bench_suite.py run` trains, exports and scores
+each unfinished one, so it can be repeated until the table is full; `bench_suite.py summary` prints
+the table, headed by the image and options of each method. Methods and scorers outside mini-mesh
+are executables in `--hooks`; see the script's header. Published numbers go in a column of their
+own, only where the source used the same protocol.
+
+## Which scores decide
+
+Ground-truth assets damaged in known steps, scored with everything above, give the smallest step
+each score notices against the spread of equal runs (two scenes each for geometry and for texture
+and materials; spreads from repeated 10k runs of `tarian` and the horseback). A change is decided
+by the scores that notice its kind of damage; the others are for reading along.
+
+| Damage | Deciding score (smallest step noticed) | Informative | Not noticed |
+|---|---|---|---|
+| Smoothing | `relief_corr` (0.005 mm mean shift), `F@0.05 vis` (0.005 mm) | `F@0.1 vis` (0.05 mm), Chamfer (0.02 mm), `N>30°` (0.05 to 0.1 mm) | |
+| Surface noise | `relief_corr` (0.002 mm) | `N>30°` (0.005 to 0.02 mm) | every F-score and Chamfer |
+| Triangle reduction | `relief_corr` (500,000 faces) | `F@0.05 vis` (50,000), `N>30°` (50,000) | F@0.1 above 10,000 faces |
+| Texture blur | scaled fine amplitude (0.5 px), LPIPS (1 px) | scaled PSNR (0.5 px), scaled detail amplitude (1 to 2 px) | `detail_corr` below 4 px |
+| Colour cast, baked-in shading | scaled PSNR (1 %; 2 % shading) | | the band correlations, LPIPS |
+| Normal-map noise, seen relit | scaled PSNR (1°), `fine_corr` (1 to 2°) | LPIPS (2°) | `detail_corr` below 5° |
+| Roughness offset | `roughness_mae` (0.05) | | |
+| Roughness blur | `roughness_fine_corr` (1 to 2 px) | its detail amplitude (4 px) | `roughness_mae` up to 8 px |
+
+A render shifted by 0.25 px against its ground truth moves PSNR and `fine_corr` as much as real
+damage does, so compare appearance only between meshes scored in the same frame. The equal-run
+spread is small for `relief_corr` (0.011), `F@0.05 vis` (0.005) and `fine_corr` (0.01), and large
+for `F@0.1 vis` (0.065) and `detail_amp` (0.08). The metallic scores were not put through the ladder.
 
 ## Checking camera poses
 
