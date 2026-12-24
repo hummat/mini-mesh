@@ -80,6 +80,8 @@ Key fork changes:
   up as glTF asks
 - CPU/CUDA variant selection via pip extras
 - Allows PyTorch 2.6 and uses the CPU build of Open3D on x86-64 Linux (after `v0.13.0`)
+- `--pipeline.model.use-ppisp` (learned exposure, white balance and response curve per photo), which
+  `train --fixed-light` needs (after `v0.13.0`)
 - CI, docs, and release infrastructure
 
 ### hummat/nerfstudio
@@ -87,12 +89,13 @@ Key fork changes:
 | | |
 |---|---|
 | **Upstream** | [nerfstudio-project/nerfstudio](https://github.com/nerfstudio-project/nerfstudio) |
-| **Fork** | [hummat/nerfstudio](https://github.com/hummat/nerfstudio) `@988d4c3` |
+| **Fork** | [hummat/nerfstudio](https://github.com/hummat/nerfstudio) `@a7e405b` |
 | **Role** | NeRF (nerfacto) and Gaussian splatting (splatfacto) training + export |
-| **Divergence** | 8 commits |
+| **Divergence** | 9 commits |
 
 Key fork changes:
 - Fixed deprecated PyTorch imports (GradScaler, amp decorators)
+- Keeps optimizing the Gaussians after a splatfacto run is resumed
 - Added method documentation
 - Minor exporter fixes
 - Resumes its checkpoints on PyTorch 2.6 (`weights_only=False`)
