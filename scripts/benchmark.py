@@ -3,7 +3,7 @@
 # requires-python = ">=3.11,<3.13"
 # dependencies = [
 #     "numpy<2",
-#     "open3d>=0.19",
+#     "open3d>=0.19,<0.20",  # 0.20's TSDF volume comes back empty
 #     "opencv-python-headless>=4.9",
 #     "pillow>=10",
 #     "pycolmap>=3.10",
@@ -12,6 +12,7 @@
 #     "torch>=2.4,<2.16",  # 2.16 cannot load the legacy-format LPIPS weights torchmetrics ships
 #     "torchmetrics[image]>=1.4",
 #     "torchvision>=0.19",
+#     "trimesh>=4",
 # ]
 #
 # [tool.uv]
@@ -67,7 +68,13 @@ from pathlib import Path
 import numpy as np
 
 BLENDER_SCRIPT = Path(__file__).with_name("benchmark_blender.py")
-FSCORE_MM = (0.1, 0.25)
+FSCORE_MM = (0.05, 0.1, 0.25)
+# Relief: held-out views it is measured in, the blur that takes away the smooth part of the normal
+# map (px), and how far along the ray the surfaces may differ: mm, or this share of the GT diagonal.
+RELIEF_VIEWS, RELIEF_BLUR_PX, RELIEF_NEAR_MM, RELIEF_NEAR_DIAG = 6, 4.0, 0.5, 0.0125
+# Small alignment of a render to a photo (`photos`): control points per side, the largest shift as a
+# share of the short side, and the frame border left out of the scores.
+ALIGN_NODES, ALIGN_CAP, PHOTO_BORDER = 9, 0.02, 0.02
 NORMAL_RADIUS_MM = 0.25
 VISIBLE_TOL_MM = 0.01
 VIEW_BUDGETS = (4, 8)
@@ -93,6 +100,7 @@ POSE_NEIGHBOURS = 4
 # scene.json fields that may hold paths on the machine that built the scene; `pack` keeps their
 # file names only.
 SCENE_PATH_FIELDS = ("source", "gt_mesh", "gt_reposed")
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg"}
 
 
 # --- Blender --------------------------------------------------------------------------------------
@@ -1001,8 +1009,102 @@ def geometry_metrics(
     return out
 
 
+# --- Relief ---------------------------------------------------------------------------------------
+
+
+def smooth_shading_mesh(verts: np.ndarray, faces: np.ndarray) -> tuple:
+    """A ray-cast scene of the mesh with vertex normals as a viewer shades them: vertices merged by
+    position, so that seams of a UV atlas add no edges."""
+    import open3d as o3d
+    import trimesh
+
+    mesh = trimesh.Trimesh(verts, faces, process=False)
+    mesh.merge_vertices(merge_tex=True, merge_norm=True)
+    scene = o3d.t.geometry.RaycastingScene()
+    # Plain arrays: Open3D 0.19 refuses trimesh's array subclass here.
+    scene.add_triangles(np.asarray(mesh.vertices, np.float32), np.asarray(mesh.faces, np.uint32))
+    return scene, np.asarray(mesh.faces), np.asarray(mesh.vertex_normals, np.float32)
+
+
+def normal_map(mesh: tuple, camera: dict, size: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
+    """Smooth normals in camera space and ray depth (inf off the mesh) of MESH, a
+    smooth_shading_mesh, at CAMERA with SIZE (height, width)."""
+    import open3d as o3d
+
+    c2w = np.array(camera["c2w"])
+    u, v = np.meshgrid(np.arange(size[1]) + 0.5, np.arange(size[0]) + 0.5)
+    ray = [(u - camera["cx"]) / camera["fx"], (v - camera["cy"]) / camera["fy"], np.ones_like(u)]
+    d = np.stack(ray, -1) @ c2w[:3, :3].T
+    rays = np.concatenate([np.broadcast_to(c2w[:3, 3], d.shape), d], -1).astype(np.float32)
+    hit = mesh[0].cast_rays(o3d.core.Tensor(rays))
+    depth = hit["t_hit"].numpy()
+    ok = np.isfinite(depth)
+    f = mesh[1][np.where(ok, hit["primitive_ids"].numpy(), 0).astype(np.int64)]
+    b = hit["primitive_uvs"].numpy()
+    n = (mesh[2][f] * np.dstack([1 - b.sum(-1), b])[..., None]).sum(-2)
+    n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)
+    n = n @ c2w[:3, :3]
+    n *= np.where(n[..., 2:] > 0, -1, 1)
+    n[~ok] = 0
+    return n, np.where(ok, depth, np.inf)
+
+
+def relief_of(normals: np.ndarray, ok: np.ndarray) -> np.ndarray:
+    """NORMALS less their blur (RELIEF_BLUR_PX) over the pixels in OK."""
+    from scipy.ndimage import gaussian_filter
+
+    w = np.maximum(gaussian_filter(ok.astype(np.float32), RELIEF_BLUR_PX), 1e-6)
+    low = [
+        gaussian_filter(np.where(ok, normals[..., c], 0).astype(np.float32), RELIEF_BLUR_PX) / w
+        for c in range(3)
+    ]
+    return normals - np.dstack(low)
+
+
+def relief_metrics(
+    gt: tuple[np.ndarray, np.ndarray],
+    pred: tuple[np.ndarray, np.ndarray],
+    views: list[tuple[dict, tuple[int, int]]],
+) -> dict:
+    """Visible surface detail of PRED against GT, both in the GT's frame, as a viewer shades it at
+    VIEWS, (camera, (height, width)) pairs. `relief_err_deg` is the mean angle between the
+    normals, `relief_corr` the correlation of the relief (normals less their blur) with the GT's
+    and `relief_amount` its strength over the GT's. Pixels count where the surfaces lie within
+    RELIEF_NEAR_MM (or RELIEF_NEAR_DIAG of the GT's diagonal, if larger) along the ray, two
+    pixels in from the edge of that region; `relief_seen` is the region's share of the figure."""
+    from scipy.ndimage import binary_erosion
+
+    near = max(RELIEF_NEAR_MM, RELIEF_NEAR_DIAG * float(np.linalg.norm(np.ptp(gt[0], axis=0))))
+    truth, ours = smooth_shading_mesh(*gt), smooth_shading_mesh(*pred)
+    rows = []
+    for camera, size in views:
+        (g, gd), (n, nd) = normal_map(truth, camera, size), normal_map(ours, camera, size)
+        figure = np.isfinite(gd)
+        ok = figure & (np.abs(np.where(figure, nd, np.inf) - np.where(figure, gd, 0)) < near)
+        inner = binary_erosion(ok, iterations=2)
+        if inner.sum() < 2:
+            rows.append([np.nan, np.nan, np.nan, ok.sum() / figure.sum()])
+            continue
+        err = np.degrees(np.arccos(np.clip((g * n).sum(-1), -1, 1)))[inner]
+        x, y = relief_of(g, ok)[inner], relief_of(n, ok)[inner]
+        rows.append(
+            [
+                err.mean(),
+                correlation(x.ravel(), y.ravel()),
+                y.std() / x.std(),
+                ok.sum() / figure.sum(),
+            ]
+        )
+    keys = ("relief_err_deg", "relief_corr", "relief_amount", "relief_seen")
+    return dict(zip(keys, np.nanmean(rows, axis=0).tolist(), strict=True))
+
+
 LUMA = np.array([0.2126, 0.7152, 0.0722])  # Rec. 709, applied to sRGB-encoded values
 DETAIL_SIGMAS = (2.0, 8.0)  # px, the detail band; the low band is coarser than its upper end
+FINE_SIGMAS = (0.5, 2.0)  # px, the fine band below it
+# A material map is flat in constant regions up to the render filter's anti-aliasing, so its GT
+# band needs about one 8-bit level of spread before it counts as detail.
+MAP_FLAT_RMS = 0.005
 FLAT_RMS = 1e-4  # a GT detail band this flat gets no detail scores, which would score noise
 
 
@@ -1013,35 +1115,36 @@ def correlation(a: np.ndarray, b: np.ndarray) -> float:
     return float((a * b).sum() / den) if den > 0 else math.nan
 
 
-def band_metrics(gt: np.ndarray, pred: np.ndarray, mask: np.ndarray) -> dict:
+def band_metrics(
+    gt: np.ndarray, pred: np.ndarray, mask: np.ndarray, flat_rms: float = FLAT_RMS
+) -> dict:
     """Luminance bands of PRED against GT, RGB on 0-1, over the pixels in MASK; blurs are divided
     by the blurred mask, so the silhouette adds no edge. `detail_corr` correlates the detail band
     (difference of Gaussians, DETAIL_SIGMAS) and `detail_amp` is its standard deviation over the
     GT's. Correlation ignores gain, so the two are read together: a blurred texture keeps its
-    correlation and loses amplitude. `low_corr` correlates the band coarser than the detail band,
+    correlation and loses amplitude. `fine_corr` and `fine_amp` do the same for FINE_SIGMAS, the
+    finest detail a render holds. `low_corr` correlates the band coarser than the detail band,
     where shading and broad highlights baked into a texture show."""
     from scipy.ndimage import gaussian_filter
 
+    names = ("low_corr", "detail_corr", "detail_amp", "fine_corr", "fine_amp")
     if mask.sum() < 2:
-        return {"low_corr": math.nan, "detail_corr": math.nan, "detail_amp": math.nan}
+        return dict.fromkeys(names, math.nan)
     w = mask.astype(np.float64)
-    fine, coarse = DETAIL_SIGMAS
+    coarse = DETAIL_SIGMAS[1]
 
     def blur(lum: np.ndarray, sigma: float) -> np.ndarray:
         return gaussian_filter(lum * w, sigma) / np.maximum(gaussian_filter(w, sigma), 1e-6)
 
-    def bands(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        lum = rgb @ LUMA
-        low = blur(lum, coarse)
-        return low[mask], (blur(lum, fine) - low)[mask]
-
-    (g_low, g_detail), (p_low, p_detail) = bands(gt), bands(pred)
-    flat = g_detail.std() <= FLAT_RMS
-    return {
-        "low_corr": correlation(g_low, p_low),
-        "detail_corr": math.nan if flat else correlation(g_detail, p_detail),
-        "detail_amp": math.nan if flat else float(p_detail.std() / g_detail.std()),
-    }
+    g_lum, p_lum = gt @ LUMA, pred @ LUMA
+    out = {"low_corr": correlation(blur(g_lum, coarse)[mask], blur(p_lum, coarse)[mask])}
+    for name, (lo, hi) in (("detail", DETAIL_SIGMAS), ("fine", FINE_SIGMAS)):
+        g = (blur(g_lum, lo) - blur(g_lum, hi))[mask]
+        p = (blur(p_lum, lo) - blur(p_lum, hi))[mask]
+        flat = g.std() <= flat_rms
+        out[f"{name}_corr"] = math.nan if flat else correlation(g, p)
+        out[f"{name}_amp"] = math.nan if flat else float(p.std() / g.std())
+    return out
 
 
 def image_metrics(gt: np.ndarray, pred: np.ndarray, lpips=None) -> dict:
@@ -1073,6 +1176,161 @@ def image_metrics(gt: np.ndarray, pred: np.ndarray, lpips=None) -> dict:
         with torch.no_grad():
             out["lpips"] = float(lpips(t(pc), t(gc)))
     return out
+
+
+# --- Held-out photos ------------------------------------------------------------------------------
+
+
+def node_weights(h: int, w: int):
+    """Bilinear weights of the ALIGN_NODES x ALIGN_NODES control points at every pixel."""
+    from scipy import sparse
+
+    n = ALIGN_NODES
+    y, x = np.mgrid[0:h, 0:w]
+    gx, gy = ((x + 0.5) / w * (n - 1)).ravel(), ((y + 0.5) / h * (n - 1)).ravel()
+    ix, iy = np.minimum(gx.astype(int), n - 2), np.minimum(gy.astype(int), n - 2)
+    fx, fy = gx - ix, gy - iy
+    rows = np.tile(np.arange(h * w), 4)
+    node = iy * n + ix
+    cols = np.concatenate([node, node + 1, node + n, node + n + 1])
+    vals = np.concatenate([(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy])
+    return sparse.csr_matrix((vals, (rows, cols)), shape=(h * w, n**2))
+
+
+def small_align(pred: np.ndarray, gt: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """PRED (RGB on 0-1) warped onto GT by a smooth warp of ALIGN_NODES control points per side,
+    at most ALIGN_CAP of the short side, and the control points' shifts in pixels. It takes out
+    what calibration leaves (rolling shutter, lens residue, pose error), so that detail scores see
+    the texture and not a shift of a pixel. PRED is returned as is when the warp does not lower
+    the error."""
+    import cv2
+    from scipy import sparse
+
+    n = ALIGN_NODES
+    pred, gt = pred.astype(np.float32), gt.astype(np.float32)
+    h, w = gt.shape[:2]
+    grey = [im @ np.array([0.299, 0.587, 0.114], np.float32) for im in (pred, gt)]
+    f = np.zeros((n**2, 2))
+    limit = ALIGN_CAP * min(h, w)
+    d2 = np.diff(np.eye(n), n=2, axis=0)
+    bend = np.kron(np.eye(n), d2).T @ np.kron(np.eye(n), d2)
+    bend = bend + np.kron(d2, np.eye(n)).T @ np.kron(d2, np.eye(n))
+
+    def warp(im: np.ndarray, weights, shift: np.ndarray) -> np.ndarray:
+        d = (weights @ shift).reshape(*im.shape[:2], 2).astype(np.float32)
+        y, x = np.mgrid[0 : im.shape[0], 0 : im.shape[1]].astype(np.float32)
+        return cv2.remap(
+            im, x + d[..., 0], y + d[..., 1], cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE
+        )
+
+    def flat(x: np.ndarray) -> np.ndarray:
+        return x - cv2.GaussianBlur(x, (0, 0), 8)
+
+    for div in (8, 4, 2):
+        size = (w // div, h // div)
+        p, g = (cv2.resize(x, size, interpolation=cv2.INTER_AREA) for x in grey)
+        g = flat(g)
+        b = node_weights(size[1], size[0])
+        inside = np.zeros(g.shape, bool)
+        inside[3:-3, 3:-3] = True
+
+        def cost(q: np.ndarray, scale: float) -> float:  # only called within this level
+            r = (flat(warp(p, b, q / div)) - g)[inside]  # noqa: B023
+            return float(np.log1p((r / scale) ** 2).mean())
+
+        for _ in range(12):
+            m = flat(warp(p, b, f / div))
+            r = g - m
+            scale = max(1.5 * float(np.median(np.abs(r[inside]))), 1e-3)
+            wt = (inside / (1 + (r / scale) ** 2)).ravel()
+            jx, jy = (cv2.Sobel(m, cv2.CV_32F, dx, 1 - dx, scale=1 / 8).ravel() for dx in (1, 0))
+            jac = sparse.hstack([b.multiply(jx[:, None]), b.multiply(jy[:, None])]).tocsr()
+            jw = jac.multiply(wt[:, None]).T.tocsr()
+            a = (jw @ jac).toarray()
+            lam = np.trace(a) / len(a)
+            prior = lam * np.kron(np.eye(2), 1e-3 * np.eye(n**2) + 0.1 * bend)
+            rhs = jw @ r.ravel() - prior @ (f / div).T.ravel()
+            step = np.linalg.solve(a + prior, rhs).reshape(2, -1).T * div
+            new = np.clip(f + step, -limit, limit)
+            if cost(new, scale) >= cost(f, scale):
+                break
+            done = np.abs(new - f).max() < 0.02
+            f = new
+            if done:
+                break
+    if not f.any():
+        return pred, f
+    out = warp(pred, node_weights(h, w), f).clip(0, 1)
+    b_px = max(round(PHOTO_BORDER * min(h, w)), 1)
+    crop = (slice(b_px, -b_px), slice(b_px, -b_px))
+    if np.abs(out - gt)[crop].mean() >= np.abs(pred - gt)[crop].mean():
+        return pred, np.zeros_like(f)
+    return out, f
+
+
+def photo_metrics(gt: np.ndarray, pred: np.ndarray, lpips: dict | None = None) -> dict:
+    """PSNR, SSIM, each of LPIPS (name to torchmetrics module) and the bands of band_metrics of the
+    render PRED against the photo GT, both uint8 RGB of one size: as they are and (`*_aligned`)
+    after small_align. PHOTO_BORDER of the short side is cut from the frame first."""
+    from skimage.metrics import structural_similarity
+
+    g, p = gt[..., :3] / 255, pred[..., :3] / 255
+    b = round(PHOTO_BORDER * min(g.shape[:2]))
+    crop = (slice(b, g.shape[0] - b), slice(b, g.shape[1] - b))
+    out: dict = {}
+    for suffix, q in (("", p), ("_aligned", small_align(p, g)[0])):
+        gc, qc = g[crop], np.asarray(q, np.float64)[crop]
+        row = {
+            "psnr": psnr(qc, gc),
+            "ssim": float(structural_similarity(gc, qc, channel_axis=2, data_range=1.0)),
+        }
+        row |= band_metrics(gc, qc, np.ones(gc.shape[:2], bool))
+        for name, module in (lpips or {}).items():
+            import torch
+
+            def t(a: np.ndarray) -> torch.Tensor:
+                return torch.from_numpy(np.ascontiguousarray(a)).permute(2, 0, 1)[None].float()
+
+            with torch.no_grad():
+                row[name] = float(module(t(qc), t(gc)))
+        out |= {f"{k}{suffix}": v for k, v in row.items()}
+    return out
+
+
+def score_photos(args: argparse.Namespace) -> None:
+    """photo_metrics of every render in PRED against the held-out photo of the same file stem in
+    GT, written with their means to OUT/metrics.json."""
+    from PIL import Image
+    from torchmetrics.image.lpip import LearnedPerceptualImagePatchSimilarity
+
+    renders = {p.stem: p for p in args.pred.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES}
+    photos = {p.stem: p for p in args.gt.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES}
+    if not renders or set(renders) - set(photos):
+        raise SystemExit(
+            f"{args.pred} must hold renders named like the photos in {args.gt}; "
+            f"unmatched: {sorted(set(renders) - set(photos))[:5] or 'no renders'}"
+        )
+    lpips = {
+        name: LearnedPerceptualImagePatchSimilarity(net_type=net, normalize=True)
+        for name, net in (("lpips", "alex"), ("lpips_vgg", "vgg"))
+    }
+    per_frame = {}
+    for stem in sorted(renders):
+        gt = np.asarray(Image.open(photos[stem]).convert("RGB"))
+        pred = np.asarray(Image.open(renders[stem]).convert("RGB"))
+        if gt.shape != pred.shape:
+            raise SystemExit(f"{stem}: render is {pred.shape[:2]}, photo {gt.shape[:2]}")
+        per_frame[stem] = photo_metrics(gt, pred, lpips)
+    metrics = {
+        "scene": args.scene or args.gt.name,
+        "method": json.loads(args.meta.read_text()) if args.meta else {},
+        "images": mean_metrics(per_frame.values()),
+        "images_per_frame": per_frame,
+    }
+    metrics["method"].setdefault("name", args.pred.name)
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / "metrics.json").write_text(json.dumps(metrics, indent=1))
+    print(json.dumps(metrics["images"], indent=1))
 
 
 # --- Materials ------------------------------------------------------------------------------------
@@ -1205,7 +1463,8 @@ def material_metrics(
     metallic 1. Scored over the GT foreground (in both GT renders) that the run covers (in both of
     its renders); `coverage` is that share of the GT foreground. Base colour PSNR is given as
     rendered and after one positive scale fitted in linear RGB, since albedo and light intensity
-    trade off; a per-channel fit would also forgive a colour cast."""
+    trade off; a per-channel fit would also forgive a colour cast. Roughness and metallic also get
+    the detail and fine bands of band_metrics, in the frames where the GT map has detail there."""
     px, total = {}, 0
     for n, g in gt_albedo.items():
         gt_fg = (g[..., 3] > 127) & (gt_mr[n][..., 3] > 127)
@@ -1218,22 +1477,41 @@ def material_metrics(
     def take(images: dict[str, np.ndarray], channel: int | slice) -> np.ndarray:
         return np.concatenate([images[n][..., channel][px[n]] for n in px]) / 255
 
+    def detail(channel: int, key: str) -> dict:
+        """band_metrics of one channel of the maps, only where the GT's has detail."""
+        rows = []
+        for n, g in gt_mr.items():
+            gt_c = g[..., channel] / 255
+            p_c = mr[n][..., channel] / 255 if mr is not None else np.ones_like(gt_c)
+            gt_rgb, p_rgb = (np.repeat(c[..., None], 3, axis=-1) for c in (gt_c, p_c))
+            rows.append(band_metrics(gt_rgb, p_rgb, px[n], MAP_FLAT_RMS))
+        return {
+            f"{key}_{k}": float(np.mean(v))
+            if (v := [r[k] for r in rows if not math.isnan(r[k])])
+            else math.nan
+            for k in ("detail_corr", "detail_amp", "fine_corr", "fine_amp")
+        }
+
     gt_a, a = take(gt_albedo, slice(0, 3)), take(albedo, slice(0, 3))
     gt_r, gt_m = take(gt_mr, 1), take(gt_mr, 2)
     r, m = (take(mr, 1), take(mr, 2)) if mr is not None else (np.ones(len(a)), np.ones(len(a)))
     la = srgb_to_linear(a)
     scale = fit_scale(la, srgb_to_linear(gt_a))
-    return {
-        "coverage": len(a) / total,
-        "pixels": len(a),
-        "albedo_psnr": psnr(a, gt_a),
-        "albedo_psnr_scaled": psnr(linear_to_srgb(la * scale), gt_a),
-        "albedo_scale": scale,
-        "roughness_mae": float(np.abs(r - gt_r).mean()),
-        "roughness_mean": float(r.mean()),
-        "metallic_mae": float(np.abs(m - gt_m).mean()),
-        "metallic_mean": float(m.mean()),
-    }
+    return (
+        {
+            "coverage": len(a) / total,
+            "pixels": len(a),
+            "albedo_psnr": psnr(a, gt_a),
+            "albedo_psnr_scaled": psnr(linear_to_srgb(la * scale), gt_a),
+            "albedo_scale": scale,
+            "roughness_mae": float(np.abs(r - gt_r).mean()),
+            "roughness_mean": float(r.mean()),
+            "metallic_mae": float(np.abs(m - gt_m).mean()),
+            "metallic_mean": float(m.mean()),
+        }
+        | detail(1, "roughness")
+        | detail(2, "metallic")
+    )
 
 
 def load_renders(out_dir: Path, frames: list[dict]) -> dict[str, np.ndarray]:
@@ -1783,7 +2061,13 @@ def score(args: argparse.Namespace) -> None:
     metrics["method"].setdefault("name", args.mesh.parent.name)
     if gt is not None:
         train = [f for f in scene["frames"] if f["name"] not in scene["heldout"]]
-        metrics["geometry"] = geometry_metrics(gt, (apply(to_ref, pred[0]), pred[1]), train)
+        placed_mesh = (apply(to_ref, pred[0]), pred[1])
+        metrics["geometry"] = geometry_metrics(gt, placed_mesh, train)
+        names = scene["heldout"]
+        picks = np.linspace(0, len(names) - 1, min(RELIEF_VIEWS, len(names))).astype(int)
+        cameras = {f["name"]: f for f in scene["frames"]}
+        views = [(cameras[names[i]], held_rgba[names[i]].shape[:2]) for i in picks]
+        metrics["geometry"] |= relief_metrics(gt, placed_mesh, views)
     render(args.mesh, held, out / "renders", matrix=to_ref)
     renders = load_renders(out / "renders", held)
     lpips = LearnedPerceptualImagePatchSimilarity(net_type="alex", normalize=True)
@@ -1812,25 +2096,25 @@ def score(args: argparse.Namespace) -> None:
 
 
 def report(paths: list[Path]) -> str:
-    """Markdown table, one row per metrics.json, sorted by scene then method."""
+    """Markdown table, one row per metrics.json, sorted by scene then method. It shows the scores
+    that notice a damage the others miss (docs/benchmark.md, "Which scores decide"); metrics.json
+    keeps the rest."""
     cols = [
         "scene",
         "method",
         "views",
         "poses",
-        "IoU",
-        "PSNR",
-        "SSIM",
-        "LPIPS",
-        "PSNR s",
-        "detail ρ",
-        "amp s",
-        "low ρ",
-        *(f"F@{t}" for t in FSCORE_MM),
-        *(f"F@{t} vis" for t in FSCORE_MM),
-        "NC",
+        "relief ρ",
+        "F@0.05 vis",
+        "F@0.1 vis",
         "N>30°",
         "CD mm",
+        "IoU",
+        "PSNR s",
+        "LPIPS",
+        "amp s",
+        "fine ρ s",
+        "fine amp s",
         "align res",
         "min",
     ]
@@ -1838,7 +2122,7 @@ def report(paths: list[Path]) -> str:
     materials = any("materials" in m for m in rows)
     relit = any("relit" in m for m in rows)
     if materials:
-        cols += ["base PSNR", "base PSNR s", "rough MAE", "metal MAE"]
+        cols += ["base PSNR s", "rough MAE", "rough amp", "rough fine ρ", "metal MAE"]
     if relit:
         cols += ["relit PSNR s", "relit LPIPS s"]
     lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
@@ -1853,28 +2137,27 @@ def report(paths: list[Path]) -> str:
             meth["name"],
             str(meth.get("views", "")),
             meth.get("poses", ""),
-            fmt(img["iou"], ".3f"),
-            fmt(img["psnr"], ".2f"),
-            fmt(img["ssim"], ".3f"),
-            fmt(img.get("lpips"), ".3f"),
-            fmt(img.get("psnr_scaled"), ".2f"),
-            fmt(img.get("detail_corr"), ".3f"),
-            fmt(img.get("detail_amp_scaled"), ".2f"),
-            fmt(img.get("low_corr"), ".3f"),
-            *(fmt(geo.get(f"fscore_{t}mm"), ".3f") for t in FSCORE_MM),
-            *(fmt(geo.get(f"fscore_{t}mm_visible"), ".3f") for t in FSCORE_MM),
-            fmt(geo.get("normal_consistency"), ".3f"),
+            fmt(geo.get("relief_corr"), ".3f"),
+            fmt(geo.get("fscore_0.05mm_visible"), ".3f"),
+            fmt(geo.get("fscore_0.1mm_visible"), ".3f"),
             fmt(geo.get("normal_off_30deg"), ".3f"),
             fmt(geo.get("chamfer_mm"), ".3f"),
+            fmt(img["iou"], ".3f"),
+            fmt(img.get("psnr_scaled"), ".2f"),
+            fmt(img.get("lpips"), ".3f"),
+            fmt(img.get("detail_amp_scaled"), ".2f"),
+            fmt(img.get("fine_corr_scaled"), ".3f"),
+            fmt(img.get("fine_amp_scaled"), ".2f"),
             fmt(m["alignment"]["median_residual"], ".3g"),
             fmt(meth.get("time_s", 0) / 60 if "time_s" in meth else None, ".1f"),
         ]
         if materials:
             mat = m.get("materials") or {}
             cells += [
-                fmt(mat.get("albedo_psnr"), ".2f"),
                 fmt(mat.get("albedo_psnr_scaled"), ".2f"),
                 fmt(mat.get("roughness_mae"), ".3f"),
+                fmt(mat.get("roughness_detail_amp"), ".2f"),
+                fmt(mat.get("roughness_fine_corr"), ".3f"),
                 fmt(mat.get("metallic_mae"), ".3f"),
             ]
         if relit:
@@ -1969,6 +2252,12 @@ def main(argv: list[str] | None = None) -> int:
         metavar="HDRI",
         help="Poly Haven HDRI slugs or .hdr/.exr files that do not light the scene",
     )
+    p = sub.add_parser("photos", help="score renders of held-out views against the photos")
+    p.add_argument("gt", type=Path, help="the held-out photos")
+    p.add_argument("pred", type=Path, help="the renders, each named like its photo")
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--scene", help="scene name in metrics.json (default: name of GT)")
+    p.add_argument("--meta", type=Path, help="JSON with name, time_s and the like")
     p = sub.add_parser("poses", help="check a scene's cameras against its masks by silhouettes")
     p.add_argument("scene", type=Path)
     p.add_argument("--out", type=Path, required=True)
@@ -2022,6 +2311,8 @@ def main(argv: list[str] | None = None) -> int:
         colmap_model(args.scene, args.out)
     elif args.cmd == "score":
         score(args)
+    elif args.cmd == "photos":
+        score_photos(args)
     elif args.cmd == "poses":
         if args.placement and not args.mesh:
             parser.error("--placement needs --mesh")

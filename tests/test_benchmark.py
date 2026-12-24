@@ -382,6 +382,64 @@ def test_image_scores_separate_a_gain_a_blur_and_baked_shading() -> None:
     assert shaded["low_corr"] < 0.9, "baked shading breaks the low band"
 
 
+def test_relief_score_sees_lost_bumps_that_leave_the_surface_in_place() -> None:
+    """Bumps of 0.05 mm are far inside F@0.1 but are what a viewer sees shaded."""
+    o3d = pytest.importorskip("open3d")
+    pytest.importorskip("trimesh")
+    sphere = o3d.geometry.TriangleMesh.create_sphere(radius=10.0, resolution=300)
+    verts, faces = np.asarray(sphere.vertices), np.asarray(sphere.triangles)
+    unit = verts / 10
+    bumps = np.sin(30 * unit[:, 0]) * np.sin(30 * unit[:, 1]) * np.sin(30 * unit[:, 2])
+    gt = (verts + 0.05 * bumps[:, None] * unit, faces)
+    camera = {"c2w": bench.look_at(np.array([0.0, -40, 0]), np.zeros(3), np.array([0.0, 0, 1])),
+              "fx": 800.0, "fy": 800.0, "cx": 200.0, "cy": 200.0}  # fmt: skip
+    views = [(camera, (400, 400))]
+    same, smooth = (
+        bench.relief_metrics(gt, gt, views),
+        bench.relief_metrics(gt, (verts, faces), views),
+    )
+    assert same["relief_corr"] > 0.99 and same["relief_amount"] == pytest.approx(1, abs=0.01)
+    assert smooth["relief_amount"] < 0.5, smooth
+    assert smooth["relief_err_deg"] > same["relief_err_deg"] + 3, smooth
+
+
+def test_fine_band_loses_amplitude_before_the_detail_band_does() -> None:
+    ndimage = pytest.importorskip("scipy.ndimage")
+    gt = np.random.default_rng(0).uniform(0.2, 0.8, (96, 96))[..., None].repeat(3, -1)
+    gt = ndimage.gaussian_filter(gt, (0.7, 0.7, 0))
+    soft = ndimage.gaussian_filter(gt, (1.0, 1.0, 0))
+    m = bench.band_metrics(gt, soft, np.ones((96, 96), bool))
+    assert m["fine_amp"] < 0.7 * m["detail_amp"], m
+
+
+def test_material_detail_scores_only_a_map_that_has_detail() -> None:
+    """A constant roughness map has no detail to recover; a textured one that a run flattened
+    scores zero amplitude."""
+    pytest.importorskip("scipy.ndimage")
+    stripes = np.zeros((64, 64, 4), np.uint8)
+    stripes[..., 1] = np.where((np.arange(64) // 3) % 2, 200, 60)[None]
+    stripes[..., 2] = 128
+    stripes[..., 3] = 255
+    flat = stripes.copy()
+    flat[..., 1] = 130
+    albedo = stripes.copy()
+    m = bench.material_metrics({"v": albedo}, {"v": stripes}, {"v": albedo}, {"v": flat})
+    assert m["roughness_detail_amp"] < 0.05, m
+    assert math.isnan(m["metallic_detail_amp"]), "a flat GT map has no detail to score"
+
+
+def test_photo_scores_align_a_small_pose_error_away_and_keep_the_plain_numbers() -> None:
+    pytest.importorskip("cv2")
+    pytest.importorskip("skimage")
+    ndimage = pytest.importorskip("scipy.ndimage")
+    noise = ndimage.gaussian_filter(np.random.default_rng(1).uniform(0, 1, (160, 160)), 2)
+    noise = (noise - noise.min()) / np.ptp(noise)
+    photo = (255 * noise).round().astype(np.uint8)[..., None].repeat(3, -1)
+    render = ndimage.shift(photo.astype(np.float64), (1.5, -1.5, 0), order=3, mode="nearest")
+    m = bench.photo_metrics(photo, render.clip(0, 255).round().astype(np.uint8))
+    assert m["psnr_aligned"] > m["psnr"] + 8, m
+
+
 def _glb(gltf: dict, binary: bytes) -> bytes:
     js = json.dumps(gltf).encode()
     js += b" " * (-len(js) % 4)
