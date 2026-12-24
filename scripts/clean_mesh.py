@@ -92,19 +92,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def components(v: np.ndarray, f: np.ndarray) -> np.ndarray:
     """Connected-component label (0..k-1) per face, vertices welded by position: a textured GLB
     splits them at UV seams."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
     weld = np.unique(v, axis=0, return_inverse=True)[1].ravel()
     edges = weld[f[:, [0, 1, 1, 2]].reshape(-1, 2)]
-    label = np.arange(weld.max() + 1)
-    while True:
-        low = np.minimum(label[edges[:, 0]], label[edges[:, 1]])
-        new = label.copy()
-        np.minimum.at(new, edges[:, 0], low)
-        np.minimum.at(new, edges[:, 1], low)
-        new = new[new]
-        if np.array_equal(new, label):
-            break
-        label = new
-    return np.unique(label, return_inverse=True)[1].ravel()[weld[f[:, 0]]]
+    graph = coo_matrix((np.ones(len(edges), bool), edges.T), shape=(weld.max() + 1,) * 2)
+    label = connected_components(graph, directed=False)[1]
+    return np.unique(label[weld[f[:, 0]]], return_inverse=True)[1].ravel()
 
 
 def face_areas(v: np.ndarray, f: np.ndarray) -> np.ndarray:
@@ -359,17 +354,51 @@ def texels(
     return np.flatnonzero(inside), pts, nrm
 
 
-def cap_mesh(cv: np.ndarray, cf: np.ndarray, src, f: np.ndarray):
-    """The cap as a textured mesh: an xatlas chart whose texels copy SRC's textures at the closest
-    point of SRC's faces F."""
+def cap_layout(
+    cv: np.ndarray, cf: np.ndarray, n: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """UVs of the cap (CV, CF) on the table plane with normal N, as (index of the vertex of CV each
+    UV vertex splits off, faces, UVs in [0, 1]).
+
+    The cap is flat but for a low rim, so no charts have to be searched for: each face is projected
+    along the plane's normal or one of two directions in the plane, whichever it faces most, and
+    xatlas only packs the connected patches.
+    """
+    import xatlas
+
+    a = np.cross(n, [1.0, 0.0, 0.0] if abs(n[0]) < 0.9 else [0.0, 1.0, 0.0])
+    a /= np.linalg.norm(a)
+    local = cv @ np.stack([a, np.cross(n, a), n], 1)
+    # In texels, give or take: xatlas lets charts overlap when the coordinates are small.
+    local *= CAP_TEXTURE / np.ptp(local, axis=0).max()
+    tri = local[cf]
+    normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    axis = np.abs(normal).argmax(1)
+    side = 2 * axis + (normal[np.arange(len(cf)), axis] < 0)
+    split, faces = np.unique(cf * 6 + side[:, None], return_inverse=True)
+    vmap, side = np.divmod(split, 6)
+    uv = local[vmap[:, None], np.array([[1, 2], [2, 0], [0, 1]])[side // 2]]
+    uv[side % 2 == 1, 0] *= -1  # seen from the side the face looks to, which keeps its winding
+    uv[:, 0] += side * 4 * CAP_TEXTURE  # the six directions apart
+    atlas = xatlas.Atlas()
+    atlas.add_uv_mesh(uv.astype(np.float32), faces.reshape(-1, 3).astype(np.uint32))
+    pack = xatlas.PackOptions()
+    pack.padding, pack.resolution = 2, CAP_TEXTURE
+    atlas.generate(pack_options=pack)
+    packed, faces, uv = atlas[0]
+    return vmap[packed], faces.astype(np.int64), uv
+
+
+def cap_mesh(cv: np.ndarray, cf: np.ndarray, n: np.ndarray, src, f: np.ndarray):
+    """The cap as a textured mesh: UV charts seen from the table plane's normal N, whose texels copy
+    SRC's textures at the closest point of SRC's faces F."""
     import cv2
     import open3d as o3d
     import trimesh
-    import xatlas
     from PIL import Image
     from scipy.ndimage import map_coordinates
 
-    vmap, idx, uv = xatlas.parametrize(cv.astype(np.float32), cf.astype(np.uint32))
+    vmap, idx, uv = cap_layout(cv, cf, n)
     smooth = trimesh.Trimesh(cv, cf, process=False).vertex_normals  # smooth across chart seams
     cap = trimesh.Trimesh(cv[vmap], idx, vertex_normals=smooth[vmap], process=False)
     texel, pts, _ = texels(uv, cap.faces, cap.vertices, CAP_TEXTURE, CAP_TEXTURE)
@@ -491,7 +520,7 @@ def clean(mesh_path: Path, frame_path: Path, sparse: Path | None, output: Path) 
         process=False,
     )
     if len(cf):
-        parts["cap"] = cap_mesh(cv, cf, src, fk)
+        parts["cap"] = cap_mesh(cv, cf, n, src, fk)
     trimesh.Scene(parts).export(output, include_normals=True)
     print(f"[INFO]: cleaned mesh -> {output}")
 

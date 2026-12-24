@@ -148,6 +148,35 @@ def test_cut_removes_the_part_below_the_plane_and_caps_it() -> None:
     assert np.linalg.norm(cv[:, :2], axis=1).max() == pytest.approx(radius, abs=0.05)
 
 
+def test_cap_layout_shows_every_face_of_the_cap_on_texels_of_its_own() -> None:
+    pytest.importorskip("open3d")
+    pytest.importorskip("scipy")
+    pytest.importorskip("skimage")
+    pytest.importorskip("xatlas")
+    trimesh = pytest.importorskip("trimesh")
+    sphere = trimesh.creation.icosphere(subdivisions=4)
+    v, f = np.asarray(sphere.vertices), np.asarray(sphere.faces, np.int64)
+    n = np.array([0.0, 0.0, 1.0])
+    _, cv, cf = clean_mesh.cut(v, f, n, 0.5, unit=1.0)
+
+    vmap, faces, uv = clean_mesh.cap_layout(cv, cf, n)
+
+    np.testing.assert_array_equal(cv[vmap][faces], cv[cf], err_msg="the same triangles")
+    assert uv.min() >= 0 and uv.max() <= 1
+    size = clean_mesh.CAP_TEXTURE
+    a, b, c = (uv[faces[:, k]] * size for k in range(3))
+    drawn = np.abs(np.cross(b - a, c - a)) / 2
+    covered = len(clean_mesh.texels(uv, faces, cv[vmap], size, size)[0])
+    assert covered == pytest.approx(drawn.sum(), rel=0.02), "no face lies under another"
+    # the flat bottom of the cut is drawn true to shape, at one scale
+    tri = cv[cf]
+    normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    area = np.linalg.norm(normal, axis=1) / 2
+    flat = (normal[:, 2] < -0.99 * 2 * area) & (area > 0.1 * area.mean())
+    scale = np.sqrt(drawn[flat] / area[flat])
+    assert np.percentile(scale, 99) < 1.05 * np.percentile(scale, 1)
+
+
 def test_cut_drops_a_part_wholly_below_the_plane_without_a_cap() -> None:
     pytest.importorskip("open3d")
     pytest.importorskip("scipy")
