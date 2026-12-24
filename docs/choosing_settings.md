@@ -315,33 +315,28 @@ the count at 250k Gaussians, trains antialiased and writes SOG next to the PLY: 
 (Spark, Brush, PlayCanvas with `antiAlias`). [evaluation.md](evaluation.md) explains why image metrics
 undersell splat differences.
 
-**Phone video, views close to the filmed path.** `--pipeline.model.use-calibration-warp True` learns a small smooth
-distortion for each photo. It absorbs what one camera model cannot express: rolling shutter, stabilisation, lens residue.
-Weave and patterns that were smeared come back. On photos kept out of the training, LPIPS / PSNR (the PSNR after a small
-alignment):
+**Warp per photo.** `splat` and `splat-web` learn a small smooth distortion for each photo
+(`--pipeline.model.use-calibration-warp`). It absorbs what one camera model cannot express: rolling shutter,
+stabilisation, lens residue. Weave and patterns that were smeared come back. On phone photos kept out of the training
+(30k steps, one seed each), LPIPS / PSNR after a small alignment and a colour fit:
 
 | Capture | without | with |
 |---|---|---|
-| wall telephone | 0.129 / 28.1 | 0.120 / 28.4 |
-| gramophone and sofa | 0.374 / 16.9 | 0.323 / 18.0 |
-| fire engine | 0.322 / 18.5 | 0.284 / 19.4 |
-| synthetic room, exact cameras | 0.048 / 36.2 | 0.048 / 36.0 |
+| wall telephone | 0.123 / 28.7 | 0.115 / 28.8 |
+| gramophone and sofa | 0.369 / 17.5 | 0.316 / 18.4 |
+| fire engine | 0.312 / 18.8 | 0.270 / 19.6 |
 
-It is off by default. It costs a little when the cameras are exact, and it does not help where nobody filmed: fog away from
-the path varies from seed to seed, and on the gramophone it was more often worse with the correction than without. The PLY
-needs nothing extra; the distortion stays in the training.
+With exact cameras (a synthetic room) it cost 0.2 dB. It does not help where nobody filmed: fog away from the path varies
+from seed to seed. The PLY needs nothing extra, and evaluation images and the live view leave the distortion out. To
+continue (`--resume`) a splat trained without it, add `--pipeline.model.use-calibration-warp False`.
 
 **Video whose brightness changes.** `--pipeline.model.use-ppisp True` ([PPISP](https://arxiv.org/abs/2601.18336)) learns each
 photo's exposure and white balance and the camera's vignetting and response curve; the splat shows the average. Near the
 filmed path it changed little on two drifting clips (LPIPS 0.084 to 0.082 and 0.203 to 0.215, two seeds each), and with
 constant light it cost nothing. Away from it, white veils became rarer: 0 and 9 of 168 views on one clip, 13 and 49
-without. It assumes one camera for all photos. nerfstudio's older `use-bilateral-grid` thins veils as well but costs 0.5
-to 1.7 dB, so prefer PPISP; the two cannot be combined.
-
-PPISP and the distortion per photo work together. On the three phone captures above, the pair scored the same or slightly
-better than the distortion alone (LPIPS after a colour fit 0.114 against 0.116, 0.319 against 0.322, 0.289 against 0.289;
-one seed each), and fewer views were hazy (151 against 199 of 630, a difference that comes mostly from the gramophone). For a
-phone video, switch on both.
+without. It stays off by default: it takes about a quarter longer to train and about 0.5 GB of GPU memory per megapixel of
+photo. It assumes one camera for all photos. nerfstudio's older `use-bilateral-grid` thins veils as well but costs 0.5 to
+1.7 dB, so prefer PPISP; the two cannot be combined.
 
 Haze varies a lot from seed to seed, so compare more than one run. We measured `splat` only, not the 250k cap of
 `splat-web`. Starting from a dense PatchMatch cloud instead of the SfM points made an indoor scene worse (-1.3 dB, more

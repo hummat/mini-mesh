@@ -340,9 +340,9 @@ OVERRIDES: list[dict[str, Any]] = [
         "type": "choice",
         "trainers": ["splat"],
         "choices": ["False", "True"],
-        "default": "False",
-        "help": "Learns a small distortion for each photo. Set it to True for phone video, which "
-        "became sharper near the filmed path. With exact cameras it costs a little quality.",
+        "default": "True",
+        "help": "Learns a small distortion for each photo, which made phone video sharper near "
+        "the filmed path. With exact cameras it costs a little quality.",
     },
     {
         "context": "export",

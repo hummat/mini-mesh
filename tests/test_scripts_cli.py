@@ -2566,7 +2566,18 @@ class TestRunScript:
                 "splatfacto-mcmc",
                 "Preset splat (train --preset)",
                 "30000",
-                [],
+                ["--pipeline.model.use-calibration-warp True"],
+            ),
+            (
+                False,
+                ["--preset", "splat-web", "--steps", "10000"],
+                "splatfacto-mcmc",
+                "Preset splat-web (train --preset)",
+                "10000",
+                [
+                    "--pipeline.model.use-calibration-warp True",
+                    "--optimizers.calibration_warp.scheduler.max-steps 10000",
+                ],
             ),
             (True, ["--model", "neus"], "neus", "Model neus with its own settings", None, []),
             (
