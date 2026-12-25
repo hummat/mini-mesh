@@ -326,8 +326,9 @@ stabilisation, lens residue. Weave and patterns that were smeared come back. On 
 | gramophone and sofa | 0.369 / 17.5 | 0.316 / 18.4 |
 | fire engine | 0.312 / 18.8 | 0.270 / 19.6 |
 
-With exact cameras (a synthetic room) it cost 0.2 dB. It does not help where nobody filmed: fog away from the path varies
-from seed to seed. The PLY needs nothing extra, and evaluation images and the live view leave the distortion out. To
+On photos from an interchangeable-lens camera it changed nothing (LPIPS 0.222 and 0.225 against 0.223 and 0.224, two
+seeds), and with exact cameras (a synthetic room) it cost 0.2 dB. It does not help where nobody filmed: fog away from the
+path varies from seed to seed. The PLY needs nothing extra, and evaluation images and the live view leave the distortion out. To
 continue (`--resume`) a splat trained without it, add `--pipeline.model.use-calibration-warp False`.
 
 **Video whose brightness changes.** `--pipeline.model.use-ppisp True` ([PPISP](https://arxiv.org/abs/2601.18336)) learns each
