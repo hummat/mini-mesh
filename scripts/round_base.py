@@ -18,10 +18,14 @@
    the new base, so no gap shows, and closed there. The new base is a closed lathe profile.
 3. Colour. The new base has one colour and roughness: the median of the old rim wall.
 
-Textures, UVs and materials of the kept part are copied byte for byte. `--diameter` scales the
-model so that the base has that lower diameter in millimetres (glTF units are metres). With
-`--frame` (the run's mesh_frame.json) the photos' silhouettes check the size and correct it where
-they disagree with the mesh.
+The kept part keeps its textures, materials (byte for byte), UVs, normals and tangents.
+`--diameter` scales the model so that the base has that lower diameter in millimetres (glTF units
+are metres). With `--frame` (the run's mesh_frame.json) the photos' silhouettes check the size and
+correct it where they disagree with the mesh.
+
+The GLB reader and writer handle what the export and common model generators write. They are our
+own because the libraries in the image do not keep the textures: trimesh encodes them again (JPEG
+loses quality) and drops tangents, open3d writes none, pymeshlab writes no GLB.
 """
 
 from __future__ import annotations
@@ -31,7 +35,7 @@ import io
 import json
 import struct
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -46,65 +50,46 @@ import mesh_frame  # noqa: E402
 
 REFUSED = 3
 
-SAMPLES = 200_000
-SLAB = 0.2  # the base lies within this share of the model's extent along the axis
 WALL_LEVEL = 0.6  # |normal . axis| below this is a wall
-RANSAC_POINTS, RANSAC_TRIES = 4000, 4000
-RANSAC_TOL, RANSAC_ALIGN = 0.05, 0.9  # of the radius; cosine between normal and radial
-SECTORS = 72
-MIN_COVERAGE = 0.6  # share of the sectors round the axis that show the wall
+RANSAC_TOL = 0.05  # of the radius
+SECTORS = 72  # ways round the axis
 MAX_RESIDUAL = 0.012  # median distance of the wall from the cone, over the radius
-MIN_HEIGHT, MAX_HEIGHT = 0.08, 0.8  # height over radius
-MIN_RADIUS = 0.1  # of the model's diagonal
 MIN_TAPER, MAX_TAPER = -0.8, 0.1  # radius change per height
-# a figure stands on its base: this share of what is higher lies within ABOVE_REACH radii
-MIN_ABOVE, ABOVE_REACH = 0.6, 1.3
-
-# silhouettes override the mesh when they disagree by this share of the radius or of the height
-SILHOUETTE_RADIUS, SILHOUETTE_HEIGHT = 0.015, 0.08
-SILHOUETTE_PASSES = 3  # the mask edge is searched near the outline, so a large error takes steps
-MIN_EDGE_POINTS = 100
-
-# shares of the base height unless noted
-CUT = 0.35  # faces below the top minus this go; what stays of them is hidden in the new base
-# the new top lies this far under the rim, at least and at most; between them it goes just under
-# the old surface near the rim, so that the modelled top stays visible
-MIN_RECESS, MAX_RECESS = 0.04, 0.2
-OVERHANG = 0.15  # a part outside the rim stays when it reaches this far above the base
-ROUNDING = 0.07  # radius of the new base's edges
+MIN_RECESS = 0.04  # the new top lies at least this share of the height under the rim
+ROUNDING = 0.07  # radius of the new base's edges, share of its height
 WALL_TOL = 0.03  # of the radius: how far outside the cone still counts as old wall
-UNEVEN_LIGHT = 1.2  # one half of the rim this much lighter than the other is baked light
-
-SEGMENTS = 96
-ARC_STEPS = 4
-FLAT_RINGS = 4
+AXES = {s + n: (-1 if s else 1) * np.eye(3)[i] for i, n in enumerate("xyz") for s in ("", "-")}
 
 
 class Refused(Exception):
     """No round base fits the model well."""
 
 
+def unit_rows(v: np.ndarray) -> np.ndarray:
+    return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-20)
+
+
 # ---- GLB ----
 
-COMPONENTS = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32,
-              5126: np.float32}  # fmt: skip
+COMPONENTS = {5120: np.int8, 5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
-UNSUPPORTED = (
-    "KHR_draco_mesh_compression",
-    "EXT_meshopt_compression",
-    "KHR_meshopt_compression",
-)
 
 
 @dataclass
 class Part:
-    """One triangle primitive in world coordinates."""
+    """One triangle primitive of the scene."""
 
     name: str
-    attributes: dict[str, np.ndarray]  # by glTF attribute name; POSITION is float64
+    attributes: dict[str, np.ndarray]  # as stored, by glTF name; POSITION in the node's frame
     faces: np.ndarray  # (n, 3) int64
     material: int | None
-    normalized: dict[str, bool]
+    normalized: set[str]  # attributes whose integers stand for fractions
+    matrix: np.ndarray  # (4, 4) node to world
+    position: np.ndarray  # POSITION in world coordinates
+
+    def to_local(self, world: np.ndarray) -> np.ndarray:
+        inverse = np.linalg.inv(self.matrix)
+        return (world @ inverse[:3, :3].T + inverse[:3, 3]).astype(np.float32)
 
 
 def read_glb(path: Path) -> tuple[dict, bytes]:
@@ -113,192 +98,118 @@ def read_glb(path: Path) -> tuple[dict, bytes]:
         raise SystemExit(f"[ERROR]: {path} is not a GLB file")
     length = struct.unpack_from("<I", data, 12)[0]
     doc = json.loads(data[20 : 20 + length])
-    rest = 20 + length
-    blob = data[rest + 8 : rest + 8 + struct.unpack_from("<I", data, rest)[0]]
-    used = set(doc.get("extensionsUsed", [])) & set(UNSUPPORTED)
-    if used:
+    compressed = [e for e in doc.get("extensionsUsed", []) if e.endswith("_compression")]
+    if compressed:  # our own web copy is
         raise SystemExit(
-            f"[ERROR]: {path} is compressed ({', '.join(sorted(used))}); use the original"
+            f"[ERROR]: {path} is compressed ({', '.join(compressed)}); use the original"
         )
-    if doc.get("skins") or doc.get("animations"):
-        raise SystemExit(f"[ERROR]: {path} is animated; only still models are supported")
-    if len(doc.get("buffers", [])) != 1 or "uri" in doc["buffers"][0]:
-        raise SystemExit(f"[ERROR]: {path} keeps data outside the file")
-    return doc, blob
+    return doc, data[28 + length :]
 
 
 def accessor(doc: dict, blob: bytes, index: int) -> np.ndarray:
     a = doc["accessors"][index]
-    if "sparse" in a or "bufferView" not in a:
-        raise SystemExit("[ERROR]: sparse accessors are not supported")
     view = doc["bufferViews"][a["bufferView"]]
     dtype = np.dtype(COMPONENTS[a["componentType"]])
     width, count = WIDTHS[a["type"]], a["count"]
     start = view.get("byteOffset", 0) + a.get("byteOffset", 0)
-    stride = view.get("byteStride") or width * dtype.itemsize
-    if not count:
-        return np.zeros((0, width), dtype)
-    raw = np.frombuffer(blob, np.uint8, stride * (count - 1) + width * dtype.itemsize, start)
-    if stride != width * dtype.itemsize:
-        raw = np.lib.stride_tricks.sliding_window_view(raw, width * dtype.itemsize)[::stride]
+    size = width * dtype.itemsize
+    stride = view.get("byteStride") or size
+    raw = np.frombuffer(blob, np.uint8, stride * (count - 1) + size, start)
+    if stride != size:  # generators interleave their attributes
+        raw = np.lib.stride_tricks.sliding_window_view(raw, size)[::stride]
     return np.frombuffer(raw.tobytes(), dtype).reshape(count, width)
 
 
-def node_matrix(node: dict) -> np.ndarray:
-    if "matrix" in node:
-        return np.array(node["matrix"], float).reshape(4, 4).T
-    x, y, z, w = node.get("rotation", (0, 0, 0, 1))
-    rotation = np.array(
-        [
-            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
-        ]
-    )
-    m = np.eye(4)
-    m[:3, :3] = rotation * np.array(node.get("scale", (1, 1, 1)), float)
-    m[:3, 3] = node.get("translation", (0, 0, 0))
-    return m
-
-
-def unit_rows(v: np.ndarray) -> np.ndarray:
-    return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-20)
-
-
-def decoded(array: np.ndarray, normalized: bool) -> np.ndarray:
-    """ARRAY as float64, integers that stand for fractions divided out."""
-    out = array.astype(np.float64)
-    if normalized and array.dtype.kind in "iu":
-        out = np.maximum(out / np.iinfo(array.dtype).max, -1.0)
-    return out
-
-
 def parts_of(doc: dict, blob: bytes) -> list[Part]:
-    """Every triangle primitive of the scene, moved into world coordinates."""
+    """Every primitive of the scene with its place in the world."""
     parts: list[Part] = []
-    scene = doc.get("scenes", [{}])[doc.get("scene", 0)]
-    stack = [(i, np.eye(4)) for i in scene.get("nodes", [])]
+    stack = [(i, np.eye(4)) for i in doc["scenes"][doc.get("scene", 0)]["nodes"]]
     while stack:
         index, parent = stack.pop(0)
         node = doc["nodes"][index]
-        m = parent @ node_matrix(node)
-        stack += [(child, m) for child in node.get("children", [])]
+        if "matrix" in node:
+            local = np.array(node["matrix"], float).reshape(4, 4).T
+        else:
+            x, y, z, w = node.get("rotation", (0, 0, 0, 1))
+            rotation = np.array(
+                [
+                    [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                    [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                    [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+                ]
+            )
+            local = np.eye(4)
+            local[:3, :3] = rotation * np.array(node.get("scale", (1, 1, 1)), float)
+            local[:3, 3] = node.get("translation", (0, 0, 0))
+        matrix = parent @ local
+        stack += [(child, matrix) for child in node.get("children", [])]
         if "mesh" not in node:
             continue
-        linear = m[:3, :3]
-        mirrored = np.linalg.det(linear) < 0
-        for primitive in doc["meshes"][node["mesh"]]["primitives"]:
-            if primitive.get("mode", 4) != 4 or primitive.get("targets"):
-                raise SystemExit("[ERROR]: only plain triangle meshes are supported")
-            attributes, normalized = {}, {}
-            for name, i in primitive["attributes"].items():
-                attributes[name] = accessor(doc, blob, i)
-                normalized[name] = doc["accessors"][i].get("normalized", False)
-            position = decoded(attributes["POSITION"], normalized["POSITION"])
-            attributes["POSITION"] = position @ linear.T + m[:3, 3]
-            normalized["POSITION"] = False
-            if "NORMAL" in attributes:
-                normals = decoded(attributes["NORMAL"], normalized["NORMAL"])
-                attributes["NORMAL"] = unit_rows(normals @ np.linalg.inv(linear)).astype(np.float32)
-                normalized["NORMAL"] = False
-            if "TANGENT" in attributes:
-                t = decoded(attributes["TANGENT"], normalized["TANGENT"]).astype(np.float32)
-                normalized["TANGENT"] = False
-                t[:, :3] = unit_rows(t[:, :3] @ linear.T)
-                if mirrored:
-                    t[:, 3] = -t[:, 3]
-                attributes["TANGENT"] = t
-            if "indices" in primitive:
-                faces = accessor(doc, blob, primitive["indices"]).astype(np.int64).reshape(-1, 3)
-            else:
-                faces = np.arange(len(position)).reshape(-1, 3)
-            if mirrored:
-                faces = faces[:, ::-1]
-            name = node.get("name") or doc["meshes"][node["mesh"]].get("name") or f"mesh_{index}"
-            parts.append(Part(name, attributes, faces, primitive.get("material"), normalized))
-    if not parts:
-        raise SystemExit("[ERROR]: the file holds no mesh")
+        mesh = doc["meshes"][node["mesh"]]
+        for primitive in mesh["primitives"]:
+            stored = primitive["attributes"]
+            attributes = {name: accessor(doc, blob, i) for name, i in stored.items()}
+            normalized = {n for n, i in stored.items() if doc["accessors"][i].get("normalized")}
+            faces = accessor(doc, blob, primitive["indices"]).astype(np.int64).reshape(-1, 3)
+            position = attributes["POSITION"] @ matrix[:3, :3].T + matrix[:3, 3]
+            name = node.get("name") or mesh.get("name") or f"mesh_{index}"
+            material = primitive.get("material")
+            parts.append(Part(name, attributes, faces, material, normalized, matrix, position))
     return parts
 
 
 def write_glb(
     path: Path, source: dict, source_blob: bytes, parts: list[Part], materials: list[dict]
 ) -> None:
-    """Write PARTS with the materials, textures and images of SOURCE (images byte for byte)."""
+    """Write PARTS, one node each, with the textures and images of SOURCE (byte for byte)."""
     blob = bytearray()
     views: list[dict] = []
     accessors: list[dict] = []
 
-    def view(data: bytes, target: int | None = None) -> int:
+    def view(data: bytes) -> int:
         blob.extend(b"\0" * (-len(blob) % 4))
-        entry = {"buffer": 0, "byteOffset": len(blob), "byteLength": len(data)}
-        if target:
-            entry["target"] = target
-        views.append(entry)
+        views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": len(data)})
         blob.extend(data)
         return len(views) - 1
 
-    def add(array: np.ndarray, target: int, normalized: bool = False, bounds: bool = False) -> int:
-        code = next(c for c, t in COMPONENTS.items() if t == array.dtype.type)
-        width = array.shape[1]
-        if target == 34962 and (width * array.dtype.itemsize) % 4:  # vertex data is 4-byte aligned
-            pad = 4 // array.dtype.itemsize - width % (4 // array.dtype.itemsize)
-            stride = (width + pad) * array.dtype.itemsize
-            data = np.pad(array, ((0, 0), (0, pad))).tobytes()
-        else:
-            stride, data = 0, np.ascontiguousarray(array).tobytes()
-        entry = {
-            "bufferView": view(data, target),
-            "componentType": code,
-            "count": len(array),
-            "type": next(k for k, w in WIDTHS.items() if w == width),
-        }
-        if stride:
-            views[entry["bufferView"]]["byteStride"] = stride
-        if normalized:
-            entry["normalized"] = True
-        if bounds:
-            entry["min"], entry["max"] = array.min(0).tolist(), array.max(0).tolist()
-        accessors.append(entry)
+    def add(array: np.ndarray, **extra: object) -> int:
+        accessors.append(
+            {
+                "bufferView": view(np.ascontiguousarray(array).tobytes()),
+                "componentType": next(c for c, t in COMPONENTS.items() if t == array.dtype.type),
+                "count": len(array),
+                "type": next(k for k, w in WIDTHS.items() if w == array.shape[1]),
+                **extra,
+            }
+        )
         return len(accessors) - 1
 
-    doc = {
-        k: source[k]
-        for k in (
-            "asset",
-            "extensionsUsed",
-            "extensionsRequired",
-            "textures",
-            "samplers",
-            "extensions",
-        )
-        if k in source
-    }
+    keys = ("asset", "extensionsUsed", "extensionsRequired", "textures", "samplers", "extensions")
+    doc = {k: source[k] for k in keys if k in source}
     images = []
     for image in source.get("images", []):
-        entry = dict(image)
-        if "bufferView" in entry:
-            old = source["bufferViews"][entry["bufferView"]]
-            start = old.get("byteOffset", 0)
-            entry["bufferView"] = view(source_blob[start : start + old["byteLength"]])
-        images.append(entry)
+        old = source["bufferViews"][image["bufferView"]]
+        start = old.get("byteOffset", 0)
+        images.append({**image, "bufferView": view(source_blob[start : start + old["byteLength"]])})
     if images:
         doc["images"] = images
     meshes, nodes = [], []
     for part in parts:
         attributes = {}
         for name, array in part.attributes.items():
+            extra: dict = {"normalized": True} if name in part.normalized else {}
             if name == "POSITION":
-                array = array.astype(np.float32)
-            attributes[name] = add(
-                array, 34962, part.normalized.get(name, False), name == "POSITION"
-            )
-        indices = add(part.faces.reshape(-1, 1).astype(np.uint32), 34963)
+                extra = {"min": array.min(0).tolist(), "max": array.max(0).tolist()}
+            attributes[name] = add(array, **extra)
+        indices = add(part.faces.reshape(-1, 1).astype(np.uint32))
         primitive = {"attributes": attributes, "indices": indices}
         if part.material is not None:
             primitive["material"] = part.material
         meshes.append({"name": part.name, "primitives": [primitive]})
-        nodes.append({"name": part.name, "mesh": len(meshes) - 1})
+        node = {"name": part.name, "mesh": len(meshes) - 1}
+        if not np.array_equal(part.matrix, np.eye(4)):
+            node["matrix"] = part.matrix.T.ravel().tolist()
+        nodes.append(node)
     blob.extend(b"\0" * (-len(blob) % 4))
     doc.update(
         scene=0,
@@ -329,61 +240,21 @@ class Samples:
     roughness: np.ndarray
 
 
-def texture(doc: dict, blob: bytes, info: dict) -> np.ndarray:
-    """The pixels (h, w, 3) in 0..1 of the texture INFO points at."""
-    t = doc["textures"][info["index"]]
-    source = t.get("source")
-    for name in ("EXT_texture_webp", "EXT_texture_avif"):
-        source = t.get("extensions", {}).get(name, {}).get("source", source)
-    image = doc["images"][source]
-    view = doc["bufferViews"][image["bufferView"]]
-    start = view.get("byteOffset", 0)
-    with Image.open(io.BytesIO(blob[start : start + view["byteLength"]])) as picture:
-        return np.asarray(picture.convert("RGB"), np.float32) / 255
-
-
-def to_srgb(linear: np.ndarray) -> np.ndarray:
-    return np.where(
-        linear <= 0.0031308, linear * 12.92, 1.055 * np.clip(linear, 0, None) ** (1 / 2.4) - 0.055
-    )
-
-
 def to_linear(srgb: np.ndarray) -> np.ndarray:
     return np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
 
 
-def lookup(pixels: np.ndarray, uv: np.ndarray) -> np.ndarray:
-    h, w = pixels.shape[:2]
-    x = np.minimum((np.mod(uv[:, 0], 1) * w).astype(np.int64), w - 1)
-    y = np.minimum((np.mod(uv[:, 1], 1) * h).astype(np.int64), h - 1)
-    return pixels[y, x]
-
-
-def texture_coordinates(part: Part, info: dict) -> np.ndarray:
-    """PART's UVs as the texture INFO reads them (KHR_texture_transform applied)."""
-    transform = info.get("extensions", {}).get("KHR_texture_transform", {})
-    name = f"TEXCOORD_{transform.get('texCoord', info.get('texCoord', 0))}"
-    uv = decoded(part.attributes[name], part.normalized[name]) * transform.get("scale", (1, 1))
-    angle = transform.get("rotation", 0)
-    c, s = np.cos(angle), np.sin(angle)
-    return uv @ np.array([[c, -s], [s, c]]) + transform.get("offset", (0, 0))
-
-
-def face_cross(part: Part) -> np.ndarray:
-    t = part.attributes["POSITION"][part.faces]
-    return np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
-
-
-def sample(
-    doc: dict, blob: bytes, parts: list[Part], count: int = SAMPLES, seed: int = 0
-) -> Samples:
+def sample(doc: dict, blob: bytes, parts: list[Part], count: int = 200_000) -> Samples:
     """COUNT area-weighted points with face normals, base colour and roughness."""
-    rng = np.random.default_rng(seed)
-    crosses = [face_cross(p) for p in parts]
+    rng = np.random.default_rng(0)
+    crosses = []
+    for part in parts:
+        t = part.position[part.faces]
+        crosses.append(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]))
     areas = [np.linalg.norm(c, axis=1) for c in crosses]
     total = sum(a.sum() for a in areas)
     points, normals, colours, roughnesses = [], [], [], []
-    cache: dict[int, np.ndarray] = {}
+    textures: dict[int, np.ndarray] = {}
     for part, cross, area in zip(parts, crosses, areas, strict=True):
         n = int(round(count * area.sum() / total))
         if not n:
@@ -394,7 +265,7 @@ def sample(
         a[flip], b[flip] = 1 - a[flip], 1 - b[flip]
         weights = np.stack([1 - a - b, a, b], 1)[..., None]
         corners = part.faces[face]
-        points.append((part.attributes["POSITION"][corners] * weights).sum(1))
+        points.append((part.position[corners] * weights).sum(1))
         normals.append(cross[face] / np.maximum(area[face, None], 1e-20))
 
         material = {} if part.material is None else doc["materials"][part.material]
@@ -402,22 +273,28 @@ def sample(
         factor = np.array(pbr.get("baseColorFactor", (1, 1, 1, 1)), float)[:3]
         colour = np.broadcast_to(factor, (n, 3)).astype(np.float64)
         roughness = np.full(n, float(pbr.get("roughnessFactor", 1.0)))
-        if "COLOR_0" in part.attributes:
-            vertex = decoded(part.attributes["COLOR_0"], part.normalized["COLOR_0"])[:, :3]
-            colour = colour * (vertex[corners] * weights).sum(1)
         for key in ("baseColorTexture", "metallicRoughnessTexture"):
             info = pbr.get(key)
             if not info:
                 continue
-            if info["index"] not in cache:
-                cache[info["index"]] = texture(doc, blob, info)
-            uv = texture_coordinates(part, info)
-            pixels = lookup(cache[info["index"]], (uv[corners] * weights).sum(1))
+            index = doc["textures"][info["index"]]["source"]
+            if index not in textures:
+                view = doc["bufferViews"][doc["images"][index]["bufferView"]]
+                start = view.get("byteOffset", 0)
+                with Image.open(io.BytesIO(blob[start : start + view["byteLength"]])) as picture:
+                    textures[index] = np.asarray(picture.convert("RGB"), np.float32) / 255
+            uv = part.attributes[f"TEXCOORD_{info.get('texCoord', 0)}"].astype(np.float64)
+            uv = (uv[corners] * weights).sum(1)
+            h, w = textures[index].shape[:2]
+            x = np.minimum((np.mod(uv[:, 0], 1) * w).astype(np.int64), w - 1)
+            y = np.minimum((np.mod(uv[:, 1], 1) * h).astype(np.int64), h - 1)
+            pixels = textures[index][y, x]
             if key == "baseColorTexture":
                 colour = colour * to_linear(pixels)
             else:
                 roughness = roughness * pixels[:, 1]
-        colours.append(to_srgb(colour))
+        srgb = 1.055 * np.clip(colour, 0, None) ** (1 / 2.4) - 0.055
+        colours.append(np.where(colour <= 0.0031308, colour * 12.92, srgb))
         roughnesses.append(roughness)
     return Samples(*(np.concatenate(x) for x in (points, normals, colours, roughnesses)))
 
@@ -459,6 +336,12 @@ def plane_basis(axis: np.ndarray) -> np.ndarray:
     return np.stack([u, np.cross(axis, u)])
 
 
+def sectors(across: np.ndarray) -> np.ndarray:
+    """Which of the SECTORS ways round each 2D offset from the axis (..., 2) points."""
+    turn = np.arctan2(across[..., 1], across[..., 0]) / (2 * np.pi) + 0.5
+    return (turn * SECTORS).astype(int) % SECTORS
+
+
 def candidates(samples: Samples) -> list[np.ndarray]:
     """Up directions to try: the coordinate axes and the directions most of the surface faces."""
     out = [sign * np.eye(3)[i] for i in (2, 1, 0) for sign in (1.0, -1.0)]
@@ -486,21 +369,18 @@ def ransac_circle(
     goes round the most: each try is where the normals of two points meet."""
     if len(xy) < 50:
         return None
-    pick = rng.choice(len(xy), min(len(xy), RANSAC_POINTS), replace=False)
+    pick = rng.choice(len(xy), min(len(xy), 4000), replace=False)
     p, n = xy[pick], normal[pick]
-    i, j = rng.integers(len(p), size=(2, RANSAC_TRIES))
+    i, j = rng.integers(len(p), size=(2, 4000))
     det = n[i, 0] * n[j, 1] - n[i, 1] * n[j, 0]
     ok = np.abs(det) > 0.2
     i, j, det = i[ok], j[ok], det[ok]
     delta = p[j] - p[i]
     t = (delta[:, 0] * n[j, 1] - delta[:, 1] * n[j, 0]) / det
     centre = p[i] + t[:, None] * n[i]
-    r = (np.linalg.norm(p[i] - centre, axis=1) + np.linalg.norm(p[j] - centre, axis=1)) / 2
-    ok = (
-        (r > low)
-        & (r < high)
-        & (np.abs(np.linalg.norm(p[i] - centre, axis=1) - r) < RANSAC_TOL * r)
-    )
+    first = np.linalg.norm(p[i] - centre, axis=1)
+    r = (first + np.linalg.norm(p[j] - centre, axis=1)) / 2
+    ok = (r > low) & (r < high) & (np.abs(first - r) < RANSAC_TOL * r)
     centre, r = centre[ok], r[ok]
     best, found = 0.0, None
     for start in range(0, len(r), 200):
@@ -508,14 +388,11 @@ def ransac_circle(
         d = p[None] - c[:, None]
         length = np.linalg.norm(d, axis=2)
         inlier = np.abs(length - radius[:, None]) < RANSAC_TOL * radius[:, None]
-        inlier &= np.abs((d * n[None]).sum(2)) > RANSAC_ALIGN * length
-        sector = ((np.arctan2(d[..., 1], d[..., 0]) / (2 * np.pi) + 0.5) * SECTORS).astype(
-            int
-        ) % SECTORS
+        inlier &= np.abs((d * n[None]).sum(2)) > 0.9 * length  # the normal points along the radius
+        sector = sectors(d)
         row, col = np.nonzero(inlier)
         counts = np.bincount(row * SECTORS + sector[row, col], minlength=len(c) * SECTORS)
-        covered = (counts.reshape(len(c), SECTORS) >= 3).sum(1)
-        score = covered * radius
+        score = (counts.reshape(len(c), SECTORS) >= 3).sum(1) * radius
         k = int(np.argmax(score))
         if score[k] > best:
             best, found = float(score[k]), (c[k], float(radius[k]), float(score[k]))
@@ -563,6 +440,7 @@ def fit_cone(
         under = (samples.points[u] - c) @ a - x[6]
         return np.concatenate([away - x[4] - x[5] * height, weight_u * under])
 
+    # tilt (2), centre (2), radius, taper, underside level
     x0 = np.array([0, 0, 0, 0, radius, -0.2, bottom])
     lower = [-0.35, -0.35, -radius, -radius, radius * 0.7, MIN_TAPER, -np.inf]
     upper = [0.35, 0.35, radius, radius, radius * 1.3, MAX_TAPER, np.inf]
@@ -581,17 +459,11 @@ def wall_band(
     dist = np.linalg.norm(across, axis=1)
     off = np.abs(dist - r0 - slope * h)
     radial = np.einsum("ij,ij->i", samples.normals, across) / np.maximum(dist, 1e-20)
-    near = (
-        (off < 0.03 * r0) & (np.abs(radial) > 0.8) & (np.abs(samples.normals @ axis) < WALL_LEVEL)
-    )
-    near &= np.abs(h) < 1.2 * r0
+    near = (off < 0.03 * r0) & (np.abs(radial) > 0.8) & (np.abs(h) < 1.2 * r0)
+    near &= np.abs(samples.normals @ axis) < WALL_LEVEL
     if near.sum() < 200:
         return None
-    basis = plane_basis(axis)
-    flat = across[near] @ basis.T
-    sector = ((np.arctan2(flat[:, 1], flat[:, 0]) / (2 * np.pi) + 0.5) * SECTORS).astype(
-        int
-    ) % SECTORS
+    sector = sectors(across[near] @ plane_basis(axis).T)
     step = 0.02 * r0
     level = np.floor(h[near] / step).astype(int)
     first = level.min()
@@ -618,53 +490,43 @@ def find_base(samples: Samples, up: np.ndarray | None = None) -> Base:
     for axis in [up] if up is not None else candidates(samples):
         h = points @ axis
         low, high = np.percentile(h, [0.2, 99.8])
-        ceiling = low + SLAB * (high - low)
+        ceiling = low + 0.2 * (high - low)  # the base lies in this lowest part of the model
         level = np.abs(samples.normals @ axis) < WALL_LEVEL
         slab = np.flatnonzero((h < ceiling) & level)
         basis = plane_basis(axis)
         xy = points[slab] @ basis.T
         normal = unit_rows(samples.normals[slab] @ basis.T)
-        circle = ransac_circle(xy, normal, MIN_RADIUS * diagonal, 0.75 * diagonal, rng)
+        circle = ransac_circle(xy, normal, 0.1 * diagonal, 0.75 * diagonal, rng)
         if circle:
             centre2, radius, score = circle
-            centre = centre2 @ basis + low * axis
-            found.append((score, axis, centre, radius, ceiling - low))
+            found.append((score, axis, centre2 @ basis + low * axis, radius, ceiling - low))
     found.sort(key=lambda c: -c[0])
     best: tuple[float, Base] | None = None
     reasons = []
     for _, axis, centre, radius, slab_height in found[:4]:
-        axis, centre, r0, slope = fit_cone(
-            samples, axis, centre, radius, (-0.1 * radius, slab_height)
-        )
+        span = (-0.1 * radius, slab_height)
+        axis, centre, r0, slope = fit_cone(samples, axis, centre, radius, span)
         band = wall_band(samples, axis, centre, r0, slope)
         if band is None:
             continue
         low, high, coverage, residual = band
         height = high - low
-        base = Base(
-            axis,
-            centre + low * axis,
-            height,
-            r0 + slope * low,
-            r0 + slope * high,
-            coverage,
-            residual,
-        )
+        centre = centre + low * axis
+        lower, upper = r0 + slope * low, r0 + slope * high
+        base = Base(axis, centre, height, lower, upper, coverage, residual)
         h, across = base.local(points)
-        under = float(np.mean(h < -0.25 * base.lower))
         higher = np.linalg.norm(across[h > 1.2 * height], axis=1)
-        above = float(np.mean(higher < ABOVE_REACH * base.lower)) if len(higher) else 0.0
         reason = None
-        if coverage < MIN_COVERAGE:
+        if coverage < 0.6:
             reason = f"its wall only goes {coverage:.0%} of the way round"
         elif residual > MAX_RESIDUAL:
             reason = f"its wall is uneven (off by {residual:.1%} of the radius)"
-        elif not MIN_HEIGHT <= height / base.lower <= MAX_HEIGHT:
+        elif not 0.08 <= height / base.lower <= 0.8:
             reason = f"its height is {height / base.lower:.2f} radii"
-        elif under > 0.02:
+        elif np.mean(h < -0.25 * base.lower) > 0.02:
             reason = "much of the model lies below it"
-        elif above < MIN_ABOVE:
-            reason = "the model does not stand on it"
+        elif not len(higher) or np.mean(higher < 1.3 * base.lower) < 0.6:
+            reason = "the model does not stand on it"  # most of a figure is over its base
         if reason:
             reasons.append(reason)
             continue
@@ -672,12 +534,8 @@ def find_base(samples: Samples, up: np.ndarray | None = None) -> Base:
         if best is None or value > best[0]:
             best = value, base
     if best is None:
-        why = (
-            f"the best circle does not fit: {reasons[0]}"
-            if reasons
-            else "nothing round at either end"
-        )
-        raise Refused(why)
+        why = f"the best circle does not fit: {reasons[0]}" if reasons else None
+        raise Refused(why or "nothing round at either end")
     return best[1]
 
 
@@ -687,6 +545,8 @@ def find_base(samples: Samples, up: np.ndarray | None = None) -> Base:
 def mask_path(camera: dict, frame_path: Path) -> Path | None:
     """The camera's mask; a path written on another computer or in a container is looked up
     under the folders above the frame file."""
+    if not camera.get("mask"):
+        return None
     path = Path(camera["mask"])
     if path.is_file():
         return path
@@ -745,57 +605,47 @@ def silhouette_error(base: Base, frame_path: Path) -> tuple[float, float] | None
     """By how much the photos' masks move the lower radius and the underside height of BASE."""
     offsets, moves = [], []
     for camera in mesh_frame.load(frame_path)["frames"]:
-        path = mask_path(camera, frame_path) if camera.get("mask") else None
+        path = mask_path(camera, frame_path)
         if path is None:
             continue
         found = edge_offsets(base, camera, mesh_frame.read_mask(path))
         if found:
             offsets.append(found[0])
             moves.append(found[1])
-    if sum(map(len, offsets)) < MIN_EDGE_POINTS:
+    if sum(map(len, offsets)) < 100:  # too few edge points to say anything
         return None
     offset, move = np.concatenate(offsets), np.concatenate(moves)
     x = least_squares(lambda x: move @ x - offset, np.zeros(2), loss="cauchy", f_scale=1.0).x
     return float(x[0]), float(x[1])
 
 
-def top_recess(samples: Samples, base: Base) -> float:
-    """How far under the rim the old surface near the edge reaches, within its limits."""
-    h, across = base.local(samples.points)
-    d = np.linalg.norm(across, axis=1)
-    near = (samples.normals @ base.axis > 0.8) & (d > 0.75 * base.lower) & (d < 0.95 * base.upper)
-    near &= (h > 0.6 * base.height) & (h < 1.3 * base.height)
-    if near.sum() < 50:
-        return MIN_RECESS
-    lowest = float(np.percentile(h[near], 3)) / base.height
-    return float(np.clip(1 - lowest + 0.02, MIN_RECESS, MAX_RECESS))
-
-
-def resized(base: Base, dr: float, dz: float) -> Base:
-    """BASE with its underside DZ higher and DR wider; the top stays."""
-    height = base.height - dz
-    lower = base.lower + dr
-    upper = lower + float(np.clip((base.upper - lower) / height, MIN_TAPER, MAX_TAPER)) * height
-    centre = base.centre + dz * base.axis
-    return Base(base.axis, centre, height, lower, upper, base.coverage, base.residual)
-
-
 def refine(base: Base, frame_path: Path) -> Base:
     """BASE, with the size the silhouettes show where the mesh disagrees with them."""
     found = base
-    for step in range(SILHOUETTE_PASSES):
+    for step in range(3):  # the mask edge is searched near the outline: a large error takes steps
         error = silhouette_error(found, frame_path)
         if error is None:
             print("[WARN]: no usable masks; the size comes from the mesh alone")
             return base
         dr, dz = error
-        note = f"radius {dr / base.lower:+.1%}, underside {dz / base.height:+.0%} of the height"
-        if abs(dr) < SILHOUETTE_RADIUS * base.lower and abs(dz) < SILHOUETTE_HEIGHT * base.height:
+        # the photos override the mesh from 1.5% of the radius or 8% of the height
+        if abs(dr) < 0.015 * base.lower and abs(dz) < 0.08 * base.height:
             if not step:
-                print(f"[INFO]: the photos agree with the mesh ({note})")
+                print(
+                    f"[INFO]: the photos agree with the mesh (radius {dr / base.lower:+.1%}, "
+                    f"underside {dz / base.height:+.0%} of the height)"
+                )
                 return base
             break
-        found = resized(found, dr, dz)
+        height, lower = found.height - dz, found.lower + dr
+        taper = float(np.clip((found.upper - lower) / height, MIN_TAPER, MAX_TAPER))
+        found = replace(
+            found,
+            centre=found.centre + dz * base.axis,
+            height=height,
+            lower=lower,
+            upper=lower + taper * height,
+        )
     dr, dz = found.lower - base.lower, base.height - found.height
     note = f"radius {dr / base.lower:+.1%}, underside {dz / base.height:+.0%} of the height"
     if abs(dr) > 0.15 * base.lower or not -0.3 * base.height < dz < 0.6 * base.height:
@@ -808,11 +658,24 @@ def refine(base: Base, frame_path: Path) -> Base:
 # ---- the replacement ----
 
 
+def top_recess(samples: Samples, base: Base) -> float:
+    """How far under the rim the old surface near the edge reaches, as a share of the height:
+    the new top goes just under it, so that the modelled top stays visible."""
+    h, across = base.local(samples.points)
+    d = np.linalg.norm(across, axis=1)
+    near = (samples.normals @ base.axis > 0.8) & (d > 0.75 * base.lower) & (d < 0.95 * base.upper)
+    near &= (h > 0.6 * base.height) & (h < 1.3 * base.height)
+    if near.sum() < 50:
+        return MIN_RECESS
+    lowest = float(np.percentile(h[near], 3)) / base.height
+    return float(np.clip(1 - lowest + 0.02, MIN_RECESS, 0.2))
+
+
 def weld(parts: list[Part]) -> list[np.ndarray]:
     """Per part, a vertex id shared by all vertices at the same place (UV seams split them)."""
-    positions = np.vstack([p.attributes["POSITION"] for p in parts])
+    positions = np.vstack([p.position for p in parts])
     ids = np.unique(positions, axis=0, return_inverse=True)[1].ravel()
-    return np.split(ids, np.cumsum([len(p.attributes["POSITION"]) for p in parts])[:-1])
+    return np.split(ids, np.cumsum([len(p.position) for p in parts])[:-1])
 
 
 def components(faces: np.ndarray, count: int) -> np.ndarray:
@@ -848,12 +711,11 @@ def keep_top(parts: list[Part], base: Base) -> tuple[list[Part], float]:
     faces = np.vstack([i[p.faces] for i, p in zip(ids, parts, strict=True)])
     position = np.zeros((count, 3))
     for i, part in zip(ids, parts, strict=True):
-        position[i] = part.attributes["POSITION"]
+        position[i] = part.position
     h, across = base.local(position)
     d = np.linalg.norm(across, axis=1)
     height, ceiling = base.height, base.top
-    rounding = ROUNDING * height
-    inner = base.radius(h) - 1.5 * rounding  # inside this a vertex is hidden in the new base
+    inner = base.radius(h) - 1.5 * ROUNDING * height  # inside this a vertex is hidden
     wall = base.radius(h) + WALL_TOL * base.lower
 
     fh = h[faces]
@@ -863,10 +725,11 @@ def keep_top(parts: list[Part], base: Base) -> tuple[list[Part], float]:
     if outside.any():
         label = components(faces[outside], count)
         reach = np.zeros(count, bool)
-        np.logical_or.at(reach, label, fh[outside].max(1) > (1 + OVERHANG) * height)
+        np.logical_or.at(reach, label, fh[outside].max(1) > 1.15 * height)
         overhang[faces[outside][reach[label]].ravel()] = True
         overhang &= (d > wall) | (h > height)
-    keep = np.where(outside, fh.mean(1) >= height, fh.max(1) > (1 - CUT) * height)
+    # inside the rim, the faces that reach the top 35% stay; what is low of them ends up hidden
+    keep = np.where(outside, fh.mean(1) >= height, fh.max(1) > 0.65 * height)
     keep |= overhang[faces].any(1)
 
     # parts that the new base swallows whole are dead weight
@@ -907,8 +770,8 @@ def keep_top(parts: list[Part], base: Base) -> tuple[list[Part], float]:
     if len(edges):
         graph = coo_matrix((np.ones(len(edges), bool), (edges[:, 0], edges[:, 1])), (count, count))
         vertex_loop = connected_components(graph, directed=False)[1]
-        names, loop = np.unique(vertex_loop[edges[:, 0]], return_inverse=True)
-        centres = np.zeros((len(names), 3))
+        _, loop = np.unique(vertex_loop[edges[:, 0]], return_inverse=True)
+        centres = np.zeros((loop.max() + 1, 3))
         np.add.at(centres, loop, position[edges[:, 0]])
         centres /= np.bincount(loop)[:, None]
 
@@ -920,26 +783,30 @@ def keep_top(parts: list[Part], base: Base) -> tuple[list[Part], float]:
         if not len(new_faces):
             continue
         attributes = dict(part.attributes)
-        attributes["POSITION"] = position[ids[k]]
+        attributes["POSITION"] = attributes["POSITION"].copy()
+        moving = changed[ids[k]]
+        world = position[ids[k]]
+        attributes["POSITION"][moving] = part.to_local(world[moving])
         mine = (owner >= starts[k]) & (owner < starts[k + 1])
         if mine.any():
             f = part.faces[owner[mine] - starts[k]]
             a = f[np.arange(len(f)), corner[mine]]
             b = f[np.arange(len(f)), (corner[mine] + 1) % 3]
             names, first, which = np.unique(loop[mine], return_index=True, return_inverse=True)
-            n = len(attributes["POSITION"])
-            for name, array in attributes.items():
-                extra = array[a[first]].copy()
-                if name == "POSITION":
-                    extra = centres[names]
-                elif name == "NORMAL":
-                    extra[:] = -base.axis
-                attributes[name] = np.concatenate([array, extra])
+            n = len(world)
+            # the middles sit inside the new base, unseen: they borrow a neighbour's UV and normal
+            attributes = {k_: np.concatenate([v, v[a[first]]]) for k_, v in attributes.items()}
+            attributes["POSITION"][n:] = part.to_local(centres[names])
+            world = np.concatenate([world, centres[names]])
             new_faces = np.concatenate([new_faces, np.stack([b, a, n + which.ravel()], 1)])
         vertices, packed = np.unique(new_faces, return_inverse=True)
-        attributes = {name: array[vertices] for name, array in attributes.items()}
         out.append(
-            Part(part.name, attributes, packed.reshape(-1, 3), part.material, part.normalized)
+            replace(
+                part,
+                attributes={name: array[vertices] for name, array in attributes.items()},
+                faces=packed.reshape(-1, 3),
+                position=world[vertices],
+            )
         )
     return out, share
 
@@ -957,21 +824,22 @@ def fillet(corner: np.ndarray, a: np.ndarray, b: np.ndarray, radius: float) -> n
     end = corner + v * radius / np.tan(half) - centre
     a0 = np.arctan2(start[1], start[0])
     turn = (np.arctan2(end[1], end[0]) - a0 + np.pi) % (2 * np.pi) - np.pi
-    angle = a0 + turn * np.linspace(0, 1, ARC_STEPS + 1)
+    angle = a0 + turn * np.linspace(0, 1, 5)
     return centre + radius * np.stack([np.cos(angle), np.sin(angle)], 1)
 
 
-def profile(base: Base) -> np.ndarray:
-    """(radius, height) along the new base from the middle of its underside to that of its top."""
+def lathe(base: Base, material: int) -> Part:
+    """The new base: its profile turned round the axis, closed, smooth where it is rounded."""
+    segments = 96
     top = base.top
+    # the profile as (radius, height), from the middle of the underside to that of the top
     low = np.array([base.lower, 0.0])
     high = np.array([float(base.radius(np.array(top))), top])
-    rounding = ROUNDING * base.height
-    bottom_arc = fillet(low, np.array([0.0, 0.0]), high, rounding)
-    top_arc = fillet(high, low, np.array([0.0, top]), rounding)
-    rings = np.linspace(0, 1, FLAT_RINGS + 1)
+    bottom_arc = fillet(low, np.array([0.0, 0.0]), high, ROUNDING * base.height)
+    top_arc = fillet(high, low, np.array([0.0, top]), ROUNDING * base.height)
+    rings = np.linspace(0, 1, 5)  # the flat discs, evenly spaced
     wall = np.linspace(0, 1, 4)[1:-1, None]
-    return np.concatenate(
+    line = np.concatenate(
         [
             rings[:-1, None] * bottom_arc[0],
             bottom_arc,
@@ -980,15 +848,10 @@ def profile(base: Base) -> np.ndarray:
             top_arc[-1] + rings[1:, None] * (np.array([0.0, top]) - top_arc[-1]),
         ]
     )
-
-
-def lathe(base: Base, material: int) -> Part:
-    """The new base: the profile turned round the axis, closed, smooth where it is rounded."""
-    line = profile(base)
     step = np.diff(line, axis=0)
     normal = unit_rows(np.stack([step[:, 1], -step[:, 0]], 1))  # outward in (radius, height)
     normal = unit_rows(np.concatenate([normal[:1], normal[:-1] + normal[1:], normal[-1:]]))
-    angle = np.linspace(0, 2 * np.pi, SEGMENTS, endpoint=False)
+    angle = np.linspace(0, 2 * np.pi, segments, endpoint=False)
     basis = plane_basis(base.axis)
     ring = np.outer(np.cos(angle), basis[0]) + np.outer(np.sin(angle), basis[1])
     inner, inner_normal = line[1:-1], normal[1:-1]
@@ -996,38 +859,25 @@ def lathe(base: Base, material: int) -> Part:
     positions = base.centre + inner[:, 1, None, None] * base.axis + inner[:, 0, None, None] * ring
     normals = inner_normal[:, 1, None, None] * base.axis + inner_normal[:, 0, None, None] * ring
     poles = base.centre + line[[0, -1], 1, None] * base.axis
-    positions = np.concatenate([positions.reshape(-1, 3), poles])
+    positions = np.concatenate([positions.reshape(-1, 3), poles]).astype(np.float32)
     normals = np.concatenate([normals.reshape(-1, 3), [-base.axis, base.axis]])
 
-    j = np.arange(SEGMENTS)
-    nxt = (j + 1) % SEGMENTS
-    row = np.arange(rows - 1)[:, None] * SEGMENTS
-    a, b, c, d = row + j, row + nxt, row + SEGMENTS + nxt, row + SEGMENTS + j
+    j = np.arange(segments)
+    nxt = (j + 1) % segments
+    row = np.arange(rows - 1)[:, None] * segments
+    a, b, c, d = row + j, row + nxt, row + segments + nxt, row + segments + j
     sides = np.concatenate([np.stack([a, b, c], -1), np.stack([a, c, d], -1)]).reshape(-1, 3)
-    low, high = rows * SEGMENTS, rows * SEGMENTS + 1
-    under = np.stack([np.full(SEGMENTS, low), nxt, j], 1)
-    last = (rows - 1) * SEGMENTS
-    over = np.stack([np.full(SEGMENTS, high), last + j, last + nxt], 1)
+    under = np.stack([np.full(segments, rows * segments), nxt, j], 1)
+    last = (rows - 1) * segments
+    over = np.stack([np.full(segments, rows * segments + 1), last + j, last + nxt], 1)
+    faces = np.concatenate([under, sides, over])
     attributes = {"POSITION": positions, "NORMAL": unit_rows(normals).astype(np.float32)}
-    return Part("base", attributes, np.concatenate([under, sides, over]), material, {})
+    return Part("base", attributes, faces, material, set(), np.eye(4), positions.astype(float))
 
 
-def lit_evenly_median(colour: np.ndarray, across: np.ndarray) -> np.ndarray:
-    """Median COLOUR, but of the dimmer half of the ways round (ACROSS: offsets from the axis) when
-    the other half is much lighter: baked light washes out the side that faced the lamp."""
-    angle = np.arctan2(across[:, 1], across[:, 0]) / (2 * np.pi) + 0.5
-    sector = (angle * SECTORS).astype(int) % SECTORS
-    light = colour @ np.array([0.2126, 0.7152, 0.0722])
-    levels = np.full(SECTORS, np.nan)
-    for i in np.unique(sector):
-        levels[i] = np.median(light[sector == i])
-    dim = levels[sector] <= np.nanmedian(levels)
-    uneven = not dim.all() and np.median(light[~dim]) > UNEVEN_LIGHT * np.median(light[dim])
-    return np.median(colour[dim] if uneven else colour, 0)
-
-
-def rim_material(samples: Samples, base: Base, colour: str | None) -> dict:
-    """One plain material: the median colour and roughness of the old rim wall."""
+def rim_material(samples: Samples, base: Base, colour: np.ndarray | None) -> dict:
+    """One plain material: the median colour (sRGB, unless COLOUR is given) and roughness of the
+    old rim wall."""
     h, across = base.local(samples.points)
     d = np.linalg.norm(across, axis=1)
     radial = np.einsum("ij,ij->i", samples.normals, across) / np.maximum(d, 1e-20)
@@ -1036,10 +886,19 @@ def rim_material(samples: Samples, base: Base, colour: str | None) -> dict:
     wall &= (h > 0.2 * base.height) & (h < 0.75 * base.height)
     if wall.sum() < 50:
         raise Refused("the wall is too thin to read its colour")
-    if colour:
-        srgb = np.array([int(colour[i : i + 2], 16) for i in (1, 3, 5)]) / 255
-    else:
-        srgb = lit_evenly_median(samples.colour[wall], across[wall] @ plane_basis(base.axis).T)
+    srgb = colour
+    if srgb is None:
+        found = samples.colour[wall]
+        # baked light washes out the side that faced the lamp: when one half of the ways round
+        # is much lighter than the other, the median of the dimmer half
+        sector = sectors(across[wall] @ plane_basis(base.axis).T)
+        light = found @ np.array([0.2126, 0.7152, 0.0722])
+        levels = np.full(SECTORS, np.nan)
+        for i in np.unique(sector):
+            levels[i] = np.median(light[sector == i])
+        dim = levels[sector] <= np.nanmedian(levels)
+        uneven = not dim.all() and np.median(light[~dim]) > 1.2 * np.median(light[dim])
+        srgb = np.asarray(np.median(found[dim] if uneven else found, 0))
     roughness = float(np.clip(np.median(samples.roughness[wall]), 0, 1))
     hexed = "".join(f"{int(v * 255 + 0.5):02x}" for v in srgb)
     print(f"[INFO]: rim colour #{hexed}, roughness {roughness:.2f}")
@@ -1068,7 +927,7 @@ def round_base(
     output: Path,
     frame: Path | None = None,
     up: np.ndarray | None = None,
-    colour: str | None = None,
+    colour: np.ndarray | None = None,
     diameter: float | None = None,
 ) -> Result:
     """Write MESH with an exact round base to OUTPUT; raises Refused and writes nothing."""
@@ -1089,63 +948,39 @@ def round_base(
     if diameter:
         result.scale = diameter / 1000 / (2 * base.lower)
         for part in top:
-            part.attributes["POSITION"] = part.attributes["POSITION"] * result.scale
+            part.matrix = np.diag([result.scale] * 3 + [1.0]) @ part.matrix
     write_glb(output, doc, blob, top, materials)
     return result
 
 
-def direction(text: str) -> np.ndarray:
-    named = {
-        s + n: (-1 if s == "-" else 1) * np.eye(3)[i]
-        for i, n in enumerate("xyz")
-        for s in ("", "+", "-")
-    }
-    v = named.get(text.lower())
-    if v is None:
+def hex_colour(text: str) -> np.ndarray:
+    if len(text) == 7 and text[0] == "#":
         try:
-            v = np.array([float(x) for x in text.split(",")]).reshape(3)
+            return np.array(list(bytes.fromhex(text[1:]))) / 255
         except ValueError:
-            raise argparse.ArgumentTypeError(
-                f"{text!r} is not x, -y, ... or three numbers"
-            ) from None
-    return v / np.linalg.norm(v)
+            pass
+    raise argparse.ArgumentTypeError(f"{text!r} is not a colour like #8a7458")
 
 
-def hex_colour(text: str) -> str:
-    if len(text) != 7 or text[0] != "#" or any(c not in "0123456789abcdefABCDEF" for c in text[1:]):
-        raise argparse.ArgumentTypeError(f"{text!r} is not a colour like #8a7458")
-    return text
-
-
-def positive(text: str) -> float:
-    value = float(text)
-    if not value > 0:
-        raise argparse.ArgumentTypeError("must be above 0")
-    return value
-
-
-def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Give a miniature's round base an exact rim and underside (GLB in, GLB out)."
     )
     parser.add_argument("mesh", type=Path, help="the textured model (.glb)")
     parser.add_argument("-o", "--output", type=Path, help="default: <mesh>.round.glb")
-    parser.add_argument("--up", type=direction, help="up direction, e.g. z or y (default: found)")
+    parser.add_argument("--up", choices=AXES, help="up direction of the model (default: found)")
     parser.add_argument("--color", type=hex_colour, help="rim colour #rrggbb (default: measured)")
-    parser.add_argument(
-        "--diameter", type=positive, help="scale the model so the base is this wide, in mm"
-    )
+    parser.add_argument("--diameter", type=float, help="scale so the base is this wide, in mm")
     parser.add_argument(
         "--frame", type=Path, help="the run's mesh_frame.json, to check the size on the photos"
     )
-    return parser.parse_args(argv)
-
-
-def main(argv: list[str] | None = None) -> int:
-    args = parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.diameter is not None and not args.diameter > 0:
+        parser.error("--diameter must be above 0")
     output = args.output or args.mesh.with_suffix(".round.glb")
+    up = AXES[args.up] if args.up else None
     try:
-        done = round_base(args.mesh, output, args.frame, args.up, args.color, args.diameter)
+        done = round_base(args.mesh, output, args.frame, up, args.color, args.diameter)
     except Refused as error:
         print(
             f"[WARN]: no round base replaced, {args.mesh} is left as it is: {error}",
@@ -1154,10 +989,10 @@ def main(argv: list[str] | None = None) -> int:
         return REFUSED
     base = done.base
     size, unit = (1000 * done.scale, " mm") if args.diameter else (1, "")
-    up = ", ".join(f"{v:.3f}" for v in base.axis)
+    axis = ", ".join(f"{v:.3f}" for v in base.axis)
     lower, upper, height = (f"{v * size:.4g}{unit}" for v in (base.lower, base.upper, base.height))
     print(
-        f"[INFO]: base: lower radius {lower}, upper {upper}, height {height}, up ({up}), "
+        f"[INFO]: base: lower radius {lower}, upper {upper}, height {height}, up ({axis}), "
         f"wall seen {base.coverage:.0%} of the way round"
     )
     state = "closed" if done.closed else "not closed"

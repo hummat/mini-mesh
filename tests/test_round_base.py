@@ -28,6 +28,11 @@ round_base = _load("round_base")
 LOWER, UPPER, HEIGHT, AROUND = 1.0, 0.9, 0.3, 72
 
 
+def _part(name: str, vertices: np.ndarray, faces: np.ndarray, material: int | None):
+    attributes = {"POSITION": vertices.astype(np.float32)}
+    return round_base.Part(name, attributes, faces, material, set(), np.eye(4), vertices)
+
+
 def _revolve(line: list[tuple[float, float]]) -> tuple[np.ndarray, np.ndarray]:
     """The (radius, height) LINE turned round z, faces looking away from the axis."""
     angle = np.linspace(0, 2 * np.pi, AROUND, endpoint=False)
@@ -74,8 +79,7 @@ def _figure(path: Path) -> np.ndarray:
         {"plinth": (v, f), "body": body, "flap": (flap_v, flap_f)}.items()
     ):
         used, packed = np.unique(faces, return_inverse=True)
-        attributes = {"POSITION": vertices[used]}
-        parts.append(round_base.Part(name, attributes, packed.reshape(-1, 3), int(i > 0), {}))
+        parts.append(_part(name, vertices[used], packed.reshape(-1, 3), int(i > 0)))
     tan = {"pbrMetallicRoughness": {"baseColorFactor": [0.3, 0.2, 0.1, 1], "metallicFactor": 0}}
     red = {"pbrMetallicRoughness": {"baseColorFactor": [0.6, 0.0, 0.0, 1]}}
     round_base.write_glb(path, {"asset": {"version": "2.0"}}, b"", parts, [tan, red])
@@ -98,9 +102,9 @@ def test_torn_rim_is_replaced_and_what_hangs_over_it_stays(tmp_path: Path) -> No
     out = _read(tmp_path / "out.glb")
     assert round_base.closed([out["base"]])
     # what is left of the old rim lies inside the new one, so none of its edges or spikes shows
-    old = out["plinth"].attributes["POSITION"]
+    old = out["plinth"].position
     assert (np.hypot(old[:, 0], old[:, 1]) <= done.base.radius(old[:, 2]) + 1e-3).all()
-    flap = out["flap"].attributes["POSITION"]
+    flap = out["flap"].position
     for point in hanging:
         assert np.linalg.norm(flap - point, axis=1).min() < 1e-5
 
@@ -110,13 +114,13 @@ def test_diameter_gives_the_base_its_real_size(tmp_path: Path) -> None:
 
     round_base.round_base(tmp_path / "in.glb", tmp_path / "out.glb", diameter=25)
 
-    base = _read(tmp_path / "out.glb")["base"].attributes["POSITION"]
+    base = _read(tmp_path / "out.glb")["base"].position
     assert abs(np.ptp(base[:, 0]) - 0.025) < 0.0003
 
 
 def test_a_model_without_a_round_base_is_left_alone(tmp_path: Path) -> None:
     v, f = _revolve([(np.sin(a), 1 - np.cos(a)) for a in np.linspace(0.01, np.pi - 0.01, 40)])
-    ball = round_base.Part("ball", {"POSITION": v}, f, None, {})
+    ball = _part("ball", v, f, None)
     mesh = tmp_path / "ball.glb"
     round_base.write_glb(mesh, {"asset": {"version": "2.0"}}, b"", [ball], [])
     before = mesh.read_bytes()
