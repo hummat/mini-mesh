@@ -283,7 +283,10 @@ def sample(doc: dict, blob: bytes, parts: list[Part], count: int = 200_000) -> S
                 start = view.get("byteOffset", 0)
                 with Image.open(io.BytesIO(blob[start : start + view["byteLength"]])) as picture:
                     textures[index] = np.asarray(picture.convert("RGB"), np.float32) / 255
-            uv = part.attributes[f"TEXCOORD_{info.get('texCoord', 0)}"].astype(np.float64)
+            name = f"TEXCOORD_{info.get('texCoord', 0)}"
+            uv = part.attributes[name].astype(np.float64)
+            if name in part.normalized:  # integers that stand for fractions
+                uv /= np.iinfo(part.attributes[name].dtype).max
             uv = (uv[corners] * weights).sum(1)
             h, w = textures[index].shape[:2]
             x = np.minimum((np.mod(uv[:, 0], 1) * w).astype(np.int64), w - 1)
@@ -935,10 +938,11 @@ def round_base(
     parts = parts_of(doc, blob)
     samples = sample(doc, blob, parts)
     base = find_base(samples, up)
+    # read where the mesh has its wall, before the photos move the size off it
+    material = rim_material(samples, base, colour)
     if frame:
         base = refine(base, frame)
     base.recess = top_recess(samples, base)
-    material = rim_material(samples, base, colour)
     top, share = keep_top(parts, base)
     materials = [*doc.get("materials", []), material]
     new = lathe(base, len(materials) - 1)

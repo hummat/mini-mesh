@@ -1413,6 +1413,8 @@ class TestExportScriptSdfPostprocessing:
         (exp_path / "mesh.ply").write_text("ply\n", encoding="utf-8")
         if glb:
             (exp_path / "mesh.glb").write_text("glb\n", encoding="utf-8")
+            # the texturing is stubbed: whatever a test put beside the mesh was made from it
+            os.utime(exp_path / "mesh.glb", (1, 1))
         log_path = tmp_path / "stub.log"
         bin_dir = tmp_path / "bin"
         _make_stub_binaries(bin_dir, log_path)
@@ -1549,9 +1551,8 @@ class TestExportScriptSdfPostprocessing:
 
         result, lines, _ = self._run(tmp_path, ["--round-base"])
         assert result.returncode == 0, result.stderr
-        steps = [line for line in lines if "clean_mesh.py" in line or "round_base.py" in line]
-        assert "clean_mesh.py" in steps[0]
-        assert f"round_base.py {clean} --output {rounded}" in steps[1]
+        step = next(line for line in lines if "round_base.py" in line)
+        assert f"round_base.py {clean} --output {rounded}" in step
 
         rounded.write_text("glb\n", encoding="utf-8")
         os.utime(rounded, (2**31, 2**31))
@@ -1561,6 +1562,47 @@ class TestExportScriptSdfPostprocessing:
             assert result.returncode == 0, result.stderr
             web = next(line for line in lines if "web_copy.py" in line)
             assert f"web_copy.py {source} " in web
+
+    def test_round_base_gets_the_camera_frame_without_the_cleanup(self, tmp_path: Path) -> None:
+        result, lines, exp_path = self._run(tmp_path, ["--no-clean", "--round-base"])
+        assert result.returncode == 0, result.stderr
+        steps = [line for line in lines if "mesh_frame.py" in line or "round_base.py" in line]
+        assert len(steps) == 2
+        assert f"--output {exp_path / 'mesh_frame.json'}" in steps[0]
+        assert not any("clean_mesh.py" in line for line in lines)
+
+    def test_meshes_made_from_a_replaced_mesh_are_removed(self, tmp_path: Path) -> None:
+        exp_path = tmp_path / "train" / "scene" / "neus-facto"
+        exp_path.mkdir(parents=True)
+        old = [
+            exp_path / f"mesh.clean{suffix}"
+            for suffix in (".idarb.glb", ".idarb.round.glb", ".idarb.round.web.glb")
+        ]
+        for path in old:
+            path.write_text("glb\n", encoding="utf-8")
+        (exp_path / "mesh.clean.glb").write_text("glb\n", encoding="utf-8")
+        # a plain export again, after the mesh was textured anew
+        (exp_path / "mesh.glb").write_text("glb\n", encoding="utf-8")
+        os.utime(exp_path / "mesh.clean.glb", (2**31, 2**31))
+
+        result, _, _ = self._run(tmp_path, [], glb=False)
+
+        assert result.returncode == 0, result.stderr
+        assert not any(path.exists() for path in old)
+        assert (exp_path / "mesh.clean.glb").exists()
+
+    def test_the_final_mesh_is_named_for_the_scorer(self, tmp_path: Path) -> None:
+        exp_path = tmp_path / "train" / "scene" / "neus-facto"
+        exp_path.mkdir(parents=True)
+        for name in ("mesh.clean.glb", "mesh.clean.round.glb"):
+            (exp_path / name).write_text("glb\n", encoding="utf-8")
+        for flags, final in (
+            (["--round-base"], "mesh.clean.round.glb"),
+            ([], "mesh.clean.glb"),
+        ):
+            result, _, _ = self._run(tmp_path, flags)
+            assert result.returncode == 0, result.stderr
+            assert (exp_path / "final_mesh.txt").read_text(encoding="utf-8") == f"{final}\n"
 
     def test_retopo_retextures_an_already_exported_run_once(self, tmp_path: Path) -> None:
         """mesh.obj from a plain export is not the retopologised one; a second run reuses both."""

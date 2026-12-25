@@ -154,8 +154,8 @@ retopo_sdf_mesh() {
 
 # The cleanup (on unless --no-clean) writes mesh.clean.glb next to mesh.glb, and
 # --delight idarb bakes IDArb's albedo and material onto whichever of the two is
-# the final mesh. Both need the training cameras in the mesh's frame, which only
-# the run's dataparser knows, so mesh_frame.py writes them first.
+# the final mesh. Both, and --round-base, need the training cameras in the mesh's
+# frame, which only the run's dataparser knows, so mesh_frame.py writes them first.
 postprocess_sdf_mesh() {
   local exp_path="$1"
   local glb="$exp_path/mesh.glb"
@@ -164,7 +164,7 @@ postprocess_sdf_mesh() {
   local clean_path="$exp_path/mesh.clean.glb"
   local delit_path
 
-  if [ "$clean_mesh" != true ] && [ "$delight" = none ]; then
+  if [ "$clean_mesh" != true ] && [ "$delight" = none ] && [ "$round_base" != true ]; then
     return 0
   fi
   if [ ! -f "$glb" ]; then
@@ -180,7 +180,8 @@ postprocess_sdf_mesh() {
   fi
   delit_path="${final%.glb}.idarb.glb"
   if { [ "$clean_mesh" != true ] || sdf_output_current "$clean_path" "$glb"; } &&
-    { [ "$delight" = none ] || sdf_output_current "$delit_path" "$final"; }; then
+    { [ "$delight" = none ] || sdf_output_current "$delit_path" "$final"; } &&
+    { [ "$round_base" != true ] || sdf_output_current "$frame" "$glb"; }; then
     echo "[INFO]: Post-processed meshes for $glb are current; skipping (use --overwrite to rerun)"
     return 0
   fi
@@ -213,6 +214,24 @@ postprocess_sdf_mesh() {
   fi
 }
 
+# Remove what was made from a mesh that has been replaced or removed since: it
+# would be taken for the current result.
+remove_stale_meshes() {
+  local exp_path="$1"
+  local pair source derived
+  [ -f "$exp_path/mesh.glb" ] || return 0
+  # "source:suffix of what is made from it", each source before what is made from it
+  for pair in mesh:.clean mesh:.idarb mesh.clean:.idarb \
+    {mesh,mesh.clean,mesh.idarb,mesh.clean.idarb}:{.round,.web} \
+    {mesh,mesh.clean,mesh.idarb,mesh.clean.idarb}.round:.web; do
+    source="$exp_path/${pair%:*}.glb"
+    derived="$exp_path/${pair%:*}${pair#*:}.glb"
+    if [ -f "$derived" ] && { [ ! -f "$source" ] || [ "$source" -nt "$derived" ]; }; then
+      run_cmd rm -f "$derived"
+    fi
+  done
+}
+
 # The mesh that cleanup and --delight leave as the result.
 sdf_final_mesh() {
   local exp_path="$1"
@@ -242,14 +261,7 @@ round_base_output() {
   local frame_args=()
   final="$(sdf_final_mesh "$exp_path")"
   rounded="${final%.glb}.round.glb"
-  if [ ! -f "$final" ]; then
-    return 0
-  fi
-  if [ "$round_base" != true ]; then
-    # one made from a replaced export would be taken for the current mesh
-    if [ -f "$rounded" ] && [ "$final" -nt "$rounded" ]; then
-      run_cmd rm -f "$rounded" "${rounded%.glb}.web.glb"
-    fi
+  if [ "$round_base" != true ] || [ ! -f "$final" ]; then
     return 0
   fi
   if sdf_output_current "$rounded" "$final"; then
@@ -263,6 +275,7 @@ round_base_output() {
   fi
   if [ -f "$rounded" ]; then
     offer mesh "$rounded"
+    shown_mesh="$rounded"
   fi
 }
 
@@ -1016,10 +1029,19 @@ if [ -f "$exp_path/config.yml" ]; then
     if [ "$mesh_only" != true ]; then
       offer_textured_mesh "$exp_path"
       postprocess_sdf_mesh "$exp_path"
+      remove_stale_meshes "$exp_path"
+      # The mesh the viewer opens first (RANKING in artifacts.py), which score_run.sh scores.
+      shown_mesh="$exp_path/mesh.glb"
       for final_mesh in mesh.clean.glb mesh.idarb.glb mesh.clean.idarb.glb; do
         offer mesh "$exp_path/$final_mesh"
+        if [ -f "$exp_path/$final_mesh" ]; then
+          shown_mesh="$exp_path/$final_mesh"
+        fi
       done
       round_base_output "$exp_path"
+      if [ -f "$shown_mesh" ]; then
+        basename "$shown_mesh" >"$exp_path/final_mesh.txt"
+      fi
       web_copy_output "$exp_path"
       offer mesh_frame "$exp_path/mesh_frame.json"
     fi

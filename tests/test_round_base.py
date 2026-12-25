@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 
 import numpy as np
+import pytest
+from PIL import Image
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
@@ -107,6 +111,62 @@ def test_torn_rim_is_replaced_and_what_hangs_over_it_stays(tmp_path: Path) -> No
     flap = out["flap"].position
     for point in hanging:
         assert np.linalg.norm(flap - point, axis=1).min() < 1e-5
+
+
+def test_a_base_the_photos_show_smaller_still_gets_the_old_rim_colour(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _figure(tmp_path / "in.glb")
+    monkeypatch.setattr(
+        round_base,
+        "refine",
+        lambda base, frame: replace(base, lower=0.94 * base.lower, upper=0.94 * base.upper),
+    )
+
+    done = round_base.round_base(
+        tmp_path / "in.glb", tmp_path / "out.glb", frame=tmp_path / "mesh_frame.json"
+    )
+
+    assert abs(done.base.lower - 0.94 * LOWER) < 0.02
+    out = _read(tmp_path / "out.glb")
+    doc, _ = round_base.read_glb(tmp_path / "out.glb")
+    rim = doc["materials"][out["base"].material]["pbrMetallicRoughness"]["baseColorFactor"]
+    assert np.allclose(rim[:3], [0.3, 0.2, 0.1], atol=0.01)
+    old = out["plinth"].position
+    assert (np.hypot(old[:, 0], old[:, 1]) <= done.base.radius(old[:, 2]) + 1e-3).all()
+
+
+def test_rim_colour_is_read_through_integer_uvs(tmp_path: Path) -> None:
+    _figure(tmp_path / "in.glb")
+    doc, blob = round_base.read_glb(tmp_path / "in.glb")
+    parts = round_base.parts_of(doc, blob)
+    # a texture that is green on the right half, where the UVs point, and red in the corner
+    # that raw integers wrap to
+    texture = np.zeros((4, 4, 3), np.uint8)
+    texture[:, :2], texture[:, 2:] = (200, 0, 0), (0, 200, 0)
+    png = io.BytesIO()
+    Image.fromarray(texture).save(png, "PNG")
+    plinth = next(p for p in parts if p.name == "plinth")
+    uv = np.full((len(plinth.position), 2), 3 * 65535 // 4, np.uint16)
+    plinth.attributes["TEXCOORD_0"] = uv
+    plinth.normalized.add("TEXCOORD_0")
+    source = {
+        "asset": {"version": "2.0"},
+        "images": [{"mimeType": "image/png", "bufferView": 0}],
+        "textures": [{"source": 0}],
+        "bufferViews": [{"byteOffset": 0, "byteLength": len(png.getvalue())}],
+    }
+    materials = doc["materials"]
+    materials[0] = {"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}
+    round_base.write_glb(tmp_path / "uv.glb", source, png.getvalue(), parts, materials)
+
+    round_base.round_base(tmp_path / "uv.glb", tmp_path / "out.glb")
+
+    out_doc, _ = round_base.read_glb(tmp_path / "out.glb")
+    out = _read(tmp_path / "out.glb")
+    rim = out_doc["materials"][out["base"].material]["pbrMetallicRoughness"]["baseColorFactor"]
+    assert rim[1] > 0.5 and rim[0] < 0.01
+    assert out["plinth"].attributes["TEXCOORD_0"].dtype == np.uint16
 
 
 def test_diameter_gives_the_base_its_real_size(tmp_path: Path) -> None:
