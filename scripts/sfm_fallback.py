@@ -58,6 +58,9 @@ MAX_ERROR_PX = 1.5  # mean reprojection error, at 800 px images; grows with larg
 MIN_INLIER_SHARE = 0.6  # of all matched observations, ring fit
 MIN_DIRECTION_MARGIN = 1.2  # the other direction of turn must fit this much worse
 MIN_ELEVATION = -10.0  # degrees: turntable cameras are level with the object or above it
+# Degrees the cameras look down on average, at least, where the matches leave the direction of turn
+# open: a long lens fits the mirrored turn, with the camera as far under the object, about as well.
+LEVEL_ELEVATION = 1.0
 MAX_DEPTH_RATIO = 3.0  # of the points' extent along the view to that across it
 MAX_FOCAL_ASPECT = 1.05  # between the two focal lengths of a camera with square pixels
 BACKDROP_TOLERANCE = 16  # grey levels around the backdrop colour
@@ -153,10 +156,13 @@ def model_faults(model: SparseModel, layout: Layout) -> list[str]:
     return faults
 
 
-def turntable_faults(c2w: dict[str, np.ndarray], layout: Layout) -> list[str]:
+def turntable_faults(
+    c2w: dict[str, np.ndarray], layout: Layout, direction_decided: bool = False
+) -> list[str]:
     """What is wrong with these camera-to-world rotations as poses of the layout's turntable; empty
     when nothing is. It catches a folded orbit, a turn that reverses and rings out of phase, and,
-    because cameras then look up at the object, the mirrored solution of a long lens."""
+    because cameras then look up at the object, the mirrored solution of a long lens. Unless the
+    matches decided the direction of turn, the cameras must be above the object."""
     at = {layout.frames[name]: name for name in c2w}
     turns = []
     for (ring, step), name in at.items():
@@ -182,14 +188,19 @@ def turntable_faults(c2w: dict[str, np.ndarray], layout: Layout) -> list[str]:
     centre = np.angle(np.exp(1j * offsets).mean())
     deviation = np.degrees(np.abs(_wrap(offsets - centre))).max()
     limit = min(180.0 / layout.steps, 10.0)
-    elevation = np.degrees(
+    elevations = np.degrees(
         [np.arcsin(np.clip(-rotation[:3, 2] @ axis, -1, 1)) for rotation in c2w.values()]
-    ).min()
+    )
     faults = []
     if deviation > limit:
         faults.append(f"a camera is {deviation:.0f} degrees off its turntable step")
-    if elevation < MIN_ELEVATION:
-        faults.append(f"a camera looks up at the object from {-elevation:.0f} degrees below")
+    if elevations.min() < MIN_ELEVATION:
+        faults.append(f"a camera looks up at the object from {-elevations.min():.0f} degrees below")
+    elif not direction_decided and elevations.mean() < LEVEL_ELEVATION:
+        faults.append(
+            f"the cameras look down {elevations.mean():.1f} degrees, "
+            "so the mirrored turn fits as well"
+        )
     return faults
 
 
@@ -198,7 +209,6 @@ def refusals(
     error: float,
     scale: float,
     inlier_share: float | None = None,
-    margin: float | None = None,
 ) -> list[str]:
     """Why a result with these figures is not good enough; empty when it is."""
     found = []
@@ -208,8 +218,6 @@ def refusals(
         found.append(f"reprojection error {error:.2f} px")
     if inlier_share is not None and inlier_share < MIN_INLIER_SHARE:
         found.append(f"only {inlier_share:.0%} of the matches fit")
-    if margin is not None and margin < MIN_DIRECTION_MARGIN:
-        found.append("both directions of turn fit about equally well")
     return found
 
 
@@ -427,8 +435,12 @@ def fit_ring(
     if not best:
         return None
     sign = min(best, key=lambda s: best[s][0])
-    value, p = best[sign]
-    margin = best[-sign][0] / max(value, 1e-9) if -sign in best else np.inf
+    margin = best[-sign][0] / max(best[sign][0], 1e-9) if -sign in best else np.inf
+    if margin < MIN_DIRECTION_MARGIN:
+        # The two are about a mirror pair; the studio camera is the one looking down.
+        down = {s: -ring_cameras(best[s][1], layout, frames, s)[0][:, 2, 2].mean() for s in best}
+        sign = max(down, key=down.__getitem__)
+    p = best[sign][1]
     rig = Rig(layout, frames, sign, np.array([width / 2, height / 2]))
     p = fit(rig, p, obs, ((20, 2, 40, fixed_k1),))
     if p is None:
@@ -721,26 +733,27 @@ def ring_fit_model(
     if obs is None:
         return None, f"{label}: too few matches between neighbouring photos"
     size = (camera.width, camera.height)
-    fit = fit_ring(obs, layout, frames, size, camera.model not in PINHOLE_MODELS)
+    # One ring leaves the radial term free to run away, like a second focal length.
+    radial = layout.rings > 1 and camera.model not in PINHOLE_MODELS
+    fit = fit_ring(obs, layout, frames, size, radial)
     if fit is None:
         return None, f"{label}: no ring explains the matches"
     supported = int(fit.supported.sum())
-    faults = refusals(
-        supported / len(ids),
-        fit.error,
-        max(1.0, max(size) / 800),
-        fit.inlier_share,
-        fit.margin,
-    )
+    faults = refusals(supported / len(ids), fit.error, max(1.0, max(size) / 800), fit.inlier_share)
     rotations, _ = ring_cameras(fit.params, layout, frames, fit.sign)
-    faults += turntable_faults({names[i]: rotations[k] for k, i in enumerate(ids)}, layout)
+    decided = fit.margin >= MIN_DIRECTION_MARGIN
+    faults += turntable_faults({names[i]: rotations[k] for k, i in enumerate(ids)}, layout, decided)
     elevations = np.degrees(fit.params[2 : 2 + layout.rings])
+    direction = (
+        f"other direction of turn {fit.margin:.1f}x worse"
+        if decided
+        else f"directions of turn within {fit.margin:.1f}x, the one seen from above taken"
+    )
     figures = (
         f"{supported}/{len(ids)} photos, {fit.error:.2f} px, "
         f"{fit.inlier_share:.0%} of the matches, "
         f"focal length {np.exp(fit.params[0]):.0f} px, elevations "
-        f"{', '.join(f'{e:.0f}' for e in elevations)} degrees, other direction of turn "
-        f"{fit.margin:.1f}x worse"
+        f"{', '.join(f'{e:.0f}' for e in elevations)} degrees, {direction}"
     )
     if faults:
         return None, f"{label}: {figures}; {'; '.join(faults)}"

@@ -34,14 +34,22 @@ def _names(rings: int, steps: int) -> list[str]:
     return [f"{ring + 1:02}-{step + 1:02}.jpg" for ring in range(rings) for step in range(steps)]
 
 
-def _turntable(sign: int, points: int = 250) -> tuple:
-    """Two rings of 12 frames seen through a 7.6 degree lens: layout, frames, observations and
-    the true camera-to-world rotations."""
-    layout = fallback.ring_layout(_names(2, 12))
-    frames = np.array([layout.frames[name] for name in _names(2, 12)])
+def _turntable(
+    sign: int,
+    points: int = 250,
+    elevations: tuple[float, ...] = ELEVATIONS,
+    focal: float = 6000.0,
+    noise: float = 0.3,
+) -> tuple:
+    """Rings of 12 frames, one per elevation, seen through a lens of FOCAL px (7.6 degrees at
+    6000) filled by the object: layout, frames, observations and the true camera-to-world
+    rotations."""
+    names = _names(len(elevations), 12)
+    layout = fallback.ring_layout(names)
+    frames = np.array([layout.frames[name] for name in names])
     rng = np.random.default_rng(1)
-    params = np.r_[np.log(6000.0), 0.0, np.radians(ELEVATIONS), np.zeros(6)]
-    cloud = rng.uniform(-0.05, 0.05, (points, 3))
+    params = np.r_[np.log(focal), 0.0, np.radians(elevations), np.zeros(3 * len(elevations))]
+    cloud = rng.uniform(-300 / focal, 300 / focal, (points, 3))
     # Each point is seen from a run of five neighbouring steps in both rings.
     first = rng.integers(0, 12, points)
     seen = (frames[None, :, 1] - first[:, None]) % 12 < 5
@@ -49,7 +57,7 @@ def _turntable(sign: int, points: int = 250) -> tuple:
     rig = fallback.Rig(layout, frames, sign, np.array([400.0, 400.0]))
     keypoint = np.arange(len(point))
     blank = fallback.Observations(frame, point, np.zeros((len(point), 2)), keypoint)
-    uv = rig.residuals(params, cloud, blank) + rng.normal(0, 0.3, (len(point), 2))
+    uv = rig.residuals(params, cloud, blank) + rng.normal(0, noise, (len(point), 2))
     obs = fallback.Observations(frame, point, uv, keypoint)
     rotations, _ = fallback.ring_cameras(params, layout, frames, sign)
     return layout, frames, obs, rotations
@@ -70,7 +78,8 @@ def test_ring_fit_recovers_the_turntable_in_either_direction(sign: int) -> None:
     fitted, _ = fallback.ring_cameras(fit.params, layout, frames, fit.sign)
     np.testing.assert_allclose(fitted, rotations, atol=0.03)
     share = fit.supported.mean()
-    assert fallback.refusals(share, fit.error, 1.0, fit.inlier_share, fit.margin) == []
+    assert fallback.refusals(share, fit.error, 1.0, fit.inlier_share) == []
+    assert fit.margin >= fallback.MIN_DIRECTION_MARGIN
 
 
 def test_ring_fit_refuses_photos_named_out_of_order() -> None:
@@ -80,9 +89,36 @@ def test_ring_fit_refuses_photos_named_out_of_order() -> None:
 
     fit = fallback.fit_ring(scrambled, layout, frames, SIZE, distortion=False)
 
-    assert fit is None or fallback.refusals(
-        fit.supported.mean(), fit.error, 1.0, fit.inlier_share, fit.margin
-    )
+    assert fit is None or fallback.refusals(fit.supported.mean(), fit.error, 1.0, fit.inlier_share)
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_ring_fit_takes_the_direction_seen_from_above_on_a_level_ring(sign: int) -> None:
+    """A long lens cannot tell one level ring from its mirror image, turning the other way with
+    the camera as far below. Matches made with the camera 3 degrees below must come out above."""
+    layout, frames, obs, _ = _turntable(sign, elevations=(-3.0,), focal=60000.0, noise=2.0)
+
+    fit = fallback.fit_ring(obs, layout, frames, SIZE, distortion=False)
+
+    assert fit.margin < fallback.MIN_DIRECTION_MARGIN
+    assert fit.sign == -sign
+    assert np.degrees(fit.params[2]) == pytest.approx(3.0, abs=1.5)
+    rotations, _ = fallback.ring_cameras(fit.params, layout, frames, fit.sign)
+    poses = dict(zip(_names(1, 12), rotations, strict=True))
+    assert fallback.turntable_faults(poses, layout) == []
+
+
+@pytest.mark.parametrize("elevation", [3.0, -3.0, 0.2])
+def test_turntable_check_refuses_a_level_ring_not_seen_from_above(elevation: float) -> None:
+    layout = fallback.ring_layout(_names(1, 12))
+    frames = np.array([layout.frames[name] for name in _names(1, 12)])
+    params = np.r_[np.log(6000.0), 0.0, np.radians(elevation), np.zeros(3)]
+    rotations, _ = fallback.ring_cameras(params, layout, frames, 1)
+    poses = dict(zip(_names(1, 12), rotations, strict=True))
+
+    assert bool(fallback.turntable_faults(poses, layout)) is (elevation < 1)
+    # The matches may decide the direction of turn, a camera a little below the object included.
+    assert fallback.turntable_faults(poses, layout, direction_decided=True) == []
 
 
 def test_turntable_check_accepts_true_poses_and_finds_wrong_turns() -> None:
