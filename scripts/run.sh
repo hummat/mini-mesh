@@ -509,6 +509,7 @@ function show_help {
   echo "                       --normal-fd-step <float|None>              SDF normal map from finite differences (default: 0.001 of the diagonal)"
   echo "                       --delight <none|idarb>                     SDF only: bake IDArb albedo and material (masked data, GPU)"
   echo "                       --no-web-copy                              Skip the compressed copy of an SDF mesh for web pages"
+  echo "                       --round-base                               SDF only: exact rim and underside for a miniature's round base"
   echo "                       --no-clean                                 Skip splat cleanup and SDF mesh cleanup after export"
   echo "                       --clean-opacity <float>                    Drop Gaussians below this opacity (default: 0.05)"
   echo "                       --clean-sor                                Statistical outlier removal on splat centres"

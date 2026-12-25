@@ -463,6 +463,17 @@ OVERRIDES: list[dict[str, Any]] = [
     },
     {
         "context": "export",
+        "name": "round_base",
+        "label": "Round base",
+        "flag": "--round-base",
+        "type": "bool",
+        "trainers": ["sdf"],
+        "default": False,
+        "help": "Gives a miniature's round base a smooth rim and underside in one colour and "
+        "keeps the modelled top. A model without a round base stays as it is.",
+    },
+    {
+        "context": "export",
         "name": "no_web_copy",
         "label": "Skip web copy",
         "flag": "--no-web-copy",

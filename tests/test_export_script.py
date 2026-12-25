@@ -1541,6 +1541,27 @@ class TestExportScriptSdfPostprocessing:
             source, out = f"{exp_path}/{final}.glb", f"{exp_path}/{final}.web.glb"
             assert calls == ([f"{source} --output {out}"] if final else [])
 
+    def test_round_base_runs_on_the_final_mesh_and_feeds_the_web_copy(self, tmp_path: Path) -> None:
+        exp_path = tmp_path / "train" / "scene" / "neus-facto"
+        exp_path.mkdir(parents=True)
+        clean, rounded = exp_path / "mesh.clean.glb", exp_path / "mesh.clean.round.glb"
+        clean.write_text("glb\n", encoding="utf-8")
+
+        result, lines, _ = self._run(tmp_path, ["--round-base"])
+        assert result.returncode == 0, result.stderr
+        steps = [line for line in lines if "clean_mesh.py" in line or "round_base.py" in line]
+        assert "clean_mesh.py" in steps[0]
+        assert f"round_base.py {clean} --output {rounded}" in steps[1]
+
+        rounded.write_text("glb\n", encoding="utf-8")
+        os.utime(rounded, (2**31, 2**31))
+        for flags, source in ((["--round-base"], rounded), ([], clean)):
+            (tmp_path / "stub.log").unlink()
+            result, lines, _ = self._run(tmp_path, flags)
+            assert result.returncode == 0, result.stderr
+            web = next(line for line in lines if "web_copy.py" in line)
+            assert f"web_copy.py {source} " in web
+
     def test_retopo_retextures_an_already_exported_run_once(self, tmp_path: Path) -> None:
         """mesh.obj from a plain export is not the retopologised one; a second run reuses both."""
         exp_path = tmp_path / "train" / "scene" / "neus-facto"

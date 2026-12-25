@@ -213,6 +213,59 @@ postprocess_sdf_mesh() {
   fi
 }
 
+# The mesh that cleanup and --delight leave as the result.
+sdf_final_mesh() {
+  local exp_path="$1"
+  local final="$exp_path/mesh.glb"
+  if [ "$clean_mesh" = true ] && [ -f "$exp_path/mesh.clean.glb" ]; then
+    final="$exp_path/mesh.clean.glb"
+  fi
+  if [ "$delight" != none ] && [ -f "${final%.glb}.idarb.glb" ]; then
+    final="${final%.glb}.idarb.glb"
+  fi
+  echo "$final"
+}
+
+# round_base.py exits with 3 and writes nothing for a model without a round base,
+# which must not fail the export.
+replace_base() {
+  local status=0
+  python "$script_dir/round_base.py" "$@" || status=$?
+  [ "$status" = 3 ] || return "$status"
+}
+
+# --round-base: the final mesh once more with an exact rim and underside of its
+# round base (*.round.glb).
+round_base_output() {
+  local exp_path="$1"
+  local final rounded
+  local frame_args=()
+  final="$(sdf_final_mesh "$exp_path")"
+  rounded="${final%.glb}.round.glb"
+  if [ ! -f "$final" ]; then
+    return 0
+  fi
+  if [ "$round_base" != true ]; then
+    # one made from a replaced export would be taken for the current mesh
+    if [ -f "$rounded" ] && [ "$final" -nt "$rounded" ]; then
+      run_cmd rm -f "$rounded" "${rounded%.glb}.web.glb"
+    fi
+    return 0
+  fi
+  if sdf_output_current "$rounded" "$final"; then
+    echo "[INFO]: $rounded is current; skipping (use --overwrite to rerun)"
+  else
+    run_cmd rm -f "$rounded" "${rounded%.glb}.web.glb"
+    if [ -f "$exp_path/mesh_frame.json" ]; then
+      frame_args=(--frame "$exp_path/mesh_frame.json")
+    fi
+    run_task "Replacing the base" replace_base "$final" --output "$rounded" "${frame_args[@]}"
+  fi
+  if [ -f "$rounded" ]; then
+    offer mesh "$rounded"
+  fi
+}
+
 # Say how many of the extracted triangles the textured mesh keeps, never reduce it silently.
 log_kept_triangles() {
   local mesh_path="$1"
@@ -233,16 +286,13 @@ log_kept_triangles() {
 # textures (viewer/backend/mini_mesh_viewer/web_copy.py).
 web_copy_output() {
   local exp_path="$1"
-  local final="$exp_path/mesh.glb"
-  local web_path
+  local final web_path
+  final="$(sdf_final_mesh "$exp_path")"
   if [ "$web_copy" != true ] || [ ! -f "$final" ]; then
     return 0
   fi
-  if [ "$clean_mesh" = true ] && [ -f "$exp_path/mesh.clean.glb" ]; then
-    final="$exp_path/mesh.clean.glb"
-  fi
-  if [ "$delight" != none ] && [ -f "${final%.glb}.idarb.glb" ]; then
-    final="${final%.glb}.idarb.glb"
+  if [ "$round_base" = true ] && [ -f "${final%.glb}.round.glb" ]; then
+    final="${final%.glb}.round.glb"
   fi
   web_path="${final%.glb}.web.glb"
   if sdf_output_current "$web_path" "$final"; then
@@ -467,6 +517,8 @@ function show_help {
   echo "                                                                        (needs masked data and a GPU; writes mesh[.clean].idarb.glb; default: none)"
   echo "                              --no-web-copy                             SDF only: skip the compressed copy of the final mesh"
   echo "                                                                        for web pages (mesh[.clean][.idarb].web.glb)"
+  echo "                              --round-base                              SDF only: give a miniature's round base an exact rim and underside"
+  echo "                                                                        (writes mesh[.clean][.idarb].round.glb; default: off)"
   echo "                              --no-clean                                Skip SDF mesh cleanup (mesh.clean.glb) and any --clean-* splat filter after export"
   echo "                              --clean-opacity <float>                   Drop Gaussians below this opacity, e.g. 0.05 (default: off)"
   echo "                              --clean-crop-quantile <float>             Keep Gaussians within this distance quantile of the subject (default: off)"
@@ -513,6 +565,7 @@ clean_splat_args=()
 clean_splat=true
 clean_mesh=true
 web_copy=true
+round_base=false
 target_num_faces=None
 delight=none
 retopo=off
@@ -680,6 +733,10 @@ while [ $i -lt ${#export_args[@]} ]; do
       web_copy=false
       i=$((i+1))
       ;;
+    --round-base)
+      round_base=true
+      i=$((i+1))
+      ;;
     --delight)
       require_args "${export_args[$i]}" 1 "$remaining"
       delight="${export_args[$((i+1))]}"
@@ -790,6 +847,10 @@ if [ -f "$exp_path/config.yml" ]; then
       echo "[ERROR]: --retopo is only supported for SDF experiments."
       exit 1
     fi
+    if [ "$round_base" = true ]; then
+      echo "[ERROR]: --round-base is only supported for SDF experiments."
+      exit 1
+    fi
     if [ "$model_name" != splatfacto-w-light ] && [[ ${#splatfactow_args[@]} -gt 0 ]]; then
       echo "[ERROR]: --appearance-mode/--appearance-index are only supported for splatfacto-w-light exports."
       exit 1
@@ -877,6 +938,10 @@ if [ -f "$exp_path/config.yml" ]; then
       echo "[ERROR]: --delight needs the textured mesh; drop --mesh-only"
       exit 1
     fi
+    if [ "$mesh_only" = true ] && [ "$round_base" = true ]; then
+      echo "[ERROR]: --round-base needs the textured mesh; drop --mesh-only"
+      exit 1
+    fi
     if [ "$retopo" != off ]; then
       if [ "$texture_only" = true ]; then
         echo "[ERROR]: --retopo runs after mesh extraction; drop --texture-only"
@@ -954,6 +1019,7 @@ if [ -f "$exp_path/config.yml" ]; then
       for final_mesh in mesh.clean.glb mesh.idarb.glb mesh.clean.idarb.glb; do
         offer mesh "$exp_path/$final_mesh"
       done
+      round_base_output "$exp_path"
       web_copy_output "$exp_path"
       offer mesh_frame "$exp_path/mesh_frame.json"
     fi

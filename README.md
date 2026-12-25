@@ -581,6 +581,19 @@ tried (23.3 dB on a vase, 22.7 dB on a thermos). Skip it for dark or mirror-like
 brass), where its base colour scored below the alternatives; the trained PBR colour did best on brass. The weights
 (`lizb6626/IDArb`) come from the Hugging Face hub on first use.
 
+**Round base (`export --round-base`, SDF only, off by default):** for miniatures on a round plastic base. A plain
+rim gives photos nothing to hold on to, so it often comes out with holes, spikes or the wrong size.
+`scripts/round_base.py` measures the base on the mesh and writes a copy (`*.round.glb`) in which the rim and the
+underside are a smooth truncated cone in the median colour of the old rim. The modelled top and what hangs over the
+rim stay as they were, with their textures. With masked photos, their outlines correct the size where the mesh is
+off, for example when a white backdrop was reconstructed as part of the rim. A model without a round base is left as
+it is. The script also works on any textured GLB, with `--diameter 25` to scale the model so that its base is 25 mm
+wide, and `--color "#8a7458"` to choose the rim colour:
+
+```bash
+uv run scripts/round_base.py figure.glb --diameter 25   # writes figure.round.glb
+```
+
 **Quads for editing (`export --retopo instant`, SDF only, off by default):** rebuilds the mesh from quads with
 [Instant Meshes](https://github.com/wjakob/instant-meshes) as `mesh_retopo.ply` and textures that instead of the
 extracted `mesh.ply`. Quads are easier to sculpt, UV-unwrap and rig than the triangles marching cubes leaves. The
