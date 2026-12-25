@@ -70,9 +70,13 @@ cameras. It turns the mesh into the same frame, front towards +z, and nothing cl
 sets the metalness of its materials to 0 unless `--no-matte` is given.
 
 Every order goes through `confirm`, which shows the price and what the project has cost so far and returns only when the
-user types yes or has passed `--max-usd`, and `book`, which writes it to `costs.jsonl` before it is sent.
-`generators/fal_order.py` writes the order's number to `request.json` before it waits. As long as there is no
-`result.json` beside it, the same job fetches that order instead of placing a new one. A request the service turned down
+user types yes or has passed `--max-usd`, and `book`, which writes it to `costs.jsonl` before it is sent. Paid commands
+hold a lock on `PROJECT/.lock`.
+
+`generators/fal_order.py` writes `request.json` with endpoint, price and time, sends the order once and adds its number.
+A `request.json` without a number stops every paid command until the user adds the number or passes `--order-again`,
+which renames it to `request.lost.json`. With a number, the same job takes up that order instead of placing a new one:
+a model until its `.generated.json` is written, a drawing until its `result.json` is. A request the service turned down
 becomes `request.failed.json`.
 
 ## The app

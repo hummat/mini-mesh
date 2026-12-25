@@ -25,6 +25,7 @@ the record next to it.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -34,7 +35,8 @@ import struct
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -193,20 +195,69 @@ def book(project: Path, name: str, service: Service) -> None:
         file.write(json.dumps({"time": now(), "service": name, "usd": service.usd}) + "\n")
 
 
-def open_order(folder: Path, job: Callable[[Path], dict]) -> Path | None:
-    """The order in FOLDER that was sent for this job and whose answer has not arrived."""
+HELD: set[Path] = set()  # projects this command holds for paid steps
+
+
+@contextmanager
+def paying(project: Path, again: bool) -> Iterator[None]:
+    """Hold PROJECT for paid steps, so that two commands cannot order the same thing, and go no
+    further while an order is unaccounted for, unless the user says to order AGAIN."""
+    path = project.resolve()
+    if path in HELD:
+        yield
+        return
+    load(project)
+    with (path / ".lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Problem(f"Another command is ordering for {project}; wait for it") from None
+        set_aside_lost_orders(path, again)
+        HELD.add(path)
+        try:
+            yield
+        finally:
+            HELD.discard(path)
+
+
+def set_aside_lost_orders(project: Path, again: bool) -> None:
+    """An order that was going out and has no number may or may not have been paid."""
+    notes = [*project.glob("models/[0-9]*/request.json")]
+    notes += project.glob("views/orders/[0-9]*/request.json")
+    for note in sorted(notes):
+        order = json.loads(note.read_text(encoding="utf-8"))
+        if "request_id" in order:
+            continue
+        if not again:
+            when = datetime.fromtimestamp(order["time"]).astimezone().isoformat(" ", "seconds")
+            raise Problem(
+                f"An order was going out and no order number came back: {order['endpoint']}, "
+                f"{when}, about ${order['usd']:.2f}. It may have been paid. Look for it at "
+                "https://fal.ai/dashboard, in the request history of that model and under billing. "
+                f'If it is there, add "request_id": "..." with its number to {note} and run the '
+                "command again to fetch it. If it did not go through, run the command again with "
+                "--order-again"
+            )
+        note.rename(note.with_name("request.lost.json"))
+
+
+def open_order(
+    folder: Path, same: Callable[[Path, dict], bool], done: Callable[[Path], bool]
+) -> Path | None:
+    """The order in FOLDER that was sent for the SAME job and is not DONE with."""
     for out in sorted(folder.resolve().glob("[0-9]*"), reverse=True):
-        waiting = (out / "request.json").is_file() and not (out / "result.json").is_file()
-        if waiting and json.loads((out / "job.json").read_text(encoding="utf-8")) == job(out):
-            print(f"[INFO]: Fetching what was ordered in {out}", file=sys.stderr)
-            return out
+        if (out / "request.json").is_file() and not done(out):
+            if same(out, json.loads((out / "job.json").read_text(encoding="utf-8"))):
+                print(f"[INFO]: Taking up what was ordered in {out}", file=sys.stderr)
+                return out
     return None
 
 
-def send(name: str, out: Path) -> dict:
+def send(name: str, service: Service, out: Path) -> dict:
     """Order the job in OUT from service NAME, or fetch it, and return its result.json."""
-    script = SCRIPTS / "generators" / name / "generate.py"
-    run(["uv", "run", "--script", script, out / "job.json"], out / "log.txt")
+    if not (out / "result.json").is_file():
+        script = SCRIPTS / "generators" / name / "generate.py"
+        run(["uv", "run", "--script", script, out / "job.json", service.usd], out / "log.txt")
     return json.loads((out / "result.json").read_text(encoding="utf-8"))
 
 
@@ -591,7 +642,15 @@ def draw(project: Path, state: dict, sides: list[str], limit: float | None) -> N
     orders = project / "views" / "orders"
 
     def sent(job: dict | None) -> Path | None:
-        return None if job is None else open_order(orders, lambda _: job)
+        if job is None:
+            return None
+        # A drawing of this side with this prompt is paid for, whatever was attached to it.
+        same = ("output", "prompt")
+        return open_order(
+            orders,
+            lambda _, old: all(old[key] == job[key] for key in same),
+            lambda out: (out / "result.json").is_file(),
+        )
 
     new_orders = sum(sent(drawing_job(project, state, view)) is None for view in missing)
     if new_orders:
@@ -605,12 +664,17 @@ def draw(project: Path, state: dict, sides: list[str], limit: float | None) -> N
             book(project, DRAWER, DRAWING)
             out = numbered(orders)
             write_json(out / "job.json", job)
-        result = send(DRAWER, out)
+        result = send(DRAWER, DRAWING, out)
         view["drawn"] = {"sha256": digest(Path(job["output"])), "by": result["models"][0]}
         save(project, state)
 
 
 def views(args: argparse.Namespace) -> None:
+    with paying(args.project, args.order_again) if args.draw else nullcontext():
+        ask_for_views(args)
+
+
+def ask_for_views(args: argparse.Namespace) -> None:
     project, state = args.project, load(args.project)
     asked = [side_of(text) for text in args.sides]
     if not asked:
@@ -915,19 +979,29 @@ def buy(args: argparse.Namespace, project: Path, used: list[dict]) -> tuple[Path
     def asked(out: Path) -> dict:
         return job | {"output": str(out / final_name(project))}
 
-    out = open_order(project / "models", asked)
+    # Done with only once its record is written: until then the paid model is finished from disk.
+    out = open_order(
+        project / "models",
+        lambda out, old: old == asked(out),
+        lambda out: (out / final_name(project)).with_suffix(".json").is_file(),
+    )
     if out is None:
         confirm(service, 1, project, args.max_usd)
         book(project, args.backend, service)
         out = numbered(project / "models")
         write_json(out / "job.json", asked(out))
-    result = send(args.backend, out)
+    result = send(args.backend, service, out)
     result["settings"] |= {"faces": args.faces}
     result["directions"] = [(v["azimuth"], v["elevation"]) for v in used]
     return out, result
 
 
 def model(args: argparse.Namespace) -> None:
+    with paying(args.project, args.order_again) if args.backend in SERVICES else nullcontext():
+        make_model(args)
+
+
+def make_model(args: argparse.Namespace) -> None:
     project, state = args.project, load(args.project)
     used = to_build_from(project, state, args.drop)
     started = time.monotonic()
@@ -981,6 +1055,19 @@ def photo(args: argparse.Namespace) -> None:
         or digest(args.picture) != entry(load(project), "front")["sha256"]
     ):
         raise Problem(f"{project} was started from another picture; choose another folder")
+    extra = [v["side"] for v in load(project)["views"] if v["side"] not in MAIN_SIDES]
+    if extra:
+        raise Problem(
+            f"Nothing ordered: `photo` takes front, left, back and right, and {project} also has "
+            f"{', '.join(extra)}. Choose another folder, or go on step by step and leave them out "
+            f"with `model --backend tripo --drop {' '.join(extra)}`"
+        )
+    with paying(project, args.order_again):
+        draw_and_order(args)
+
+
+def draw_and_order(args: argparse.Namespace) -> None:
+    project, service = args.project, SERVICES["tripo"]
     views(argparse.Namespace(**vars(args), sides=[], hint=None, draw=True))
     offered = [
         (v["side"], found)
@@ -1077,6 +1164,11 @@ def parser() -> argparse.ArgumentParser:
     def ordering(sub: argparse.ArgumentParser) -> None:
         sub.add_argument(
             "--max-usd", type=float, help="Confirm the price of what is ordered up front"
+        )
+        sub.add_argument(
+            "--order-again",
+            action="store_true",
+            help="An order that got no number back did not go through: order it again",
         )
 
     def finishing(sub: argparse.ArgumentParser) -> None:

@@ -1,19 +1,24 @@
 """One paid request on fal.ai, ordered once: shared by the generate.py files that uv runs.
 
-The order's number goes into `request.json` next to the job before the wait begins. If that file
-exists, this fetches what was ordered and orders nothing. A request the service turned down is
-renamed to `request.failed.json`, so that the next run may order again.
+`request.json` next to the job says that an order is going out, before it is sent, and gets the
+order's number once fal.ai has given one. With the number, this fetches what was ordered and orders
+nothing. Without it, nobody knows whether the order arrived, and only the user can say to order
+again (create.py --order-again). A request the service turned down after all is renamed to
+`request.failed.json`, so that the next run may order again.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
+import urllib.error
 from collections.abc import Callable
 from pathlib import Path
 
 import fal_client
+import httpx
 import numpy as np
 from PIL import Image, ImageOps
 
@@ -42,12 +47,33 @@ def upload(picture: Path) -> str:
     return fal_client.upload_file(picture, lifecycle=keep)
 
 
-def _submit(endpoint: str, arguments: dict) -> dict:
-    lifecycle = json.dumps({"expiration_duration_seconds": KEEP_S})
-    handle = fal_client.submit(
-        endpoint, arguments=arguments, headers={"X-Fal-Object-Lifecycle-Preference": lifecycle}
-    )
-    return {"endpoint": endpoint, "request_id": handle.request_id, "time": time.time()}
+def _write(path: Path, data: dict) -> None:
+    part = path.with_name(path.name + ".part")
+    part.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    part.replace(path)
+
+
+def _submit(endpoint: str, arguments: dict, note: Path, usd: float) -> None:
+    """Send the order once. fal_client.submit would send it again, up to ten times, when the
+    connection drops, though fal.ai may have accepted it the first time."""
+    marker = {"endpoint": endpoint, "usd": usd, "time": time.time()}
+    headers = {
+        "Authorization": f"Key {os.environ['FAL_KEY']}",
+        "X-Fal-Object-Lifecycle-Preference": json.dumps({"expiration_duration_seconds": KEEP_S}),
+    }
+    _write(note, marker)
+    try:
+        response = httpx.post(
+            f"https://queue.fal.run/{endpoint}", json=arguments, headers=headers, timeout=120
+        )
+        code = response.status_code
+        if 400 <= code < 500 and code != 408:  # turned down, so not ordered
+            note.unlink()
+            sys.exit(f"[ERROR]: fal.ai refused with {code}: {response.text}")
+        response.raise_for_status()
+        _write(note, marker | {"request_id": response.json()["request_id"]})
+    except (httpx.HTTPError, ValueError, KeyError) as error:
+        sys.exit(f"[ERROR]: No order number came back, though fal.ai may have the order: {error}")
 
 
 def _fetch(request: dict) -> tuple[dict | None, str]:
@@ -71,17 +97,19 @@ def _fetch(request: dict) -> tuple[dict | None, str]:
 def run(
     request_of: Callable[[dict, Path], tuple[str, dict]], save: Callable[[dict, dict], dict]
 ) -> None:
-    """Order for the job.json named on the command line. REQUEST_OF(job, folder) gives endpoint and
-    arguments; SAVE(job, answer) downloads the result and returns result.json without the times."""
+    """Order for the job.json named on the command line, followed by the price in USD.
+    REQUEST_OF(job, folder) gives endpoint and arguments; SAVE(job, answer) downloads the result and
+    returns result.json without the times."""
     path = Path(sys.argv[1])
     job, folder = json.loads(path.read_text(encoding="utf-8")), path.parent
     note = folder / "request.json"
     try:
         if not note.is_file():
-            request = _submit(*request_of(job, folder))
-            note.write_text(json.dumps(request, indent=1), encoding="utf-8")
-            print(f"Ordered as {request['request_id']}", flush=True)
+            _submit(*request_of(job, folder), note, float(sys.argv[2]))
         request = json.loads(note.read_text(encoding="utf-8"))
+        if "request_id" not in request:
+            sys.exit(f"[ERROR]: {note} has no order number; create.py says how to go on")
+        print(f"Ordered as {request['request_id']}", flush=True)
         answer, reason = _fetch(request)
         if answer is None:
             note.rename(folder / "request.failed.json")
@@ -91,6 +119,11 @@ def run(
         result["models"] = [f"{request['endpoint']} on fal.ai"]
         result["settings"] = result.get("settings", {}) | {"request_id": request["request_id"]}
         result["times"] = {"generate_s": seconds}
-        (folder / "result.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
+        _write(folder / "result.json", result)
     except fal_client.FalClientHTTPError as error:  # a wrong key, no credit
         sys.exit(f"[ERROR]: fal.ai refused with {error.status_code}: {error}")
+    except urllib.error.URLError as error:
+        sys.exit(
+            f"[ERROR]: The download failed: {error}. The same command tries again; fal.ai keeps "
+            f"files for a day, after that only deleting {folder} orders anew"
+        )

@@ -48,7 +48,9 @@ uv run scripts/create.py review minis/rider left redo --note "turn him further, 
 uv run scripts/create.py photo minis/rider rider.jpg        # draws that side again, then asks
 ```
 
-Running the same command again never draws a side twice and fetches an order that was cut off.
+Running the same command again never draws a side twice, fetches an order that was cut off and finishes a model that
+was downloaded. If the connection drops while an order is being sent, nobody knows whether fal.ai got it. The command
+then stops, says what may have been paid and where to look, and orders again only with `--order-again`.
 
 ### What this is based on
 

@@ -1,6 +1,6 @@
 # /// script
 # requires-python = "==3.11.*"
-# dependencies = ["fal-client==1.1.1", "numpy>=2", "pillow>=11"]
+# dependencies = ["fal-client==1.1.1", "httpx>=0.27", "numpy>=2", "pillow>=11"]
 # ///
 """Have Nano Banana 3 on fal.ai draw one side of an object from pictures of it. This costs money.
 

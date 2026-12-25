@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
+import runpy
 import struct
 import sys
+import types
 from pathlib import Path
 
+import httpx
 import numpy as np
 import pytest
 from PIL import Image
@@ -47,7 +51,8 @@ METAL = {"metallicFactor": 1.0, "metallicRoughnessTexture": {"index": 0}}
 
 
 def _glb(path: Path) -> None:
-    document = {"asset": {"version": "2.0"}, "materials": [{"pbrMetallicRoughness": METAL}]}
+    document = {"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{}]}
+    document["materials"] = [{"pbrMetallicRoughness": METAL}]
     text = json.dumps(document).encode()
     text += b" " * (-len(text) % 4)
     path.write_bytes(
@@ -280,7 +285,7 @@ def test_an_online_model_is_ordered_once_and_only_for_the_confirmed_price(
     finish = create.run
 
     def cut_off(command: list, _log: Path | None) -> None:
-        (Path(command[-1]).parent / "request.json").write_text("{}")
+        (Path(command[-2]).parent / "request.json").write_text('{"request_id": "r"}')
         raise create.Problem("connection lost")
 
     monkeypatch.setattr(create, "run", cut_off)
@@ -298,6 +303,112 @@ def test_an_online_model_is_ordered_once_and_only_for_the_confirmed_price(
     assert matte == [{"pbrMetallicRoughness": METAL | {"metallicFactor": 0.0}}]
     assert metal == [{"pbrMetallicRoughness": METAL}]
     assert (project / models[0]["file"]).read_bytes().endswith(b"BIN\0mesh")
+
+
+@pytest.fixture
+def fal(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """fal.ai behind the real generate.py scripts, which run in this process. The list collects the
+    endpoints of the orders it received."""
+    orders: list[str] = []
+    client = types.ModuleType("fal_client")
+    completed = type("Completed", (), {"error": None})
+    client.__dict__.update(
+        Completed=completed,
+        FalClientHTTPError=type("FalClientHTTPError", (Exception,), {}),
+        StorageSettings=lambda **_: None,
+        upload_file=lambda path, lifecycle: f"https://fal.test/{Path(path).name}",
+        status=lambda *_: completed(),
+        result=lambda endpoint, _: {"model_mesh": {"url": "glb"}, "images": [{"url": "png"}]},
+    )
+    monkeypatch.setitem(sys.modules, "fal_client", client)
+    monkeypatch.delitem(sys.modules, "fal_order", raising=False)
+
+    def post(url: str, **_: object) -> httpx.Response:
+        orders.append(url.removeprefix("https://queue.fal.run/"))
+        return httpx.Response(200, json={"request_id": "r"}, request=httpx.Request("POST", url))
+
+    def download(url: str, target: Path) -> None:
+        if url == "glb":
+            _glb(Path(target))
+        else:
+            _photo(Path(target).parent / "drawn.png", 90).replace(target)
+
+    def run(command: list, _log: Path | None) -> None:
+        monkeypatch.setattr(sys, "argv", [str(word) for word in command[3:]])
+        try:
+            runpy.run_path(str(command[3]), run_name="__main__")
+        except SystemExit as stop:
+            raise create.Problem(str(stop)) from None
+
+    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.setattr("urllib.request.urlretrieve", download)
+    monkeypatch.setattr(create, "run", run)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
+    monkeypatch.setenv("FAL_KEY", "k")
+    return orders
+
+
+def _paid(project: Path) -> int:
+    return len((project / "costs.jsonl").read_text().splitlines())
+
+
+def test_a_model_fetched_before_an_interruption_is_finished_and_not_bought_again(
+    tmp_path: Path, fal: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "block"
+    assert create.main(["new", str(project), str(_photo(tmp_path / "a.png", 0))]) == 0
+    order = ["model", str(project), "--backend", "tripo"]
+    label = create.label
+
+    def die(*_: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(create, "label", die)
+    with pytest.raises(KeyboardInterrupt):
+        create.main([*order, "--max-usd", "1"])
+    monkeypatch.setattr(create, "label", label)
+    assert create.main(order) == 0  # no terminal and no --max-usd: it cannot have paid
+    assert len(fal) == 1 and _paid(project) == 1
+    assert len(list(project.glob("models/*/*.generated.json"))) == 1
+
+
+def test_an_order_without_a_number_is_repeated_only_when_the_user_says_so(
+    tmp_path: Path, fal: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    project = tmp_path / "block"
+    assert create.main(["new", str(project), str(_photo(tmp_path / "a.png", 0))]) == 0
+    order = ["model", str(project), "--backend", "tripo", "--max-usd", "1"]
+    answered = httpx.post
+
+    def dropped(url: str, **kwargs: object) -> httpx.Response:
+        answered(url, **kwargs)  # fal.ai has the order
+        raise httpx.ReadError("connection reset")
+
+    monkeypatch.setattr(httpx, "post", dropped)
+    assert create.main(order) == 1
+    monkeypatch.setattr(httpx, "post", answered)
+    capsys.readouterr()
+    assert create.main(order) == 1
+    said = capsys.readouterr().err
+    assert "tripo3d/h3.5/image-to-3d" in said and "$0.65" in said and "--order-again" in said
+    assert len(fal) == 1
+
+    with (project / ".lock").open("a") as other:  # a second command at the same time
+        fcntl.flock(other, fcntl.LOCK_EX)
+        assert create.main([*order, "--order-again"]) == 1
+    assert len(fal) == 1
+    assert create.main([*order, "--order-again"]) == 0
+    assert len(fal) == 2 and _paid(project) == 2
+
+
+def test_photo_refuses_views_tripo_cannot_take_before_anything_is_paid(
+    tmp_path: Path, fal: list[str]
+) -> None:
+    project, photo = tmp_path / "block", _photo(tmp_path / "a.png", 0)
+    other = _photo(tmp_path / "b.png", 45)
+    assert create.main(["new", str(project), str(photo), f"front-left={other}"]) == 0
+    assert create.main(["photo", str(project), str(photo), "--max-usd", "1"]) == 1
+    assert not fal and not (project / "costs.jsonl").exists()
 
 
 def test_cameras_fit_pictures_of_different_framing(tmp_path: Path) -> None:

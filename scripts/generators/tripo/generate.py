@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["fal-client==1.1.1", "numpy>=2", "pillow>=11"]
+# dependencies = ["fal-client==1.1.1", "httpx>=0.27", "numpy>=2", "pillow>=11"]
 # ///
 """Order a textured mesh from Tripo H3.5 on fal.ai and download it. This costs money.
 
@@ -57,10 +57,13 @@ def face_front(document: dict) -> None:
 
 def save(job: dict, answer: dict) -> dict:
     output = Path(job["output"])
-    part = output.with_name(output.name + ".download")
-    urllib.request.urlretrieve(answer["model_mesh"]["url"], part)
-    edit_glb(part, face_front)
-    part.replace(output)
+    if (
+        not output.exists()
+    ):  # moved there whole, so a run that stopped later need not fetch it again
+        part = output.with_name(output.name + ".download")
+        urllib.request.urlretrieve(answer["model_mesh"]["url"], part)
+        edit_glb(part, face_front)
+        part.replace(output)
     return {"settings": SETTINGS}
 
 
