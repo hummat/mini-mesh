@@ -819,8 +819,8 @@ while [ $i -lt ${#export_args[@]} ]; do
       i=$((i+2))
       ;;
     *)
-      echo "[ERROR]: Unknown argument ${export_args[$i]}"
-      show_help
+      echo "[ERROR]: Unknown option: ${export_args[$i]} (see --help)" >&2
+      exit 1
       ;;
   esac
 done
