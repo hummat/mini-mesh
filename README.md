@@ -451,6 +451,11 @@ since from a sphere it often never finds the whole object. The log says so, and 
 turns it off (`True` turns it on for more photos). With an sdfstudio fork of
 `v0.12.0` or older the run warns and starts from the sphere.
 
+A `neus-grid` run on masked data that started from a sphere and is still a soft fog at step 2000 (sdfstudio's
+warning) is stopped there and trained once more from the visual hull. The log says so, and the run directory, the
+export and the exit code are those of the second training; it can come out as fog too, and then there is no third.
+Setting `train --pipeline.model.hull-init` yourself (`True` or `False`) or resuming a run rules the restart out.
+
 A preset is a shell file in `config/`. A custom one needs a path with a `/`, such as `./my-preset.sh`, since a
 bare name never loads a file from the working directory; copy a bundled preset to start. `train --model NAME`
 instead trains that method with its own settings and no preset, e.g. `neus`, `neuralangelo` or

@@ -199,6 +199,11 @@ if [[ "$(find_array_option_value --vis "${CONFIG_ARGS[@]}" "${ARGS[@]}")" = view
   ARGS+=("--viewer.quit-on-train-completion" "True")
 fi
 
+fork_has_hull() {
+  python -c 'import sys, importlib.util as u; sys.exit(not u.find_spec("sdfstudio.model_components.visual_hull"))' \
+    2>/dev/null
+}
+
 # From few photos the surface often never finds the object when it starts from a sphere, so the object
 # presets then start it from the visual hull of the masks. The user's own --pipeline.model.hull-init wins.
 if [ -n "${HULL_PHOTOS:-}" ] && [ -f "$DATA_DIR/transforms.json" ] \
@@ -207,8 +212,7 @@ if [ -n "${HULL_PHOTOS:-}" ] && [ -f "$DATA_DIR/transforms.json" ] \
 data = json.load(open(sys.argv[1]))
 print(len(data.get("frames", [])) if data.get("fg_mask_from_alpha") else 0)' "$DATA_DIR/transforms.json")"
   if [ "$photos" -gt 0 ] && [ "$photos" -le "$HULL_PHOTOS" ]; then
-    if python -c 'import sys, importlib.util as u; sys.exit(not u.find_spec("sdfstudio.model_components.visual_hull"))' \
-      2>/dev/null; then
+    if fork_has_hull; then
       CONFIG_ARGS+=(--pipeline.model.hull-init True)
       echo "[INFO] $photos photos (at most $HULL_PHOTOS): the surface starts from the masks' visual hull;" \
         "--pipeline.model.hull-init False starts it from a sphere"
@@ -281,28 +285,68 @@ if [[ "$(find_command_option_value --vis)" = viewer && -z "${TORCH_COMPILE_DISAB
   echo "[INFO] Disabled torch.compile for viewer mode to avoid Nerfstudio render-thread compile interrupts."
 fi
 
-if [ -z "$SLURM_JOB_NAME" ]; then
-  echo "[INFO] Running LOCALLY with COMMAND:" "${COMMAND[@]}"
-  "${COMMAND[@]}"
-else
-  echo "============================="
-  echo "        SLURM INFO           "
-  echo "============================="
-  echo "Node List:         $SLURM_NODELIST"
-  echo "Job ID:            $SLURM_JOB_ID"
-  echo "Job Name:          $SLURM_JOB_NAME"
-  echo "Partition:         $SLURM_JOB_PARTITION"
-  echo "Submit directory:  $SLURM_SUBMIT_DIR"
-  echo "Submit host:       $SLURM_SUBMIT_HOST"
-  echo "Nodes:             $SLURM_JOB_NUM_NODES"
-  echo "Tasks per node:    $SLURM_NTASKS_PER_NODE"
-  if [ "$SLURM_JOB_NAME" = "interactive" ]; then
-    echo "[INFO] Running INTERACTIVELY with COMMAND:" "${COMMAND[@]}"
+run_trainer() {
+  if [ -z "$SLURM_JOB_NAME" ]; then
+    echo "[INFO] Running LOCALLY with COMMAND:" "${COMMAND[@]}"
     "${COMMAND[@]}"
   else
-    echo "[INFO] Running on SLURM with COMMAND: srun" "${COMMAND[@]}"
-    srun "${COMMAND[@]}"
+    echo "============================="
+    echo "        SLURM INFO           "
+    echo "============================="
+    echo "Node List:         $SLURM_NODELIST"
+    echo "Job ID:            $SLURM_JOB_ID"
+    echo "Job Name:          $SLURM_JOB_NAME"
+    echo "Partition:         $SLURM_JOB_PARTITION"
+    echo "Submit directory:  $SLURM_SUBMIT_DIR"
+    echo "Submit host:       $SLURM_SUBMIT_HOST"
+    echo "Nodes:             $SLURM_JOB_NUM_NODES"
+    echo "Tasks per node:    $SLURM_NTASKS_PER_NODE"
+    if [ "$SLURM_JOB_NAME" = "interactive" ]; then
+      echo "[INFO] Running INTERACTIVELY with COMMAND:" "${COMMAND[@]}"
+      "${COMMAND[@]}"
+    else
+      echo "[INFO] Running on SLURM with COMMAND: srun" "${COMMAND[@]}"
+      srun "${COMMAND[@]}"
+    fi
   fi
+}
+
+# neus-grid starts from a sphere and at times never leaves the fog. sdfstudio says so at step 2000; such a run of
+# masked data then ends there (scripts/python/sitecustomize.py) and trains once more from the masks' visual hull.
+# A --pipeline.model.hull-init of the user or of HULL_PHOTOS, and a loaded checkpoint or config, rule that out.
+exit_on_fog=""
+if [ "$MODEL_NAME" = neus-grid ] \
+  && [[ " ${CONFIG_ARGS[*]} ${ARGS[*]}" != *" --pipeline.model.hull"[-_]"init"[\ =]* ]] \
+  && [[ " ${ARGS[*]}" != *" --trainer.load-"* ]] \
+  && grep -Eqs '"fg_mask_from_alpha": *true' "$DATA_DIR/transforms.json" \
+  && fork_has_hull; then
+  exit_on_fog=1
+fi
+
+status=0
+MINI_MESH_EXIT_ON_FOG="$exit_on_fog" run_trainer || status=$?
+if [ "$status" = 86 ] && [ -n "$exit_on_fog" ]; then
+  echo
+  echo "[WARN] Started from a sphere, the surface is still a soft fog: training starts once again, from the masks'" \
+    "visual hull (--pipeline.model.hull-init True). train --pipeline.model.hull-init False keeps the sphere" \
+    "and never starts again."
+  # Nothing of the first attempt may be resumed or taken for the second. Exports of earlier runs stay.
+  timestamp="$(find_command_option_value --timestamp)"
+  if [ -n "$timestamp" ]; then
+    run_dir="$(find_command_option_value --output-dir)/$(find_command_option_value --experiment-name)"
+    run_dir+="/$MODEL_NAME/$timestamp"
+    rm -rf "$run_dir/sdfstudio_models"
+    rm -f "$run_dir/config.yml" "$run_dir/dataparser_transforms.json" "$run_dir"/events.out.tfevents.*
+  fi
+  for i in "${!COMMAND[@]}"; do
+    if [ "${COMMAND[i]}" = nerfstudio-data ]; then
+      COMMAND=("${COMMAND[@]:0:i}" --pipeline.model.hull-init True "${COMMAND[@]:i}")
+      break
+    fi
+  done
+  run_trainer
+elif [ "$status" != 0 ]; then
+  exit "$status"
 fi
 
 end_time="$(date +%s)"
