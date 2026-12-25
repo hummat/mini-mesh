@@ -2866,12 +2866,21 @@ class TestRunScript:
         transforms = json.loads((scene_dir / "transforms.json").read_text(encoding="utf-8"))
         assert transforms["fg_mask_from_alpha"] is True
 
-    @pytest.mark.parametrize(("free", "device"), [(3000, "cpu"), (11000, "gpu")])
-    def test_run_script_rembg_leaves_a_small_card_and_refuses_a_missing_mask(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, free: int, device: str
+    @pytest.mark.parametrize(
+        ("free", "ram", "run"),
+        [
+            (6999, 16000, "u2net "),
+            (7000, 16000, "birefnet-general-lite gpu"),
+            (8000, 16000, "birefnet-general gpu"),
+            (6999, 1999, None),
+        ],
+    )
+    def test_run_script_rembg_picks_the_model_that_fits_and_refuses_a_missing_mask(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, free: int, ram: int, run: str | None
     ) -> None:
-        """rembg only prints a failed allocation and exits 0, so masking gets no GPU on a card with
-        too little free memory, and a photo without a mask stops the run."""
+        """rembg only prints a failed allocation and exits 0, so a card with too little free memory
+        gets the smaller model or u2net on the CPU, too little RAM for that stops the run before it
+        starts, and so does a photo without a mask."""
         repo_root = Path(__file__).resolve().parents[1]
         scene_dir = tmp_path / "scene"
         self._make_images(scene_dir / "images", 2)
@@ -2880,6 +2889,14 @@ class TestRunScript:
         bin_dir = tmp_path / "bin"
         self._make_pipeline_stubs(bin_dir, log_path)
         (bin_dir / "nvidia-smi").write_text(f"#!/usr/bin/env bash\necho {free}\n", encoding="utf-8")
+        awk = bin_dir / "awk"
+        real_awk = shutil.which("awk")
+        awk.write_text(
+            "#!/usr/bin/env bash\n"
+            f'if [[ "$*" == */proc/meminfo ]]; then echo {ram}; else exec {real_awk} "$@"; fi\n',
+            encoding="utf-8",
+        )
+        awk.chmod(0o755)
         rembg = bin_dir / "rembg"
         rembg.write_text(
             "#!/usr/bin/env bash\n"
@@ -2898,12 +2915,15 @@ class TestRunScript:
             env,
         )
 
-        log = log_path.read_text(encoding="utf-8")
-        expected = "" if device == "cpu" else "gpu"
-        assert f"rembg p -m birefnet-general {expected}\n" in log
+        log = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
         assert result.returncode != 0
-        assert "rembg made no mask for 2 photos (0001.jpg first)" in result.stderr
         assert "sdf-process-data images" not in log
+        if run is None:
+            assert "rembg p" not in log
+            assert f"6999 MiB and {ram} MiB are free" in result.stderr
+        else:
+            assert f"rembg p -m {run}\n" in log
+            assert "rembg made no mask for 2 photos (0001.jpg first)" in result.stderr
 
     def test_run_script_process_overwrite_keeps_user_masks(self, tmp_path: Path) -> None:
         """--mask true reads the user's masks/, so a process --overwrite must not delete them."""

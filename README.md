@@ -410,7 +410,8 @@ Environment variables:
 
 The wrappers mount only the model caches the pipeline uses from the host's `~/.cache`: `huggingface`
 (SAM 3, IDArb, a stored `hf auth login`), `torch` (torch.hub weights) and `u2net` (rembg models: 1 GB for
-`--mask rembg`, on first use).
+`--mask rembg`, on first use; 224 MB more for the smaller model of a card with 7 to 8 GB free, 176 MB for
+u2net, which masks on the CPU below that).
 The wrappers forward a token only to a command that needs it: `HF_TOKEN` with `--mask sam3` or `scripts/sam3_masks.py`,
 `WANDB_API_KEY` with `--vis wandb` or `--vis viewer+wandb`. The interactive shell of
 `docker/start.sh` gets neither.

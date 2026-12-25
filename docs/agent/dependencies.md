@@ -176,8 +176,10 @@ With a newer build rembg silently falls back to the CPU.
 `process --mask rembg` runs `rembg p -m birefnet-general` (MIT; 973 MB into `U2NET_HOME` on first use). With
 1.20.2 it takes 7.6 GB of GPU memory at its peak; `arena_extend_strategy=kSameAsRequested` takes more, and
 under a smaller `gpu_mem_limit` inference fails. `rembg p` prints such a failure and exits 0, so `run.sh`
-sends it to the CPU below 8000 MiB free and checks that every photo got a mask. The CPU run peaks at 14 GB of
-RAM.
+checks the free memory: from 8000 MiB `birefnet-general`, from 7000 `birefnet-general-lite` (224 MB, 6.6 GB at
+its peak; mean mask IoU 0.950 against 0.965 on eleven scenes), below that `u2net` on the CPU (IoU 0.892; 1.5 GB
+of RAM, so it wants 2000 MiB free). On the CPU `birefnet-general` takes 13 GB of RAM and the lite model 11 GB
+(killed under a 10 GB limit), too much for a 16 GB machine. It also checks that every photo got a mask.
 
 ### OpenCV
 

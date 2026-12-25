@@ -280,18 +280,48 @@ data_is_masked() {
   fi
 }
 
-# The command behind process --mask rembg. BiRefNet takes about 7.6 GB of GPU memory, and rembg only
-# prints a failed allocation and goes on, so with less free it gets no GPU and runs on the CPU.
+# The RAM a new process can still take, in MiB: what the machine has available, or less under the
+# memory limit of a container.
+free_ram_mib() {
+  local available limit used
+  available=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
+  if limit=$(cat /sys/fs/cgroup/memory.max 2>/dev/null) && [[ "$limit" =~ ^[0-9]+$ ]]; then
+    used=$(awk '/^anon / { print $2 }' /sys/fs/cgroup/memory.stat)
+    limit=$(((limit - used) / 1048576))
+    ((limit < available)) && available=$limit
+  fi
+  echo "$available"
+}
+
+# The command behind process --mask rembg. BiRefNet's general model takes about 7.6 GB of GPU memory and
+# the lite one 6.6 GB, and rembg only prints a failed allocation and goes on. On the CPU they take 11 to
+# 14 GB of RAM, which gets a 16 GB machine's session killed, so without room on the card the older u2net
+# runs there instead.
 rembg_command() {
-  local free gpu=()
-  [ -n "${CUDA_VISIBLE_DEVICES:-}" ] && gpu=(-i "${CUDA_VISIBLE_DEVICES%%,*}")
-  free=$(nvidia-smi "${gpu[@]}" --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null) || free=""
-  free=${free%%$'\n'*}
-  rembg_cmd=(rembg p -m birefnet-general "$1" "$2")
-  if [[ "$free" =~ ^[0-9]+$ ]] && ((free < 8000)); then
-    echo "[WARN]: $free MiB of GPU memory free, masking needs 8000: it runs on the CPU (about 12 s a photo" \
-      "on 16 threads, 14 GB of RAM)" >&2
-    rembg_cmd=(env CUDA_VISIBLE_DEVICES= "${rembg_cmd[@]}")
+  local free="" gpu=() ram
+  # An empty CUDA_VISIBLE_DEVICES hides every card.
+  if [ "${CUDA_VISIBLE_DEVICES-unset}" != "" ]; then
+    [ -n "${CUDA_VISIBLE_DEVICES:-}" ] && gpu=(-i "${CUDA_VISIBLE_DEVICES%%,*}")
+    free=$(nvidia-smi "${gpu[@]}" --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null) || free=""
+    free=${free%%$'\n'*}
+  fi
+  [[ "$free" =~ ^[0-9]+$ ]] || free=0
+  if ((free >= 8000)); then
+    rembg_cmd=(rembg p -m birefnet-general "$1" "$2")
+  elif ((free >= 7000)); then
+    echo "[WARN]: $free MiB of GPU memory free: masking with the smaller birefnet-general-lite; free" \
+      "8000 MiB for the better birefnet-general" >&2
+    rembg_cmd=(rembg p -m birefnet-general-lite "$1" "$2")
+  else
+    ram=$(free_ram_mib)
+    if ((ram < 2000)); then
+      echo "[ERROR]: Masking needs 7000 MiB of free GPU memory, or 2000 MiB of free RAM on the CPU:" \
+        "$free MiB and $ram MiB are free" >&2
+      exit 1
+    fi
+    echo "[WARN]: $free MiB of GPU memory free, BiRefNet needs 7000: masking with u2net on the CPU instead." \
+      "Its masks are clearly worse (it often drops a figure's base); check them, or free the card" >&2
+    rembg_cmd=(env CUDA_VISIBLE_DEVICES= rembg p -m u2net "$1" "$2")
   fi
 }
 

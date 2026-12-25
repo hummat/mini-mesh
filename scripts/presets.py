@@ -207,7 +207,8 @@ OVERRIDES: list[dict[str, Any]] = [
         "help": "Separates the object from its background. sam3 finds what you name and needs a "
         "Hugging Face login, rembg finds the object by itself, and true takes your own files from "
         "masks/. rembg downloads 1 GB the first time and needs 8 GB of free GPU memory (about a "
-        "minute for 100 photos); with less it runs on the CPU, about 20 minutes and 14 GB of RAM. "
+        "minute for 100 photos). With 7 GB it takes a smaller, less accurate model (224 MB), with "
+        "less an older, clearly less accurate one on the CPU (u2net, 2 GB of RAM). "
         "Masks 14 pixels off cut the score from 0.80 to 0.62 or less.",
     },
     {
