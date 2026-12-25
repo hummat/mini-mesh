@@ -440,6 +440,103 @@ def test_photo_scores_align_a_small_pose_error_away_and_keep_the_plain_numbers()
     assert m["psnr_aligned"] > m["psnr"] + 8, m
 
 
+def test_training_points_come_from_training_photos_alone(tmp_path: Path) -> None:
+    """A method must not start from a point, or a colour, that a held-out photo helped to make."""
+    pycolmap = pytest.importorskip("pycolmap")
+    pytest.importorskip("scipy")
+    from PIL import Image
+
+    frames = []
+    for k in range(5):
+        eye = np.array([10 * np.cos(0.3 * k), 10 * np.sin(0.3 * k), 4.0])
+        c2w = bench.look_at(eye, np.zeros(3), np.array([0, 0, 1.0]))
+        frames.append(
+            {"name": f"{k:04d}", "w": 640, "h": 480, "fx": 600.0, "fy": 600.0, "cx": 320.0,
+             "cy": 240.0, "c2w": c2w.tolist()}
+        )  # fmt: skip
+    model = tmp_path / "sparse"
+    bench.write_pose_model([(k + 1, k + 1, f) for k, f in enumerate(frames)], model)
+    rec = pycolmap.Reconstruction(str(model))
+    ids = {image.name: i for i, image in rec.images.items()}
+    held = "0004.png"
+    # Seen by three training photos and the held-out one; by two and the held-out one; by one.
+    xyz = np.array([[0.0, 0.0, 0.0], [0.5, 0.0, 0.0], [0.0, 0.5, 0.0]])
+    seen = [("0000", "0001", "0002", "0004"), ("0000", "0001", "0004"), ("0000", "0004")]
+    keypoints: dict[int, list] = {i: [] for i in ids.values()}
+    tracks = []
+    for point, views in zip(xyz, seen, strict=True):
+        track = pycolmap.Track()
+        for view in views:
+            image = rec.images[ids[f"{view}.png"]]
+            cam = image.cam_from_world().matrix() @ np.append(point, 1)
+            track.add_element(image.image_id, len(keypoints[image.image_id]))
+            keypoints[image.image_id].append(
+                pycolmap.Point2D(rec.cameras[image.camera_id].img_from_cam(cam))
+            )
+        tracks.append(track)
+    for i, points in keypoints.items():
+        rec.images[i].points2D = pycolmap.Point2DList(points)
+    for point, track in zip(xyz, tracks, strict=True):
+        # The stored position is off, as one that a held-out photo pulled would be.
+        rec.add_point3D(point + 0.05, track, np.array([200, 0, 0], np.uint8))
+    rec.write_binary(str(model))
+    images = tmp_path / "images"
+    images.mkdir()
+    for name in ids:
+        colour = (200, 0, 0) if name == held else (0, 90, 0)
+        Image.new("RGB", (640, 480), colour).save(images / name)
+    train = tmp_path / "train.json"
+    train.write_text(json.dumps([n for n in ids if n != held]))
+
+    bench.main(
+        ["train-points", str(model), str(images), str(tmp_path / "out"), "--train", str(train)]
+    )
+
+    out = pycolmap.Reconstruction(str(tmp_path / "out"))
+    assert len(out.points3D) == 1
+    point = next(iter(out.points3D.values()))
+    assert {out.images[e.image_id].name for e in point.track.elements} == {
+        "0000.png",
+        "0001.png",
+        "0002.png",
+    }
+    np.testing.assert_allclose(point.xyz, xyz[0], atol=1e-3)
+    assert point.color.tolist() == [0, 90, 0]
+    assert not any(p.has_point3D() for p in out.images[ids[held]].points2D)
+
+
+@pytest.mark.parametrize("found", [["a"], ["a", "b", "c"]])
+def test_photos_are_scored_on_exactly_the_held_out_set(tmp_path: Path, found: list[str]) -> None:
+    """A method that renders only the easy views must not be scored on those."""
+    pytest.importorskip("PIL")
+    for folder, names in (("gt", ["a", "b"]), ("rgb", found)):
+        (tmp_path / folder).mkdir()
+        for name in names:
+            (tmp_path / folder / f"{name}.png").touch()
+    split = tmp_path / "transforms.json"
+    split.write_text(json.dumps({"test_filenames": ["images/a.jpg", "images/b.jpg"]}))
+    with pytest.raises(SystemExit, match="exactly the 2 held-out"):
+        bench.main(
+            ["photos", str(tmp_path / "gt"), str(tmp_path / "rgb"), "--split", str(split),
+             "--out", str(tmp_path / "score")]
+        )  # fmt: skip
+
+
+def test_an_all_black_render_keeps_its_place() -> None:
+    pytest.importorskip("cv2")
+    pytest.importorskip("scipy")
+    photo = np.random.default_rng(2).uniform(0, 1, (96, 96, 3))
+    out, shift = bench.small_align(np.zeros_like(photo), photo)
+    assert not out.any() and not shift.any()
+
+
+def test_report_shows_the_scores_of_photos(tmp_path: Path) -> None:
+    path = tmp_path / "metrics.json"
+    metrics = {"scene": "garden", "method": {"name": "splat"}, "images": {"psnr": 27.125}}
+    path.write_text(json.dumps(metrics))
+    assert "| garden | splat | 27.125 |" in bench.report([path])
+
+
 def _glb(gltf: dict, binary: bytes) -> bytes:
     js = json.dumps(gltf).encode()
     js += b" " * (-len(js) % 4)

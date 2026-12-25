@@ -445,15 +445,37 @@ masks, resolution and scorer.
 
 | Test | Question | Scenes | Scores |
 |---|---|---|---|
-| A | shape of objects | `tarian`, `warrior-horseback`, steel thermos, glazed vase; DTU 63, 69, 110 | the scores above; DTU by the official protocol |
-| B | new views of scenes | Mip-NeRF 360 counter, garden, bicycle (every eighth photo held out); three phone captures (a contiguous quarter of the path held out) | PSNR, SSIM, LPIPS, model size, time, memory |
-| C | surfaces of whole scenes, postponed | Tanks and Temples barn, truck, meetingroom | the official F-score |
+| A | shape of objects | `tarian`, `warrior-horseback`, steel thermos, glazed vase, `aragorn`; DTU 63, 69, 110 | the scores above; DTU by the official protocol |
+| B | new views of scenes | Mip-NeRF 360 counter, garden, bicycle (every eighth photo held out); three phone captures (a contiguous quarter of the path held out) | PSNR, SSIM, LPIPS, exported size, time, memory |
+| C | surfaces of whole scenes | Tanks and Temples barn, truck, meetingroom | the official F-score |
 
-`scripts/bench_cells.tsv` lists the cells. `scripts/bench_suite.py run` trains, exports and scores
-each unfinished one, so it can be repeated until the table is full; `bench_suite.py summary` prints
-the table, headed by the image and options of each method. Methods and scorers outside mini-mesh
-are executables in `--hooks`; see the script's header. Published numbers go in a column of their
-own, only where the source used the same protocol.
+`scripts/bench_cells.tsv` lists the cells in two stages. `scripts/bench_suite.py run` trains,
+exports and scores each unfinished cell of the core stage, so it can be repeated until the table is
+full; cells of the extended stage (the other scenes, methods and seeds, and all of test C) run only
+when `--only` names them, and `--dry-run` lists what would run. `bench_suite.py summary` prints the
+table, headed by the image and options of each method, with the size of what each cell exported and
+the failed cells. There is no score for the continuity of thin parts. Methods and scorers outside
+mini-mesh are executables in `--hooks`; see the script's header. Published numbers go in a column of
+their own, only where the source used the same protocol.
+
+The core stage, seed 42:
+
+| Test | Scene | Methods |
+|---|---|---|
+| A | `tarian`, `warrior-horseback` | `object`, `object-best` |
+| A | DTU 110 | `object`, `object-prior` (Marigold normals) |
+| A | glazed vase | `object`, `object-fixed-light` (`--fixed-light`) |
+| A | `aragorn` | `object` |
+| B | counter, garden | `splat`, `nerfacto` |
+| B | one phone capture | `splat`, `splat-web`, `nerfacto` |
+
+Test B holds photos out of training, so no method may start from anything they show. The SfM model
+that comes with a scene was solved on all photos. Before a method sees it, `benchmark.py
+train-points` removes the held-out observations from every track, triangulates each point again from
+the training photos with the camera poses fixed, takes its colour from them, and drops points seen
+by fewer than three of them. What remains of the held-out photos: the camera poses and intrinsics
+were solved with all photos, as in the usual protocols, and so was the matching that decided which
+features belong to one track. A method is scored only if it renders exactly the held-out photos.
 
 ## Which scores decide
 

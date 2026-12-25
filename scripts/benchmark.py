@@ -1248,6 +1248,8 @@ def small_align(pred: np.ndarray, gt: np.ndarray) -> tuple[np.ndarray, np.ndarra
             jw = jac.multiply(wt[:, None]).T.tocsr()
             a = (jw @ jac).toarray()
             lam = np.trace(a) / len(a)
+            if not lam > 0:  # nothing to align to, as in an all-black render: keep the displacement
+                break
             prior = lam * np.kron(np.eye(2), 1e-3 * np.eye(n**2) + 0.1 * bend)
             rhs = jw @ r.ravel() - prior @ (f / div).T.ravel()
             step = np.linalg.solve(a + prior, rhs).reshape(2, -1).T * div
@@ -1297,19 +1299,79 @@ def photo_metrics(gt: np.ndarray, pred: np.ndarray, lpips: dict | None = None) -
     return out
 
 
+def training_points(args: argparse.Namespace) -> None:
+    """The COLMAP model SPARSE with points that only the --train photos support. The given poses
+    stay; each track keeps its observations in training photos, is triangulated again from those
+    and takes its colour from them. A point with fewer than --min-views of them is dropped."""
+    import pycolmap
+    from PIL import Image
+
+    rec = pycolmap.Reconstruction(args.sparse)
+    names = set(json.loads(args.train.read_text()))
+    train = {i: image for i, image in rec.images.items() if image.name in names}
+    if len(train) != len(names):
+        raise SystemExit(f"{args.sparse} lacks training photos of {args.train}")
+    poses = {i: image.cam_from_world() for i, image in train.items()}
+    cameras = {i: rec.cameras[image.camera_id] for i, image in train.items()}
+    keypoints = {i: np.array([p.xy for p in image.points2D]) for i, image in train.items()}
+    options = pycolmap.EstimateTriangulationOptions()
+    options.min_tri_angle = math.radians(1.5)  # COLMAP's own filter
+    options.ransac.random_seed = 0
+    before = len(rec.points3D)
+    for point_id in sorted(rec.points3D):
+        track = [(e.image_id, e.point2D_idx) for e in rec.points3D[point_id].track.elements]
+        seen = [(i, j) for i, j in track if i in train]
+        found, kept = None, []
+        if len({i for i, _ in seen}) >= args.min_views:
+            found = pycolmap.estimate_triangulation(
+                np.array([keypoints[i][j] for i, j in seen]),
+                [poses[i] for i, _ in seen],
+                [cameras[i] for i, _ in seen],
+                options,
+            )
+            if found is not None:
+                kept = [o for o, ok in zip(seen, found["inliers"], strict=True) if ok]
+        if found is None or len({i for i, _ in kept}) < args.min_views:
+            rec.delete_point3D(point_id)
+            continue
+        rec.points3D[point_id].xyz = found["xyz"]
+        for observation in set(track) - set(kept):
+            rec.delete_observation(*observation)
+    total = {i: np.zeros(3) for i in rec.points3D}
+    count = dict.fromkeys(rec.points3D, 0)
+    for image in train.values():
+        pixels = np.asarray(Image.open(args.images / image.name).convert("RGB"))
+        limit = np.array(pixels.shape[1::-1]) - 1
+        for point in image.points2D:
+            if point.has_point3D():
+                x, y = np.clip(point.xy.astype(int), 0, limit)
+                total[point.point3D_id] += pixels[y, x]
+                count[point.point3D_id] += 1
+    for point_id, point in rec.points3D.items():
+        point.color = np.round(total[point_id] / count[point_id]).astype(np.uint8)
+    rec.update_point_3d_errors()
+    args.out.mkdir(parents=True, exist_ok=True)
+    rec.write_binary(args.out)
+    print(f"points: {before} -> {len(rec.points3D)} from {len(train)} training photos")
+
+
 def score_photos(args: argparse.Namespace) -> None:
     """photo_metrics of every render in PRED against the held-out photo of the same file stem in
-    GT, written with their means to OUT/metrics.json."""
+    GT, written with their means to OUT/metrics.json. Both must hold exactly the photos that
+    --split holds out."""
     from PIL import Image
-    from torchmetrics.image.lpip import LearnedPerceptualImagePatchSimilarity
 
+    held = {Path(p).stem for p in json.loads(args.split.read_text())["test_filenames"]}
     renders = {p.stem: p for p in args.pred.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES}
     photos = {p.stem: p for p in args.gt.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES}
-    if not renders or set(renders) - set(photos):
-        raise SystemExit(
-            f"{args.pred} must hold renders named like the photos in {args.gt}; "
-            f"unmatched: {sorted(set(renders) - set(photos))[:5] or 'no renders'}"
-        )
+    for folder, found in ((args.pred, renders), (args.gt, photos)):
+        if not held or set(found) != held:
+            raise SystemExit(
+                f"{folder} must hold exactly the {len(held)} held-out photos of {args.split}; "
+                f"missing {sorted(held - set(found))[:5]}, extra {sorted(set(found) - held)[:5]}"
+            )
+    from torchmetrics.image.lpip import LearnedPerceptualImagePatchSimilarity
+
     lpips = {
         name: LearnedPerceptualImagePatchSimilarity(net_type=net, normalize=True)
         for name, net in (("lpips", "alex"), ("lpips_vgg", "vgg"))
@@ -2098,7 +2160,19 @@ def score(args: argparse.Namespace) -> None:
 def report(paths: list[Path]) -> str:
     """Markdown table, one row per metrics.json, sorted by scene then method. It shows the scores
     that notice a damage the others miss (docs/benchmark.md, "Which scores decide"); metrics.json
-    keeps the rest."""
+    keeps the rest. Files of `photos` have their own table."""
+    rows = [json.loads(p.read_text()) for p in paths]
+    photos = [m for m in rows if "alignment" not in m]
+    if photos:
+        meshes = [p for p, m in zip(paths, rows, strict=True) if "alignment" in m]
+        keys = {"PSNR": "psnr", "SSIM": "ssim", "LPIPS": "lpips", "LPIPS vgg": "lpips_vgg"}
+        keys |= {f"{name} aligned": f"{key}_aligned" for name, key in keys.items()}
+        lines = ["| scene | method | " + " | ".join(keys) + " |", "|---" * (len(keys) + 2) + "|"]
+        for m in sorted(photos, key=lambda m: (m["scene"], m["method"]["name"])):
+            values = [f"{m['images'][k]:.3f}" if k in m["images"] else "" for k in keys.values()]
+            lines.append("| " + " | ".join([m["scene"], m["method"]["name"], *values]) + " |")
+        table = "\n".join(lines) + "\n"
+        return report(meshes) + "\n" + table if meshes else table
     cols = [
         "scene",
         "method",
@@ -2118,7 +2192,6 @@ def report(paths: list[Path]) -> str:
         "align res",
         "min",
     ]
-    rows = [json.loads(p.read_text()) for p in paths]
     materials = any("materials" in m for m in rows)
     relit = any("relit" in m for m in rows)
     if materials:
@@ -2258,6 +2331,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--scene", help="scene name in metrics.json (default: name of GT)")
     p.add_argument("--meta", type=Path, help="JSON with name, time_s and the like")
+    p.add_argument(
+        "--split", type=Path, required=True, help="transforms.json; its test_filenames are scored"
+    )
+    p = sub.add_parser("train-points", help="SfM points from the training photos only")
+    p.add_argument("sparse", type=Path, help="COLMAP model of all photos")
+    p.add_argument("images", type=Path, help="the photos it names")
+    p.add_argument("out", type=Path)
+    p.add_argument("--train", type=Path, required=True, help="JSON list of the training photos")
+    p.add_argument("--min-views", type=int, default=3, help="training photos a point needs")
     p = sub.add_parser("poses", help="check a scene's cameras against its masks by silhouettes")
     p.add_argument("scene", type=Path)
     p.add_argument("--out", type=Path, required=True)
@@ -2313,6 +2395,8 @@ def main(argv: list[str] | None = None) -> int:
         score(args)
     elif args.cmd == "photos":
         score_photos(args)
+    elif args.cmd == "train-points":
+        training_points(args)
     elif args.cmd == "poses":
         if args.placement and not args.mesh:
             parser.error("--placement needs --mesh")
