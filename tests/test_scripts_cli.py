@@ -3718,3 +3718,43 @@ class TestFogRestart:
         stub = _StubRun(tmp_path)
         stub.interrupt("training", signal.SIGINT)
         assert stub.hull_starts() == [False]
+
+
+class TestTrainOverwrite:
+    """train --overwrite replaces the old run only once the trainer has accepted its options."""
+
+    @staticmethod
+    def _old_run(tmp_path: Path) -> _StubRun:
+        stub = _StubRun(tmp_path)
+        stub.run_dir.mkdir(parents=True)
+        (stub.run_dir / "config.yml").write_text("old\n")
+        (stub.run_dir / "mesh.glb").write_text("old mesh")
+        return stub
+
+    def test_refused_option_keeps_the_old_run(self, tmp_path: Path) -> None:
+        stub = self._old_run(tmp_path)
+        result = stub.run("--overwrite", "--bogus")
+        assert result.returncode == 2
+        assert (stub.run_dir / "config.yml").read_text() == "old\n"
+        assert (stub.run_dir / "mesh.glb").read_text() == "old mesh"
+        assert [p.name for p in stub.run_dir.parent.iterdir()] == ["run"]
+
+    def test_accepted_options_replace_the_old_run(self, tmp_path: Path) -> None:
+        stub = self._old_run(tmp_path)
+        result = stub.run("--overwrite")
+        assert result.returncode == 0, result.stderr
+        assert (stub.run_dir / "config.yml").read_text() == "call: 1\n"
+        assert not (stub.run_dir / "mesh.glb").exists()
+        assert [p.name for p in stub.run_dir.parent.iterdir()] == ["run"]
+
+    @pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGKILL])
+    def test_interrupted_before_the_new_run_starts_loses_nothing(
+        self, tmp_path: Path, number: int
+    ) -> None:
+        """Ctrl-C puts the old run back at once; after a kill the next run does."""
+        stub = self._old_run(tmp_path)
+        assert stub.interrupt("parsing", number, "--overwrite") != 0
+        if number == signal.SIGKILL:
+            stub.run("--overwrite", "--bogus")
+        assert (stub.run_dir / "mesh.glb").read_text() == "old mesh"
+        assert [p.name for p in stub.run_dir.parent.iterdir()] == ["run"]

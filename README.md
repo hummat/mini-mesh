@@ -311,6 +311,10 @@ mesh snapshots. It prints what takes the
 space, and `--max-mb` makes it fail instead of writing a larger file. Paths, commands
 and logs stay out of the page; scores and ground truth go in only with `--with-gt`.
 
+`train --overwrite` removes the old run only once the trainer has accepted the new options. Until then it waits
+next to it as `run.previous`, and returns if the trainer refuses them or the run is interrupted (after a kill, on
+the next run).
+
 Training counts as completed once it saved the checkpoint of its last step, so a
 rerun after an interruption trains again from scratch. To resume instead, keeping
 the checkpoints:

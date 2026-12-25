@@ -25,10 +25,12 @@ logfile=""
 original_command=("$0" "$@")
 pipeline_stage=""  # the stage whose banner came last: video, sfm, process, train, export
 stage_state=""     # its last reported state
+exp_path=""        # the training's run directory, once the train stage has it
 
 finish_script() {
   local exit_code=$?
   local status; status=$([ "$exit_code" -eq 0 ] && echo "SUCCESS" || echo "FAILED")
+  settle_previous_run
   if [ "$exit_code" -ne 0 ] && ! [ -e "${MINI_MESH_ATTEMPT_DIR:-}/stop" ]; then
     local reason="Ended with exit code $exit_code. The log shows why."
     if [ "$stage_state" = running ]; then
@@ -58,6 +60,20 @@ if [ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]; then
   # Without this the EXIT trap of a terminated shell sees the last command's status, often 0.
   trap 'exit 143' TERM
 fi
+
+# train --overwrite keeps the old run aside as <run>.previous until the new one has written its config.yml, which
+# both trainers do once they have accepted their options. Until then the old run goes back to its place, also on
+# the next run after one that was killed.
+settle_previous_run() {
+  [ -n "$exp_path" ] && [ -d "$exp_path.previous" ] || return 0
+  if [ -f "$exp_path/config.yml" ]; then
+    rm -rf "$exp_path.previous"
+  else
+    rm -rf "$exp_path"
+    mv "$exp_path.previous" "$exp_path"
+    echo "[INFO]: No new training started; the earlier one stays in $exp_path"
+  fi
+}
 
 # stage_event STATE [REASON]: tell the app about the current stage, once per state.
 stage_event() {
@@ -1176,6 +1192,7 @@ echo "============================="
 
 exp_model=$(experiment_model_dir_name "$model")
 exp_path="$input_dir/train/$name/$exp_model/run"
+settle_previous_run
 if [ "$train_skip" = true ]; then
   stage_skip "Train" "by --skip"
 else
@@ -1199,10 +1216,6 @@ else
     fi
     if [[ ${#train_args[@]} -gt 0 ]]; then
       echo "Train args: ${train_args[*]}"
-    fi
-    if [ -d "$exp_path" ] && { [ "$overwrite" = true ] || [ "$train_overwrite" = true ]; }; then
-      verbose_echo "Removing: $exp_path"
-      rm -rf "$exp_path"
     fi
     # Masked NeRF and splat runs composite the masked photos on a random colour; SDF models keep their
     # background model and mixed precision on masked data, since the mask loss acts on the
@@ -1236,8 +1249,13 @@ else
     else
       echo "[INFO]: Model $model with its own settings (train --model), no preset"
     fi
+    if [ -d "$exp_path" ] && { [ "$overwrite" = true ] || [ "$train_overwrite" = true ]; }; then
+      verbose_echo "Moving aside: $exp_path"
+      mv "$exp_path" "$exp_path.previous"
+    fi
     run_cmd "$script_dir"/train.sh "$model" "$name" "$input_dir" "${preset_args[@]}" \
       "${train_args[@]}" --timestamp run
+    settle_previous_run
     stage_event "done"
   else
     output_skip "Train" "$exp_path/config.yml"
