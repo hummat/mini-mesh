@@ -329,17 +329,26 @@ With only one or a few pictures of an object there is nothing to reconstruct fro
 model instead, with an AI model you install separately or a paid one online. The sides no picture shows are invented, so
 scan whenever you have the object.
 
+From one photo of a painted miniature, with your own fal.ai key in `FAL_KEY`, this draws the missing sides and orders
+the model, for about $0.92:
+
+```bash
+uv run scripts/create.py photo minis/rider rider.jpg    # minis/rider/models/001/rider.generated.glb
+```
+
+On your own computer:
+
 ```bash
 uv run scripts/create.py install                        # once: shows the licences and asks
 uv run scripts/create.py new minis/rider rider.jpg      # or front=1.jpg left=2.jpg back=3.jpg right=4.jpg
-uv run scripts/create.py model minis/rider              # minis/rider/models/001/rider.generated.glb
+uv run scripts/create.py model minis/rider
 ```
 
-The default generator is [Pixal3D](https://github.com/TencentARC/Pixal3D). It is not part of mini-mesh, needs 12 GB of
+The local generator is [Pixal3D](https://github.com/TencentARC/Pixal3D). It is not part of mini-mesh, needs 12 GB of
 GPU memory, and its authors marked the weights as not meant for users in the EU. The installed set is for
 non-commercial use because of nvdiffrast. `model --backend tripo` orders from Tripo H3.5 online instead. That costs about
-$0.55 a model, needs your own fal.ai key and no installation, and asks before it spends anything. [Creating a model from
-pictures](docs/create.md) has the details, the limits and how to add pictures of missing sides from an image tool.
+$0.65 a model, needs your own fal.ai key and no installation, and asks before it spends anything. [Creating a model from
+pictures](docs/create.md) has the recipe, what it was tested on and the limits.
 
 ### Batch processing
 
