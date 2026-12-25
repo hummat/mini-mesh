@@ -45,7 +45,8 @@ the matches to agree. The log has a line for every attempt.
 A very long lens fits one level ring almost as well mirrored: turning the other way, with the camera as far under the
 object as it was above. Unless the matches tell the two apart, the turntable fit takes the one with the camera above,
 and no other result counts unless its cameras look down at least 1° on average. So raise the camera a few degrees over
-the object: photos taken dead level leave the direction of turn open, and `sfm` then refuses them.
+the object: photos taken dead level leave the direction of turn open, and `sfm` then usually refuses them; a ring fit
+that the matches decide is still accepted, and `--verify` keeps an already registered model when nothing better passes.
 
 The mapping with long focal lengths gives the model one focal length and no lens distortion (`SIMPLE_PINHOLE`,
 whatever `--camera_model` says, except for fisheye models). A single level ring cannot tell the object's height from a

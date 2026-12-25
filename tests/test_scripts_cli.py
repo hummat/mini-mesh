@@ -3245,6 +3245,82 @@ class TestRunScript:
         assert "--load-step 3000" in log
         assert f"[INFO]: Resuming train stage from {checkpoint_dir}" in result.stdout
 
+    def test_run_script_resume_keeps_the_warp_the_run_was_trained_with(
+        self, tmp_path: Path
+    ) -> None:
+        """A splat started before its preset had the calibration warp resumes without it: the
+        checkpoint holds none."""
+        repo_root = Path(__file__).resolve().parents[1]
+        scene_dir = tmp_path / "scene"
+        exp_path = scene_dir / "train" / "sf" / "splatfacto" / "run"
+        self._make_images(scene_dir / "images", 1)
+        (exp_path / "nerfstudio_models").mkdir(parents=True)
+        (scene_dir / "transforms.json").write_text("{}", encoding="utf-8")
+        (exp_path / "config.yml").write_text("  model:\n    use_ppisp: false\n", encoding="utf-8")
+        (exp_path / "nerfstudio_models" / "step-000003000.ckpt").write_text("ckpt\n")
+        log_path = tmp_path / "stub_run_resume_splat.log"
+        bin_dir = tmp_path / "bin"
+        self._make_pipeline_stubs(bin_dir, log_path)
+
+        result = _run_script(
+            repo_root,
+            "scripts/run.sh",
+            [str(scene_dir / "images"), "sfm", "--skip", "process"]
+            + ["train", "--preset", "splat", "--name", "sf", "--resume", "export", "--skip"],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+
+        assert result.returncode == 0, result.stderr
+        log = log_path.read_text(encoding="utf-8")
+        warp = re.findall(r"--pipeline\.model\.use-calibration-warp (\w+)", log)
+        assert warp[-1] == "False"
+
+    def test_run_script_refuses_an_unknown_option_before_removing_anything(
+        self, tmp_path: Path
+    ) -> None:
+        repo_root = Path(__file__).resolve().parents[1]
+        scene_dir = tmp_path / "scene"
+        self._make_images(scene_dir / "images", 1)
+        video = scene_dir / "capture.mp4"
+        video.write_bytes(b"dummy")
+        env = {"PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}
+        self._make_pipeline_stubs(tmp_path / "bin", tmp_path / "stub.log")
+
+        for args in (
+            ["video", "--overwrite", "--sharpest"],
+            ["--overwrite", "sfm", "--bogus"],
+            ["--overwrite", "--bogus"],
+        ):
+            result = _run_script(repo_root, "scripts/run.sh", [str(video), *args], env)
+            assert result.returncode != 0, args
+            assert "Unknown option" in result.stderr, args
+            assert (scene_dir / "images" / "0001.jpg").exists(), args
+
+    def test_run_script_overwrite_drops_the_generated_masks(self, tmp_path: Path) -> None:
+        """A mask of a frame that is no longer there must not outlive a global --overwrite."""
+        repo_root = Path(__file__).resolve().parents[1]
+        scene_dir = tmp_path / "scene"
+        self._make_images(scene_dir / "images", 1)
+        self._make_images(scene_dir / "masks", 2)
+        stale = scene_dir / "masks" / "0002.png"
+        stale.write_bytes(b"stale")
+        (scene_dir / "transforms.json").write_text("{}", encoding="utf-8")
+        log_path = tmp_path / "stub.log"
+        bin_dir = tmp_path / "bin"
+        self._make_pipeline_stubs(bin_dir, log_path)
+        _make_simple_stub(bin_dir, "rembg", log_path)
+
+        _run_script(
+            repo_root,
+            "scripts/run.sh",
+            [str(scene_dir / "images"), "--overwrite", "sfm", "--skip", "process"]
+            + ["--mask", "rembg", "train", "--skip", "export", "--skip"],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+
+        assert "rembg p" in log_path.read_text(encoding="utf-8")
+        assert not stale.exists()
+
     def test_run_script_resume_fails_without_checkpoint(self, tmp_path: Path) -> None:
         """train --resume should fail before invoking the trainer when checkpoints are absent."""
         repo_root = Path(__file__).resolve().parents[1]

@@ -493,7 +493,7 @@ def trainer(model: str) -> str:
 
 def overrides(kind: str, needs_masks: bool, export: list[str]) -> list[dict[str, Any]]:
     """The overrides a preset of trainer KIND allows; one that needs masks drops mask `none`, and
-    a switch among the preset's EXPORT arguments is on by default."""
+    what the preset's EXPORT arguments set is the default: a switch is on, others take the value."""
     allowed = []
     for override in OVERRIDES:
         if kind not in override.get("trainers", [kind]) or (
@@ -504,8 +504,13 @@ def overrides(kind: str, needs_masks: bool, export: list[str]) -> list[dict[str,
         if needs_masks and entry["name"] == "mask":
             entry["choices"] = [c for c in entry["choices"] if c != "none"]
             entry["default"] = "sam3"
-        if entry["context"] == "export" and entry["type"] == "bool" and entry["flag"] in export:
-            entry["default"] = True
+        if entry["context"] == "export" and entry["flag"] in export:
+            if entry["type"] == "bool":
+                entry["default"] = True
+            else:
+                value = export[export.index(entry["flag"]) + 1]
+                convert = {"int": int, "float": float}.get(entry["type"], str)
+                entry["default"] = convert(value)
         allowed.append(entry)
     return allowed
 
