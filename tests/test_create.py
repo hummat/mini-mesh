@@ -174,7 +174,7 @@ def test_one_photo_is_drawn_back_first_and_built_only_after_a_look(
     detail = _photo(tmp_path / "face.png", 20)
     command = ["photo", str(project), str(photo), "--detail", str(detail)]
 
-    assert create.main(command) == 1
+    assert create.main(command) == 0  # waiting for another drawing is no failure
     drawn = [
         (Path(j["output"]).stem, [Path(i["image"]).name for i in j["images"]]) for j in generator
     ]
@@ -194,6 +194,13 @@ def test_one_photo_is_drawn_back_first_and_built_only_after_a_look(
     assert sum(json.loads(line)["usd"] for line in booked) == pytest.approx(total)
     views = _state(project, capsys)["models"][0]["views"]
     assert [v["origin"] for v in views] == ["given", "generated", "generated", "generated"]
+
+    assert create.main([*command, "--max-usd", "9"]) == 0  # finished: nothing more is bought
+    assert len(generator) == 4
+    assert create.main(["review", str(project), "left", "redo"]) == 0
+    answers = iter(["yes"])  # build from the new drawing
+    assert create.main([*command, "--max-usd", "9"]) == 0
+    assert len(generator) == 6  # the redrawn side and a new model
 
 
 @pytest.mark.parametrize("predicted, kept", [((0, 90), "estimate"), ((0, 40), "sides")])

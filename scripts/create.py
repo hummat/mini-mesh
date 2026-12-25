@@ -1039,22 +1039,46 @@ def make_model(args: argparse.Namespace) -> None:
     shutil.copyfile(project / "create.json", out / "create.json")
 
 
+def finished_model(project: Path) -> Path | None:
+    """The newest Tripo model made of exactly the four pictures PROJECT has accepted now."""
+    views = load(project)["views"]
+    accepted = {v["side"]: v["sha256"] for v in views if v["state"] == "accepted"}
+    if set(accepted) != set(MAIN_SIDES):
+        return None
+    for path in sorted((project / "models").glob("[0-9]*/*.generated.json"), reverse=True):
+        record = json.loads(path.read_text(encoding="utf-8"))
+        model = path.with_name(record["file"])
+        used = {v["side"]: v["sha256"] for v in record["views"]}
+        if record["backend"] == "tripo" and used == accepted and model.is_file():
+            return model
+    return None
+
+
 def photo(args: argparse.Namespace) -> None:
     """One photo of a miniature to a model: draw the back and the two sides, have the user look at
-    them and order the model from Tripo. Run again, it carries on where it stopped."""
+    them and order the model from Tripo. Run again, it carries on where it stopped, and orders
+    nothing once the model of these pictures is finished."""
     project, service = args.project, SERVICES["tripo"]
+    started = (project / "create.json").exists()
+    if started:
+        front = entry(load(project), "front")["sha256"]
+        if not args.picture.is_file() or digest(args.picture) != front:
+            raise Problem(f"{project} was started from another picture; choose another folder")
+        if done := finished_model(project):
+            print(
+                f"[INFO]: Nothing ordered: the model of these pictures is finished: {done}\n"
+                f"For a second try, a new order: create.py model {project} --backend tripo "
+                "--seed 1",
+                file=sys.stderr,
+            )
+            return
     total = 3 * DRAWING.usd + service.usd
     if args.max_usd is not None and total > args.max_usd:
         raise Problem(f"Nothing ordered: about ${total:.2f} is above --max-usd {args.max_usd:g}")
     need_key(service)
-    if not (project / "create.json").exists():
+    if not started:
         options = vars(args) | {"pictures": [str(args.picture)], "elevation": 0.0}
         new(argparse.Namespace(**options))
-    elif (
-        not args.picture.is_file()
-        or digest(args.picture) != entry(load(project), "front")["sha256"]
-    ):
-        raise Problem(f"{project} was started from another picture; choose another folder")
     extra = [v["side"] for v in load(project)["views"] if v["side"] not in MAIN_SIDES]
     if extra:
         raise Problem(
@@ -1079,10 +1103,12 @@ def draw_and_order(args: argparse.Namespace) -> None:
         print(f"[INFO]: Look at {', '.join(str(found) for _, found in offered)}", file=sys.stderr)
         redo = f"`create.py review {project} SIDE redo --note ...` drops a drawing"
         if not sys.stdin.isatty():
-            raise Problem(
-                f"Nothing built: nobody could look at the drawings. `create.py review {project} "
-                f"SIDE accept` takes one and {redo}; then run this again"
+            print(
+                f"[INFO]: Nothing built yet: look at the drawings first. `create.py review "
+                f"{project} SIDE accept` takes one and {redo}; then run this again",
+                file=sys.stderr,
             )
+            return
         print(
             "Is each the same figure, seen from its side? Type yes to build the model from them "
             f"for about ${service.usd:.2f} ({service.title}; your masked pictures are uploaded): ",
@@ -1091,12 +1117,16 @@ def draw_and_order(args: argparse.Namespace) -> None:
             flush=True,
         )
         if input().strip().lower() != "yes":
-            raise Problem(f"Nothing built. {redo}; the same `photo` command draws it again")
+            print(
+                f"[INFO]: Nothing built. {redo}; the same `photo` command draws it again",
+                file=sys.stderr,
+            )
+            return
         for side, _ in offered:
             decision = {"side": side, "decision": "accept", "picture": None, "note": None}
             review(argparse.Namespace(**(vars(args) | decision | {"by": None})))
         limit = service.usd
-    order = {"backend": "tripo", "faces": None, "texture": None, "cameras": None, "drop": []}
+    order = {"backend": "tripo", "texture": None, "cameras": None, "drop": []}
     model(argparse.Namespace(**(vars(args) | order | {"max_usd": limit})))
 
 
@@ -1174,6 +1204,9 @@ def parser() -> argparse.ArgumentParser:
     def finishing(sub: argparse.ArgumentParser) -> None:
         sub.add_argument(
             "--seed", type=int, default=0, help="Another seed invents other hidden parts"
+        )
+        sub.add_argument(
+            "--faces", type=int, help="Triangles. Default: 300000, or up to 5 million from tripo"
         )
         sub.add_argument(
             "--matte",
@@ -1259,9 +1292,6 @@ def parser() -> argparse.ArgumentParser:
     )
     ordering(sub)
     finishing(sub)
-    sub.add_argument(
-        "--faces", type=int, help="Triangles. Default: 300000, or up to 5 million from tripo"
-    )
     sub.add_argument(
         "--texture", type=int, choices=(1024, 2048, 4096), help="Pixels a side. Default: 2048"
     )

@@ -38,8 +38,8 @@ mirror the figure. The command then
 4. orders the model from Tripo H3.5 with detailed textures, from your photo and the three drawings.
 
 It asks before each payment: about $0.09 a drawing and $0.65 for the model, $0.92 in all. `--max-usd 0.92` confirms
-the amounts up front, but the drawings still wait for your yes. Without a terminal it stops after drawing; accept
-each side with `review` and run the command again.
+the amounts up front, but the drawings still wait for your yes. Without a terminal it stops after drawing (exit code
+0); accept each side with `review` and run the command again.
 
 A drawing that shows the wrong figure or side is worth another try before you pay for a model:
 
@@ -48,8 +48,11 @@ uv run scripts/create.py review minis/rider left redo --note "turn him further, 
 uv run scripts/create.py photo minis/rider rider.jpg        # draws that side again, then asks
 ```
 
-Running the same command again never draws a side twice, fetches an order that was cut off and finishes a model that
-was downloaded. If the connection drops while an order is being sent, nobody knows whether fal.ai got it. The command
+Run again, `photo` carries on where it stopped: it draws no side twice unless you `redo` it, fetches an order that was
+cut off and finishes a model that was downloaded. Once the model is finished, it names it and orders nothing. A redrawn
+side is a new drawing and a new model, both paid. For a second try from the same pictures, order with
+`create.py model minis/rider --backend tripo --seed 1`; unlike `photo`, `model` buys again each time you run it on a
+finished model. If the connection drops while an order is being sent, nobody knows whether fal.ai got it. The command
 then stops, says what may have been paid and where to look, and orders again only with `--order-again`.
 
 ### What this is based on
@@ -77,6 +80,9 @@ that out, as enlarging did not help.
   upright by the ratio of the two, for example in Blender.
 - **Base.** `uv run scripts/round_base.py rider.generated.glb` gives a round base an exact rim and underside
   (`--diameter 25` also scales the model to that base width in mm).
+- **Size.** The model has about 5 million triangles in a file of 165 MB. `uv run scripts/web_copy.py
+  rider.generated.glb` writes a smaller, compressed copy with every triangle (needs Node and glTF Transform). For
+  fewer triangles, give `photo` or `model` `--faces 300000` when you order; we haven't compared how that looks.
 
 | what you see in the result | where it comes from |
 |---|---|
@@ -154,12 +160,13 @@ uv run scripts/create.py model minis/rider --backend tripo
 
 Before it orders anything, the command shows the price and what this project has cost so far, and waits for your yes. In
 a script, `--max-usd 0.65` says yes up to that price. A model took 5 to 10 minutes in our tests. If the wait is cut off,
-run the same command again: it fetches the model you have paid for. Another `--seed` or other pictures are a new order.
+run the same command again: it fetches the model you have paid for. Another `--seed`, other pictures, or running
+`model` again once the model is finished are a new order.
 
 - **Pictures.** Tripo takes one picture, or all four sides with their names. We compared it with scans using four real
   photos; with one picture, [draw the missing sides](#one-photo-of-a-miniature).
-- **Result.** You get up to 5 million triangles and a file of about 150 MB. `--faces 300000` asks for a smaller one, which we
-  haven't compared. The mesh stays as Tripo made it, without mini-mesh's clean-up, and [matte](#after-the-order).
+- **Result.** You get up to 5 million triangles and a file of about 165 MB ([smaller ones](#after-the-order)). The mesh
+  stays as Tripo made it, without mini-mesh's clean-up, and [matte](#after-the-order).
   `--texture` and `--cameras` don't apply.
 - **Privacy.** Your masked pictures go to fal.ai and from there to Tripo, or to Google for drawings (detail pictures go
   as they are). mini-mesh asks fal.ai to delete the pictures and results after a day. Until then anybody with their
