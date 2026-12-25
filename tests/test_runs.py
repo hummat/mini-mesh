@@ -52,7 +52,11 @@ def test_a_spec_becomes_the_command_one_would_type(catalogue: list[Preset]) -> N
 
 
 def test_a_resumed_run_overwrites_only_the_export(catalogue: list[Preset]) -> None:
-    spec = _spec(overwrite=["video", "sfm", "train"])
+    # v0.9.0 saved `video.sharpest`, which run.sh no longer takes.
+    spec = _spec(
+        overwrite=["video", "sfm", "train"],
+        overrides={"process": {"mask": "sam3"}, "video": {"sharpest": True}},
+    )
     argv = build_argv(spec, catalogue, REPO, INPUT, resume_step=400, resume=True)
     assert (
         argv[2:]

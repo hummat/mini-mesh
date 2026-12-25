@@ -162,6 +162,8 @@ def build_argv(
     parts: dict[str, list[str]] = {context: [] for context in CONTEXTS}
     for context, values in spec.overrides.items():
         for name, value in values.items():
+            if (context, name) == ("video", "sharpest"):
+                continue  # saved by v0.9.0; run.sh takes the sharpest frames by default now
             field = f"overrides.{context}.{name}"
             override = allowed.get((context, name))
             if override is None:

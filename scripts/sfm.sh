@@ -9,11 +9,6 @@ source "$script_dir/colmap_model.sh"
 # shellcheck source=scripts/events.sh
 source "$script_dir/events.sh"
 
-if ! command -v colmap &> /dev/null; then
-  echo "[ERROR]: COLMAP binary could not be found."
-  exit 1
-fi
-
 CAMERA_MODEL="OPENCV"
 MATCHER="exhaustive"
 EXTRA=false
@@ -175,6 +170,7 @@ function show_help {
   echo "                                    turntable set (plain backdrop, names in order) gets wrong poses (default);"
   echo "                                    always: replace COLMAP's model however many it placed; none: off"
   echo "  --num_threads <int>               Number of threads to use for feature extraction and matching (default: all available)"
+  echo "  --check-options                   Exit after checking the options; maps and removes nothing"
   echo "  --help                            Show this help message and exit"
   echo
   echo "This script automates the Structure-from-Motion (SfM) pipeline using COLMAP:"
@@ -209,11 +205,8 @@ for arg in "$@"; do
 done
 
 IMAGES="$1"
-if [ ! -d "$IMAGES" ]; then
-  echo "[ERROR]: Image directory does not exist: $IMAGES"
-  exit 1
-fi
 DB=$(dirname "$IMAGES")/database.db
+CHECK_OPTIONS=false
 shift
 
 while [[ $# -gt 0 ]]; do
@@ -262,12 +255,16 @@ while [[ $# -gt 0 ]]; do
       FALLBACK="$2"
       shift 2
     ;;
+    --check-options)
+      CHECK_OPTIONS=true
+      shift
+    ;;
     --help)
       show_help
     ;;
     *)
-      echo "[ERROR]: Unknown option: $1"
-      show_help
+      echo "[ERROR]: Unknown option: $1 (see --help)" >&2
+      exit 1
     ;;
   esac
 done
@@ -297,6 +294,18 @@ case "$FALLBACK" in
     exit 1
   ;;
 esac
+
+if [ "$CHECK_OPTIONS" = true ]; then
+  exit 0
+fi
+if ! command -v colmap &> /dev/null; then
+  echo "[ERROR]: COLMAP binary could not be found."
+  exit 1
+fi
+if [ ! -d "$IMAGES" ]; then
+  echo "[ERROR]: Image directory does not exist: $IMAGES"
+  exit 1
+fi
 
 USE_GPU=false
 if ! [ "$EXTRA" = true ]; then

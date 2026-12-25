@@ -224,6 +224,27 @@ require_resume_checkpoints() {
   fi
 }
 
+# keep_checkpoint_options CONFIG_YML: a resumed run keeps the options that decide what its checkpoint
+# holds as the run was started with them, whatever the preset (CONFIG) says now; the user's own train
+# args win. Read before the trainer starts: it writes the new config.yml over this one, then loads.
+keep_checkpoint_options() {
+  local option kept=()
+  if uses_nerfstudio_trainer "$model"; then
+    for option in use-calibration-warp use-ppisp; do
+      if grep -Eq "^ *${option//-/_}: true$" "$1"; then
+        kept+=("--pipeline.model.$option" True)
+      elif [[ " ${CONFIG[*]} " == *" --pipeline.model.$option True "* ]]; then
+        kept+=("--pipeline.model.$option" False)
+      fi
+    done
+    train_args=("${kept[@]}" "${train_args[@]}")
+  elif grep -Eq '^ *use_ppisp: true$' "$1" && [ "$fixed_light" != true ] \
+    && [[ " ${train_args[*]}" != *" --pipeline.model.use-ppisp"[\ =]* ]]; then
+    echo "[INFO]: This run was started with train --fixed-light; resuming with it"
+    train_args+=("--fixed-light")
+  fi
+}
+
 append_resume_args() {
   local -n target_args="$1"
   local model_name="$2"
@@ -811,6 +832,25 @@ if [ "$train_resume" = true ]; then
   fi
 fi
 
+if [ ${#global_args[@]} -gt 0 ]; then
+  echo "[ERROR]: Unknown option: ${global_args[0]} (see --help)" >&2
+  exit 1
+fi
+# A rerun removes a stage's old outputs before its script reads the options, so both check theirs here.
+if [ -f "$input_path" ] && [ "$video_skip" != true ]; then
+  "$script_dir"/ffmpeg.sh "$input_path" "${video_args[@]}" --check-options
+fi
+if [ "$sfm_skip" != true ]; then
+  case "$sfm_method" in
+    ""|colmap|glomap) "$script_dir"/sfm.sh "$input_dir/images" "${sfm_args[@]}" --check-options ;;
+    hloc|vggsfm) "$script_dir"/dl_sfm.sh "$input_dir/images" "${sfm_args[@]}" --check-options ;;
+    *)
+      echo "Unsupported SfM method: $sfm_method. Supported methods: colmap, glomap, hloc, vggsfm"
+      exit 1
+      ;;
+  esac
+fi
+
 if [ ${#mask_prompts[@]} -gt 0 ] && [ "$mask" != sam3 ]; then
   echo "[ERROR]: process --mask-prompt requires --mask sam3" >&2
   exit 1
@@ -893,7 +933,6 @@ if [ -n "${MINI_MESH_COMMAND_DISPLAY:-}" ]; then
 else
   echo "Command: $(shell_join "${original_command[@]}")"
 fi
-echo "Global args: ${global_args[*]}"
 mini_mesh_event versions
 enter_stage video
 echo "============================="
@@ -964,10 +1003,6 @@ else
       hloc|vggsfm)
         run_cmd "$script_dir"/dl_sfm.sh "$input_dir/images" --method "$sfm_method" "${sfm_args[@]}"
         ;;
-      *)
-        echo "Unsupported SfM method: $sfm_method. Supported methods: colmap, glomap, hloc, vggsfm"
-        exit 1
-        ;;
     esac
     mini_mesh_event offer-model "$input_dir/sparse" --total "$(count_sfm_images "$input_dir/images")"
     # Pinhole frames give every later step one camera model: masks, the object bound, crops,
@@ -1002,15 +1037,18 @@ else
     if [[ ${#process_args[@]} -gt 0 ]]; then
       echo "Process args: ${process_args[*]}"
     fi
+    # Only masks the pipeline regenerates are stale; masks/ may hold the user's own masks. A mask
+    # left from a dropped frame has no photo, and an old one would hide a missing new one.
+    if { [ "$overwrite" = true ] || [ "$process_overwrite" = true ]; } \
+      && { [ "$mask" = rembg ] || [ "$mask" = sam3 ]; }; then
+      verbose_echo "Removing: $input_dir/masks"
+      rm -rf "$input_dir/masks"
+    fi
     if [ "$process_overwrite" = true ]; then
       # The maps of train --normal-prior and the points of --dense-points belong to the frames
       # processing replaces.
       stale_dirs=("$input_dir/images_2" "$input_dir/images_4" "$input_dir/images_8" "$input_dir"/normals-*
         "$input_dir"/dense-points-*)
-      # Only masks the pipeline regenerates are stale; masks/ may hold the user's own masks.
-      if [ "$mask" = rembg ] || [ "$mask" = sam3 ]; then
-        stale_dirs+=("$input_dir/masks")
-      fi
       verbose_echo "Removing: ${stale_dirs[*]}"
       rm -rf "${stale_dirs[@]}"
       verbose_echo "Removing: $input_dir/transforms.json $input_dir/sparse_pc.ply"
@@ -1123,6 +1161,9 @@ else
       require_resume_checkpoints "$resume_checkpoint_dir" "$train_resume_step"
       echo "[INFO]: Resuming train stage from $resume_checkpoint_dir"
       append_resume_args train_args "$model" "$resume_checkpoint_dir" "$train_resume_step"
+      if [ -f "$exp_path/config.yml" ]; then
+        keep_checkpoint_options "$exp_path/config.yml"
+      fi
     fi
     if [[ ${#train_args[@]} -gt 0 ]]; then
       echo "Train args: ${train_args[*]}"
