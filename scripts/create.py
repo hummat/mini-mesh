@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Create a 3D model from one or a few pictures of an object, with a generator instead of a scan.
 
+    create.py photo minis/rider rider.jpg         # one photo of a miniature, online, for money
+
+or step by step:
+
     create.py install                             # once, for Pixal3D; shows the licences and asks
     create.py new minis/rider front=rider.jpg     # mask the pictures
     create.py views minis/rider                   # optional: ask for the sides no picture shows
@@ -58,6 +62,8 @@ SIDES = {
     "front-right": 315,
 }
 MAIN_SIDES = ("front", "left", "back", "right")
+# The order to ask for them: the two sides are drawn as halfway between the front and the back.
+DRAW_ORDER = ("front", "back", "left", "right")
 
 
 class Problem(Exception):
@@ -117,52 +123,91 @@ DEFAULT_BACKEND = "pixal3d"
 
 @dataclass(frozen=True)
 class Service:
-    """A 3D generator online, paid with the user's own key: scripts/generators/<name>/generate.py,
-    which uv runs. `usd` is the price of a model with the settings in there."""
+    """A paid model online, used with the user's own key: scripts/generators/<name>/generate.py,
+    which uv runs. `usd` is the price of one `unit` with the settings in there."""
 
     title: str
-    key: str  # environment variable
-    key_page: str
+    unit: str
     usd: float
     price: str  # where and when it was read
     notice: str
+    key: str = "FAL_KEY"  # environment variable
+    key_page: str = "https://fal.ai/dashboard/keys"
 
 
+# 3D generators, for `model --backend`.
 SERVICES = {
     "tripo": Service(
         "Tripo H3.5 on fal.ai",
-        "FAL_KEY",
-        "https://fal.ai/dashboard/keys",
-        0.55,
-        "https://fal.ai/models/tripo3d/h3.5/multiview-to-3d, read 2026-12-23",
+        "model",
+        0.65,
+        "https://fal.ai/models/tripo3d/h3.5/multiview-to-3d, read 2026-12-25",
         "Your masked pictures are uploaded to fal.ai, which passes them on to Tripo. They and the "
         "model stay on fal.ai for a day, and whoever has their address can open them",
     )
 }
+# The image model that draws missing sides.
+DRAWER = "nano-banana"
+DRAWING = Service(
+    "Nano Banana 3 on fal.ai",
+    "drawing",
+    0.09,
+    "token prices on https://fal.ai/models/google/nano-banana-3/edit, read 2026-12-25",
+    "Your pictures, the detail pictures as they are, are uploaded to fal.ai, which passes them on "
+    "to Google. They and the drawings stay on fal.ai for a day, and whoever has their address can "
+    "open them",
+)
 
 
-def spend(name: str, project: Path, limit: float | None) -> None:
-    """Show what a model from service NAME costs and return only once that is confirmed: by typing
-    yes, or beforehand by a LIMIT in USD that the price does not exceed. The booking goes into
-    costs.jsonl before the order, so that an order which fails half-way is counted too."""
-    service, book = SERVICES[name], project / "costs.jsonl"
-    lines = book.read_text(encoding="utf-8").splitlines() if book.is_file() else []
+def need_key(service: Service) -> None:
+    if not os.environ.get(service.key):
+        raise Problem(
+            f"{service.title} needs your own key in {service.key}; make one at {service.key_page}"
+        )
+
+
+def confirm(service: Service, count: int, project: Path, limit: float | None) -> None:
+    """Show what COUNT orders from SERVICE cost and return only once that is confirmed: by typing
+    yes, or beforehand by a LIMIT in USD that the price does not exceed."""
+    usd, book_file = count * service.usd, project / "costs.jsonl"
+    lines = book_file.read_text(encoding="utf-8").splitlines() if book_file.is_file() else []
     before = sum(json.loads(line)["usd"] for line in lines)
     print(
-        f"{service.title}: one model for about ${service.usd:.2f} ({service.price}). This project "
-        f"so far: ${before:.2f}.\n{service.notice}.",
+        f"{service.title}: {count} {service.unit}{'s' * (count > 1)} for about ${usd:.2f} "
+        f"({service.price}). This project so far: ${before:.2f}.\n{service.notice}.",
         file=sys.stderr,
     )
     if limit is None:
         if not sys.stdin.isatty():
-            raise Problem(f"Nothing ordered. Confirm the cost with --max-usd {service.usd:.2f}")
+            raise Problem(f"Nothing ordered. Confirm the cost with --max-usd {usd:.2f}")
         print("Order it? Type yes: ", end="", file=sys.stderr, flush=True)
         if input().strip().lower() != "yes":
             raise Problem("Nothing ordered")
-    elif service.usd > limit:
+    elif usd > limit:
         raise Problem(f"Nothing ordered: the price is above --max-usd {limit:g}")
-    with book.open("a", encoding="utf-8") as file:
+
+
+def book(project: Path, name: str, service: Service) -> None:
+    """Count an order in costs.jsonl before it is sent, so that one that fails half-way counts."""
+    with (project / "costs.jsonl").open("a", encoding="utf-8") as file:
         file.write(json.dumps({"time": now(), "service": name, "usd": service.usd}) + "\n")
+
+
+def open_order(folder: Path, job: Callable[[Path], dict]) -> Path | None:
+    """The order in FOLDER that was sent for this job and whose answer has not arrived."""
+    for out in sorted(folder.resolve().glob("[0-9]*"), reverse=True):
+        waiting = (out / "request.json").is_file() and not (out / "result.json").is_file()
+        if waiting and json.loads((out / "job.json").read_text(encoding="utf-8")) == job(out):
+            print(f"[INFO]: Fetching what was ordered in {out}", file=sys.stderr)
+            return out
+    return None
+
+
+def send(name: str, out: Path) -> dict:
+    """Order the job in OUT from service NAME, or fetch it, and return its result.json."""
+    script = SCRIPTS / "generators" / name / "generate.py"
+    run(["uv", "run", "--script", script, out / "job.json"], out / "log.txt")
+    return json.loads((out / "result.json").read_text(encoding="utf-8"))
 
 
 def backend_home(name: str) -> Path:
@@ -380,11 +425,21 @@ def new(args: argparse.Namespace) -> None:
             }
         )
         views[-1]["path"] = source
+    details = [Path(text) for text in args.detail]
+    for source in details:
+        if not source.is_file():
+            raise Problem(f"No picture at {source}")
+        if problem := picture_problem(source):
+            raise Problem(problem)
     project.mkdir(parents=True, exist_ok=True)
     for view in views:
         take_picture(project, view, view.pop("path"))
     mask_pictures(project, views, args.mask, args.mask_prompt)
+    kept = [f"pictures/detail-{i}{d.suffix.lower()}" for i, d in enumerate(details, 1)]
+    for source, target in zip(details, kept, strict=True):
+        shutil.copyfile(source, project / target)
     state = {"v": 1, "generated": True, "about": args.about, "created": now(), "views": views}
+    state["details"] = kept
     save(project, state)
     folder = project / "masked"
     print(
@@ -405,36 +460,100 @@ def covered(state: dict, azimuth: float) -> bool:
     return any(abs((a - azimuth + 180) % 360 - 180) < 45 for a in known)
 
 
+def halfway(state: dict, side: str) -> bool:
+    """Whether SIDE is asked for as the view halfway between the front and the back. Image models
+    asked for "the left side" often turn only 30 to 45 degrees."""
+    views = {v["side"]: v for v in state["views"]}
+    front = views.get("front", {}).get("state") == "accepted"
+    return side in ("left", "right") and front and "back" in views
+
+
+def attached(project: Path, state: dict, side: str) -> list[str]:
+    """The pictures an image tool gets with the prompt for SIDE, as paths in the project."""
+    accepted = [v for v in state["views"] if v["state"] == "accepted"]
+    if halfway(state, side):
+        views = {v["side"]: v for v in state["views"]}
+        if views["back"]["state"] == "accepted":
+            back = views["back"]["picture"]
+        else:
+            found = proposed(project, "back")
+            back = str(found.relative_to(project)) if found else "views/back.png"
+        return [views["front"]["picture"], back]
+    if side == "back":  # the sides are drawn after it
+        accepted = [v for v in accepted if v["origin"] == "given"]
+    return [v["picture"] for v in accepted] + state.get("details", [])
+
+
 def prompt_for(state: dict, side: str, hint: str | None) -> str:
-    """What to ask an image tool for, together with the pictures `requests.json` lists."""
-    seen = {
-        "back": "from behind",
-        "front": "from the front",
-        "left": "from its own left side",
-        "right": "from its own right side",
-    }.get(side, f"turned {side_of(side)[1]:g} degrees, from its front towards its own left side")
-    lines = [
-        f"The same object as in the attached pictures, seen {seen}.",
-        f"The object: {state['about']}." if state["about"] else "",
-        f"In this view: {hint}." if hint else "",
-        "Keep its pose, proportions, parts, colours and materials exactly; add nothing. "
-        "The camera is at the height of the object's middle and far away (long lens, no "
-        "perspective distortion). The whole object is in the picture with a margin, upright, at "
-        "the same size as in the first picture, on a plain white background, evenly lit, without "
-        "a shadow on the ground. One object, one view, no text.",
-    ]
+    """What to ask an image tool for, together with the pictures `attached` lists. The wording for
+    the back and the two sides is that of the blind comparison behind the recipe."""
+    about = state["about"].rstrip(".")
+    note = f"In this view: {hint}." if hint else ""
+    if halfway(state, side):
+        near, far = ("LEFT", "RIGHT") if side == "left" else ("RIGHT", "LEFT")
+        lines = [
+            "Image 1 shows a painted tabletop miniature from the front, image 2 shows the same "
+            f"rigid miniature from behind{f': {about}' if about else ''}.",
+            "Draw a photograph of it taken from exactly halfway between these two, from the side "
+            f"of its {near} shoulder. The camera looks straight at the {near} shoulder; the chest "
+            f"points at the {near} edge of the picture and the back at the {far} edge. The face is "
+            f"in full profile, the nose pointing {near}, only one eye visible. The hips, belt and "
+            "feet are seen from the side; the chest plate is NOT visible from the front.",
+            note,
+            "It is the same model turned on a turntable: same pose, same camera height looking "
+            "slightly down, same paint, same base, weapons in the same hands, never mirrored. One "
+            "figure with its base, whole, centred, plain white background, no text.",
+        ]
+    elif side == "back":
+        shown = [
+            "a photograph of the figure from the front"
+            if v["side"] == "front"
+            else f"a photograph of the figure, {v['side']} view"
+            for v in state["views"]
+            if v["state"] == "accepted" and v["origin"] == "given"
+        ] + ["a close-up or another photograph of the same figure"] * len(state.get("details", []))
+        lines = [
+            "The attached pictures all show one painted tabletop miniature on its base"
+            f"{f': {about}' if about else ''}.",
+            " ".join(f"Image {i} is {text}." for i, text in enumerate(shown, 1)),
+            "Draw a new product photograph of exactly this miniature seen from directly behind: we "
+            "see the figure's back, its right arm is on the RIGHT side of the picture and its left "
+            "arm on the left side.",
+            note,
+            "It is the same rigid model turned on a turntable: same pose, same height, same camera "
+            "height looking slightly down, same paint colours and brushwork, same base. Weapons "
+            "and shield stay in the same hands; never mirror the figure. Only this one figure with "
+            "its base, whole, centred, plain white background, no text.",
+        ]
+    else:
+        seen = {
+            "front": "from the front",
+            "left": "from its own left side",
+            "right": "from its own right side",
+        }.get(
+            side, f"turned {side_of(side)[1]:g} degrees, from its front towards its own left side"
+        )
+        lines = [
+            f"The same object as in the attached pictures, seen {seen}.",
+            f"The object: {about}." if about else "",
+            note,
+            "Keep its pose, proportions, parts, colours and materials exactly; add nothing. "
+            "The camera is at the height of the object's middle and far away (long lens, no "
+            "perspective distortion). The whole object is in the picture with a margin, upright, "
+            "at the same size as in the first picture, on a plain white background, evenly lit, "
+            "without a shadow on the ground. One object, one view, no text.",
+        ]
     return "\n".join(line for line in lines if line) + "\n"
 
 
 def write_requests(project: Path, state: dict) -> None:
     """views/requests.json: what is still wanted, for a person, the viewer or a program."""
-    accepted = [v["picture"] for v in state["views"] if v["state"] == "accepted"]
     wanted = [
         {
             "side": v["side"],
             "azimuth": v["azimuth"],
             "prompt": v["prompt"],
-            "attach": accepted,
+            "attach": attached(project, state, v["side"]),
             "save_as": f"views/{v['side']}.png",
         }
         for v in state["views"]
@@ -443,13 +562,63 @@ def write_requests(project: Path, state: dict) -> None:
     write_json(project / "views" / "requests.json", wanted)
 
 
+def drawing_job(project: Path, state: dict, view: dict) -> dict | None:
+    """What DRAWER gets for VIEW; None while a picture it needs has not been drawn."""
+    masked = {v["picture"]: v["masked"] for v in state["views"] if v.get("masked")}
+    paths = [(project / masked.get(p, p)).resolve() for p in attached(project, state, view["side"])]
+    if not all(path.is_file() for path in paths):
+        return None
+    return {
+        "backend": DRAWER,
+        "prompt": (project / view["prompt"]).read_text(encoding="utf-8"),
+        "images": [{"image": str(path), "sha256": digest(path)} for path in paths],
+        "output": str((project / "views" / f"{view['side']}.png").resolve()),
+    }
+
+
+def draw(project: Path, state: dict, sides: list[str], limit: float | None) -> None:
+    """Have the requested SIDES drawn that have no picture yet. Each drawing is a proposal in views/
+    like one a user put there."""
+    missing = [
+        v
+        for v in state["views"]
+        if v["side"] in sides and v["state"] == "requested" and not proposed(project, v["side"])
+    ]
+    missing.sort(key=lambda v: DRAW_ORDER.index(v["side"]) if v["side"] in DRAW_ORDER else 4)
+    if not missing:
+        return
+    need_key(DRAWING)
+    orders = project / "views" / "orders"
+
+    def sent(job: dict | None) -> Path | None:
+        return None if job is None else open_order(orders, lambda _: job)
+
+    new_orders = sum(sent(drawing_job(project, state, view)) is None for view in missing)
+    if new_orders:
+        confirm(DRAWING, new_orders, project, limit)
+    for view in missing:
+        job = drawing_job(project, state, view)
+        if job is None:
+            raise Problem(f"{view['side']} is drawn from the front and the back; draw back first")
+        out = sent(job)
+        if out is None:
+            book(project, DRAWER, DRAWING)
+            out = numbered(orders)
+            write_json(out / "job.json", job)
+        result = send(DRAWER, out)
+        view["drawn"] = {"sha256": digest(Path(job["output"])), "by": result["models"][0]}
+        save(project, state)
+
+
 def views(args: argparse.Namespace) -> None:
     project, state = args.project, load(args.project)
-    sides = args.sides or [s for s in MAIN_SIDES if not covered(state, SIDES[s])]
+    asked = [side_of(text) for text in args.sides]
+    if not asked:
+        asked = [(s, float(SIDES[s])) for s in DRAW_ORDER if not covered(state, SIDES[s])]
+    asked.sort(key=lambda a: DRAW_ORDER.index(a[0]) if a[0] in DRAW_ORDER else 4)
     folder = project / "views"
     folder.mkdir(exist_ok=True)
-    for text in sides:
-        side, azimuth = side_of(text)
+    for side, azimuth in asked:
         view = next((v for v in state["views"] if v["side"] == side), None)
         if view and view["state"] == "accepted":
             raise Problem(f"{side} has an accepted picture; `review {side} redo` drops it first")
@@ -470,6 +639,9 @@ def views(args: argparse.Namespace) -> None:
     if len(state["views"]) > MAX_VIEWS:
         raise Problem(f"A generator takes at most {MAX_VIEWS} pictures")
     save(project, state)
+    if args.draw:
+        requested = [v["side"] for v in state["views"] if v["state"] == "requested"]
+        draw(project, state, [a[0] for a in asked] if args.sides else requested, args.max_usd)
     write_requests(project, state)
 
 
@@ -509,7 +681,7 @@ def review(args: argparse.Namespace) -> None:
         note |= {"sha256": digest(kept), "picture": str(kept.relative_to(project))}
         if view.get("masked"):
             (project / view["masked"]).unlink(missing_ok=True)
-        for key in ("picture", "masked", "sha256", "by", "mask", "cropped", "fov"):
+        for key in ("picture", "masked", "sha256", "by", "mask", "cropped", "fov", "drawn"):
             view.pop(key, None)
         view["state"] = "requested"
         if args.note:
@@ -525,8 +697,10 @@ def review(args: argparse.Namespace) -> None:
         mask_pictures(project, [view], args.mask, args.mask_prompt)
         if offered:
             offered.unlink()
-        note |= {"sha256": view["sha256"]}
-        view |= {"state": "accepted", "by": args.by}
+        drawn = view.get("drawn", {})
+        by = args.by or (drawn["by"] if drawn.get("sha256") == view["sha256"] else None)
+        note |= {"sha256": view["sha256"], "by": by}
+        view |= {"state": "accepted", "by": by}
     view["history"].append(note)
     save(project, state)
     write_requests(project, state)
@@ -614,6 +788,13 @@ def label(glb: Path, record: dict) -> None:
     edit_glb(glb, change)
 
 
+def unmetal(document: dict) -> None:
+    """Metalness 0 for every material. The factor multiplies the metal map, which stays in the file,
+    as do all textures."""
+    for material in document.get("materials", []):
+        material.setdefault("pbrMetallicRoughness", {})["metallicFactor"] = 0.0
+
+
 def to_build_from(project: Path, state: dict, drop: list[str]) -> list[dict]:
     """The accepted views without those to DROP."""
     waiting = [
@@ -633,9 +814,10 @@ def to_build_from(project: Path, state: dict, drop: list[str]) -> list[dict]:
     return used
 
 
-def new_result(project: Path) -> Path:
-    number = max([int(p.name) for p in (project / "models").glob("[0-9]*")], default=0) + 1
-    out = (project / "models" / f"{number:03d}").resolve()
+def numbered(folder: Path) -> Path:
+    """A new folder in FOLDER, named after the next number."""
+    number = max([int(p.name) for p in folder.glob("[0-9]*")], default=0) + 1
+    out = (folder / f"{number:03d}").resolve()
     out.mkdir(parents=True)
     return out
 
@@ -649,7 +831,7 @@ def build(args: argparse.Namespace, project: Path, used: list[dict]) -> tuple[Pa
     `directions` of the cameras added."""
     python = backend_python(args.backend)
     faces, texture, cameras_from = args.faces or 300_000, args.texture or 2048, args.cameras
-    out = new_result(project)
+    out = numbered(project / "models")
     log = out / "log.txt"
     pictures = [str((project / v["masked"]).resolve()) for v in used]
     masks = []
@@ -717,10 +899,7 @@ def buy(args: argparse.Namespace, project: Path, used: list[dict]) -> tuple[Path
     service = SERVICES[args.backend]
     if args.texture or args.cameras:
         raise Problem(f"--texture and --cameras have no effect with {args.backend}; leave them out")
-    if not os.environ.get(service.key):
-        raise Problem(
-            f"{service.title} needs your own key in {service.key}; make one at {service.key_page}"
-        )
+    need_key(service)
     used[:] = four_sides(used)
     job = {
         "backend": args.backend,
@@ -732,19 +911,17 @@ def buy(args: argparse.Namespace, project: Path, used: list[dict]) -> tuple[Path
             for path in [(project / v["masked"]).resolve()]
         ],
     }
-    for out in sorted((project / "models").resolve().glob("[0-9]*"), reverse=True):
-        open_order = (out / "request.json").is_file() and not (out / "result.json").is_file()
-        asked = job | {"output": str(out / final_name(project))}
-        if open_order and json.loads((out / "job.json").read_text(encoding="utf-8")) == asked:
-            print(f"[INFO]: Fetching the model ordered in {out}", file=sys.stderr)
-            break
-    else:
-        spend(args.backend, project, args.max_usd)
-        out = new_result(project)
-        write_json(out / "job.json", job | {"output": str(out / final_name(project))})
-    script = SCRIPTS / "generators" / args.backend / "generate.py"
-    run(["uv", "run", "--script", script, out / "job.json"], out / "log.txt")
-    result = json.loads((out / "result.json").read_text(encoding="utf-8"))
+
+    def asked(out: Path) -> dict:
+        return job | {"output": str(out / final_name(project))}
+
+    out = open_order(project / "models", asked)
+    if out is None:
+        confirm(service, 1, project, args.max_usd)
+        book(project, args.backend, service)
+        out = numbered(project / "models")
+        write_json(out / "job.json", asked(out))
+    result = send(args.backend, out)
     result["settings"] |= {"faces": args.faces}
     result["directions"] = [(v["azimuth"], v["elevation"]) for v in used]
     return out, result
@@ -756,6 +933,10 @@ def model(args: argparse.Namespace) -> None:
     started = time.monotonic()
     out, result = (buy if args.backend in SERVICES else build)(args, project, used)
     final = out / final_name(project)
+    matte = args.backend in SERVICES if args.matte is None else args.matte
+    if matte:
+        edit_glb(final, unmetal)
+    result["settings"]["matte"] = matte
     record = {
         "generated": True,
         "notice": "Generated by an AI model from pictures. Parts no picture shows are invented.",
@@ -782,6 +963,54 @@ def model(args: argparse.Namespace) -> None:
     }
     write_json(final.with_suffix(".json"), record)
     shutil.copyfile(project / "create.json", out / "create.json")
+
+
+def photo(args: argparse.Namespace) -> None:
+    """One photo of a miniature to a model: draw the back and the two sides, have the user look at
+    them and order the model from Tripo. Run again, it carries on where it stopped."""
+    project, service = args.project, SERVICES["tripo"]
+    total = 3 * DRAWING.usd + service.usd
+    if args.max_usd is not None and total > args.max_usd:
+        raise Problem(f"Nothing ordered: about ${total:.2f} is above --max-usd {args.max_usd:g}")
+    need_key(service)
+    if not (project / "create.json").exists():
+        options = vars(args) | {"pictures": [str(args.picture)], "elevation": 0.0}
+        new(argparse.Namespace(**options))
+    elif (
+        not args.picture.is_file()
+        or digest(args.picture) != entry(load(project), "front")["sha256"]
+    ):
+        raise Problem(f"{project} was started from another picture; choose another folder")
+    views(argparse.Namespace(**vars(args), sides=[], hint=None, draw=True))
+    offered = [
+        (v["side"], found)
+        for v in load(project)["views"]
+        if v["state"] == "requested" and (found := proposed(project, v["side"]))
+    ]
+    limit = args.max_usd
+    if offered:
+        print(f"[INFO]: Look at {', '.join(str(found) for _, found in offered)}", file=sys.stderr)
+        redo = f"`create.py review {project} SIDE redo --note ...` drops a drawing"
+        if not sys.stdin.isatty():
+            raise Problem(
+                f"Nothing built: nobody could look at the drawings. `create.py review {project} "
+                f"SIDE accept` takes one and {redo}; then run this again"
+            )
+        print(
+            "Is each the same figure, seen from its side? Type yes to build the model from them "
+            f"for about ${service.usd:.2f} ({service.title}; your masked pictures are uploaded): ",
+            end="",
+            file=sys.stderr,
+            flush=True,
+        )
+        if input().strip().lower() != "yes":
+            raise Problem(f"Nothing built. {redo}; the same `photo` command draws it again")
+        for side, _ in offered:
+            decision = {"side": side, "decision": "accept", "picture": None, "note": None}
+            review(argparse.Namespace(**(vars(args) | decision | {"by": None})))
+        limit = service.usd
+    order = {"backend": "tripo", "faces": None, "texture": None, "cameras": None, "drop": []}
+    model(argparse.Namespace(**(vars(args) | order | {"max_usd": limit})))
 
 
 def direction(camera: dict) -> tuple[int, int]:
@@ -845,6 +1074,49 @@ def parser() -> argparse.ArgumentParser:
         )
         sub.add_argument("--mask-prompt", nargs="+", default=["figurine with base", "weapon"])
 
+    def ordering(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument(
+            "--max-usd", type=float, help="Confirm the price of what is ordered up front"
+        )
+
+    def finishing(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument(
+            "--seed", type=int, default=0, help="Another seed invents other hidden parts"
+        )
+        sub.add_argument(
+            "--matte",
+            action=argparse.BooleanOptionalAction,
+            help="Set metalness to 0, for painted objects; --no-matte keeps the metal map of a "
+            "real metal object. Default: matte with tripo",
+        )
+
+    def describing(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument(
+            "--about",
+            default="",
+            help="What the object is and which hand holds what, for the prompts",
+        )
+        sub.add_argument(
+            "--detail",
+            nargs="+",
+            default=[],
+            metavar="PICTURE",
+            help="More pictures of the same figure (face, back), for the drawings only",
+        )
+
+    sub = command(
+        "photo",
+        photo,
+        "One photo of a miniature to a model: draws the back and both sides, then orders from "
+        f"Tripo. About ${3 * DRAWING.usd + SERVICES['tripo'].usd:.2f}, with your key in FAL_KEY",
+    )
+    sub.add_argument("project", type=Path)
+    sub.add_argument("picture", type=Path, help="The photo, taken from the front")
+    describing(sub)
+    masking(sub)
+    finishing(sub)
+    ordering(sub)
+
     sub = command("install", install, "Install a generator, after showing its licences")
     sub.add_argument("backend", nargs="?", choices=BACKENDS, default=DEFAULT_BACKEND)
     sub.add_argument("--accept-licences", action="store_true", help="Accept the terms it shows")
@@ -858,7 +1130,7 @@ def parser() -> argparse.ArgumentParser:
         help=f"SIDE is {', '.join(SIDES)} or degrees; left and right are the object's own. "
         "The first picture is the front unless you say otherwise",
     )
-    sub.add_argument("--about", default="", help="What the object is, for the prompts")
+    describing(sub)
     sub.add_argument(
         "--elevation", type=float, default=0.0, help="Degrees the camera looked down (0: level)"
     )
@@ -868,6 +1140,12 @@ def parser() -> argparse.ArgumentParser:
     sub.add_argument("project", type=Path)
     sub.add_argument("sides", nargs="*", metavar="SIDE", help="Default: those no picture shows")
     sub.add_argument("--hint", help="Where parts end up in this view, e.g. 'the shield is hidden'")
+    sub.add_argument(
+        "--draw",
+        action="store_true",
+        help=f"Have {DRAWING.title} draw them, about ${DRAWING.usd:.2f} each",
+    )
+    ordering(sub)
 
     sub = command("review", review, "Accept, redo or replace a picture of a missing side")
     sub.add_argument("project", type=Path)
@@ -887,8 +1165,8 @@ def parser() -> argparse.ArgumentParser:
         help=f"Default: {DEFAULT_BACKEND}, on this machine. tripo: online, about "
         f"${SERVICES['tripo'].usd:.2f} a model, with your key in {SERVICES['tripo'].key}",
     )
-    sub.add_argument("--max-usd", type=float, help="Confirm the price of an online model up front")
-    sub.add_argument("--seed", type=int, default=0, help="Another seed invents other hidden parts")
+    ordering(sub)
+    finishing(sub)
     sub.add_argument(
         "--faces", type=int, help="Triangles. Default: 300000, or up to 5 million from tripo"
     )

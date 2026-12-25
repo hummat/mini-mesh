@@ -5,6 +5,8 @@ generator build the mesh: an AI model that has seen many 3D objects and makes up
 You get a closed, textured GLB with base colour, roughness and metallic. It is a guess that agrees with your pictures,
 of course, and not a measurement.
 
+For one photo of a painted miniature, the [recipe below](#one-photo-of-a-miniature) is what looked best to us.
+
 ## Scan or create?
 
 Scan when you have the object and want this object. A minute of video and the `object` preset measure the surface; a
@@ -17,6 +19,62 @@ preferred to the scan on all three.
 
 Create when you only have pictures, when a small figure on screen is all you need, or when the object is so glossy
 that a scan fails.
+
+## One photo of a miniature
+
+```bash
+export FAL_KEY=...                                          # from https://fal.ai/dashboard/keys
+uv run scripts/create.py photo minis/rider rider.jpg --detail face.jpg back.jpg \
+    --about "a mounted warrior; the sword is in his right hand, the round shield on his left arm"
+```
+
+The photo should show the front of the figure, whole. `--detail` is optional: close-ups or a photo of the back of the
+same figure, which help with the hidden parts. Say in `--about` which hand holds what, so that the drawings don't
+mirror the figure. The command then
+
+1. masks the figure,
+2. has Nano Banana 3 draw it from behind, and then from its left and right sides,
+3. asks you to look at the drawings in `minis/rider/views/`, and
+4. orders the model from Tripo H3.5 with detailed textures, from your photo and the three drawings.
+
+It asks before each payment: about $0.09 a drawing and $0.65 for the model, $0.92 in all. `--max-usd 0.92` confirms
+the amounts up front, but the drawings still wait for your yes. Without a terminal it stops after drawing; accept
+each side with `review` and run the command again.
+
+A drawing that shows the wrong figure or side is worth another try before you pay for a model:
+
+```bash
+uv run scripts/create.py review minis/rider left redo --note "turn him further, the chest must not show"
+uv run scripts/create.py photo minis/rider rider.jpg        # draws that side again, then asks
+```
+
+Running the same command again never draws a side twice and fetches an order that was cut off.
+
+### What this is based on
+
+One person compared models of four painted miniatures blind, each made from one product photo on white.
+
+| compared | result |
+|---|---|
+| Tripo from the photo and three drawn sides, against Tripo from the photo alone | drawn sides 4 : 0 |
+| Tripo against Meshy 7.5 ($1.40 a model), both with the same drawn sides | Tripo 2 : 0 |
+| the photo enlarged by a paid upscaler first, against the photo as it was (two rounds) | better 1, worse 3, same 2 |
+
+Four figures and one judge are few, and nothing was tried on photos with a busy background, on other kinds of objects
+or on bare metal or unpainted figures. From one picture alone, Tripo painted the unseen back pale and flat. The study
+drew the sides through OpenRouter and was billed $0.06 to $0.11 a drawing; mini-mesh orders the same model from
+fal.ai, which charges by token. In its runs with drawn sides the front photo had been enlarged first; mini-mesh leaves
+that out, as enlarging did not help.
+
+### After the order
+
+- **Matte.** Tripo's metal map turns light paint into chrome, so mini-mesh sets the metalness of its models to 0 and
+  leaves the textures alone. For a real metal object, pass `--no-matte`.
+- **Height.** On three of the four figures Tripo's model was 5 to 11 % too short. To check yours, view it from the
+  front next to your photo and compare height over base width in both. If only the height is off, scale the model
+  upright by the ratio of the two, for example in Blender.
+- **Base.** `uv run scripts/round_base.py rider.generated.glb` gives a round base an exact rim and underside
+  (`--diameter 25` also scales the model to that base width in mm).
 
 | what you see in the result | where it comes from |
 |---|---|
@@ -38,8 +96,8 @@ next to it say so too.
 ## Install a generator
 
 Generators are not part of mini-mesh. [Pixal3D](https://github.com/TencentARC/Pixal3D) runs on your own computer and
-costs nothing. [Tripo H3.5](#online-with-tripo) runs online, costs about $0.55 a model and needs no graphics card. This
-installs Pixal3D:
+costs nothing, and is what `model` uses unless you say otherwise. [Tripo H3.5](#online-with-tripo) runs online, costs
+about $0.65 a model and needs no graphics card. This installs Pixal3D:
 
 ```bash
 uv run scripts/create.py install
@@ -93,22 +151,24 @@ uv run scripts/create.py model minis/rider --backend tripo
 ```
 
 Before it orders anything, the command shows the price and what this project has cost so far, and waits for your yes. In
-a script, `--max-usd 0.55` says yes up to that price. A model took 5 to 10 minutes in our tests. If the wait is cut off,
+a script, `--max-usd 0.65` says yes up to that price. A model took 5 to 10 minutes in our tests. If the wait is cut off,
 run the same command again: it fetches the model you have paid for. Another `--seed` or other pictures are a new order.
 
 - **Pictures.** Tripo takes one picture, or all four sides with their names. We compared it with scans using four real
-  photos. With one picture it is untested: we know neither how good the model is nor whether it faces the front.
+  photos; with one picture, [draw the missing sides](#one-photo-of-a-miniature).
 - **Result.** You get up to 5 million triangles and a file of about 150 MB. `--faces 300000` asks for a smaller one, which we
-  haven't compared. The mesh stays as Tripo made it, without mini-mesh's clean-up. `--texture` and `--cameras` don't apply.
-- **Privacy.** Your masked pictures go to fal.ai and from there to Tripo. mini-mesh asks fal.ai to delete the pictures and the
-  model after a day. Until then anybody with their address can open them, and fal.ai keeps the request itself for 90 days.
+  haven't compared. The mesh stays as Tripo made it, without mini-mesh's clean-up, and [matte](#after-the-order).
+  `--texture` and `--cameras` don't apply.
+- **Privacy.** Your masked pictures go to fal.ai and from there to Tripo, or to Google for drawings (detail pictures go
+  as they are). mini-mesh asks fal.ai to delete the pictures and results after a day. Until then anybody with their
+  address can open them, and fal.ai keeps the request itself for 90 days.
 - **Terms.** fal.ai says models made through it
   [may be used commercially](https://fal.ai/tripo-h3.5). Its [terms](https://fal.ai/legal/terms-of-service) apply, and so do
   the rights to whatever your pictures show.
 
-Price and terms were read on 2026-12-23.
+Terms were read on 2026-12-23, the price on 2026-12-25.
 
-## One picture
+## One picture, step by step
 
 ```bash
 uv run scripts/create.py new minis/rider rider.jpg
@@ -142,10 +202,10 @@ left and right being swapped.
 ## Missing sides
 
 A real photo of another side is what helps most. If you can't get one, an image tool can draw it, and you can check
-the drawing before anything is built from it. Try the model from one picture first, though: drawn sides make the hidden
-parts tidier, not truer.
+the drawing before anything is built from it. With Tripo the drawings [made the better model](#what-this-is-based-on).
+With Pixal3D they made the hidden parts tidier, not truer.
 
-We tested that on the rider, whose true model we have, with two online image tools and three seeds each. F@0.25 says
+We tested the latter on the rider, whose true model we have, with two online image tools and three seeds each. F@0.25 says
 how much of the surface lies within 0.25 mm on a figure 55 mm tall, after fitting the size (higher is better). LPIPS
 compares pictures from all round (lower is better).
 
@@ -159,20 +219,21 @@ compares pictures from all round (lower is better).
 With Nano Banana 3's sides the horse got proper legs and a proper tail, but the shield stayed plain, since no tool can
 know what is painted on it. Sunburst straightened the horse's legs, which contradicted the photo, and the model lost the
 stones under the hooves. On a moka pot the drawn sides evened out the colour and added small faults, such as a second
-valve. So use drawn sides only where a neat back matters more than a true one. If you do, start with Nano Banana 3: one
-person who compared the drawings blind took its picture in 5 of 6 cases, though the models' F@0.25 ranges overlap.
+valve. So with Pixal3D use drawn sides only where a neat back matters more than a true one. Start with Nano Banana 3:
+one person who compared the drawings blind took its picture in 5 of 6 cases, though the models' F@0.25 ranges overlap.
 
 ```bash
 uv run scripts/create.py new minis/rider front=rider.jpg --about "a mounted warrior with a round shield"
-uv run scripts/create.py views minis/rider                 # writes views/left.txt, back.txt and right.txt
+uv run scripts/create.py views minis/rider --draw     # back, then left and right, about $0.09 each
 ```
 
-Give each prompt to the tool you like, together with the pictures `views/requests.json` lists, and save the answer as
-`views/left.png` and so on. Name your photo by the side people would call it: for a moka pot the front is the spout,
-so a photo with the spout on the right is `right=`, not `front=`. Otherwise the tool draws other sides than the ones
-you asked for. Asking for one side at a time with the earlier ones attached worked better in our trial than one sheet
-with all sides. It also helps to say where things end up: `views minis/rider back --hint "the shield covers most of
-the back"`. You can edit the prompt files as well.
+Without `--draw`, `views` only writes `views/back.txt`, `left.txt` and `right.txt`. Give each prompt to the tool you
+like, together with the pictures `views/requests.json` lists, and save the answer as `views/back.png` and so on. Draw
+the back first: left and right are asked for as the view halfway between the front and the back, since image tools
+asked for "the left side" often turn the figure only 30 to 45 degrees. The prompts are worded for figures; edit the
+files for anything else. Name your photo by the side people would call it: for a moka pot the front is the spout, so a
+photo with the spout on the right is `right=`, not `front=`. It also helps to say where things end up:
+`views minis/rider back --hint "the shield covers most of the back"`.
 
 Then decide about each picture:
 
@@ -185,7 +246,7 @@ uv run scripts/create.py model minis/rider
 
 `redo` keeps the dropped picture in `views/rejected/` and adds your note to the prompt. Sides without a picture are
 simply left out. Drop a side when the tool gets it wrong twice: one of ours kept drawing the side the photo showed
-already. mini-mesh calls no image model itself, neither a local one nor an online one.
+already.
 
 ## If the result is off
 

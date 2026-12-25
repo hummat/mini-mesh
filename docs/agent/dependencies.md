@@ -38,6 +38,7 @@ mini-mesh (scripts/, viewer/)
 ├── TencentARC/Pixal3D ......... optional generator (scripts/create.py), never bundled or in the Docker image
 │   └── own environment in .local/create/pixal3d, built by scripts/generators/pixal3d/install.sh with pinned commits
 │       and its own lock: torch 2.6, TRELLIS.2's o-voxel, CuMesh, FlexGEMM, nvdiffrast, NATTEN, NAF
+├── Nano Banana 3 on fal.ai .... optional paid drawings of missing sides (scripts/generators/nano-banana/generate.py)
 └── Tripo H3.5 on fal.ai ....... optional paid generator (scripts/create.py), called with fal-client
     └── uv script scripts/generators/tripo/generate.py; the masks for both generators: scripts/generators/mask.py
 ```

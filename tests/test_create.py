@@ -43,8 +43,12 @@ def _photo(path: Path, azimuth: float, elevation: float = 0.0, shift: int = 0) -
     return path
 
 
+METAL = {"metallicFactor": 1.0, "metallicRoughnessTexture": {"index": 0}}
+
+
 def _glb(path: Path) -> None:
-    text = b'{"asset":{"version":"2.0"}}'
+    document = {"asset": {"version": "2.0"}, "materials": [{"pbrMetallicRoughness": METAL}]}
+    text = json.dumps(document).encode()
     text += b" " * (-len(text) % 4)
     path.write_bytes(
         struct.pack("<4sII", b"glTF", 2, 28 + len(text) + 4)
@@ -55,9 +59,15 @@ def _glb(path: Path) -> None:
     )
 
 
+def _document(glb: Path) -> dict:
+    data = glb.read_bytes()
+    return json.loads(data[20 : 20 + struct.unpack_from("<I", data, 12)[0]])
+
+
 @pytest.fixture
 def generator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
-    """An installed generator that writes an empty mesh; the list collects the jobs it got."""
+    """An installed generator that writes an empty mesh, and an image model that draws the block;
+    the list collects the jobs they got."""
     home = tmp_path / "home"
     (home / "pixal3d").mkdir(parents=True)
     (home / "pixal3d" / "installed.json").write_text("{}")
@@ -70,9 +80,12 @@ def generator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
         if words[0].endswith("generate.py"):
             jobs.append(json.loads(Path(words[1]).read_text()))
             out = Path(jobs[-1]["output"])
-            _glb(out)
+            if jobs[-1].get("backend") == "nano-banana":
+                _photo(out, create.SIDES[out.stem])
+            else:
+                _glb(out)
             result = {"models": ["m@1"], "settings": {}, "times": {}, "gpu_gib": 1, "ram_gib": 1}
-            (out.parent / "result.json").write_text(json.dumps(result))
+            (Path(words[1]).parent / "result.json").write_text(json.dumps(result))
         elif words[0].endswith("clean_mesh.py"):
             Path(words[-1]).write_bytes(Path(words[1]).read_bytes())
         else:
@@ -118,28 +131,64 @@ def test_a_generated_side_is_used_only_once_accepted(
     create.main(["new", str(project), str(_photo(tmp_path / "a.png", 0)), "--about", "a block"])
     assert create.main(["views", str(project)]) == 0
     wanted = json.loads((project / "views" / "requests.json").read_text())
-    assert [w["side"] for w in wanted] == ["left", "back", "right"]
+    assert [w["side"] for w in wanted] == ["back", "left", "right"]
     assert "a block" in (project / wanted[0]["prompt"]).read_text()
 
-    _photo(project / wanted[0]["save_as"], 90)
-    assert _state(project, capsys)["views"][1]["state"] == "proposed"
+    _photo(project / wanted[1]["save_as"], 90)
+    assert _state(project, capsys)["views"][2]["state"] == "proposed"
     assert create.main(["model", str(project)]) == 1  # undecided
     assert not generator
 
     assert create.main(["review", str(project), "left", "redo", "--note", "longer arm"]) == 0
     assert "longer arm" in (project / "views" / "left.txt").read_text()
     assert (project / "views" / "rejected" / "left-1.png").is_file()
-    _photo(project / wanted[0]["save_as"], 90)
+    _photo(project / wanted[1]["save_as"], 90)
     assert create.main(["review", str(project), "left", "accept", "--by", "tool x"]) == 0
     other = _photo(tmp_path / "b.png", 180)
     assert create.main(["review", str(project), "back", "replace", "--picture", str(other)]) == 0
     assert create.main(["model", str(project)]) == 0
-    assert [v["name"] for v in generator[0]["views"]] == ["front", "left", "back"]
+    assert [v["name"] for v in generator[0]["views"]] == ["front", "back", "left"]
     views = _state(project, capsys)["models"][0]["views"]
     assert [v["origin"] for v in views] == ["given", "generated", "generated"]
-    assert views[1]["by"] == "tool x"
-    decisions = [h["decision"] for h in _state(project, capsys)["views"][1]["history"]]
+    assert views[2]["by"] == "tool x"
+    decisions = [h["decision"] for h in _state(project, capsys)["views"][2]["history"]]
     assert decisions == ["redo", "accept"]
+
+
+def test_one_photo_is_drawn_back_first_and_built_only_after_a_look(
+    tmp_path: Path,
+    generator: list[dict],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    answers = iter(["yes", "no", "yes"])  # order the drawings; not these; now build
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    monkeypatch.setattr("builtins.input", lambda *_: next(answers))
+    monkeypatch.setenv("FAL_KEY", "k")
+    project, photo = tmp_path / "block", _photo(tmp_path / "a.png", 0)
+    detail = _photo(tmp_path / "face.png", 20)
+    command = ["photo", str(project), str(photo), "--detail", str(detail)]
+
+    assert create.main(command) == 1
+    drawn = [
+        (Path(j["output"]).stem, [Path(i["image"]).name for i in j["images"]]) for j in generator
+    ]
+    assert drawn == [
+        ("back", ["front.png", "detail-1.png"]),
+        ("left", ["front.png", "back.png"]),
+        ("right", ["front.png", "back.png"]),
+    ]
+    assert "halfway" in generator[1]["prompt"] and "LEFT shoulder" in generator[1]["prompt"]
+    assert not (project / "models").exists()
+
+    assert create.main(command) == 0  # the same drawings, not drawn and paid again
+    assert [v["name"] for v in generator[3]["views"]] == ["front", "left", "back", "right"]
+    assert len(generator) == 4
+    booked = (project / "costs.jsonl").read_text().splitlines()
+    total = 3 * create.DRAWING.usd + create.SERVICES["tripo"].usd
+    assert sum(json.loads(line)["usd"] for line in booked) == pytest.approx(total)
+    views = _state(project, capsys)["models"][0]["views"]
+    assert [v["origin"] for v in views] == ["given", "generated", "generated", "generated"]
 
 
 @pytest.mark.parametrize("predicted, kept", [((0, 90), "estimate"), ((0, 40), "sides")])
@@ -240,11 +289,15 @@ def test_an_online_model_is_ordered_once_and_only_for_the_confirmed_price(
     assert create.main(order) == 0  # the ordered one, without asking for money again
     assert [v["name"] for v in generator[0]["views"]] == ["front", "left", "back", "right"]
     assert create.main([*order, "--seed", "1"]) == 1  # another model, another price
-    assert create.main([*order, "--seed", "1", "--max-usd", str(price)]) == 0
+    assert create.main([*order, "--seed", "1", "--max-usd", str(price), "--no-matte"]) == 0
     assert len((project / "costs.jsonl").read_text().splitlines()) == 2
     models = _state(project, capsys)["models"]
     assert [m["seed"] for m in models] == [0, 1] and models[0]["backend"] == "tripo"
     assert [v["azimuth"] for v in models[0]["views"]] == [0, 90, 180, 270]
+    matte, metal = (_document(project / m["file"])["materials"] for m in models)
+    assert matte == [{"pbrMetallicRoughness": METAL | {"metallicFactor": 0.0}}]
+    assert metal == [{"pbrMetallicRoughness": METAL}]
+    assert (project / models[0]["file"]).read_bytes().endswith(b"BIN\0mesh")
 
 
 def test_cameras_fit_pictures_of_different_framing(tmp_path: Path) -> None:

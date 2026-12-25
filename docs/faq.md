@@ -60,7 +60,8 @@ Train arguments after `--preset` override it for one run. For a lasting change, 
 pass its path: `train --preset ./my-preset.sh`. `train --model NAME` trains any method with its own settings.
 
 **Can I make a model from a single picture?**
-Yes, with `scripts/create.py`, see [Creating a model from pictures](create.md). You either install Pixal3D or use Tripo
-online with your own key, at about $0.55 a model. Everything the picture doesn't show is invented, and the result is
+Yes, with `scripts/create.py`, see [Creating a model from pictures](create.md). For a painted miniature,
+`create.py photo` draws the missing sides and orders the model online with your own key, for about $0.92. You can also
+install Pixal3D and run it on your own computer. Everything the picture doesn't show is invented, and the result is
 labelled as generated. Scan the object if you have it. Read the licence notes before you install Pixal3D: its authors
 marked it as not meant for users in the EU, and the installed set is for non-commercial use.
