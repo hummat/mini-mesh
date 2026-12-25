@@ -259,6 +259,21 @@ data_is_masked() {
   fi
 }
 
+# The command behind process --mask rembg. BiRefNet takes about 7.6 GB of GPU memory, and rembg only
+# prints a failed allocation and goes on, so with less free it gets no GPU and runs on the CPU.
+rembg_command() {
+  local free gpu=()
+  [ -n "${CUDA_VISIBLE_DEVICES:-}" ] && gpu=(-i "${CUDA_VISIBLE_DEVICES%%,*}")
+  free=$(nvidia-smi "${gpu[@]}" --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null) || free=""
+  free=${free%%$'\n'*}
+  rembg_cmd=(rembg p -m birefnet-general "$1" "$2")
+  if [[ "$free" =~ ^[0-9]+$ ]] && ((free < 8000)); then
+    echo "[WARN]: $free MiB of GPU memory free, masking needs 8000: it runs on the CPU (about 12 s a photo" \
+      "on 16 threads, 14 GB of RAM)" >&2
+    rembg_cmd=(env CUDA_VISIBLE_DEVICES= "${rembg_cmd[@]}")
+  fi
+}
+
 # rembg's masked photos are black off the object. Put the photo back under their alpha, as SAM 3 writes
 # them: presets that train on the photo's background need its colours there.
 restore_photo_under_masks() {
@@ -270,6 +285,13 @@ from PIL import Image
 
 frames, masks = Path(sys.argv[1]), Path(sys.argv[2])
 photos = {p.stem: p for p in frames.iterdir() if p.is_file()}
+images = {".bmp", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
+missing = sorted(
+    p.name for stem, p in photos.items()
+    if p.suffix.lower() in images and not (masks / f"{stem}.png").is_file()
+)
+if missing:
+    sys.exit(f"[ERROR]: rembg made no mask for {len(missing)} photos ({missing[0]} first); see its messages above")
 for mask_path in sorted(masks.glob("*.png")):
     with Image.open(mask_path) as masked, Image.open(photos[mask_path.stem]) as photo:
         image = photo.convert("RGB")
@@ -1005,7 +1027,7 @@ else
     if [ "$mask" != none ]; then
       echo "Masking images using $mask"
       if [ "$mask" = rembg ]; then
-        rembg_cmd=(rembg p "$input_dir/images_orig" "$input_dir/masks")
+        rembg_command "$input_dir/images_orig" "$input_dir/masks"
         show_cmd "${rembg_cmd[@]}"
         watched files process masks "$input_dir/masks" --progress-only \
           --total "$(count_sfm_images "$input_dir/images_orig")" -- "${rembg_cmd[@]}"

@@ -2866,6 +2866,45 @@ class TestRunScript:
         transforms = json.loads((scene_dir / "transforms.json").read_text(encoding="utf-8"))
         assert transforms["fg_mask_from_alpha"] is True
 
+    @pytest.mark.parametrize(("free", "device"), [(3000, "cpu"), (11000, "gpu")])
+    def test_run_script_rembg_leaves_a_small_card_and_refuses_a_missing_mask(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, free: int, device: str
+    ) -> None:
+        """rembg only prints a failed allocation and exits 0, so masking gets no GPU on a card with
+        too little free memory, and a photo without a mask stops the run."""
+        repo_root = Path(__file__).resolve().parents[1]
+        scene_dir = tmp_path / "scene"
+        self._make_images(scene_dir / "images", 2)
+
+        log_path = tmp_path / "stub_run_rembg.log"
+        bin_dir = tmp_path / "bin"
+        self._make_pipeline_stubs(bin_dir, log_path)
+        (bin_dir / "nvidia-smi").write_text(f"#!/usr/bin/env bash\necho {free}\n", encoding="utf-8")
+        rembg = bin_dir / "rembg"
+        rembg.write_text(
+            "#!/usr/bin/env bash\n"
+            f'echo "rembg $1 $2 $3 ${{CUDA_VISIBLE_DEVICES-gpu}}" >> "{log_path}"\n',
+            encoding="utf-8",
+        )
+        rembg.chmod(0o755)
+        env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
+        monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+
+        result = _run_script(
+            repo_root,
+            "scripts/run.sh",
+            [str(scene_dir / "images"), "sfm", "--skip", "process", "--mask", "rembg"]
+            + ["train", "--skip", "export", "--skip"],
+            env,
+        )
+
+        log = log_path.read_text(encoding="utf-8")
+        expected = "" if device == "cpu" else "gpu"
+        assert f"rembg p -m birefnet-general {expected}\n" in log
+        assert result.returncode != 0
+        assert "rembg made no mask for 2 photos (0001.jpg first)" in result.stderr
+        assert "sdf-process-data images" not in log
+
     def test_run_script_process_overwrite_keeps_user_masks(self, tmp_path: Path) -> None:
         """--mask true reads the user's masks/, so a process --overwrite must not delete them."""
         repo_root = Path(__file__).resolve().parents[1]

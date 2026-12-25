@@ -28,7 +28,7 @@ mini-mesh (scripts/, viewer/)
 │   └── shares /opt/priors; the commit is also pinned in scripts/pair_prior.py for local uv runs
 ├── Parskatt/RoMaV2 ............ dense matches between frames (train --dense-points, via the fork's dense_points.py)
 │   └── source at ROMAV2_REF in /opt/git/RoMaV2, full image only, run by the main environment's Python; weights and DINOv3 code from torch.hub
-├── rembg ...................... automatic background removal
+├── rembg ...................... automatic background removal (process --mask rembg, BiRefNet general)
 ├── nvdiffrast ................. NVIDIA differentiable rasterizer (GPU texture baking)
 ├── Instant Meshes ............. quad-dominant remeshing (export --retopo instant), prebuilt binary
 ├── glTF Transform ............. compressed web copy of a mesh (export), with Node from NODE_IMAGE
@@ -171,6 +171,12 @@ Pinned to 1.20.2 in the `rembg` extra. 1.21 and later are built with CUDA 12.8
 and need it at run time; torch 2.6.0 brings CUDA 12.4 and cuDNN 9.1, which 1.20
 supports ([requirements](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements)).
 With a newer build rembg silently falls back to the CPU.
+
+`process --mask rembg` runs `rembg p -m birefnet-general` (MIT; 973 MB into `U2NET_HOME` on first use). With
+1.20.2 it takes 7.6 GB of GPU memory at its peak; `arena_extend_strategy=kSameAsRequested` takes more, and
+under a smaller `gpu_mem_limit` inference fails. `rembg p` prints such a failure and exits 0, so `run.sh`
+sends it to the CPU below 8000 MiB free and checks that every photo got a mask. The CPU run peaks at 14 GB of
+RAM.
 
 ### OpenCV
 

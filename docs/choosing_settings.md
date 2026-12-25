@@ -102,6 +102,11 @@ too small or too large dropped a vase's F@0.25 from 0.80 to 0.49 and 0.62. Check
 training. The object presets train on the photo behind the mask too, so your own masks should keep the photo's
 colours in RGB and mark the object in alpha; SAM 3 and rembg masks are written that way.
 
+`rembg` runs the [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) general model (MIT licence). The first run
+downloads 1 GB to `~/.cache/u2net` (`~/.u2net` for a local install). It needs about 8 GB of free GPU memory and
+takes about a minute for 100 photos. With less free, `process` says so and masks on the CPU: about 12 s a photo
+on 16 threads and 14 GB of RAM.
+
 **Resolution.** The presets train on every pixel, and you should give them the full resolution. On a rendered figure
 about 885 pixels tall in the photos, half the resolution merged small eyelets and a buckle that the full resolution
 kept. How much it costs depends on the length of the run. The table shows the error of the surface direction in
