@@ -199,11 +199,6 @@ if [[ "$(find_array_option_value --vis "${CONFIG_ARGS[@]}" "${ARGS[@]}")" = view
   ARGS+=("--viewer.quit-on-train-completion" "True")
 fi
 
-fork_has_hull() {
-  python -c 'import sys, importlib.util as u; sys.exit(not u.find_spec("sdfstudio.model_components.visual_hull"))' \
-    2>/dev/null
-}
-
 # From few photos the surface often never finds the object when it starts from a sphere, so the object
 # presets then start it from the visual hull of the masks. The user's own --pipeline.model.hull-init wins.
 if [ -n "${HULL_PHOTOS:-}" ] && [ -f "$DATA_DIR/transforms.json" ] \
@@ -212,7 +207,8 @@ if [ -n "${HULL_PHOTOS:-}" ] && [ -f "$DATA_DIR/transforms.json" ] \
 data = json.load(open(sys.argv[1]))
 print(len(data.get("frames", [])) if data.get("fg_mask_from_alpha") else 0)' "$DATA_DIR/transforms.json")"
   if [ "$photos" -gt 0 ] && [ "$photos" -le "$HULL_PHOTOS" ]; then
-    if fork_has_hull; then
+    if python -c 'import sys, importlib.util as u; sys.exit(not u.find_spec("sdfstudio.model_components.visual_hull"))' \
+      2>/dev/null; then
       CONFIG_ARGS+=(--pipeline.model.hull-init True)
       echo "[INFO] $photos photos (at most $HULL_PHOTOS): the surface starts from the masks' visual hull;" \
         "--pipeline.model.hull-init False starts it from a sphere"
@@ -221,6 +217,22 @@ print(len(data.get("frames", [])) if data.get("fg_mask_from_alpha") else 0)' "$D
         "v0.13.0 or later), so parts of the object may go missing" >&2
     fi
   fi
+fi
+
+# neus-grid starts from a sphere and at times never leaves the fog. A run of masked data then ends at step 2000
+# (the fork's stop_on_fog, exit code 86) and trains once more from the masks' visual hull. A hull-init or
+# stop-on-fog of the user or of HULL_PHOTOS, and a loaded checkpoint or config, rule that out.
+restart_on_fog=false
+if [ "$MODEL_NAME" = neus-grid ] \
+  && [[ " ${CONFIG_ARGS[*]} ${ARGS[*]}" != *" --pipeline.model.hull"[-_]"init"[\ =]* ]] \
+  && [[ " ${CONFIG_ARGS[*]} ${ARGS[*]}" != *" --pipeline.model.stop"[-_]"on"[-_]"fog"[\ =]* ]] \
+  && [[ " ${ARGS[*]}" != *" --trainer.load-"* ]] \
+  && grep -Eqs '"fg_mask_from_alpha": *true' "$DATA_DIR/transforms.json" \
+  && python -c 'import sys, importlib.util as u
+spec = u.find_spec("sdfstudio.models.neus")
+sys.exit(not spec or "stop_on_fog:" not in open(spec.origin).read())' 2>/dev/null; then
+  restart_on_fog=true
+  CONFIG_ARGS+=(--pipeline.model.stop-on-fog True)
 fi
 
 # The viewer's supervisor names the attempt; the trainer's live hook then reports metrics and
@@ -311,26 +323,15 @@ run_trainer() {
   fi
 }
 
-# neus-grid starts from a sphere and at times never leaves the fog. sdfstudio says so at step 2000; such a run of
-# masked data then ends there (scripts/python/sitecustomize.py) and trains once more from the masks' visual hull.
-# A --pipeline.model.hull-init of the user or of HULL_PHOTOS, and a loaded checkpoint or config, rule that out.
-exit_on_fog=""
-if [ "$MODEL_NAME" = neus-grid ] \
-  && [[ " ${CONFIG_ARGS[*]} ${ARGS[*]}" != *" --pipeline.model.hull"[-_]"init"[\ =]* ]] \
-  && [[ " ${ARGS[*]}" != *" --trainer.load-"* ]] \
-  && grep -Eqs '"fg_mask_from_alpha": *true' "$DATA_DIR/transforms.json" \
-  && fork_has_hull; then
-  exit_on_fog=1
-fi
-
 status=0
-MINI_MESH_EXIT_ON_FOG="$exit_on_fog" run_trainer || status=$?
-if [ "$status" = 86 ] && [ -n "$exit_on_fog" ]; then
+run_trainer || status=$?
+if [ "$status" = 86 ] && [ "$restart_on_fog" = true ]; then
   echo
   echo "[WARN] Started from a sphere, the surface is still a soft fog: training starts once again, from the masks'" \
     "visual hull (--pipeline.model.hull-init True). train --pipeline.model.hull-init False keeps the sphere" \
     "and never starts again."
-  # Nothing of the first attempt may be resumed or taken for the second. Exports of earlier runs stay.
+  # Nothing of the first attempt may be resumed or taken for the second. Exports of earlier runs stay, and
+  # run.sh has set aside the checkpoints of a cut-off training.
   timestamp="$(find_command_option_value --timestamp)"
   if [ -n "$timestamp" ]; then
     run_dir="$(find_command_option_value --output-dir)/$(find_command_option_value --experiment-name)"
@@ -338,10 +339,10 @@ if [ "$status" = 86 ] && [ -n "$exit_on_fog" ]; then
     rm -rf "$run_dir/sdfstudio_models"
     rm -f "$run_dir/config.yml" "$run_dir/dataparser_transforms.json" "$run_dir"/events.out.tfevents.*
   fi
+  # The second attempt swaps stop-on-fog True for hull-init True.
   for i in "${!COMMAND[@]}"; do
-    if [ "${COMMAND[i]}" = nerfstudio-data ]; then
-      COMMAND=("${COMMAND[@]:0:i}" --pipeline.model.hull-init True "${COMMAND[@]:i}")
-      break
+    if [ "${COMMAND[i]}" = --pipeline.model.stop-on-fog ]; then
+      COMMAND[i]=--pipeline.model.hull-init
     fi
   done
   run_trainer

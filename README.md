@@ -316,8 +316,9 @@ next to it as `run.previous`, and returns if the trainer refuses them or the run
 the next run).
 
 Training counts as completed once it saved the checkpoint of its last step, so a
-rerun after an interruption trains again from scratch. To resume instead, keeping
-the checkpoints:
+rerun after an interruption trains again from scratch. The cut-off training's
+checkpoints wait in `previous_training` in its folder until the new one has saved
+one, and return if it never does. To resume instead, keeping the checkpoints:
 
 ```bash
 docker/run.sh /path/to/input train --name my-run --resume
@@ -459,6 +460,7 @@ A `neus-grid` run on masked data that started from a sphere and is still a soft 
 warning) is stopped there and trained once more from the visual hull. The log says so, and the run directory, the
 export and the exit code are those of the second training; it can come out as fog too, and then there is no third.
 Setting `train --pipeline.model.hull-init` yourself (`True` or `False`) or resuming a run rules the restart out.
+The restart needs an sdfstudio fork with `--pipeline.model.stop-on-fog`; an older one only warns.
 
 A preset is a shell file in `config/`. A custom one needs a path with a `/`, such as `./my-preset.sh`, since a
 bare name never loads a file from the working directory; copy a bundled preset to start. `train --model NAME`

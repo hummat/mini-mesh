@@ -3564,12 +3564,11 @@ class TestRunScript:
 
 
 # A trainer that does what run.sh and train.sh rely on: it refuses --bogus before writing anything,
-# then writes config.yml and a checkpoint. Its first STUB_FOG calls log sdfstudio's fog warning.
+# then writes config.yml and, unless it fails, a checkpoint. Its first STUB_FOG calls stay fog: with
+# stop-on-fog they exit 86, after an early checkpoint as a short steps-per-save leaves one.
 _STUB_TRAINER = """#!{python}
-import json, os, signal, sys, time
+import json, os, sys, time
 from pathlib import Path
-
-from rich.console import Console
 
 args = sys.argv[1:]
 calls = Path({calls!r})
@@ -3593,28 +3592,27 @@ if "--bogus" in args:
 pause("parsing")
 run = Path(value("--output-dir"), value("--experiment-name"), args[0], value("--timestamp"))
 (run / "sdfstudio_models").mkdir(parents=True, exist_ok=True)
-(run / "config.yml").write_text(f"call: {{call}}\\n")
-(run / "sdfstudio_models" / f"step-{{call:09d}}.ckpt").touch()
+(run / "config.yml").write_text(f"call: {{call}}\\nmax_num_iterations: 10000\\n")
+checkpoint = run / "sdfstudio_models" / f"step-{{9999 + call:09d}}.ckpt"
 try:
     pause("training")
 except KeyboardInterrupt:
     sys.exit(0)  # as sdf-train does
-if call <= int(os.environ.get("STUB_FOG", "0")):
-    Console().log("WARNING: at step 2000 the surface is still a soft fog")
-sys.exit(int(os.environ.get("STUB_EXIT", "0")) if call > 1 else 0)
-"""
-
-# The part of rich the stub and sitecustomize.py use; the test environment has no rich.
-_STUB_RICH = """class Console:
-    def log(self, *objects, _stack_offset=1):
-        print(*objects, flush=True)
+if call <= int(os.environ.get("STUB_FOG", "0")) and "--pipeline.model.stop-on-fog" in args:
+    checkpoint.touch()
+    sys.exit(86)
+if call > 1 and os.environ.get("STUB_EXIT", "0") != "0":
+    sys.exit(int(os.environ["STUB_EXIT"]))
+checkpoint.touch()
 """
 
 
 class _StubRun:
     """run.sh's train stage on a processed dataset, with the stub trainer."""
 
-    def __init__(self, tmp_path: Path, masked: bool = True, model: str = "neus-grid") -> None:
+    def __init__(
+        self, tmp_path: Path, masked: bool = True, model: str = "neus-grid", fork_stops: bool = True
+    ) -> None:
         self.data = tmp_path / "scene"
         (self.data / "images").mkdir(parents=True)
         (self.data / "images" / "0001.jpg").touch()
@@ -3628,13 +3626,11 @@ class _StubRun:
         trainer = bin_dir / "sdf-train"
         trainer.write_text(_STUB_TRAINER.format(python=sys.executable, calls=str(self.calls_path)))
         trainer.chmod(0o755)
-        for package in ("rich", "sdfstudio/model_components"):
-            (tmp_path / "site" / package).mkdir(parents=True)
-        (tmp_path / "site" / "rich" / "__init__.py").touch()
-        (tmp_path / "site" / "rich" / "console.py").write_text(_STUB_RICH)
-        (tmp_path / "site" / "sdfstudio" / "__init__.py").touch()
-        (tmp_path / "site" / "sdfstudio" / "model_components" / "__init__.py").touch()
-        (tmp_path / "site" / "sdfstudio" / "model_components" / "visual_hull.py").touch()
+        models = tmp_path / "site" / "sdfstudio" / "models"
+        models.mkdir(parents=True)
+        (models.parent / "__init__.py").touch()
+        (models / "__init__.py").touch()
+        (models / "neus.py").write_text("stop_on_fog: bool = False\n" if fork_stops else "")
         self.env = {
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             "PYTHONPATH": str(tmp_path / "site"),
@@ -3687,25 +3683,49 @@ class TestFogRestart:
         assert result.returncode == status, result.stderr
         assert stub.hull_starts() == [False, True]
         assert "training starts once again" in result.stdout
-        assert (stub.run_dir / "config.yml").read_text() == "call: 2\n"
-        assert [p.name for p in (stub.run_dir / "sdfstudio_models").iterdir()] == [
-            "step-000000002.ckpt"
-        ]
+        assert (stub.run_dir / "config.yml").read_text().startswith("call: 2\n")
+        saved = [p.name for p in (stub.run_dir / "sdfstudio_models").iterdir()]
+        assert saved == ([] if status else ["step-000010001.ckpt"])
 
     @pytest.mark.parametrize(
-        ("fogs", "masked", "model", "train"),
+        ("status", "config", "checkpoint"),
+        [(0, "call: 2\n", "step-000010001.ckpt"), (3, "old\n", "step-000001000.ckpt")],
+    )
+    def test_restart_keeps_a_cut_off_training_until_it_saved_anew(
+        self, tmp_path: Path, status: int, config: str, checkpoint: str
+    ) -> None:
+        stub = _StubRun(tmp_path)
+        (stub.run_dir / "sdfstudio_models").mkdir(parents=True)
+        (stub.run_dir / "sdfstudio_models" / "step-000001000.ckpt").touch()
+        (stub.run_dir / "config.yml").write_text("old\nmax_num_iterations: 10000\n")
+        result = stub.run(STUB_FOG="1", STUB_EXIT=str(status))
+        assert result.returncode == status, result.stderr
+        assert stub.hull_starts() == [False, True]
+        assert (stub.run_dir / "config.yml").read_text().startswith(config)
+        assert [p.name for p in (stub.run_dir / "sdfstudio_models").iterdir()] == [checkpoint]
+        assert not (stub.run_dir / "previous_training").exists()
+
+    @pytest.mark.parametrize(
+        ("fogs", "masked", "model", "train", "fork_stops"),
         [
-            ("0", True, "neus-grid", []),
-            ("1", True, "neus-grid", ["--pipeline.model.hull-init", "False"]),
-            ("1", False, "neus-grid", []),
-            ("1", True, "neus-facto", []),
-            ("1", True, "neus-grid", ["--resume"]),
+            ("0", True, "neus-grid", [], True),
+            ("1", True, "neus-grid", ["--pipeline.model.hull-init", "False"], True),
+            ("1", False, "neus-grid", [], True),
+            ("1", True, "neus-facto", [], True),
+            ("1", True, "neus-grid", ["--resume"], True),
+            ("1", True, "neus-grid", [], False),
         ],
     )
     def test_trains_once(
-        self, tmp_path: Path, fogs: str, masked: bool, model: str, train: list[str]
+        self,
+        tmp_path: Path,
+        fogs: str,
+        masked: bool,
+        model: str,
+        train: list[str],
+        fork_stops: bool,
     ) -> None:
-        stub = _StubRun(tmp_path, masked, model)
+        stub = _StubRun(tmp_path, masked, model, fork_stops)
         if "--resume" in train:
             (stub.run_dir / "sdfstudio_models").mkdir(parents=True)
             (stub.run_dir / "sdfstudio_models" / "step-000001000.ckpt").touch()
@@ -3743,7 +3763,7 @@ class TestTrainOverwrite:
         stub = self._old_run(tmp_path)
         result = stub.run("--overwrite")
         assert result.returncode == 0, result.stderr
-        assert (stub.run_dir / "config.yml").read_text() == "call: 1\n"
+        assert (stub.run_dir / "config.yml").read_text().startswith("call: 1\n")
         assert not (stub.run_dir / "mesh.glb").exists()
         assert [p.name for p in stub.run_dir.parent.iterdir()] == ["run"]
 
