@@ -187,15 +187,17 @@ export class CaptureView implements View {
 
   private shadeWindows(u: uPlot, data: Sharpness): void {
     const { ctx, bbox } = u;
-    const chosen = this.frames.indexOf(this.photo ?? "");
+    // Not the chosen photo's index: blurred windows have no photo.
+    const pick = data.picks[this.frames.indexOf(this.photo ?? "")];
     ctx.save();
     ctx.beginPath();
     ctx.rect(bbox.left, bbox.top, bbox.width, bbox.height);
     ctx.clip();
     data.windows.forEach(([from, to], i) => {
       const [a, b] = [u.valToPos(from, "x", true), u.valToPos(to, "x", true)];
-      ctx.fillStyle = css(i === chosen ? "--pick-back" : "--field");
-      if (i === chosen || i % 2 === 0) ctx.fillRect(a, bbox.top, b - a, bbox.height);
+      const chosen = from <= pick && pick < to;
+      ctx.fillStyle = css(chosen ? "--pick-back" : "--field");
+      if (chosen || i % 2 === 0) ctx.fillRect(a, bbox.top, b - a, bbox.height);
     });
     ctx.restore();
   }
