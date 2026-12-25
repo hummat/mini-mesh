@@ -1462,7 +1462,7 @@ requires-dist = [
     { name = "hloc-cli", marker = "extra == 'hloc'", git = "https://github.com/hummat/hloc-cli.git?rev=1b714e1183bbc3cb6f4031ddedcc4bd5190ece29" },
     { name = "mini-mesh", extras = ["core", "rembg", "splat", "sam3", "vggsfm"], marker = "extra == 'local'" },
     { name = "mini-mesh", extras = ["nerf"], marker = "extra == 'splat'" },
-    { name = "nerfstudio", marker = "extra == 'nerf'", git = "https://github.com/hummat/nerfstudio.git?rev=a7e405b59fcddbfcac18e045ad18cb11f1b32449" },
+    { name = "nerfstudio", marker = "extra == 'nerf'", git = "https://github.com/hummat/nerfstudio.git?rev=fa3f9319159fd29a481817a654395cd105676cb0" },
     { name = "ninja", marker = "extra == 'core'", specifier = "==1.13.0" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "numpy", marker = "extra == 'core'", specifier = "<2" },
@@ -1474,7 +1474,7 @@ requires-dist = [
     { name = "rembg", extras = ["gpu", "cli"], marker = "extra == 'rembg'", specifier = "==2.0.69" },
     { name = "scikit-build-core", marker = "extra == 'core'", specifier = ">=0.11" },
     { name = "scipy", marker = "extra == 'sam3'", specifier = ">=1.11" },
-    { name = "sdfstudio", extras = ["cuda", "export"], marker = "extra == 'core'", git = "https://github.com/hummat/sdfstudio.git?rev=b6d6b626fb5d94a5315949e2b791ce8ddbd30eb7" },
+    { name = "sdfstudio", extras = ["cuda", "export"], marker = "extra == 'core'", git = "https://github.com/hummat/sdfstudio.git?rev=48d282b5ee4af1d8e5e89194686e507639650d50" },
     { name = "splatfacto-w", marker = "extra == 'splat'", git = "https://github.com/KevinXu02/splatfacto-w.git?rev=119a3bfb3aa03669278e174ff11c4dfdcbcf97d7" },
     { name = "starlette", specifier = ">=0.45" },
     { name = "torch", marker = "extra == 'core'", specifier = "==2.6.0", index = "https://download.pytorch.org/whl/cu124" },
@@ -1612,7 +1612,7 @@ wheels = [
 [[package]]
 name = "nerfstudio"
 version = "1.1.5"
-source = { git = "https://github.com/hummat/nerfstudio.git?rev=a7e405b59fcddbfcac18e045ad18cb11f1b32449#a7e405b59fcddbfcac18e045ad18cb11f1b32449" }
+source = { git = "https://github.com/hummat/nerfstudio.git?rev=fa3f9319159fd29a481817a654395cd105676cb0#fa3f9319159fd29a481817a654395cd105676cb0" }
 dependencies = [
     { name = "appdirs" },
     { name = "av" },
@@ -2782,7 +2782,7 @@ wheels = [
 [[package]]
 name = "sdfstudio"
 version = "0.13.0"
-source = { git = "https://github.com/hummat/sdfstudio.git?rev=b6d6b626fb5d94a5315949e2b791ce8ddbd30eb7#b6d6b626fb5d94a5315949e2b791ce8ddbd30eb7" }
+source = { git = "https://github.com/hummat/sdfstudio.git?rev=48d282b5ee4af1d8e5e89194686e507639650d50#48d282b5ee4af1d8e5e89194686e507639650d50" }
 dependencies = [
     { name = "appdirs" },
     { name = "imageio" },
