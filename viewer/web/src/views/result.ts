@@ -538,9 +538,11 @@ function fileName({ resources, role }: Artifact, label: string | null | undefine
     ? "Mesh without texture"
     : /mesh\.clean\.\w+$/.test(name)
       ? "Finished model"
-      : /(^|\/)mesh\.(obj|glb)$/.test(name)
-        ? "Textured model"
-        : null;
+      : /(^|\/)mesh(\.clean)?(\.idarb)?\.round\.glb$/.test(name)
+        ? "Finished model, new base"
+        : /(^|\/)mesh\.(obj|glb)$/.test(name)
+          ? "Textured model"
+          : null;
   return known ?? label ?? (name || role.replace("_", " "));
 }
 
