@@ -104,8 +104,11 @@ colours in RGB and mark the object in alpha; SAM 3 and rembg masks are written t
 
 `rembg` runs the [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) general model (MIT licence). The first run
 downloads 1 GB to `~/.cache/u2net` (`~/.u2net` for a local install). It needs about 8 GB of free GPU memory and
-takes about a minute for 100 photos. With less free, `process` says so and masks on the CPU: about 12 s a photo
-on 16 threads and 14 GB of RAM.
+takes about a minute for 100 photos. With 7 to 8 GB free, `process` says so and takes the smaller
+`birefnet-general-lite` (224 MB), whose masks are a bit worse. With less free, or without a GPU, it masks on the
+CPU with the older `u2net` (176 MB, 2 GB of RAM, under a second a photo). Its masks are clearly worse and often
+drop a figure's base, so check them in `prep.html`. BiRefNet never runs on the CPU here: it takes 11 to 14 GB
+of RAM.
 
 **Resolution.** The presets train on every pixel, and you should give them the full resolution. On a rendered figure
 about 885 pixels tall in the photos, half the resolution merged small eyelets and a buckle that the full resolution
