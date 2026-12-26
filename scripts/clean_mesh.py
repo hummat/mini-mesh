@@ -24,6 +24,12 @@ Works on the textured `mesh.glb` that `sdf-texture-mesh` writes and the run's
    of the solid that violates by more than TRIM_MARGIN and somewhere by more than TRIM_DEPTH goes,
    so a part that is merely a little too thick stays. Nothing goes when that would take more than
    TRIM_MOST of the surface: then the masks or cameras are not the mesh's.
+   A film the field stretched across a small gap, painted with the backdrop seen through it, is
+   too thin and seen open by too few views for that vote. Where the backdrop is bright, each
+   connected patch of faces within FILM_TINT of its colour goes when at least MIN_SUPPORT views
+   see, behind FILM_SHARE of it, backdrop that the object encloses, after the steps below. A pale
+   part that is a little too thick, such as a blade's tip, has its excess on the open backdrop and
+   stays.
 3. Cut. NeuS closes the object's open bottom with a surface that sags below
    the table. The table is the largest RANSAC plane among the SfM points around
    the mesh (and off it) that has most of the mesh and nearly every camera
@@ -79,6 +85,7 @@ OCCLUDE_TOL = 4e-4
 TRIM_SHARE, TRIM_MARGIN, TRIM_DEPTH = 0.2, 0.005, 0.025
 TRIM_VOXEL, TRIM_MOST = 0.004, 0.5
 TRIM_BACKDROP, TRIM_FLAT_PX = 8, 2  # of 255, the largest channel difference; pixels around
+FILM_TINT, FILM_BRIGHT, FILM_SHARE = 30, 200, 0.15  # of 255, of 255, of a patch's area
 H_MIN, PAD, MAX_VOXELS = 0.002, 0.02, 30e6
 TABLE_TOL, FOOTPRINT_MARGIN, OBJECT_GAP = 0.005, 0.25, 0.02
 BELOW, BELOW_SHARE = 0.02, 0.25  # a table has under 25% of the mesh more than this below it
@@ -272,16 +279,17 @@ def seen_in_mask(
     return ok, mask[w, u]
 
 
-def backdrop_distance(camera: dict) -> np.ndarray:
+def backdrop_distance(camera: dict) -> tuple[np.ndarray, np.ndarray]:
     """For each pixel of CAMERA's photo that shows the backdrop outside the object mask, its
     distance in pixels from the nearest pixel that doesn't, which is the object's outline also
-    where the mask dropped a part; 0 for every other pixel."""
+    where the mask dropped a part; 0 for every other pixel. And the backdrop's colour, black when
+    the mask covers the whole photo."""
     import cv2
     from PIL import Image
 
     outside = ~mesh_frame.read_mask(camera["mask"])
     if not outside.any():
-        return np.zeros(outside.shape, np.float32)
+        return np.zeros(outside.shape, np.float32), np.zeros(3, np.int16)
     with Image.open(camera["image"]) as image:
         rgb = np.asarray(image.convert("RGB"), np.int16)  # keeps the colour behind alpha
     backdrop = np.median(rgb[outside], 0).astype(np.int16)
@@ -290,7 +298,7 @@ def backdrop_distance(camera: dict) -> np.ndarray:
     # an outline or shading close by.
     empty = cv2.erode(empty, np.ones((2 * TRIM_FLAT_PX + 1,) * 2, np.uint8))
     distance = cv2.distanceTransform(empty, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
-    return np.where(empty > 0, distance + TRIM_FLAT_PX, 0)
+    return np.where(empty > 0, distance + TRIM_FLAT_PX, 0), backdrop
 
 
 def mask_violation(pts: np.ndarray, frames: list[dict], unit: float) -> np.ndarray:
@@ -302,7 +310,7 @@ def mask_violation(pts: np.ndarray, frames: list[dict], unit: float) -> np.ndarr
     for i, camera in enumerate(frames):
         uv, depth = mesh_frame.project(pts, camera)
         ok = (depth > 0) & (uv >= 0).all(1) & (uv < [camera["w"], camera["h"]]).all(1)
-        pixels = backdrop_distance(camera)
+        pixels = backdrop_distance(camera)[0]
         x, y = np.floor(uv[ok]).astype(int).T
         away[ok, i] = pixels[y, x] * depth[ok] / (camera["fx"] * unit)
     out = np.zeros(len(pts), np.float32)
@@ -313,6 +321,56 @@ def mask_violation(pts: np.ndarray, frames: list[dict], unit: float) -> np.ndarr
         ranked = -np.sort(-part, axis=1)  # largest distance first
         value = ranked[np.arange(len(part)), np.minimum(need, len(frames)) - 1]
         out[start : start + len(part)] = np.where(seeing >= need, value, 0)
+    return out
+
+
+def enclosed(mask: np.ndarray) -> np.ndarray:
+    """The pixels outside MASK that the object encloses: no path leads from them to the photo's
+    border."""
+    import cv2
+
+    label = cv2.connectedComponents((~mask).astype(np.uint8), connectivity=4)[1]
+    open_to_border = np.concatenate([label[0], label[-1], label[:, 0], label[:, -1]])
+    return ~mask & ~np.isin(label, open_to_border)
+
+
+def backdrop_film(
+    v: np.ndarray, f: np.ndarray, uv: np.ndarray, texture, frames: list[dict]
+) -> np.ndarray:
+    """Which faces of (V, F), textured by TEXTURE at the vertex UVs, are a film of backdrop in a
+    gap (see the module docstring)."""
+    centre = v[f].mean(1)
+    hole_behind = np.zeros((len(f), len(frames)), bool)
+    backdrops = []
+    for i, camera in enumerate(frames):
+        pixels, backdrop = backdrop_distance(camera)
+        backdrops.append(backdrop)
+        at, depth = mesh_frame.project(centre, camera)
+        ok = (depth > 0) & (at >= 0).all(1) & (at < [camera["w"], camera["h"]]).all(1)
+        x, y = np.floor(at[ok]).astype(int).T
+        hole = (pixels > 0) & enclosed(mesh_frame.read_mask(camera["mask"]))
+        hole_behind[ok, i] = hole[y, x]
+    out = np.zeros(len(f), bool)
+    backdrop = np.median(backdrops, 0)
+    if backdrop.min() < FILM_BRIGHT:  # a dark part has a dark backdrop's colour
+        return out
+    image = np.asarray(texture.convert("RGB"), np.int16)
+    height, width = image.shape[:2]
+    at = uv[f].mean(1)
+    colour = image[
+        np.clip(((1 - at[:, 1]) * height).astype(int), 0, height - 1),
+        np.clip((at[:, 0] * width).astype(int), 0, width - 1),
+    ]
+    pale = np.flatnonzero(np.abs(colour - backdrop).max(1) <= FILM_TINT)
+    if not len(pale):
+        return out
+    patch = components(v, f[pale])
+    areas = face_areas(v, f[pale])
+    total = np.bincount(patch, areas)
+    votes = np.zeros(len(total), int)
+    for i in range(len(frames)):
+        votes += np.bincount(patch, areas * hole_behind[pale, i]) >= FILM_SHARE * total
+    out[pale] = (votes >= MIN_SUPPORT)[patch]
     return out
 
 
@@ -727,6 +785,12 @@ def clean(
             used, cf = np.unique(cf, return_inverse=True)
             cv, cf = cv[used], cf.reshape(-1, 3)
             print(f"[INFO]: carved {int(out.sum())} faces of table outside the masks")
+    uv = split(src.visual.uv)
+    if trim_masks and frame["masked"]:
+        film = backdrop_film(points, faces, uv, src.visual.material.baseColorTexture, frames)
+        if film.any():
+            faces = faces[~film]
+            print(f"[INFO]: removed {int(film.sum())} faces of backdrop film in gaps")
     used, faces = np.unique(faces, return_inverse=True)
     normals = split(src.vertex_normals)[used]
     normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
@@ -734,9 +798,7 @@ def clean(
         points[used],
         faces.reshape(-1, 3),
         vertex_normals=normals,
-        visual=trimesh.visual.TextureVisuals(
-            uv=split(src.visual.uv)[used], material=src.visual.material
-        ),
+        visual=trimesh.visual.TextureVisuals(uv=uv[used], material=src.visual.material),
         process=False,
     )
     if len(cf):
