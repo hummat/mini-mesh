@@ -287,7 +287,8 @@ video: on one capture with mild distortion it gained F@0.1 mm 0.005 and F@0.05 m
 0.007, a small win on a single scene, so it stays opt-in.
 
 The final mesh appears next to your input. Steps already completed are skipped
-(use `--overwrite` to re-run).
+(use `--overwrite` to re-run). An export is kept like any other step: asked for with other options, such as another
+`--target-num-faces`, it warns which differ and leaves the files as they are.
 
 Before you train, open `prep.html` in the input directory, which `process` writes.
 It shows the camera poses and SfM points and, on masked data, the hull the masks
