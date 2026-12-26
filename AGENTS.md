@@ -38,6 +38,7 @@ Pipeline orchestrated by Bash scripts (`scripts/`). Configuration in `config/*.s
 - `scripts/camera_path.py`: writes a run's photo cameras as a Nerfstudio camera path in the export's frame, for Blender (`docs/blender.md`)
 - `scripts/sam3_masks.py` — SAM 3 text-prompted background masks (`process --mask sam3`)
 - `scripts/object_bound.py` — masked `process`: carves the visual hull from the masks and writes `object_bound` into `transforms.json` (the fork scales the object by it; `train --object-radius`)
+- `scripts/one_ring.py` — `train` with an object preset: all photos at one height, all the way round (elevation spread and widest azimuth gap about the object bound's centre), then the surface starts from the visual hull
 - `scripts/prep_viewer.py` — end of `process`: the data behind the app's Prep view and `prep.html` (poses, SfM points, mask hull, per-frame masks against the hull, flagged frames first). `mini-mesh-viewer export --inputs-only` writes `prep.html` next to `transforms.json`; a failure only warns
 - `scripts/create.py` — models from one or a few pictures (`docs/create.md`, formats in `docs/create_design.md`): project state, review of missing sides, call of the generator, clean-up, label, and the one-photo recipe (`photo`: drawn sides, then Tripo); `create_cameras.py` places the pictures; `generators/<name>/` installs and runs a generator outside mini-mesh's environment, and its weights and code are never bundled
 - `scripts/benchmark_viewer.py` — lays scored benchmark runs out for the app's Compare view

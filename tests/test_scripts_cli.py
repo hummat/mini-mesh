@@ -7,6 +7,7 @@ without requiring COLMAP, ffmpeg, nerfstudio, GPUs, etc.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
@@ -1738,6 +1739,68 @@ class TestTrainScript:
         assert re.findall(r"--pipeline\.model\.hull-init ?(\S+)", log) == values
         assert ("the surface starts from" in result.stdout) == (values == ["True"])
         assert ("cannot start from" in result.stderr) != fork_has_hull
+
+    @pytest.mark.parametrize(
+        ("rings", "arc", "extra", "starts"),
+        [
+            # One ring, also one that lost a sixth of its photos.
+            ([10], 360, [], ["hull"]),
+            ([10], 300, [], ["hull"]),
+            ([10, 45], 360, [], ["stop-on-fog"]),
+            ([10], 180, [], ["stop-on-fog"]),
+            ([10], 360, ["--pipeline.model.hull-init", "False"], []),
+        ],
+    )
+    def test_train_starts_one_ring_of_photos_from_the_hull(
+        self, tmp_path: Path, rings: list[int], arc: int, extra: list[str], starts: list[str]
+    ) -> None:
+        """Cameras level around an object in data whose up is y; a sphere start stops on fog."""
+        bin_dir, log_path, data = tmp_path / "bin", tmp_path / "train.log", tmp_path / "data"
+        data.mkdir()
+        centre = (1.0, 2.0, 3.0)
+        frames = []
+        for elevation in map(math.radians, rings):
+            for i in range(24):
+                azimuth = math.radians(arc * i / 24)
+                position = (
+                    centre[0] + 2 * math.cos(elevation) * math.cos(azimuth),
+                    centre[1] + 2 * math.sin(elevation),
+                    centre[2] + 2 * math.cos(elevation) * math.sin(azimuth),
+                )
+                # Only the up column and the position matter.
+                frames.append(
+                    {
+                        "transform_matrix": [
+                            [1, 0, 0, position[0]],
+                            [0, 1, 0, position[1]],
+                            [0, 0, 1, position[2]],
+                        ]
+                    }
+                )
+        meta = {"fg_mask_from_alpha": True, "object_bound": {"center": centre}, "frames": frames}
+        (data / "transforms.json").write_text(json.dumps(meta), encoding="utf-8")
+        self._make_train_stubs(bin_dir, log_path)
+        package = tmp_path / "site" / "sdfstudio"
+        for name in ("model_components", "models"):
+            (package / name).mkdir(parents=True)
+            (package / name / "__init__.py").touch()
+        (package / "__init__.py").touch()
+        (package / "model_components" / "visual_hull.py").touch()
+        (package / "models" / "neus.py").write_text("stop_on_fog: bool = False\n")
+        result = _run_script(
+            Path(__file__).resolve().parents[1],
+            "scripts/train.sh",
+            ["neus-grid", "exp", str(data), "--preset", "object", *extra],
+            {
+                "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                "PYTHONPATH": str(tmp_path / "site"),
+            },
+        )
+        assert result.returncode == 0, result.stderr
+        log = log_path.read_text(encoding="utf-8")
+        assert ("--pipeline.model.hull-init True" in log) == (starts == ["hull"])
+        assert ("--pipeline.model.stop-on-fog True" in log) == (starts == ["stop-on-fog"])
+        assert ("All photos from one height" in result.stdout) == (starts == ["hull"])
 
     def test_train_preset_sets_steps_and_schedule_ends(self, tmp_path: Path) -> None:
         result, log = self._train(tmp_path, ["neus-grid", "--preset", "object"])

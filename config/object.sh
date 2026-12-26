@@ -4,7 +4,7 @@
 # method), MASKS (required or empty), STEPS (training steps; train --steps overrides), SCHEDULE (option
 # and fraction pairs: each schedule end at that fraction of the steps, at most CAP when written
 # FRACTION:CAP), HULL_PHOTOS (up to this many masked photos the surface starts from their visual hull
-# instead of a sphere; empty for never), PROCESS, CONFIG and EXPORT (arguments for the process stage,
+# instead of a sphere, and so does neus-grid when all photos are one ring at one height; empty for never), PROCESS, CONFIG and EXPORT (arguments for the process stage,
 # the trainer and the export).
 PURPOSE="Geometry and colour of a masked object filmed all round"
 EVIDENCE="Hash-grid NeuS on photo crops beat masked photos at F@0.1 mm by +0.033, +0.036 and +0.011 on three rendered figures, and leaves no inner shell where neus-facto does (steel thermos chamfer 0.03 against 0.38 mm)"

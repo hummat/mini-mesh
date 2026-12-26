@@ -199,21 +199,29 @@ if [[ "$(find_array_option_value --vis "${CONFIG_ARGS[@]}" "${ARGS[@]}")" = view
   ARGS+=("--viewer.quit-on-train-completion" "True")
 fi
 
-# From few photos the surface often never finds the object when it starts from a sphere, so the object
-# presets then start it from the visual hull of the masks. The user's own --pipeline.model.hull-init wins.
+# From few photos the surface often never finds the object when it starts from a sphere, and from photos that are
+# one ring at one height (one_ring.py) it often loses the base, so the object presets then start it from the visual
+# hull of the masks. The user's own --pipeline.model.hull-init wins.
 if [ -n "${HULL_PHOTOS:-}" ] && [ -f "$DATA_DIR/transforms.json" ] \
   && [[ " ${CONFIG_ARGS[*]} ${ARGS[*]}" != *" --pipeline.model.hull-init"[\ =]* ]]; then
   photos="$(python3 -c 'import json, sys
 data = json.load(open(sys.argv[1]))
 print(len(data.get("frames", [])) if data.get("fg_mask_from_alpha") else 0)' "$DATA_DIR/transforms.json")"
+  hull_reason=""
   if [ "$photos" -gt 0 ] && [ "$photos" -le "$HULL_PHOTOS" ]; then
+    hull_reason="$photos photos (at most $HULL_PHOTOS)"
+  elif [ "$photos" -gt 0 ] && [ "$MODEL_NAME" = neus-grid ]; then
+    ring="$(python3 "$SCRIPT_DIR/one_ring.py" "$DATA_DIR/transforms.json")"
+    [ -z "$ring" ] || hull_reason="All photos from one height ($ring)"
+  fi
+  if [ -n "$hull_reason" ]; then
     if python -c 'import sys, importlib.util as u; sys.exit(not u.find_spec("sdfstudio.model_components.visual_hull"))' \
       2>/dev/null; then
       CONFIG_ARGS+=(--pipeline.model.hull-init True)
-      echo "[INFO] $photos photos (at most $HULL_PHOTOS): the surface starts from the masks' visual hull;" \
+      echo "[INFO] $hull_reason: the surface starts from the masks' visual hull;" \
         "--pipeline.model.hull-init False starts it from a sphere"
     else
-      echo "[WARN] $photos photos: this sdfstudio cannot start from the masks' visual hull (it needs the fork at" \
+      echo "[WARN] $hull_reason: this sdfstudio cannot start from the masks' visual hull (it needs the fork at" \
         "v0.13.0 or later), so parts of the object may go missing" >&2
     fi
   fi
