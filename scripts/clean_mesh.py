@@ -10,6 +10,7 @@ Works on the textured `mesh.glb` that `sdf-texture-mesh` writes and the run's
    SAMPLES points on it, a view sees it when SEEN_SHARE of them are in the image
    and not hidden behind the mesh, and supports it when INSIDE_SHARE of those
    lie in the object mask (grown by MASK_GROW_PX). It stays with at least
+   CRUMB_SHARE of the large parts' area (less is a crumb, such as a torn grass blade) and
    MIN_SUPPORT supporting views that are at least HULL_SHARE of the seeing ones;
    a floater in front of the object is inside the mask only where it overlaps
    the object. Runs without masks keep only the large parts.
@@ -77,7 +78,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "viewer" / "backend"))
 import mesh_frame  # noqa: E402
 from mini_mesh_viewer.colmap_model import read_points  # noqa: E402
 
-KEEP_SHARE = 0.05
+KEEP_SHARE, CRUMB_SHARE = 0.05, 0.001
 SAMPLES = 200
 SEEN_SHARE, INSIDE_SHARE, MASK_GROW_PX = 0.25, 0.9, 3
 MIN_SUPPORT, HULL_SHARE = 2, 0.9
@@ -136,9 +137,10 @@ def face_areas(v: np.ndarray, f: np.ndarray) -> np.ndarray:
     return np.linalg.norm(np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]), axis=1) / 2
 
 
-def rescued(seeing: np.ndarray, support: np.ndarray) -> np.ndarray:
-    """Which small components the masks keep, from their seeing and supporting view counts."""
-    return (support >= MIN_SUPPORT) & (support >= HULL_SHARE * seeing)
+def rescued(share: np.ndarray, seeing: np.ndarray, support: np.ndarray) -> np.ndarray:
+    """Which small components the masks keep, from their area as a share of the large parts' and
+    their seeing and supporting view counts."""
+    return (share >= CRUMB_SHARE) & (support >= MIN_SUPPORT) & (support >= HULL_SHARE * seeing)
 
 
 def sample_surface(v: np.ndarray, f: np.ndarray, n: int, seed: int = 0) -> np.ndarray:
@@ -697,7 +699,7 @@ def clean(
     keep_component = big.copy()
     if len(small) and frame["masked"]:
         seeing, support = mask_support(v, f, label, small, frames, unit)
-        keep_component[small[rescued(seeing, support)]] = True
+        keep_component[small[rescued(area[small] / area[big].sum(), seeing, support)]] = True
     elif len(small):
         print("[WARN]: the run has no masks; dropping every part under 5% of the area")
     kept_faces = np.flatnonzero(keep_component[label])

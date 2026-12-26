@@ -51,10 +51,12 @@ def test_components_join_a_chain_in_one_label() -> None:
     assert set(clean_mesh.components(v, f)) == {0}
 
 
-def test_masks_rescue_a_part_only_with_enough_consistent_support() -> None:
-    seeing = np.array([10, 10, 1, 0, 20])
-    support = np.array([10, 8, 1, 0, 18])
-    assert clean_mesh.rescued(seeing, support).tolist() == [True, False, False, False, True]
+def test_masks_rescue_a_part_only_with_enough_area_and_consistent_support() -> None:
+    share = np.array([0.01, 0.01, 0.01, 0.01, 0.01, 0.0005])
+    seeing = np.array([10, 10, 1, 0, 20, 10])
+    support = np.array([10, 8, 1, 0, 18, 10])
+    kept = clean_mesh.rescued(share, seeing, support).tolist()
+    assert kept == [True, False, False, False, True, False]
 
 
 @pytest.mark.parametrize(
