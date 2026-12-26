@@ -547,6 +547,8 @@ function show_help {
   echo "                       --mask <str>                           Mask background: sam3, rembg, true (your own in"
   echo "                                                              masks/), none (default: none)"
   echo "                       --mask-prompt <str>                    Object for --mask sam3 to keep; repeat to add parts it holds (default: 'figurine with base', then 'weapon')"
+  echo "                       --camera-repair <auto|off>             With masks: leave out photos whose outlines do not fit the"
+  echo "                                                              others, at most a quarter (default: auto)"
   echo "                       --min-match-ratio <float>              Acceptable percentage of estimated camera poses"
   echo "                       --crop-factor <top bot left rgt>       Crop ratio for images, or auto: cut each frame to a window"
   echo "                                                              around its mask, all the size of the largest mask"
@@ -677,6 +679,7 @@ sfm_undistort=false
 mask=none
 mask_given=false
 mask_prompts=()
+camera_repair=auto
 model=""
 preset=""
 steps=""
@@ -781,6 +784,18 @@ while [ $# -gt 0 ]; do
         echo "Error: --mask-prompt can only be used with the process context"
         exit 1
       fi
+      ;;
+    --camera-repair)
+      if [ "$current_context" != "process" ]; then
+        echo "Error: --camera-repair can only be used with the process context"
+        exit 1
+      fi
+      if [ "$2" != auto ] && [ "$2" != off ]; then
+        echo "Error: --camera-repair needs auto or off, got '$2'"
+        exit 1
+      fi
+      camera_repair="$2"
+      shift 2
       ;;
     --model)
       if [ "$current_context" = "train" ]; then
@@ -1159,7 +1174,8 @@ else
       verbose_echo "Removing: ${stale_dirs[*]}"
       rm -rf "${stale_dirs[@]}"
       verbose_echo "Removing: $input_dir/transforms.json $input_dir/sparse_pc.ply"
-      rm -f "$input_dir/transforms.json" "$input_dir/sparse_pc.ply"
+      rm -f "$input_dir/transforms.json" "$input_dir/sparse_pc.ply" "$input_dir/transforms.all.json" \
+        "$input_dir/camera_check.json"
       if [ -d "$input_dir/images_orig" ]; then
         verbose_echo "Removing: $input_dir/images (will be restored from images_orig)"
         rm -rf "$input_dir/images"
@@ -1222,6 +1238,11 @@ with open(path, "w", encoding="utf-8") as f:
 EOF
       # The object's bound from its mask hull; the fork's dataparser centres and scales the object by it.
       run_cmd python3 "$script_dir/object_bound.py" "$input_dir/transforms.json"
+      # Photos whose outlines do not fit the others have a wrong camera or mask.
+      if ! run_cmd python3 "$script_dir/camera_check.py" "$input_dir/transforms.json" \
+        --repair "$camera_repair"; then
+        echo "[WARN]: camera check failed; processing goes on without it"
+      fi
     fi
     offer transforms "$input_dir/transforms.json"
     # The poses, SfM points, masks and their hull, to check before training: for the viewer that

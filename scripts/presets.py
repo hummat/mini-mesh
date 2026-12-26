@@ -228,6 +228,18 @@ OVERRIDES: list[dict[str, Any]] = [
         "empty, it looks for a figurine with its base, and a weapon.",
     },
     {
+        "context": "process",
+        "name": "camera_repair",
+        "label": "Leave out misfit photos",
+        "flag": "--camera-repair",
+        "type": "choice",
+        "choices": ["auto", "off"],
+        "default": "auto",
+        "help": "After masking, checks each photo's outline against the others. auto leaves out "
+        "photos that do not fit, a whole ring of them or single ones, at most a quarter and only "
+        "if the rest then fits. off only warns.",
+    },
+    {
         "context": "train",
         "name": "normal_prior",
         "label": "Normal prior",
