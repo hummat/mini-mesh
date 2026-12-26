@@ -47,10 +47,10 @@ def _render(pose: np.ndarray) -> np.ndarray:
 
 
 def _dataset(tmp_path: Path, wrong: list[int]) -> tuple[Path, dict]:
-    """Two rings of 12 photos; the cameras of the frames in WRONG claim another place."""
+    """Three rings of 12 photos; the cameras of the frames in WRONG claim another place."""
     (tmp_path / "images").mkdir()
     frames = []
-    places = [(i * 30.0, elevation) for elevation in (10.0, 45.0) for i in range(12)]
+    places = [(i * 30.0, elevation) for elevation in (10.0, 45.0, 70.0) for i in range(12)]
     for index, (azimuth, elevation) in enumerate(places):
         mask = _render(_look(azimuth, elevation))
         image = np.zeros((SIZE, SIZE, 4), np.uint8)
@@ -77,7 +77,7 @@ def test_good_cameras_are_all_kept(tmp_path: Path) -> None:
 
     camera_check.main([str(path)])
 
-    assert len(_frames(path)) == 24
+    assert len(_frames(path)) == 36
     assert not (tmp_path / "transforms.all.json").exists()
     assert camera_check.check(meta, tmp_path, repair=True).dropped == []
 
@@ -90,17 +90,17 @@ def test_wrong_cameras_are_left_out_and_still_on_record(
 
     camera_check.main([str(path)])
 
-    assert _frames(path) == [f"images/frame_{i:05d}.png" for i in range(24) if i not in wrong]
-    assert len(_frames(tmp_path / "transforms.all.json")) == 24
-    assert "left out 4 of 24 photos" in capsys.readouterr().out
+    assert _frames(path) == [f"images/frame_{i:05d}.png" for i in range(36) if i not in wrong]
+    assert len(_frames(tmp_path / "transforms.all.json")) == 36
+    assert "left out 4 of 36 photos" in capsys.readouterr().out
 
 
 def test_too_many_wrong_cameras_only_warn(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    path, _ = _dataset(tmp_path, list(range(0, 24, 2)))
+    path, _ = _dataset(tmp_path, list(range(0, 36, 2)))
 
     camera_check.main([str(path)])
 
-    assert len(_frames(path)) == 24
+    assert len(_frames(path)) == 36
     assert "[WARN]: Cameras" in capsys.readouterr().out

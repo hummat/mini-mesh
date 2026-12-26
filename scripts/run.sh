@@ -548,7 +548,7 @@ function show_help {
   echo "                                                              masks/), none (default: none)"
   echo "                       --mask-prompt <str>                    Object for --mask sam3 to keep; repeat to add parts it holds (default: 'figurine with base', then 'weapon')"
   echo "                       --camera-repair <auto|off>             With masks: leave out photos whose outlines do not fit the"
-  echo "                                                              others, at most a quarter (default: auto)"
+  echo "                                                              others, at most a third (default: auto)"
   echo "                       --min-match-ratio <float>              Acceptable percentage of estimated camera poses"
   echo "                       --crop-factor <top bot left rgt>       Crop ratio for images, or auto: cut each frame to a window"
   echo "                                                              around its mask, all the size of the largest mask"

@@ -7,9 +7,9 @@ view's error is how far its outline lies from the reprojected hull, as a share o
 longest side. Thin parts leave short arcs of it even with good cameras, so a percentile is taken.
 
 With `--repair auto` (default) a whole ring of cameras (photos from the same height), or else the
-single views that are off, are left out: at most a quarter of them, without opening a gap of more
-than 90 degrees around the object, and only when the rest then passes. transforms.all.json keeps
-every frame.
+single views that are off, are left out: at most a third of them, keeping 24, without opening a gap
+of more than 90 degrees around the object, and only when the rest then passes. transforms.all.json
+keeps every frame.
 """
 
 from __future__ import annotations
@@ -37,7 +37,8 @@ PERCENTILE = 97  # of a view's outline: short arcs on thin parts do not decide
 # the picture's longest side (51 px on a 1280 px photo). On about 90 sets of tabletop figures, good
 # cameras leave at most two views beyond it, and sets with a wrong ring of cameras four or more.
 OFF = 0.04
-MOST = 0.25  # share of the views that may be left out
+MOST = 1 / 3  # share of the views that may be left out
+FEWEST = 24  # views that must remain
 GAP = 90.0  # degrees around the object without a camera that leaving out may open
 RING = 10.0  # degrees of elevation that separate two rings of cameras
 
@@ -215,7 +216,7 @@ def check(meta: dict, root: Path, repair: bool) -> Verdict | None:
         return verdict
 
     everyone = list(range(len(views)))
-    most = int(MOST * len(views) + 0.5)
+    most = min(int(MOST * len(views)), len(views) - FEWEST)
     gap = max(GAP, widest_gap(views, everyone, centre))
     for out in candidates(views, before, centre):
         kept = [i for i in everyone if i not in set(out)]

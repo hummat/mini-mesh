@@ -687,8 +687,8 @@ wrongly.
   catches a miniature's staff or sword.
 - `--camera-repair <auto|off>` — With masks, `process` checks every photo's outline against the others: the shape
   all masks allow, seen from that camera, must reach the outline. With `auto` (default), photos that do not fit are
-  left out, a whole ring taken from one height or single ones, when they are at most a quarter, no gap of more than
-  90 degrees around the object opens, and the rest then fits. `transforms.all.json` keeps every photo. When too
+  left out, a whole ring taken from one height or single ones, when they are at most a third, at least 24 remain, no
+  gap of more than 90 degrees around the object opens, and the rest then fits. `transforms.all.json` keeps every photo. When too
   much is wrong, or with `off`, it warns: the mesh will be wrong there. Retake those photos or run `sfm` again.
 - `--min-match-ratio <float>` — Fail if fewer than this fraction of images get poses (default: 0.5)
 - `--crop-factor <top bot left right>` — Crop images before processing, or `auto` with masks: cut each

@@ -236,8 +236,8 @@ OVERRIDES: list[dict[str, Any]] = [
         "choices": ["auto", "off"],
         "default": "auto",
         "help": "After masking, checks each photo's outline against the others. auto leaves out "
-        "photos that do not fit, a whole ring of them or single ones, at most a quarter and only "
-        "if the rest then fits. off only warns.",
+        "photos that do not fit, a whole ring of them or single ones, at most a third, keeping 24, "
+        "and only if the rest then fits. off only warns.",
     },
     {
         "context": "train",
