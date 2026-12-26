@@ -200,7 +200,7 @@ if [[ "$(find_array_option_value --vis "${CONFIG_ARGS[@]}" "${ARGS[@]}")" = view
 fi
 
 # From few photos the surface often never finds the object when it starts from a sphere, and from photos that are
-# one ring at one height (one_ring.py) it often loses the base, so the object presets then start it from the visual
+# one low ring (one_ring.py) it often loses the base, so the object presets then start it from the visual
 # hull of the masks. The user's own --pipeline.model.hull-init wins.
 if [ -n "${HULL_PHOTOS:-}" ] && [ -f "$DATA_DIR/transforms.json" ] \
   && [[ " ${CONFIG_ARGS[*]} ${ARGS[*]}" != *" --pipeline.model.hull-init"[\ =]* ]]; then

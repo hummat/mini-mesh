@@ -1744,11 +1744,13 @@ class TestTrainScript:
         ("rings", "arc", "extra", "starts"),
         [
             # One ring, also one that lost a sixth of its photos.
-            ([10], 360, [], ["hull"]),
-            ([10], 300, [], ["hull"]),
-            ([10, 45], 360, [], ["stop-on-fog"]),
-            ([10], 180, [], ["stop-on-fog"]),
-            ([10], 360, ["--pipeline.model.hull-init", "False"], []),
+            ([5], 360, [], ["hull"]),
+            ([5], 300, [], ["hull"]),
+            ([5, 45], 360, [], ["stop-on-fog"]),
+            ([5], 180, [], ["stop-on-fog"]),
+            # A level ring high above the object.
+            ([22], 360, [], ["stop-on-fog"]),
+            ([5], 360, ["--pipeline.model.hull-init", "False"], []),
         ],
     )
     def test_train_starts_one_ring_of_photos_from_the_hull(

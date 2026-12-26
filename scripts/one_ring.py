@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Whether a masked capture's photos are one ring: all taken from one height, all the way round.
+"""Whether a masked capture's photos are one low ring: all from one height, all the way round.
 
 Such captures of miniatures often lose the base when the surface starts from a sphere, so train.sh
 starts them from the masks' visual hull. Prints a description of the ring, or nothing:
@@ -24,6 +24,9 @@ import numpy as np
 # had lost photos, and 160 and more in the short arcs that are as level.
 MAX_ELEVATION_STD = 0.7
 MAX_GAP = 90.0
+# A hull start fills what no outline shows. The sphere starts that lost bases were rings at 4.1
+# degrees or lower; scenery with hollows came out well from rings at 20 to 22.
+MAX_ELEVATION = 10.0
 
 
 def ring(meta: dict) -> tuple[float, float, float] | None:
@@ -50,8 +53,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("transforms", type=Path, help="transforms.json with object_bound")
     path = parser.parse_args(argv).transforms
     found = ring(json.loads(path.read_text(encoding="utf-8")))
-    if found is not None and found[1] <= MAX_ELEVATION_STD and found[2] <= MAX_GAP:
-        elevation, spread, gap = found
+    if found is None:
+        return
+    elevation, spread, gap = found
+    if abs(elevation) <= MAX_ELEVATION and spread <= MAX_ELEVATION_STD and gap <= MAX_GAP:
         print(f"elevation {elevation:.1f} degrees, spread {spread:.1f}, widest gap {gap:.0f}")
 
 
