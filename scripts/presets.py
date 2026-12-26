@@ -540,6 +540,17 @@ OVERRIDES: list[dict[str, Any]] = [
         "help": "Leaves out the compressed copy of the mesh for web pages. One copy took 9 MB "
         "where the mesh took 60 MB.",
     },
+    {
+        "context": "export",
+        "name": "no_sheet",
+        "label": "Skip picture sheet",
+        "flag": "--no-sheet",
+        "type": "bool",
+        "trainers": ["sdf"],
+        "default": False,
+        "help": "Leaves out the picture of two photos beside the model, with the model from the "
+        "sides and from above.",
+    },
 ]
 
 

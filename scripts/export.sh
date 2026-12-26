@@ -413,6 +413,33 @@ log_kept_triangles() {
   fi
 }
 
+# A mesh without a picture is still a result, so a failure only warns.
+draw_sheet() {
+  python "$script_dir/sheet.py" "$@" || echo "[WARN]: The picture sheet failed; the mesh is complete."
+}
+
+# One picture of the finished mesh beside its photos (sheet.py), unless --no-sheet.
+sheet_output() {
+  local exp_path="$1"
+  local frame="$exp_path/mesh_frame.json"
+  local picture
+  if [ "$sheet" != true ] || [ ! -f "$shown_mesh" ]; then
+    return 0
+  fi
+  if [ ! -f "$frame" ]; then
+    echo "[INFO]: No picture sheet: it needs the cameras in $frame, which the mesh cleanup writes."
+    return 0
+  fi
+  picture="${shown_mesh%.glb}.sheet.jpg"
+  if sdf_output_current "$picture" "$shown_mesh"; then
+    echo "[INFO]: $picture is current; skipping (use --overwrite to rerun)"
+  else
+    run_cmd rm -f "$picture"
+    run_task "Drawing the picture sheet" draw_sheet "$shown_mesh" --frame "$frame" --output "$picture"
+  fi
+  offer sheet "$picture"
+}
+
 # The final mesh once more as a small file for web pages: every triangle, compressed geometry and
 # textures (viewer/backend/mini_mesh_viewer/web_copy.py).
 web_copy_output() {
@@ -651,6 +678,8 @@ function show_help {
   echo "                                                                        (needs masked data and a GPU; writes mesh[.clean].idarb.glb; default: none)"
   echo "                              --no-web-copy                             SDF only: skip the compressed copy of the final mesh"
   echo "                                                                        for web pages (mesh[.clean][.idarb].web.glb)"
+  echo "                              --no-sheet                                SDF only: skip the picture of photos beside the model"
+  echo "                                                                        (mesh[.clean].sheet.jpg)"
   echo "                              --round-base, --no-round-base             SDF only: give a miniature's round base an exact rim and underside"
   echo "                                                                        (writes mesh[.clean][.idarb].round.glb; default: off)"
   echo "                              --base-diameter <mm>                      SDF only: scale so the round base is this wide; implies --round-base"
@@ -704,6 +733,7 @@ clean_splat=true
 clean_mesh=true
 mask_trim=true
 web_copy=true
+sheet=true
 round_base=false
 drop_round_base=false
 base_diameter=""
@@ -873,6 +903,10 @@ while [ $i -lt ${#export_args[@]} ]; do
       ;;
     --no-mask-trim)
       mask_trim=false
+      i=$((i+1))
+      ;;
+    --no-sheet)
+      sheet=false
       i=$((i+1))
       ;;
     --no-web-copy)
@@ -1252,6 +1286,7 @@ if [ -f "$exp_path/config.yml" ]; then
         basename "$shown_mesh" >"$exp_path/final_mesh.txt"
       fi
       web_copy_output "$exp_path"
+      sheet_output "$exp_path"
       offer mesh_frame "$exp_path/mesh_frame.json"
     fi
     if [ "$orbit_frames_requested" = true ]; then

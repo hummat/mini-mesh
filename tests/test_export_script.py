@@ -1629,6 +1629,26 @@ class TestExportScriptSdfPostprocessing:
         assert result.returncode == 0, result.stderr
         assert not rounded.exists()
 
+    def test_the_picture_sheet_is_drawn_of_the_final_mesh(self, tmp_path: Path) -> None:
+        exp_path = tmp_path / "train" / "scene" / "neus-facto"
+        exp_path.mkdir(parents=True)
+        rounded = exp_path / "mesh.clean.round.glb"
+        for name in ("mesh.clean.glb", rounded.name, "mesh_frame.json"):
+            (exp_path / name).write_text("glb\n", encoding="utf-8")
+        os.utime(rounded, (2**31, 2**31))
+        for flags, mesh in (([], "mesh.clean"), (["--round-base"], "mesh.clean.round")):
+            (tmp_path / "stub.log").unlink(missing_ok=True)
+            result, lines, _ = self._run(tmp_path, flags)
+            assert result.returncode == 0, result.stderr
+            call = next(line for line in lines if "sheet.py" in line)
+            assert f"sheet.py {exp_path / mesh}.glb " in call
+            assert call.endswith(f"--output {exp_path / mesh}.sheet.jpg")
+
+        (tmp_path / "stub.log").unlink()
+        result, lines, _ = self._run(tmp_path, ["--no-sheet"])
+        assert result.returncode == 0, result.stderr
+        assert not any("sheet.py" in line for line in lines)
+
     def test_round_base_gets_the_camera_frame_without_the_cleanup(self, tmp_path: Path) -> None:
         result, lines, exp_path = self._run(tmp_path, ["--no-clean", "--round-base"])
         assert result.returncode == 0, result.stderr

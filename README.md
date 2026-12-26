@@ -550,6 +550,11 @@ to 3 million, because reducing them to 50,000 (the default up to version 0.7) re
 and facial features. `--target-num-faces 200000` reduces the mesh for programs that cannot take that many;
 [Choosing settings](docs/choosing_settings.md#export) shows what each count loses.
 
+The export also writes a picture sheet (`mesh.clean.sheet.jpg`, `export --no-sheet` leaves it out): two photos beside
+the model seen from the same cameras, the model turned by 90, 180 and 270 degrees, and a view from 60 degrees above.
+It tells at a glance whether the mesh is right, and the viewer app shows it with the exported files. A CPU draws it in a
+few seconds.
+
 The normal map uses finite differences of the SDF with a step of 0.1% of the object's diagonal. Only a reduced mesh, up
 to about 400,000 triangles, gets this map, and it brings back much of the relief the reduction removed. The full mesh
 carries that relief itself, so by default the export leaves the map out. `export --normal-fd-step None` bakes the

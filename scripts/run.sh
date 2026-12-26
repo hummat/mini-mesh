@@ -623,6 +623,7 @@ function show_help {
   echo "                       --normal-fd-step <float|None>              SDF normal map from finite differences (default: 0.001 of the diagonal)"
   echo "                       --delight <none|idarb>                     SDF only: bake IDArb albedo and material (masked data, GPU)"
   echo "                       --no-web-copy                              Skip the compressed copy of an SDF mesh for web pages"
+  echo "                       --no-sheet                                 SDF only: skip the picture of photos beside the model"
   echo "                       --round-base, --no-round-base              SDF only: exact rim and underside for a miniature's round base"
   echo "                       --base-diameter <mm>                       SDF only: real size of the round base; implies --round-base"
   echo "                       --matte, --no-matte                        SDF only: plain matt paint instead of the trained metalness"

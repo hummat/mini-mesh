@@ -222,6 +222,11 @@ def test_diameter_gives_the_base_its_real_size(tmp_path: Path) -> None:
 
     base = _read(tmp_path / "out.glb")["base"].position
     assert abs(np.ptp(base[:, 0]) - 0.025) < 0.0003
+    # the picture sheet undoes the scale to lay the run's cameras over the model
+    scale = round_base.read_glb(tmp_path / "out.glb")[0]["asset"]["extras"]["mini_mesh_scale"]
+    before = _read(tmp_path / "in.glb")["plinth"].position
+    after = _read(tmp_path / "out.glb")["plinth"].position
+    assert abs(np.ptp(after[:, 1]) / scale - np.ptp(before[:, 1])) < 0.1 * np.ptp(before[:, 1])
 
 
 def test_a_model_without_a_round_base_is_left_alone(tmp_path: Path) -> None:
