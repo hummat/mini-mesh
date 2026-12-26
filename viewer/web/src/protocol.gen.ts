@@ -745,6 +745,7 @@ export interface Override {
   max: number | null;
   min: number | null;
   name: string;
+  off_flag: string | null;
   requires: {
     [k: string]: string;
   };

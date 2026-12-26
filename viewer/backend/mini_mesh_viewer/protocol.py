@@ -718,6 +718,7 @@ class Override(Model):
     name: str
     label: str
     flag: str
+    off_flag: str | None = None  # turns a bool off that a preset turns on
     type: Literal["bool", "int", "float", "choice", "string_list"]
     help: str  # the tooltip
     default: bool | float | str | None = None

@@ -24,6 +24,7 @@ import { notice, STAGE_LABEL } from "./view";
 
 /** What someone wants to make, and the presets for it: the first one is taken, the others are finer choices. */
 const GOALS: { label: string; text: string; kinds: string[] }[] = [
+  { label: "Figure", text: "A painted miniature on its base", kinds: ["miniature"] },
   {
     label: "Object",
     text: "A mesh without the background",
@@ -722,7 +723,7 @@ export class LauncherView implements Page {
   private overrideRow(o: Override): HTMLElement {
     const key = overrideKey(o);
     const blocked = blockedBy(this.draft, o);
-    const fixed = o.type === "bool" && o.default === true; // the preset's flag has no opposite
+    const fixed = o.type === "bool" && o.default === true && !o.off_flag; // the preset's flag has no opposite
     const set = (value: Value | null) => {
       if (value === null || String(value) === String(o.default)) this.draft.values.delete(key);
       else this.draft.values.set(key, value);

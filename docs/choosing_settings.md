@@ -15,6 +15,7 @@ steel thermos among them). Most comparisons ran once per scene and seed; two see
 |----------|-----|
 | A phone video of an object, filmed all round | `sfm --undistort process --mask sam3` (trains `object`) |
 | The same, for the final mesh | add `train --preset object-best` |
+| Photos or a video of a painted miniature on a round base | `train --preset miniature export --base-diameter 25` (the width of the base in mm) |
 | A first look before a long run | `train --preset preview` |
 | An asset for a game engine or renderer, with material maps | `train --preset asset-pbr` |
 | A dark, shiny or metallic object, or a warning about a soft surface | add `train --normal-prior moge3`, or `marigold` for commercial use |
@@ -153,6 +154,13 @@ stay risky: with 12 photos and one of four seeds, part of the figure was missing
 time on more rays per step instead (4,096 at 10k) gained less, +0.011 / +0.020. `train --steps N` sets any
 other length and ends the learning-rate schedule with it. The annealing ends halfway, but never later than
 step 5000: the 10k and 20k runs above all ended it there.
+
+**Painted miniatures.** `miniature` sets `--pipeline.model.fg-mask-loss-mult 0.01`, which `object` leaves at 0. With
+the photo itself as background nothing else penalises white in front of white: on two figures photographed against
+white it formed a block under the base and filled a gap between cloak and saddle, and both were gone with the loss,
+with nothing else lost (one run each, by eye). A loss of 0.1 had gouged two of the DTU test objects. Whether 0.01
+should be the default for every masked object is still being measured. The preset keeps 40,000 triangles: at three
+times the photo's size 12,000 showed angular hair and helmets, and a 4096 texture showed nothing on 800 px photos.
 
 **Fine relief.** F-scores barely move when eyelets, buckles or faces get lost, so we also compare the surface normals
 of the unreduced mesh with the true ones in views kept out of the training. The table shows how well the relief matches

@@ -7,6 +7,7 @@ const flag = (context: Override["context"], name: string, more: Partial<Override
   name,
   label: name,
   flag: `--${name}`,
+  off_flag: null,
   type: "string_list",
   default: null,
   choices: null,

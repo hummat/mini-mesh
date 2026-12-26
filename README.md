@@ -439,6 +439,7 @@ preset with the measurement behind it, and `--list-presets --json` adds the opti
 | Preset | Model, steps | Use it for |
 |--------|--------------|------------|
 | `object` | `neus-grid`, 10k | Mesh and colour of a masked object filmed all round (default on masked data) |
+| `miniature` | `neus-grid`, 10k | A painted figure on a round base: masks made for you, matt paint, 40,000 triangles, exact base |
 | `object-best` | `neus-grid`, 20k | The final mesh of an object, at twice the training time |
 | `preview` | `neus-grid`, 5k, smaller mesh and texture | Checking masks, poses and framing before a full run |
 | `asset-pbr` | `neus-grid`, 10k | A textured asset: base colour, roughness, metallic and ambient occlusion maps |
@@ -446,6 +447,19 @@ preset with the measurement behind it, and `--list-presets --json` adds the opti
 | `unmasked` | `neus-facto`, 20k | A capture without masks, background and all (default without masks) |
 | `splat` | `splatfacto-mcmc`, 30k | Gaussian splats as a PLY any splat viewer renders |
 | `splat-web` | `splatfacto-mcmc`, 30k | Splats for a web page, capped at 250k Gaussians and also written as SOG |
+
+**Painted miniatures.** One command goes from photos or a video to the finished figure:
+
+```bash
+docker/run.sh /path/to/photos train --preset miniature export --base-diameter 25
+```
+
+`miniature` is `object` plus: masks with rembg (`process --mask sam3` or `true` still choose others; files already in
+`masks/` are never replaced unasked), a mask loss of 0.01 (without it a white backdrop can fill gaps and form a block
+under the base), 40,000 triangles (`export --target-num-faces`), matt paint (`export --no-matte` keeps the trained
+metalness) and an exact round base (`export --no-round-base`). `--base-diameter` is the width of the base in
+millimetres and gives the model its real size; without it the shape is right and the size is not. A figure without a
+round base keeps its own, with a warning. `train --steps 20000` trains a finer one.
 
 The `object` family needs masks (`process --mask sam3`, `rembg` or `true`). It trains on the photo crops, with
 the background rendered past the object's box, and shades with base colour, roughness and metallic; the export
@@ -617,14 +631,20 @@ tried (23.3 dB on a vase, 22.7 dB on a thermos). Skip it for dark or mirror-like
 brass), where its base colour scored below the alternatives; the trained PBR colour did best on brass. The weights
 (`lizb6626/IDArb`) come from the Hugging Face hub on first use.
 
+**Matt paint (`export --matte`, SDF only, off by default):** training takes much of a painted surface for metal
+(median metalness 0.29 to 0.74 on eight figures), which shines like copper under a lamp. `--matte` sets metalness 0
+and roughness 0.72 on the final mesh. The maps stay in the file and `export --no-matte` brings the trained values
+back, without texturing again.
+
 **Round base (`export --round-base`, SDF only, off by default):** for miniatures on a round plastic base. A plain
 rim gives photos nothing to hold on to, so it often comes out with holes, spikes or the wrong size.
 `scripts/round_base.py` measures the base on the mesh and writes a copy (`*.round.glb`) in which the rim and the
 underside are a smooth truncated cone in the median colour of the old rim. The modelled top and what hangs over the
 rim stay as they were, with their textures; where the top has gaps, you look into a dish in the new base. With masked photos, their outlines correct the size where the mesh is
 off, for example when a white backdrop was reconstructed as part of the rim. A model without a round base is left as
-it is. The script also works on any textured GLB, with `--diameter 25` to scale the model so that its base is 25 mm
-wide, and `--color "#8a7458"` to choose the rim colour:
+it is. `export --base-diameter 25` also scales the model so that its base is 25 mm wide, and another size on the next
+export takes seconds. The script also works on any textured GLB, with `--diameter 25` and `--color "#8a7458"` to
+choose the rim colour:
 
 ```bash
 uv run scripts/round_base.py figure.glb --diameter 25   # writes figure.round.glb

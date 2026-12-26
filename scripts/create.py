@@ -31,7 +31,6 @@ import json
 import os
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import time
@@ -47,6 +46,7 @@ from PIL import Image, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import create_cameras as cameras  # noqa: E402
+from matte import edit_glb  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
@@ -823,24 +823,6 @@ def pose(
             best = found, name, fits
     assert best is not None
     return best
-
-
-def edit_glb(glb: Path, change: Callable[[dict], None]) -> None:
-    """Let CHANGE edit the GLB's JSON document; the binary part stays as it is."""
-    data = glb.read_bytes()
-    if data[:4] != b"glTF":
-        raise ValueError(f"{glb} is not a GLB")
-    length = struct.unpack_from("<I", data, 12)[0]
-    document = json.loads(data[20 : 20 + length])
-    change(document)
-    text = json.dumps(document, separators=(",", ":")).encode()
-    text += b" " * (-len(text) % 4)
-    rest = data[20 + length :]
-    part = glb.with_name(glb.name + ".part")
-    with part.open("wb") as file:
-        file.write(struct.pack("<4sII", b"glTF", 2, 20 + len(text) + len(rest)))
-        file.write(struct.pack("<I4s", len(text), b"JSON") + text + rest)
-    part.replace(glb)
 
 
 def label(glb: Path, record: dict) -> None:

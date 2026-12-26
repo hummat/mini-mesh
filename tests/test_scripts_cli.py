@@ -2719,6 +2719,22 @@ class TestRunScript:
         )
         assert ("add process --overwrite" in result.stderr) == refused, result.stderr
 
+    @pytest.mark.parametrize("own_masks", [False, True])
+    def test_run_script_miniature_makes_masks_but_spares_the_users_own(
+        self, tmp_path: Path, own_masks: bool
+    ) -> None:
+        if own_masks:
+            (tmp_path / "scene" / "masks").mkdir(parents=True)
+            (tmp_path / "scene" / "masks" / "0001.png").write_text("mine", encoding="utf-8")
+        (tmp_path / "bin").mkdir()
+        (tmp_path / "bin" / "rembg").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        (tmp_path / "bin" / "rembg").chmod(0o755)
+
+        result, _ = self._run_train(tmp_path, ["train", "--preset", "miniature"])
+
+        assert ("Masking images using rembg" in result.stdout) != own_masks, result.stderr
+        assert ("process --mask true uses them" in result.stderr) == own_masks
+
     def test_run_script_lists_the_presets_as_json(self, tmp_path: Path) -> None:
         repo_root = Path(__file__).resolve().parents[1]
         result = _run_script(repo_root, "scripts/run.sh", ["--list-presets", "--json"], {})
@@ -2728,6 +2744,7 @@ class TestRunScript:
             [
                 "object",
                 "object-best",
+                "miniature",
                 "preview",
                 "asset-pbr",
                 "glossy",

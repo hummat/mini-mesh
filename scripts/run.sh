@@ -623,7 +623,9 @@ function show_help {
   echo "                       --normal-fd-step <float|None>              SDF normal map from finite differences (default: 0.001 of the diagonal)"
   echo "                       --delight <none|idarb>                     SDF only: bake IDArb albedo and material (masked data, GPU)"
   echo "                       --no-web-copy                              Skip the compressed copy of an SDF mesh for web pages"
-  echo "                       --round-base                               SDF only: exact rim and underside for a miniature's round base"
+  echo "                       --round-base, --no-round-base              SDF only: exact rim and underside for a miniature's round base"
+  echo "                       --base-diameter <mm>                       SDF only: real size of the round base; implies --round-base"
+  echo "                       --matte, --no-matte                        SDF only: plain matt paint instead of the trained metalness"
   echo "                       --no-clean                                 Skip splat cleanup and SDF mesh cleanup after export"
   echo "                       --no-mask-trim                             SDF only: keep solid pieces the masks rule out"
   echo "                       --clean-opacity <float>                    Drop Gaussians below this opacity (default: 0.05)"
@@ -979,6 +981,16 @@ fi
 if [ -n "$preset" ]; then
   preset_file=$(preset_path "$preset") || exit 1
   load_preset "$preset_file" || exit 1
+  # A preset with a masker of its own makes the masks, unless process --mask says otherwise.
+  if [ -n "$MASK" ] && [ "$mask_given" != true ] && [ "$process_skip" != true ] && ! reuses_dataset; then
+    if compgen -G "$input_dir/masks/*" >/dev/null; then
+      echo "[ERROR]: $input_dir/masks already holds files: process --mask true uses them," \
+        "process --mask $MASK replaces them" >&2
+      exit 1
+    fi
+    mask="$MASK"
+    mask_given=true
+  fi
   if [ "$MASKS" = required ] && ! data_is_masked; then
     if [ "$mask_given" = true ] && reuses_dataset; then
       echo "[ERROR]: Preset $preset needs masked data, and the transforms.json in $input_dir was made" \
