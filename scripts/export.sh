@@ -129,6 +129,77 @@ sog_output() {
   run_cmd "${tool[@]}" --sog-version 2 -w "$source_path" "${ply_path%.ply}.sog"
 }
 
+# Options shape an export only when it is made: a finished output is kept whatever a later run asks for. So
+# export_options.txt in the run folder keeps what each output was made with, and a run that skips an output
+# says which of its options differ.
+option_changes=()
+options_unrecorded=false
+
+# One line per option in ARGS, the flag and its values; --data and --method (cpu or gpu) shape nothing.
+option_lines() {
+  local line="" arg
+  for arg in "$@" --; do
+    if [[ "$arg" == --* ]]; then
+      case "$line" in
+        ""|"--data "*|"--method "*) ;;
+        *) echo "$line" ;;
+      esac
+      line="$arg"
+    else
+      line+=" $arg"
+    fi
+  done
+}
+
+# record_options OUTPUT ARGS...: OUTPUT was just made with ARGS.
+record_options() {
+  local file="$exp_path/export_options.txt" output
+  output="$(basename "$1")"
+  shift
+  {
+    if [ -f "$file" ]; then
+      awk -v output="$output" '$1 != output' "$file"
+    fi
+    echo "$output"
+    option_lines "$@" | sed "s/^/$output /"
+  } >"$file.new"
+  mv "$file.new" "$file"
+}
+
+# compare_options OUTPUT ARGS...: OUTPUT is kept; note how ARGS differ from what it was made with.
+compare_options() {
+  local file="$exp_path/export_options.txt" output changes
+  output="$(basename "$1")"
+  shift
+  if [ ! -f "$file" ] || ! awk -v output="$output" '$1 == output { found = 1 } END { exit !found }' "$file"; then
+    options_unrecorded=true
+    return 0
+  fi
+  mapfile -t changes < <(awk -v output="$output" '
+    function value(line, flag) { line = substr(line, length(flag) + 2); return line == "" ? "set" : line }
+    FILENAME == ARGV[1] { if ($1 == output && NF > 1) old[$2] = value(substr($0, length(output) + 2), $2); next }
+    { new[$1] = value($0, $1) }
+    END {
+      for (flag in old) if (!(flag in new)) new[flag] = "default"
+      for (flag in new) {
+        was = flag in old ? old[flag] : "default"
+        if (was != new[flag]) print flag " " was " -> " new[flag]
+      }
+    }' "$file" <(option_lines "$@") | sort)
+  option_changes+=("${changes[@]}")
+}
+
+report_kept_options() {
+  local list
+  if [ "$options_unrecorded" = true ]; then
+    echo "[INFO]: The kept export has no record of its options; export --overwrite applies this run's"
+  fi
+  if [ ${#option_changes[@]} -gt 0 ]; then
+    list="$(printf '%s, ' "${option_changes[@]}")"
+    echo "[WARN]: Kept the existing export, not rewritten for: ${list%, }. export --overwrite applies these options."
+  fi
+}
+
 # An SDF post-processing output is current when it exists and is newer than the
 # GLB it was made from, so a re-textured mesh.glb reruns what depends on it.
 sdf_output_current() {
@@ -147,9 +218,11 @@ retopo_sdf_mesh() {
   local output_path="$2"
   if sdf_output_current "$output_path" "$input_path"; then
     echo "[INFO]: $output_path is current; skipping retopology (use --overwrite to rerun)"
+    compare_options "$output_path" --retopo-target "$retopo_target"
     return 0
   fi
   run_task "Rebuilding from quads" instant-meshes "$input_path" -o "$output_path" -f "$retopo_target" -D -d
+  record_options "$output_path" --retopo-target "$retopo_target"
 }
 
 # The cleanup (on unless --no-clean) writes mesh.clean.glb next to mesh.glb, and
@@ -175,8 +248,15 @@ postprocess_sdf_mesh() {
     echo "[WARN]: no data directory with transforms.json for $exp_path; skipping mesh cleanup and --delight"
     return 0
   fi
+  local clean_options=()
+  if [ "$mask_trim" != true ]; then
+    clean_options+=(--no-mask-trim)
+  fi
   if [ "$clean_mesh" = true ]; then
     final="$clean_path"
+    if sdf_output_current "$clean_path" "$glb"; then
+      compare_options "$clean_path" "${clean_options[@]}"
+    fi
   fi
   delit_path="${final%.glb}.idarb.glb"
   if { [ "$clean_mesh" != true ] || sdf_output_current "$clean_path" "$glb"; } &&
@@ -191,15 +271,12 @@ postprocess_sdf_mesh() {
     --data "$data_path" \
     --output "$frame"
   if [ "$clean_mesh" = true ] && ! sdf_output_current "$clean_path" "$glb"; then
-    local trim_args=()
-    if [ "$mask_trim" != true ]; then
-      trim_args+=(--no-mask-trim)
-    fi
     run_task "Removing loose parts" python "$script_dir/clean_mesh.py" "$glb" \
       --frame "$frame" \
       --sparse "$data_path/sparse" \
       --output "$clean_path" \
-      "${trim_args[@]}"
+      "${clean_options[@]}"
+    record_options "$clean_path" "${clean_options[@]}"
   fi
   if [ "$delight" = idarb ]; then
     local predict_args=()
@@ -360,10 +437,13 @@ infer_data_path() {
   done
 }
 
+# should_run_export OUTPUT ARGS...: no if OUTPUT exists and there is no --overwrite; ARGS would shape it.
 should_run_export() {
   local output_path="$1"
+  shift
   if [ -f "$output_path" ] && [ "${overwrite:-false}" != true ]; then
     echo "[INFO]: Export output $output_path already exists; skipping (use --overwrite to rerun)"
+    compare_options "$output_path" "$@"
     return 1
   fi
   return 0
@@ -881,7 +961,14 @@ if [ -f "$exp_path/config.yml" ]; then
     fi
     if [[ "$model_name" == *splat* ]]; then
       nerf_output_path="$(nerf_export_output_path "$exp_path" "$model_name" poisson)"
-      if should_run_export "$nerf_output_path"; then
+      splat_options=("${nerf_obb_args[@]}" "${splatfactow_args[@]}" "${nerf_args[@]}")
+      if [ "$clean_splat" = true ]; then
+        splat_options+=("${clean_splat_args[@]/#--/--clean-}")
+      fi
+      if [ "$sog_requested" = true ]; then
+        splat_options+=(--sog)
+      fi
+      if should_run_export "$nerf_output_path" "${splat_options[@]}"; then
         if [ "$model_name" = splatfacto-w-light ]; then
           run_cmd "$(nerfstudio_python)" "$script_dir/export_splatfactow.py" \
             --load-config "$exp_path/config.yml" \
@@ -898,6 +985,7 @@ if [ -f "$exp_path/config.yml" ]; then
         fi
         clean_splat_output "$nerf_output_path"
         sog_output "$nerf_output_path"
+        record_options "$nerf_output_path" "${splat_options[@]}"
       fi
       for splat in "$nerf_output_path" "${nerf_output_path%.ply}.clean.ply" "${nerf_output_path%.ply}.sog"; do
         offer splat "$splat"
@@ -908,7 +996,11 @@ if [ -f "$exp_path/config.yml" ]; then
     else
       for method in "${nerf_methods[@]}"; do
         nerf_output_path="$(nerf_export_output_path "$exp_path" "$model_name" "$method")"
-        if should_run_export "$nerf_output_path"; then
+        method_options=("${nerf_obb_args[@]}" "${nerf_args[@]}")
+        if [ "$method" = tsdf ]; then
+          method_options=("${nerf_tsdf_args[@]}" "${nerf_args[@]}")
+        fi
+        if should_run_export "$nerf_output_path" "${method_options[@]}"; then
           if [ "$method" = pointcloud ]; then
             run_cmd ns-export pointcloud \
               --load-config "$exp_path/config.yml" \
@@ -934,6 +1026,7 @@ if [ -f "$exp_path/config.yml" ]; then
               --density-quantile 0.01 \
               "${nerf_args[@]}"
           fi
+          record_options "$nerf_output_path" "${method_options[@]}"
         fi
         case "$method" in
           pointcloud) offer point_cloud "$nerf_output_path" ;;
@@ -979,6 +1072,20 @@ if [ -f "$exp_path/config.yml" ]; then
 
     default_mesh_path="$exp_path/mesh.ply"
 
+    # What shapes mesh.obj and mesh.glb, once the target and the input mesh are settled.
+    texture_options() {
+      shaping=("${texture_mesh_args[@]}")
+      if [ "$target_num_faces" != None ]; then
+        shaping+=(--target-num-faces "$target_num_faces")
+      fi
+      if [ "$retopo" != off ]; then
+        shaping+=(--retopo "$retopo")
+      fi
+      if [ -n "$input_mesh_filename" ]; then
+        shaping+=(--input-mesh-filename "$input_mesh_filename")
+      fi
+    }
+
     if [ "$texture_only" = true ]; then
       if [ -n "$input_mesh_filename" ]; then
         # Resolve relative paths against exp_path
@@ -1002,6 +1109,11 @@ if [ -f "$exp_path/config.yml" ]; then
           --input-mesh-filename "$mesh_path" \
           --target-num-faces "$target_num_faces" \
           "${texture_mesh_args[@]}"
+        texture_options
+        record_options "$exp_path/mesh.obj" "${shaping[@]}"
+      else
+        texture_options
+        compare_options "$exp_path/mesh.obj" "${shaping[@]}"
       fi
     else
       if [ ! -f "$default_mesh_path" ] || [ "${overwrite:-false}" = true ]; then
@@ -1009,6 +1121,9 @@ if [ -f "$exp_path/config.yml" ]; then
           --load-config "$exp_path/config.yml" \
           --output-path "$default_mesh_path" \
           "${extract_mesh_args[@]}"
+        record_options "$default_mesh_path" "${extract_mesh_args[@]}"
+      else
+        compare_options "$default_mesh_path" "${extract_mesh_args[@]}"
       fi
       offer mesh "$default_mesh_path"
       mesh_path="$default_mesh_path"
@@ -1030,6 +1145,11 @@ if [ -f "$exp_path/config.yml" ]; then
               --input-mesh-filename "$mesh_path" \
               --target-num-faces "$target_num_faces" \
               "${texture_mesh_args[@]}"
+            texture_options
+            record_options "$exp_path/mesh.obj" "${shaping[@]}"
+          else
+            texture_options
+            compare_options "$exp_path/mesh.obj" "${shaping[@]}"
           fi
         else
           echo "[ERROR]: Mesh file $default_mesh_path not found"
@@ -1063,6 +1183,7 @@ if [ -f "$exp_path/config.yml" ]; then
   if [ "$orbit_frames_requested" = true ]; then
     offer orbit_frames --key orbit_frames "$(orbit_frames_output_path "$exp_path")"/*
   fi
+  report_kept_options
 else
   echo "[ERROR]: Config file $exp_path/config.yml not found"
   exit 1

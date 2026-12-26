@@ -270,6 +270,46 @@ class TestExportScriptSdfWorkflow:
         assert "requires --texture-only" in result.stdout
 
 
+def test_a_kept_export_names_the_options_it_was_not_rewritten_for(tmp_path: Path) -> None:
+    """A second export with other options keeps the files and says which options differ."""
+    repo_root = Path(__file__).resolve().parents[1]
+    exp_path = tmp_path / "train" / "scene" / "neus-facto"
+    exp_path.mkdir(parents=True)
+    (exp_path / "config.yml").write_text("dummy: true\n", encoding="utf-8")
+
+    log_path = tmp_path / "stub.log"
+    bin_dir = tmp_path / "bin"
+    _make_stub_binaries(bin_dir, log_path)
+    # The texture bake writes its mesh, with the arguments as content.
+    (bin_dir / "sdf-extract-mesh").write_text(
+        f'#!/usr/bin/env bash\necho ply >"{exp_path}/mesh.ply"\n', encoding="utf-8"
+    )
+    (bin_dir / "sdf-texture-mesh").write_text(
+        f'#!/usr/bin/env bash\necho "$@" | tee "{exp_path}/mesh.obj" >"{exp_path}/mesh.glb"\n',
+        encoding="utf-8",
+    )
+    env = {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "MINI_MESH_STUB_LOG": str(log_path),
+    }
+
+    def export(faces: str) -> str:
+        args = ["--no-clean", "--no-web-copy", "--target-num-faces", faces]
+        result = _run_export_script(repo_root, exp_path, args, env)
+        assert result.returncode == 0, result.stderr
+        return result.stdout
+
+    export("12000")
+    made = (exp_path / "mesh.glb").read_text(encoding="utf-8")
+
+    assert "[WARN]" not in export("12000")
+    last = export("40000").strip().splitlines()[-1]
+    assert last.startswith("[WARN]: Kept the existing export")
+    assert "--target-num-faces 12000 -> 40000" in last
+    assert "--overwrite" in last
+    assert (exp_path / "mesh.glb").read_text(encoding="utf-8") == made
+
+
 class TestExportScriptNerfGuards:
     """Tests that NeRF experiments reject SDF-only flags."""
 
