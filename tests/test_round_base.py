@@ -113,6 +113,52 @@ def test_torn_rim_is_replaced_and_what_hangs_over_it_stays(tmp_path: Path) -> No
         assert np.linalg.norm(flap - point, axis=1).min() < 1e-5
 
 
+def _highest(path: Path, x: float, y: float) -> float:
+    """Height of the topmost surface of the model at PATH above the point (X, Y)."""
+    found = []
+    for part in _read(path).values():
+        t = part.position[part.faces]
+        u, v, p = t[:, 1, :2] - t[:, 0, :2], t[:, 2, :2] - t[:, 0, :2], (x, y) - t[:, 0, :2]
+        det = u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]
+        flat = np.abs(det) > 1e-12  # walls seen from above are lines
+        a = (p[:, 0] * v[:, 1] - p[:, 1] * v[:, 0])[flat] / det[flat]
+        b = (u[:, 0] * p[:, 1] - u[:, 1] * p[:, 0])[flat] / det[flat]
+        hit = (a >= -1e-9) & (b >= -1e-9) & (a + b <= 1 + 1e-9)
+        h = t[flat, :, 2]
+        found += list((h[:, 0] + a * (h[:, 1] - h[:, 0]) + b * (h[:, 2] - h[:, 0]))[hit])
+    return max(found)
+
+
+def test_ground_that_dips_inside_the_rim_stays_on_top_and_its_holes_stay_closed(
+    tmp_path: Path,
+) -> None:
+    low = 0.3 * HEIGHT
+    v, f = _revolve(
+        _rows((0.001, 0), (LOWER, 0), 8)
+        + _rows((LOWER, 0), (UPPER, HEIGHT), 7)[1:]
+        + _rows((UPPER, HEIGHT), (0.7, HEIGHT), 4)[1:]
+        + _rows((0.7, HEIGHT), (0.55, low), 3)[1:]
+        + _rows((0.55, low), (0.001, low), 8)[1:]
+    )
+    centre = v[f].mean(1)
+    hole = (np.abs(centre[:, 0] - 0.4) < 0.1) & (np.abs(centre[:, 1]) < 0.1)
+    f = f[~(hole & (centre[:, 2] > 0.5 * low))]
+    used, packed = np.unique(f, return_inverse=True)
+    ground = _part("plinth", v[used], packed.reshape(-1, 3), 0)
+    body = _part("body", *_revolve([(0.001, low), (0.25, low), (0.25, 2.0), (0.001, 2.0)]), 0)
+    tan = {"pbrMetallicRoughness": {"baseColorFactor": [0.3, 0.2, 0.1, 1]}}
+    asset = {"asset": {"version": "2.0"}}
+    round_base.write_glb(tmp_path / "in.glb", asset, b"", [ground, body], [tan])
+
+    done = round_base.round_base(tmp_path / "in.glb", tmp_path / "out.glb")
+
+    assert abs(done.base.height - HEIGHT) < 0.02
+    for x, y in ((-0.4, 0.01), (0.01, 0.45), (-0.01, -0.5)):
+        assert abs(_highest(tmp_path / "out.glb", x, y) - low) < 1e-3
+    # through the hole: the new base, under the ground
+    assert 0 < _highest(tmp_path / "out.glb", 0.4, 0.01) < 0.5 * low
+
+
 def test_a_base_the_photos_show_smaller_still_gets_the_old_rim_colour(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

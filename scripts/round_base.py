@@ -14,8 +14,9 @@
    axis (tilt), centre, radius and taper. The wall heights say where it starts and ends. Without a
    well-fitting round base the script leaves the file alone and exits with status 3.
 2. Replace. Faces of the old wall, underside and skirt go. What stands above the base stays as it
-   is, and so does everything that overhangs the rim. Edges of the kept part are pulled just inside
-   the new base, so no gap shows, and closed there. The new base is a closed lathe profile.
+   is, and so do the ground inside the rim, however low it dips, and everything that overhangs the
+   rim. Edges of the kept part are pulled just inside the new base, so no gap shows, and closed
+   under its top. The new base is a closed lathe profile; inside the rim its top is a dish.
 3. Colour. The new base has one colour and roughness: the median of the old rim wall.
 
 The kept part keeps its textures, materials (byte for byte), UVs, normals and tangents.
@@ -57,6 +58,9 @@ MAX_RESIDUAL = 0.012  # median distance of the wall from the cone, over the radi
 MIN_TAPER, MAX_TAPER = -0.8, 0.1  # radius change per height
 MIN_RECESS = 0.04  # the new top lies at least this share of the height under the rim
 ROUNDING = 0.07  # radius of the new base's edges, share of its height
+# Share of the height: inside its rim the new top is a dish with this floor, under any modelled
+# ground however far it dips; the closures of the cuts lie just below it, unseen.
+FLOOR, CLOSURE = 0.1, 0.08
 WALL_TOL = 0.03  # of the radius: how far outside the cone still counts as old wall
 AXES = {s + n: (-1 if s else 1) * np.eye(3)[i] for i, n in enumerate("xyz") for s in ("", "-")}
 
@@ -329,6 +333,10 @@ class Base:
 
     def radius(self, h: np.ndarray) -> np.ndarray:
         return self.lower + (self.upper - self.lower) * np.clip(h / self.height, 0, 1)
+
+    def inner(self, h: np.ndarray) -> np.ndarray:
+        """Radius inside which a vertex is clear of the new wall and its rounded edges."""
+        return self.radius(h) - 1.5 * ROUNDING * self.height
 
 
 def plane_basis(axis: np.ndarray) -> np.ndarray:
@@ -704,10 +712,10 @@ def closed(parts: list[Part]) -> bool:
     return not boundary_edges(faces, int(max(i.max() for i in ids)) + 1).any()
 
 
-def keep_top(parts: list[Part], base: Base) -> tuple[list[Part], float]:
-    """PARTS without the old base: what stands above it and what overhangs the rim, with the cut
-    edges pulled into the new base and closed there. Also the share of the area above the old top
-    that stays."""
+def keep_top(parts: list[Part], base: Base, material: int) -> tuple[list[Part], float]:
+    """PARTS without the old base: what stands above it, the ground however low it dips and what
+    overhangs the rim, with the cut edges pulled into the new base and closed there, in parts of
+    their own with MATERIAL. Also the share of the area above the old top that stays."""
     ids = weld(parts)
     count = int(max(i.max() for i in ids)) + 1
     starts = np.r_[0, np.cumsum([len(p.faces) for p in parts])]
@@ -718,8 +726,11 @@ def keep_top(parts: list[Part], base: Base) -> tuple[list[Part], float]:
     h, across = base.local(position)
     d = np.linalg.norm(across, axis=1)
     height, ceiling = base.height, base.top
-    inner = base.radius(h) - 1.5 * ROUNDING * height  # inside this a vertex is hidden
+    inner = base.inner(h)
     wall = base.radius(h) + WALL_TOL * base.lower
+    one, two = (position[faces[:, k]] - position[faces[:, 0]] for k in (1, 2))
+    cross = np.cross(one, two)
+    area = np.linalg.norm(cross, axis=1)
 
     fh = h[faces]
     outside = d[faces].mean(1) > wall[faces].mean(1)
@@ -731,20 +742,19 @@ def keep_top(parts: list[Part], base: Base) -> tuple[list[Part], float]:
         np.logical_or.at(reach, label, fh[outside].max(1) > 1.15 * height)
         overhang[faces[outside][reach[label]].ravel()] = True
         overhang &= (d > wall) | (h > height)
-    # inside the rim, the faces that reach the top 35% stay; what is low of them ends up hidden
-    keep = np.where(outside, fh.mean(1) >= height, fh.max(1) > 0.65 * height)
+    # inside the rim, the faces that reach the top 35% stay, and lower ones that face up: ground
+    ground = (cross @ base.axis > 0.3 * area) & (fh.min(1) > FLOOR * height)
+    keep = np.where(outside, fh.mean(1) >= height, (fh.max(1) > 0.65 * height) | ground)
     keep |= overhang[faces].any(1)
 
     # parts that the new base swallows whole are dead weight
     if keep.any():
         label = components(faces[keep], count)
         visible = np.zeros(count, bool)
-        shows = (h > ceiling) | (d > base.radius(h))
+        shows = (h > ceiling) | (d > base.radius(h)) | ((h > FLOOR * height) & (d < inner))
         np.logical_or.at(visible, label, shows[faces[keep]].any(1))
         keep[np.flatnonzero(keep)[~visible[label]]] = False
 
-    one, two = (position[faces[:, k]] - position[faces[:, 0]] for k in (1, 2))
-    area = np.linalg.norm(np.cross(one, two), axis=1)
     top = fh.mean(1) > height
     share = float(area[top & keep].sum() / max(area[top].sum(), 1e-20))
 
@@ -760,16 +770,23 @@ def keep_top(parts: list[Part], base: Base) -> tuple[list[Part], float]:
 
     # pull the cut edges and the last of the old wall into the new base
     pull = (on_cut | ((h < height) & (d > inner) & (d <= wall))) & ~overhang
-    new_h = np.where(on_cut & ~overhang, np.clip(h, 0.3 * height, ceiling - 0.08 * height), h)
+    under_rim = on_cut & ~overhang & (d >= base.inner(np.array(ceiling)))
+    new_h = np.where(under_rim, np.clip(h, CLOSURE * height, ceiling - 0.08 * height), h)
     new_d = np.where(pull, np.minimum(d, inner), d)
     new_across = across * (new_d / np.maximum(d, 1e-20))[:, None]
     changed = (new_h != h) | (new_d != d)
     moved = base.centre + np.outer(new_h, base.axis) + new_across
     position = np.where(changed[:, None], moved, position)
 
-    # close the cuts with a fan round the middle of each loop
+    def lowered(points: np.ndarray) -> np.ndarray:
+        return points - np.outer(base.local(points)[0] - CLOSURE * height, base.axis)
+
+    # Close the cuts with a fan round the middle of each loop. A fan from the edges themselves could
+    # rise through ground that dips, so a loop drops straight down under the dish first; one that
+    # hangs outside the rim keeps its fan.
     loop = np.zeros(0, int)
     centres = np.zeros((0, 3))
+    drops = np.zeros(0, bool)
     if len(edges):
         graph = coo_matrix((np.ones(len(edges), bool), (edges[:, 0], edges[:, 1])), (count, count))
         vertex_loop = connected_components(graph, directed=False)[1]
@@ -777,6 +794,9 @@ def keep_top(parts: list[Part], base: Base) -> tuple[list[Part], float]:
         centres = np.zeros((loop.max() + 1, 3))
         np.add.at(centres, loop, position[edges[:, 0]])
         centres /= np.bincount(loop)[:, None]
+        hangs = np.bincount(loop, overhang[edges[:, 0]]) > 0
+        centres = np.where(hangs[:, None], centres, lowered(centres))
+        drops = ~hangs[loop]
 
     owner = np.repeat(kept, 3)[cut]  # face of each cut edge
     corner = np.tile(np.arange(3), len(kept))[cut]
@@ -791,17 +811,6 @@ def keep_top(parts: list[Part], base: Base) -> tuple[list[Part], float]:
         world = position[ids[k]]
         attributes["POSITION"][moving] = part.to_local(world[moving])
         mine = (owner >= starts[k]) & (owner < starts[k + 1])
-        if mine.any():
-            f = part.faces[owner[mine] - starts[k]]
-            a = f[np.arange(len(f)), corner[mine]]
-            b = f[np.arange(len(f)), (corner[mine] + 1) % 3]
-            names, first, which = np.unique(loop[mine], return_index=True, return_inverse=True)
-            n = len(world)
-            # the middles sit inside the new base, unseen: they borrow a neighbour's UV and normal
-            attributes = {k_: np.concatenate([v, v[a[first]]]) for k_, v in attributes.items()}
-            attributes["POSITION"][n:] = part.to_local(centres[names])
-            world = np.concatenate([world, centres[names]])
-            new_faces = np.concatenate([new_faces, np.stack([b, a, n + which.ravel()], 1)])
         vertices, packed = np.unique(new_faces, return_inverse=True)
         out.append(
             replace(
@@ -811,6 +820,33 @@ def keep_top(parts: list[Part], base: Base) -> tuple[list[Part], float]:
                 position=world[vertices],
             )
         )
+        if mine.any():
+            f = part.faces[owner[mine] - starts[k]]
+            a = world[f[np.arange(len(f)), corner[mine]]]
+            b = world[f[np.arange(len(f)), (corner[mine] + 1) % 3]]
+            drop = drops[mine]
+            low_a, low_b = a.copy(), b.copy()
+            low_a[drop], low_b[drop] = lowered(a[drop]), lowered(b[drop])
+            triangles = np.concatenate(
+                [
+                    np.stack([b, a, low_a], 1)[drop],  # the skirt
+                    np.stack([b, low_a, low_b], 1)[drop],
+                    np.stack([low_b, low_a, centres[loop[mine]]], 1),  # the fan
+                ]
+            )
+            points, index = np.unique(triangles.reshape(-1, 3), axis=0, return_inverse=True)
+            # no normals: viewers shade such a part flat
+            out.append(
+                Part(
+                    f"{part.name}_closure",
+                    {"POSITION": part.to_local(points)},
+                    index.reshape(-1, 3),
+                    material,
+                    set(),
+                    part.matrix,
+                    points,
+                )
+            )
     return out, share
 
 
@@ -832,7 +868,8 @@ def fillet(corner: np.ndarray, a: np.ndarray, b: np.ndarray, radius: float) -> n
 
 
 def lathe(base: Base, material: int) -> Part:
-    """The new base: its profile turned round the axis, closed, smooth where it is rounded."""
+    """The new base: its profile turned round the axis, closed, smooth where it is rounded. Its
+    top is a flat ring round the dish."""
     segments = 96
     top = base.top
     # the profile as (radius, height), from the middle of the underside to that of the top
@@ -842,13 +879,16 @@ def lathe(base: Base, material: int) -> Part:
     top_arc = fillet(high, low, np.array([0.0, top]), ROUNDING * base.height)
     rings = np.linspace(0, 1, 5)  # the flat discs, evenly spaced
     wall = np.linspace(0, 1, 4)[1:-1, None]
+    lip = np.array([float(base.inner(np.array(top))), top])
+    pit = np.array([lip[0], FLOOR * base.height])
     line = np.concatenate(
         [
             rings[:-1, None] * bottom_arc[0],
             bottom_arc,
             bottom_arc[-1] + wall * (top_arc[0] - bottom_arc[-1]),
             top_arc,
-            top_arc[-1] + rings[1:, None] * (np.array([0.0, top]) - top_arc[-1]),
+            [lip, lip, pit, pit],  # twice: the dish's edges stay sharp
+            pit + rings[1:, None] * (np.array([0.0, pit[1]]) - pit),
         ]
     )
     step = np.diff(line, axis=0)
@@ -943,8 +983,8 @@ def round_base(
     if frame:
         base = refine(base, frame)
     base.recess = top_recess(samples, base)
-    top, share = keep_top(parts, base)
     materials = [*doc.get("materials", []), material]
+    top, share = keep_top(parts, base, len(materials) - 1)
     new = lathe(base, len(materials) - 1)
     triangles = (sum(len(p.faces) for p in parts), sum(len(p.faces) for p in top), len(new.faces))
     top.append(new)

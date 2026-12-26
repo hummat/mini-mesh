@@ -621,7 +621,7 @@ brass), where its base colour scored below the alternatives; the trained PBR col
 rim gives photos nothing to hold on to, so it often comes out with holes, spikes or the wrong size.
 `scripts/round_base.py` measures the base on the mesh and writes a copy (`*.round.glb`) in which the rim and the
 underside are a smooth truncated cone in the median colour of the old rim. The modelled top and what hangs over the
-rim stay as they were, with their textures. With masked photos, their outlines correct the size where the mesh is
+rim stay as they were, with their textures; where the top has gaps, you look into a dish in the new base. With masked photos, their outlines correct the size where the mesh is
 off, for example when a white backdrop was reconstructed as part of the rim. A model without a round base is left as
 it is. The script also works on any textured GLB, with `--diameter 25` to scale the model so that its base is 25 mm
 wide, and `--color "#8a7458"` to choose the rim colour:
