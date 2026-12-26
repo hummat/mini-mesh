@@ -138,10 +138,12 @@ def test_cut_removes_the_part_below_the_plane_and_caps_it() -> None:
     sphere = trimesh.creation.icosphere(subdivisions=4)
     v, f = np.asarray(sphere.vertices), np.asarray(sphere.faces, np.int64)
     n, d = np.array([0.0, 0.0, 1.0]), 0.5  # z = -0.5
-    keep, cv, cf = clean_mesh.cut(v, f, n, d, unit=1.0)
-    assert (v[f[keep]].mean(1) @ n + d >= 0).all()
-    assert len(keep) < len(f)
-    assert len(cf) > 0
+    faces, edges, t, cv, cf = clean_mesh.cut(v, f, clean_mesh.plane_height(n, d), unit=1.0)
+    points = np.vstack([v, v[edges[:, 0]] + t[:, None] * (v[edges[:, 1]] - v[edges[:, 0]])])
+    height = points[np.unique(faces)] @ n + d
+    assert height.min() == pytest.approx(0.0, abs=1e-5), "the faces end on the plane"
+    assert height.min() > -1e-9
+    assert 0 < len(cf) < len(f), "the cap's triangles are no smaller than the mesh's"
     # The cap closes the cut: it reaches the plane and spans the sphere's section there.
     assert np.abs(cv @ n + d).min() < 0.01
     radius = np.sqrt(1 - 0.5**2)
@@ -157,7 +159,7 @@ def test_cap_layout_shows_every_face_of_the_cap_on_texels_of_its_own() -> None:
     sphere = trimesh.creation.icosphere(subdivisions=4)
     v, f = np.asarray(sphere.vertices), np.asarray(sphere.faces, np.int64)
     n = np.array([0.0, 0.0, 1.0])
-    _, cv, cf = clean_mesh.cut(v, f, n, 0.5, unit=1.0)
+    *_, cv, cf = clean_mesh.cut(v, f, clean_mesh.plane_height(n, 0.5), unit=1.0)
 
     vmap, faces, uv = clean_mesh.cap_layout(cv, cf, n)
 
@@ -187,8 +189,10 @@ def test_cut_drops_a_part_wholly_below_the_plane_without_a_cap() -> None:
     speck.apply_translation([0.0, 0.0, -1.2])
     v = np.vstack([body.vertices, speck.vertices])
     f = np.vstack([body.faces, speck.faces + len(body.vertices)]).astype(np.int64)
-    keep, cv, cf = clean_mesh.cut(v, f, np.array([0.0, 0.0, 1.0]), 1.05, unit=1.0)  # z = -1.05
-    assert set(keep.tolist()) == set(range(len(body.faces))), "only the part below the table goes"
+    below = clean_mesh.plane_height(np.array([0.0, 0.0, 1.0]), 1.05)  # z = -1.05
+    faces, edges, _, cv, cf = clean_mesh.cut(v, f, below, unit=1.0)
+    np.testing.assert_array_equal(faces, f[: len(body.faces)], "only the part below the table goes")
+    assert len(edges) == 0
     assert len(cv) == 0 and len(cf) == 0, "nothing crosses the table, so there is no hole to cap"
 
 
@@ -223,6 +227,90 @@ def test_table_carve_takes_table_outside_the_masks_and_spares_the_object(tmp_pat
     assert out[nb : nb + 2].all(), "the table piece is outside every mask"
     assert not out[:nb].any(), "the box's bottom is in the band, but inside every mask"
     assert not out[nb + 2 :].any(), "the part outside the masks is above the band"
+
+
+def _standing_object(tmp_path: Path, mask_drops_below: float | None):
+    """A box (z 0..0.6) with a rod out of its side, photographed from three heights on a white
+    backdrop; the masks miss what lies below z = MASK_DROPS_BELOW, which the photos still show."""
+    cv2 = pytest.importorskip("cv2")
+    trimesh = pytest.importorskip("trimesh")
+
+    def part(mesh, at):
+        mesh.apply_translation(at)
+        return mesh
+
+    body = part(trimesh.creation.box(extents=[1.0, 1.0, 0.6]), [0.0, 0.0, 0.3])
+    rod = trimesh.creation.cylinder(radius=0.02, height=0.6, sections=16)
+    rod.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [0, 1, 0]))
+    rod = part(rod, [0.8, 0.0, 0.4])
+    frames = []
+    for i, (azimuth, elevation) in enumerate(
+        (a, e) for e in (8, 30, 60) for a in range(0, 360, 45)
+    ):
+        a, e = np.radians(azimuth), np.radians(elevation)
+        z = np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])  # OpenGL: looks -z
+        x = np.cross([0.0, 0.0, 1.0], z)
+        x /= np.linalg.norm(x)
+        c2w = np.column_stack([x, np.cross(z, x), z, 4 * z]).tolist()
+        camera = _camera(c2w=c2w, fx=600.0, fy=600.0, cx=200.0, cy=200.0, w=400, h=400)
+        photo = np.full((400, 400), 255, np.uint8)
+        mask = np.zeros((400, 400), np.uint8)
+        for piece in (body, rod):
+            uv, _ = mesh_frame.project(piece.vertices, camera)
+            cv2.fillConvexPoly(photo, cv2.convexHull(uv.round().astype(np.int32)), 60)
+            shown = piece.vertices.copy()
+            if mask_drops_below is not None:
+                shown[:, 2] = np.maximum(shown[:, 2], mask_drops_below)
+            uv, _ = mesh_frame.project(shown, camera)
+            cv2.fillConvexPoly(mask, cv2.convexHull(uv.round().astype(np.int32)), 255)
+        camera["image"], camera["mask"] = str(tmp_path / f"{i}.png"), str(tmp_path / f"{i}m.png")
+        cv2.imwrite(camera["image"], photo)
+        cv2.imwrite(camera["mask"], mask)
+        frames.append(camera)
+    return body, rod, frames
+
+
+def test_mask_trim_removes_a_block_under_the_base_but_not_a_thick_rod(tmp_path: Path) -> None:
+    """A block that only the backdrop's colour put under the object goes and the cut is capped; a
+    rod half as thick again as its mask stays."""
+    pytest.importorskip("open3d")
+    pytest.importorskip("scipy")
+    pytest.importorskip("skimage")
+    trimesh = pytest.importorskip("trimesh")
+    _, rod, frames = _standing_object(tmp_path, mask_drops_below=None)
+    solid = trimesh.creation.box(extents=[1.0, 1.0, 0.9])  # the object and 0.3 of block under it
+    solid.apply_translation([0.0, 0.0, 0.15])
+    thick = trimesh.creation.cylinder(radius=0.03, height=0.6, sections=16)
+    thick.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [0, 1, 0]))
+    thick.apply_translation(rod.centroid)
+    solid, thick = solid.subdivide().subdivide().subdivide(), thick.subdivide().subdivide()
+    v = np.vstack([solid.vertices, thick.vertices])
+    f = np.vstack([solid.faces, thick.faces + len(solid.vertices)]).astype(np.int64)
+    unit = float(np.linalg.norm(np.ptp(v, axis=0)))
+
+    height = clean_mesh.mask_trim(v, f, frames, unit)
+
+    assert height is not None
+    faces, edges, t, cv, cf = clean_mesh.cut(v, f, height, unit)
+    points = np.vstack([v, v[edges[:, 0]] + t[:, None] * (v[edges[:, 1]] - v[edges[:, 0]])])
+    assert points[np.unique(faces)][:, 2].min() > -0.1, "the block goes"
+    whole = {tuple(face) for face in faces.tolist()}
+    above = f[v[f][:, :, 2].min(1) > 0.05]
+    assert all(tuple(face) in whole for face in above.tolist()), "the object and the rod stay"
+    # Cameras above the object cannot see under its middle, so the cap sags a little there.
+    assert -0.15 < cv[:, 2].mean() < 0, "a cap closes the cut under the object"
+    assert len(cf) < len(f), "its triangles are no smaller than the mesh's"
+
+
+def test_mask_trim_keeps_a_base_the_masks_dropped(tmp_path: Path) -> None:
+    """Masks that miss a part in every view leave it in the photos, so it is not ruled out."""
+    pytest.importorskip("open3d")
+    pytest.importorskip("scipy")
+    body, rod, frames = _standing_object(tmp_path, mask_drops_below=0.3)
+    body, rod = body.subdivide().subdivide().subdivide(), rod.subdivide().subdivide()
+    v = np.vstack([body.vertices, rod.vertices])
+    f = np.vstack([body.faces, rod.faces + len(body.vertices)]).astype(np.int64)
+    assert clean_mesh.mask_trim(v, f, frames, float(np.linalg.norm(np.ptp(v, axis=0)))) is None
 
 
 def _camera(**extra: object) -> dict:

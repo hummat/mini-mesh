@@ -581,7 +581,15 @@ scripts/clean_splat.py splat.ply -o splat_clean.ply --opacity 0.1
 ```
 
 **SDF mesh cleanup:** after the texture bake, `scripts/clean_mesh.py` writes `mesh.clean.glb` next to the untouched
-`mesh.glb`. It keeps the largest part of the mesh plus any small part the training masks cover in enough views, then
+`mesh.glb`. It keeps the largest part of the mesh plus any small part the training masks cover in enough views. With
+masks it then removes solid pieces the masks and photos rule out, such as a white block that colour alone left under
+a base on a white backdrop. A view speaks against a point that lies outside its mask where the photo shows the plain
+backdrop, by its distance from whatever else the photo shows, so a part that a mask dropped stays, and in front of a
+cluttered background little is removed. A piece goes
+when at least a fifth of the views that have it in their image see it more than 0.5% of the object's bounding-box
+diagonal out that way, somewhere by more than 2.5%. A part that is only somewhat too thick stays, and
+nothing is trimmed if that would take more than half of the surface (`export --no-mask-trim` turns the step off).
+It then
 fits the table plane to the SfM points around the object, cuts the mesh there, and closes the opening with a cap
 textured from the nearest surface. On a thermos scan the cut takes the chamfer distance to the ground truth from
 0.096 to 0.054 mm (F-score at 0.25 mm from 0.917 to 0.952). With masks it then carves off what the cut left of the
@@ -591,7 +599,7 @@ trained that way the carve takes the held-out silhouette IoU from 0.84 to 0.93, 
 masks it removes 4 faces. Without masks only the size rule runs (parts above 5% of the area) and nothing is
 carved, and without SfM points or a plane around the object the cut is skipped; the log says which. The script
 needs `mesh_frame.json`, which `scripts/mesh_frame.py` writes from the run's config: the training cameras, masks
-and SfM transform in the mesh's frame. `export --no-clean` skips both cleanups.
+and SfM transform in the mesh's frame. `export --no-clean` skips all cleanup.
 
 **Materials from IDArb (`export --delight idarb`, SDF only, off by default):** runs
 [IDArb](https://github.com/Lizb6626/IDArb) on the masked training frames (`$exp/idarb/`, one `.npz` per frame) and
