@@ -326,13 +326,17 @@ rembg_command() {
 }
 
 # rembg's masked photos are black off the object. Put the photo back under their alpha, as SAM 3 writes
-# them: presets that train on the photo's background need its colours there.
+# them: presets that train on the photo's background need its colours there. On a clipped white
+# backdrop, the mask also gets back what the model dropped (white_backdrop.py).
 restore_photo_under_masks() {
-  run_cmd python3 - "$1" "$2" <<'EOF'
+  run_cmd python3 - "$1" "$2" "$script_dir" <<'EOF'
 import sys
 from pathlib import Path
 
 from PIL import Image
+
+sys.path.insert(0, sys.argv[3])
+from white_backdrop import dropped_pieces
 
 frames, masks = Path(sys.argv[1]), Path(sys.argv[2])
 photos = {p.stem: p for p in frames.iterdir() if p.is_file()}
@@ -343,11 +347,19 @@ missing = sorted(
 )
 if missing:
     sys.exit(f"[ERROR]: rembg made no mask for {len(missing)} photos ({missing[0]} first); see its messages above")
+repaired = []
 for mask_path in sorted(masks.glob("*.png")):
     with Image.open(mask_path) as masked, Image.open(photos[mask_path.stem]) as photo:
         image = photo.convert("RGB")
-        image.putalpha(masked.getchannel("A"))
+        alpha = masked.getchannel("A")
+    pieces = dropped_pieces(image, alpha)
+    if pieces is not None:
+        alpha.paste(255, mask=Image.fromarray(pieces))
+        repaired.append(mask_path.name)
+    image.putalpha(alpha)
     image.save(mask_path)
+if repaired:
+    print(f"[INFO]: White backdrop: gave {len(repaired)} masks back pieces the model had dropped")
 EOF
 }
 

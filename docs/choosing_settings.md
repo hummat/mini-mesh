@@ -110,6 +110,10 @@ CPU with the older `u2net` (176 MB, 2 GB of RAM, under a second a photo). Its ma
 drop a figure's base, so check them in `prep.html`. BiRefNet never runs on the CPU here: it takes 11 to 14 GB
 of RAM.
 
+The models also drop a base or stand now and then, BiRefNet included. Where the photo's backdrop is clipped white
+all round (a light box or a turntable set), `process` adds the dropped pieces back and says how many masks it
+changed. On any other backdrop the masks stay as the model made them.
+
 **Resolution.** The presets train on every pixel, and you should give them the full resolution. On a rendered figure
 about 885 pixels tall in the photos, half the resolution merged small eyelets and a buckle that the full resolution
 kept. How much it costs depends on the length of the run. The table shows the error of the surface direction in
