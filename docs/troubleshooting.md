@@ -36,9 +36,11 @@ Lower the rays per batch in the `train` sub-command, for example:
 With COLMAP or GLOMAP, `sfm` reacts by itself when under half of the photos get a pose, and when a studio turntable set
 (ordered file names, one plain backdrop colour around every photo) gets poses that are not a turntable's: a camera off
 its step or under the object, the object several times deeper than wide, or focal lengths across and down that differ by
-more than 5%. It maps the matches again with the focal length fixed at 5 and 8 times the longer image side (studio
-turntable sets are often shot with a field of view of a few degrees), and if no result passes, it fits a turntable
-model. A result counts when at least 90% of the photos have a pose, the mean reprojection error is at most 1.5 px (at
+more than 5% (one camera up to twice the step tolerance is let through for the later camera check). It maps the matches
+again with the focal length fixed at 5 and 8 times the longer image side (studio turntable sets are often shot with a
+field of view of a few degrees), registers the photos the mapper left out against that model, and if no result passes,
+it fits a turntable model and then frees every camera in a bundle adjustment that holds the focal length and lens,
+since no real turntable is exact. A result counts when at least 90% of the photos have a pose, the mean reprojection error is at most 1.5 px (at
 800 px images, more for larger ones), and the cameras turn as a turntable's would. The turntable fit also needs 60% of
 the matches to agree. The log has a line for every attempt.
 
