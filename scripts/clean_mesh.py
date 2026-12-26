@@ -78,7 +78,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "viewer" / "backend"))
 import mesh_frame  # noqa: E402
 from mini_mesh_viewer.colmap_model import read_points  # noqa: E402
 
-KEEP_SHARE, CRUMB_SHARE = 0.05, 0.001
+KEEP_SHARE, CRUMB_SHARE = 0.05, 0.002
 SAMPLES = 200
 SEEN_SHARE, INSIDE_SHARE, MASK_GROW_PX = 0.25, 0.9, 3
 MIN_SUPPORT, HULL_SHARE = 2, 0.9

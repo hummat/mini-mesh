@@ -589,7 +589,7 @@ scripts/clean_splat.py splat.ply -o splat_clean.ply --opacity 0.1
 
 **SDF mesh cleanup:** after the texture bake, `scripts/clean_mesh.py` writes `mesh.clean.glb` next to the untouched
 `mesh.glb`. It keeps the largest part of the mesh plus any small part the training masks cover in enough views, unless it is a
-crumb of under 0.1% of the surface. With
+crumb of under 0.2% of the surface. With
 masks it then removes solid pieces the masks and photos rule out, such as a white block that colour alone left under
 a base on a white backdrop. A view speaks against a point that lies outside its mask where the photo shows the plain
 backdrop, by its distance from whatever else the photo shows, so a part that a mask dropped stays, and in front of a
