@@ -16,10 +16,11 @@ Works on the textured `mesh.glb` that `sdf-texture-mesh` writes and the run's
 2. Trim (masked runs; --no-mask-trim skips it). Colour alone can leave solid in front of a plain
    backdrop of its own colour, such as a white block under a base on white. A view contradicts a
    point that lies outside its object mask where the photo shows the backdrop (the median colour
-   outside the mask, within TRIM_BACKDROP): a mask that dropped a base or a sword tip leaves that
-   part in the photo, so it does not count, and in front of a cluttered background little does. A
-   point violates the masks by the distance from the mask that at least TRIM_SHARE of the views
-   that have it in their image (never fewer than MIN_SUPPORT) contradict it by. A connected piece
+   outside the mask, within TRIM_BACKDROP), by the point's distance from the nearest pixel that
+   doesn't: a mask that dropped a base or a sword tip leaves that part in the photo, so its outline
+   still counts, and in front of a cluttered background little is far from one. A point violates
+   the masks by the distance that at least TRIM_SHARE of the views that have it in their image
+   (never fewer than MIN_SUPPORT) contradict it by. A connected piece
    of the solid that violates by more than TRIM_MARGIN and somewhere by more than TRIM_DEPTH goes,
    so a part that is merely a little too thick stays. Nothing goes when that would take more than
    TRIM_MOST of the surface: then the masks or cameras are not the mesh's.
@@ -32,9 +33,10 @@ Works on the textured `mesh.glb` that `sdf-texture-mesh` writes and the run's
    of them cut a strip off the base plate of a NeRF lego, which has no table).
    Everything below the plane goes. The trimmed pieces and everything below the
    plane are cut away together: marching cubes over the cut signed-distance field
-   closes the hole with a cap. Faces stay as trained except within GROW_VOXELS
-   voxels of where the cut changed the field, so the result is the trained mesh
-   plus a cap, not a re-extraction.
+   gives the cap that closes the hole, simplified to triangles about as large as
+   those the cut went through; its texture is copied afterwards. The faces on the
+   cut are split along it and the rest stay as trained, so the result is the
+   trained mesh plus a cap, not a re-extraction.
 4. Carve. Without a mask loss (a run on the photos instead of masked frames)
    the field also forms the table around the object. Its uneven surface sits
    partly above the fitted plane, so the cut leaves pieces of it, and the cap
@@ -271,8 +273,9 @@ def seen_in_mask(
 
 
 def backdrop_distance(camera: dict) -> np.ndarray:
-    """For each pixel of CAMERA's photo that shows the backdrop, its distance in pixels from the
-    object mask; 0 for the mask and for whatever else lies outside it."""
+    """For each pixel of CAMERA's photo that shows the backdrop outside the object mask, its
+    distance in pixels from the nearest pixel that doesn't, which is the object's outline also
+    where the mask dropped a part; 0 for every other pixel."""
     import cv2
     from PIL import Image
 
@@ -282,19 +285,19 @@ def backdrop_distance(camera: dict) -> np.ndarray:
     with Image.open(camera["image"]) as image:
         rgb = np.asarray(image.convert("RGB"), np.int16)  # keeps the colour behind alpha
     backdrop = np.median(rgb[outside], 0).astype(np.int16)
-    distance = cv2.distanceTransform(outside.astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
-    empty = (np.abs(rgb - backdrop).max(-1) <= TRIM_BACKDROP).astype(np.uint8)
+    empty = (outside & (np.abs(rgb - backdrop).max(-1) <= TRIM_BACKDROP)).astype(np.uint8)
     # Only where the pixels around are backdrop too: a pale part has highlights of that colour, but
     # an outline or shading close by.
     empty = cv2.erode(empty, np.ones((2 * TRIM_FLAT_PX + 1,) * 2, np.uint8))
-    return np.where(empty > 0, distance, 0)
+    distance = cv2.distanceTransform(empty, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    return np.where(empty > 0, distance + TRIM_FLAT_PX, 0)
 
 
 def mask_violation(pts: np.ndarray, frames: list[dict], unit: float) -> np.ndarray:
-    """For each of PTS, the distance from the object mask (as a share of UNIT) that at least
-    TRIM_SHARE of the views that have it in their image, and at least MIN_SUPPORT of them, see it
-    beyond against the backdrop; 0 where they don't. Hidden points count too: a part of the object
-    projects into its mask even behind another part."""
+    """For each of PTS, the distance (as a share of UNIT) that at least TRIM_SHARE of the views that
+    have it in their image, and at least MIN_SUPPORT of them, see it beyond the object's outline
+    against the backdrop; 0 where they don't. Hidden points count too: a part of the object projects
+    into its outline even behind another part."""
     away = np.full((len(pts), len(frames)), -1, np.float16)  # -1: not in the view's image
     for i, camera in enumerate(frames):
         uv, depth = mesh_frame.project(pts, camera)
@@ -355,15 +358,68 @@ def mask_trim(v: np.ndarray, f: np.ndarray, frames: list[dict], unit: float) -> 
     return height
 
 
+def clip(
+    v: np.ndarray, f: np.ndarray, height: Height
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """(V, F) cut along HEIGHT 0, keeping what lies above: the faces, which index V followed by the
+    new points v[i] + t * (v[j] - v[i]), those edges (i, j), their T, and the faces of F the cut
+    went through. Splitting the faces on the cut leaves no hole in what stays."""
+    above = height(v) >= 0
+    count = above[f].sum(1)
+    crossing = np.flatnonzero((count == 1) | (count == 2))
+    tri = f[crossing]
+    one = count[crossing] == 1
+    # The vertex alone on its side first, which keeps the winding.
+    first = (above[tri] == one[:, None]).argmax(1)
+    a, b, c = tri[np.arange(len(tri))[:, None], (first[:, None] + np.arange(3)) % 3].T
+    edges = np.concatenate([np.stack([a, b], 1), np.stack([a, c], 1)])
+    # From below to above, so the two faces of an edge split it at the same point.
+    edges = np.where(above[edges[:, :1]], edges[:, ::-1], edges)
+    edges, index = np.unique(edges, axis=0, return_inverse=True)
+    ab, ac = len(v) + index.reshape(2, -1)
+    # Bisection, since the height need not be linear along an edge.
+    low, high = np.zeros(len(edges)), np.ones(len(edges))
+    start, step = v[edges[:, 0]], v[edges[:, 1]] - v[edges[:, 0]]
+    for _ in range(20):
+        mid = (low + high) / 2
+        up = height(start + mid[:, None] * step) >= 0
+        low, high = np.where(up, low, mid), np.where(up, mid, high)
+    two = ~one
+    faces = np.concatenate(
+        [
+            f[count == 3],
+            np.stack([a, ab, ac], 1)[one],
+            np.stack([ab, b, c], 1)[two],
+            np.stack([ab, c, ac], 1)[two],
+        ]
+    )
+    return faces, edges, high, crossing
+
+
+def simplify(v: np.ndarray, f: np.ndarray, area: float) -> tuple[np.ndarray, np.ndarray]:
+    """(V, F) with triangles of about AREA, its boundary held in place."""
+    import open3d as o3d
+
+    target = int(np.ceil(face_areas(v, f).sum() / area))
+    if target >= len(f):
+        return v, f
+    mesh = o3d.geometry.TriangleMesh(
+        o3d.utility.Vector3dVector(v), o3d.utility.Vector3iVector(f)
+    ).simplify_quadric_decimation(target, boundary_weight=100.0)
+    mesh.remove_unreferenced_vertices()
+    return np.asarray(mesh.vertices), np.asarray(mesh.triangles, np.int64)
+
+
 def cut(
     v: np.ndarray, f: np.ndarray, height: Height, unit: float
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Indices into F of the faces that stay after cutting away what of (V, F) lies below HEIGHT,
-    and the cap (vertices, faces) that closes the cut."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """What of (V, F) lies above HEIGHT, as clip's faces, edges and t, and the cap (vertices, faces)
+    that closes the cut, its triangles about as large as those the cut went through."""
     import open3d as o3d
-    from scipy import ndimage
     from skimage.measure import marching_cubes
 
+    faces, edges, t, crossing = clip(v, f, height)
+    no_cap = faces, edges, t, np.zeros((0, 3)), np.zeros((0, 3), np.int64)
     used = v[np.unique(f)]
     origin = used.min(0) - PAD * unit
     top = used.max(0) + PAD * unit
@@ -385,27 +441,29 @@ def cut(
         pts = np.stack([axes[k][idx[k]] for k in range(3)], -1)
         sdf[idx] = scene.compute_signed_distance(o3d.core.Tensor(pts)).numpy()
     field = np.maximum(sdf, -up)
-    region = ndimage.binary_dilation((field > 0) != (sdf > 0), iterations=GROW_VOXELS)
-
-    def in_region(p: np.ndarray) -> np.ndarray:
-        idx = np.clip(np.round((p - origin) / h).astype(int), 0, shape - 1)
-        return region[tuple(idx.T)]
-
-    centre = v[f].mean(1)
-    keep = np.flatnonzero(~in_region(centre) & (height(centre) >= 0))
-    if not region.any():
-        return keep, np.zeros((0, 3)), np.zeros((0, 3), np.int64)
-    box = np.argwhere(region)
+    flipped = (field > 0) != (sdf > 0)
+    if not flipped.any():
+        return no_cap
+    box = np.argwhere(flipped)
     lo = np.maximum(box.min(0) - 2, 0)
     hi = np.minimum(box.max(0) + 3, shape)
     window = tuple(slice(a, b) for a, b in zip(lo, hi, strict=True))
     if field[window].min() >= 0:  # only parts wholly below the cut: no hole to cap
-        return keep, np.zeros((0, 3)), np.zeros((0, 3), np.int64)
+        return no_cap
     mv, mf, _, _ = marching_cubes(field[window], 0.0, spacing=(h, h, h))
     mv += origin + lo * h
-    mf = mf[in_region(mv[mf].mean(1))]
+    # The faces on the cut itself; the rest of the level set retraces the trained surface.
+    centre = mv[mf].mean(1)
+    level = height(centre)
+    on_cut = np.flatnonzero(np.abs(level) < h)
+    inside = scene.compute_signed_distance(o3d.core.Tensor(centre[on_cut].astype(np.float32)))
+    mf = mf[on_cut[-level[on_cut] >= inside.numpy()]]
+    if not len(mf):
+        return no_cap
     kept, mf = np.unique(mf, return_inverse=True)
-    return keep, mv[kept], mf.reshape(-1, 3).astype(np.int64)
+    size = face_areas(v, f[crossing]) if len(crossing) else face_areas(v, f)
+    cv, cf = simplify(mv[kept], mf.reshape(-1, 3).astype(np.int64), float(np.median(size)))
+    return faces, edges, t, cv, cf
 
 
 def table_carve(
@@ -632,34 +690,53 @@ def clean(
     heights = [] if trim is None else [trim]
     if plane is not None:
         n, d, inliers = plane
-        heights.append(plane_height(n, d))
+        # A voxel above the plane: table surface lying in it would stay as a flange round the cut.
+        heights.append(plane_height(n, d - H_MIN * kunit))
     else:
         n, d, inliers = np.array([0.0, 0.0, 1.0]), 0.0, 0  # any frame serves the cap's UVs
-    if not heights:
-        keep, cv, cf = np.arange(len(fk)), np.zeros((0, 3)), np.zeros((0, 3), np.int64)
+    if heights:
+        faces, edges, t, cv, cf = cut(
+            v, fk, lambda p: np.min([height(p) for height in heights], 0), kunit
+        )
     else:
-        keep, cv, cf = cut(v, fk, lambda p: np.min([height(p) for height in heights], 0), kunit)
+        faces, edges, t = fk, np.zeros((0, 2), np.int64), np.zeros(0)
+        cv, cf = np.zeros((0, 3)), np.zeros((0, 3), np.int64)
+
+    def split(values: np.ndarray) -> np.ndarray:
+        """VALUES per vertex, followed by those of the points the cut put on edges."""
+        a, b = values[edges[:, 0]], values[edges[:, 1]]
+        return np.concatenate([values, a + t[:, None] * (b - a)])
+
+    points = split(v)
     if plane is not None:
-        below = np.ones(len(fk), bool)
-        below[keep] = False
+        below = (v[fk].mean(1) @ n + d < 0) & ~trimmed
         print(
-            f"[INFO]: table plane from {inliers} SfM points; cut {int((below & ~trimmed).sum())} "
-            f"faces, cap {len(cf)} faces"
+            f"[INFO]: table plane from {inliers} SfM points; cut {int(below.sum())} faces, "
+            f"cap {len(cf)} faces"
         )
         if frame["masked"]:
             out = table_carve(
-                np.vstack([v, cv]), np.vstack([fk[keep], cf + len(v)]), n, d, frames, kunit
+                np.vstack([points, cv]),
+                np.vstack([faces, cf + len(points)]),
+                n,
+                d,
+                frames,
+                kunit,
             )
-            keep, cf = keep[~out[: len(keep)]], cf[~out[len(keep) :]]
+            faces, cf = faces[~out[: len(faces)]], cf[~out[len(faces) :]]
             used, cf = np.unique(cf, return_inverse=True)
             cv, cf = cv[used], cf.reshape(-1, 3)
             print(f"[INFO]: carved {int(out.sum())} faces of table outside the masks")
-    used, faces = np.unique(fk[keep], return_inverse=True)
+    used, faces = np.unique(faces, return_inverse=True)
+    normals = split(src.vertex_normals)[used]
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
     parts["mesh"] = trimesh.Trimesh(
-        v[used],
+        points[used],
         faces.reshape(-1, 3),
-        vertex_normals=src.vertex_normals[used],
-        visual=trimesh.visual.TextureVisuals(uv=src.visual.uv[used], material=src.visual.material),
+        vertex_normals=normals,
+        visual=trimesh.visual.TextureVisuals(
+            uv=split(src.visual.uv)[used], material=src.visual.material
+        ),
         process=False,
     )
     if len(cf):

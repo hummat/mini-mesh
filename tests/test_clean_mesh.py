@@ -138,10 +138,12 @@ def test_cut_removes_the_part_below_the_plane_and_caps_it() -> None:
     sphere = trimesh.creation.icosphere(subdivisions=4)
     v, f = np.asarray(sphere.vertices), np.asarray(sphere.faces, np.int64)
     n, d = np.array([0.0, 0.0, 1.0]), 0.5  # z = -0.5
-    keep, cv, cf = clean_mesh.cut(v, f, clean_mesh.plane_height(n, d), unit=1.0)
-    assert (v[f[keep]].mean(1) @ n + d >= 0).all()
-    assert len(keep) < len(f)
-    assert len(cf) > 0
+    faces, edges, t, cv, cf = clean_mesh.cut(v, f, clean_mesh.plane_height(n, d), unit=1.0)
+    points = np.vstack([v, v[edges[:, 0]] + t[:, None] * (v[edges[:, 1]] - v[edges[:, 0]])])
+    height = points[np.unique(faces)] @ n + d
+    assert height.min() == pytest.approx(0.0, abs=1e-5), "the faces end on the plane"
+    assert height.min() > -1e-9
+    assert 0 < len(cf) < len(f), "the cap's triangles are no smaller than the mesh's"
     # The cap closes the cut: it reaches the plane and spans the sphere's section there.
     assert np.abs(cv @ n + d).min() < 0.01
     radius = np.sqrt(1 - 0.5**2)
@@ -157,7 +159,7 @@ def test_cap_layout_shows_every_face_of_the_cap_on_texels_of_its_own() -> None:
     sphere = trimesh.creation.icosphere(subdivisions=4)
     v, f = np.asarray(sphere.vertices), np.asarray(sphere.faces, np.int64)
     n = np.array([0.0, 0.0, 1.0])
-    _, cv, cf = clean_mesh.cut(v, f, clean_mesh.plane_height(n, 0.5), unit=1.0)
+    *_, cv, cf = clean_mesh.cut(v, f, clean_mesh.plane_height(n, 0.5), unit=1.0)
 
     vmap, faces, uv = clean_mesh.cap_layout(cv, cf, n)
 
@@ -188,8 +190,9 @@ def test_cut_drops_a_part_wholly_below_the_plane_without_a_cap() -> None:
     v = np.vstack([body.vertices, speck.vertices])
     f = np.vstack([body.faces, speck.faces + len(body.vertices)]).astype(np.int64)
     below = clean_mesh.plane_height(np.array([0.0, 0.0, 1.0]), 1.05)  # z = -1.05
-    keep, cv, cf = clean_mesh.cut(v, f, below, unit=1.0)
-    assert set(keep.tolist()) == set(range(len(body.faces))), "only the part below the table goes"
+    faces, edges, _, cv, cf = clean_mesh.cut(v, f, below, unit=1.0)
+    np.testing.assert_array_equal(faces, f[: len(body.faces)], "only the part below the table goes")
+    assert len(edges) == 0
     assert len(cv) == 0 and len(cf) == 0, "nothing crosses the table, so there is no hole to cap"
 
 
@@ -288,15 +291,15 @@ def test_mask_trim_removes_a_block_under_the_base_but_not_a_thick_rod(tmp_path: 
     height = clean_mesh.mask_trim(v, f, frames, unit)
 
     assert height is not None
-    keep, cv, cf = clean_mesh.cut(v, f, height, unit)
-    centre = v[f].mean(1)
-    kept = np.zeros(len(f), bool)
-    kept[keep] = True
-    assert not kept[centre[:, 2] < -0.05].any(), "the block goes"
-    assert kept[: len(solid.faces)][centre[: len(solid.faces), 2] > 0.05].all(), "the object stays"
-    assert kept[len(solid.faces) :].all(), "the thick rod stays"
+    faces, edges, t, cv, cf = clean_mesh.cut(v, f, height, unit)
+    points = np.vstack([v, v[edges[:, 0]] + t[:, None] * (v[edges[:, 1]] - v[edges[:, 0]])])
+    assert points[np.unique(faces)][:, 2].min() > -0.1, "the block goes"
+    whole = {tuple(face) for face in faces.tolist()}
+    above = f[v[f][:, :, 2].min(1) > 0.05]
+    assert all(tuple(face) in whole for face in above.tolist()), "the object and the rod stay"
     # Cameras above the object cannot see under its middle, so the cap sags a little there.
-    assert len(cf) > 0 and -0.15 < cv[:, 2].mean() < 0, "a cap closes the cut under the object"
+    assert -0.15 < cv[:, 2].mean() < 0, "a cap closes the cut under the object"
+    assert len(cf) < len(f), "its triangles are no smaller than the mesh's"
 
 
 def test_mask_trim_keeps_a_base_the_masks_dropped(tmp_path: Path) -> None:

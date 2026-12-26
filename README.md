@@ -584,9 +584,10 @@ scripts/clean_splat.py splat.ply -o splat_clean.ply --opacity 0.1
 `mesh.glb`. It keeps the largest part of the mesh plus any small part the training masks cover in enough views. With
 masks it then removes solid pieces the masks and photos rule out, such as a white block that colour alone left under
 a base on a white backdrop. A view speaks against a point that lies outside its mask where the photo shows the plain
-backdrop, so a part that a mask dropped stays, and in front of a cluttered background little is removed. A piece goes
+backdrop, by its distance from whatever else the photo shows, so a part that a mask dropped stays, and in front of a
+cluttered background little is removed. A piece goes
 when at least a fifth of the views that have it in their image see it more than 0.5% of the object's bounding-box
-diagonal beyond their mask that way, somewhere by more than 2.5%. A part that is only somewhat too thick stays, and
+diagonal out that way, somewhere by more than 2.5%. A part that is only somewhat too thick stays, and
 nothing is trimmed if that would take more than half of the surface (`export --no-mask-trim` turns the step off).
 It then
 fits the table plane to the SfM points around the object, cuts the mesh there, and closes the opening with a cap
