@@ -464,6 +464,17 @@ OVERRIDES: list[dict[str, Any]] = [
     },
     {
         "context": "export",
+        "name": "no_mask_trim",
+        "label": "Skip mask trim",
+        "flag": "--no-mask-trim",
+        "type": "bool",
+        "trainers": ["sdf"],
+        "default": False,
+        "help": "Keeps solid pieces that the photos' masks rule out, such as a white block under a "
+        "base. Turn it on when trimming removed a part you need.",
+    },
+    {
+        "context": "export",
         "name": "round_base",
         "label": "Round base",
         "flag": "--round-base",

@@ -191,10 +191,15 @@ postprocess_sdf_mesh() {
     --data "$data_path" \
     --output "$frame"
   if [ "$clean_mesh" = true ] && ! sdf_output_current "$clean_path" "$glb"; then
+    local trim_args=()
+    if [ "$mask_trim" != true ]; then
+      trim_args+=(--no-mask-trim)
+    fi
     run_task "Removing loose parts" python "$script_dir/clean_mesh.py" "$glb" \
       --frame "$frame" \
       --sparse "$data_path/sparse" \
-      --output "$clean_path"
+      --output "$clean_path" \
+      "${trim_args[@]}"
   fi
   if [ "$delight" = idarb ]; then
     local predict_args=()
@@ -533,6 +538,7 @@ function show_help {
   echo "                              --round-base                              SDF only: give a miniature's round base an exact rim and underside"
   echo "                                                                        (writes mesh[.clean][.idarb].round.glb; default: off)"
   echo "                              --no-clean                                Skip SDF mesh cleanup (mesh.clean.glb) and any --clean-* splat filter after export"
+  echo "                              --no-mask-trim                            SDF only: keep solid pieces that the masks rule out"
   echo "                              --clean-opacity <float>                   Drop Gaussians below this opacity, e.g. 0.05 (default: off)"
   echo "                              --clean-crop-quantile <float>             Keep Gaussians within this distance quantile of the subject (default: off)"
   echo "                              --clean-crop-radius <float>               Explicit crop radius, overrides the quantile"
@@ -577,6 +583,7 @@ splatfactow_args=()
 clean_splat_args=()
 clean_splat=true
 clean_mesh=true
+mask_trim=true
 web_copy=true
 round_base=false
 target_num_faces=None
@@ -740,6 +747,10 @@ while [ $i -lt ${#export_args[@]} ]; do
     --no-clean)
       clean_splat=false
       clean_mesh=false
+      i=$((i+1))
+      ;;
+    --no-mask-trim)
+      mask_trim=false
       i=$((i+1))
       ;;
     --no-web-copy)

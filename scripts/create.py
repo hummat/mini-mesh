@@ -936,7 +936,16 @@ def build(args: argparse.Namespace, project: Path, used: list[dict]) -> tuple[Pa
     run([python, SCRIPTS / "generators" / args.backend / "generate.py", out / "job.json"], log)
     result = json.loads((out / "result.json").read_text(encoding="utf-8"))
     final = out / final_name(project)
-    clean = [SCRIPTS / "clean_mesh.py", raw, "--frame", out / "mesh_frame.json", "-o", final]
+    # No mask trim: the pictures of a generated model, partly drawn, agree with it too loosely.
+    clean = [
+        SCRIPTS / "clean_mesh.py",
+        raw,
+        "--frame",
+        out / "mesh_frame.json",
+        "--no-mask-trim",
+        "-o",
+        final,
+    ]
     run([python, *clean], log)
     result["settings"] |= {"faces": faces, "texture": texture, "cameras": how}
     result["directions"] = [direction(camera) for camera in found]

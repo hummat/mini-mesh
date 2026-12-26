@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Clean an SDF export: drop floating parts, cut the mesh at the table it stood on and carve off
-what is left of the table.
+"""Clean an SDF export: drop floating parts, remove solid pieces the masks rule out, cut the mesh
+at the table it stood on and carve off what is left of the table.
 
 Works on the textured `mesh.glb` that `sdf-texture-mesh` writes and the run's
 `mesh_frame.json` (scripts/mesh_frame.py), and writes `mesh.clean.glb` next to it:
@@ -13,18 +13,29 @@ Works on the textured `mesh.glb` that `sdf-texture-mesh` writes and the run's
    MIN_SUPPORT supporting views that are at least HULL_SHARE of the seeing ones;
    a floater in front of the object is inside the mask only where it overlaps
    the object. Runs without masks keep only the large parts.
-2. Cut. NeuS closes the object's open bottom with a surface that sags below
+2. Trim (masked runs; --no-mask-trim skips it). Colour alone can leave solid in front of a plain
+   backdrop of its own colour, such as a white block under a base on white. A view contradicts a
+   point that lies outside its object mask where the photo shows the backdrop (the median colour
+   outside the mask, within TRIM_BACKDROP): a mask that dropped a base or a sword tip leaves that
+   part in the photo, so it does not count, and in front of a cluttered background little does. A
+   point violates the masks by the distance from the mask that at least TRIM_SHARE of the views
+   that have it in their image (never fewer than MIN_SUPPORT) contradict it by. A connected piece
+   of the solid that violates by more than TRIM_MARGIN and somewhere by more than TRIM_DEPTH goes,
+   so a part that is merely a little too thick stays. Nothing goes when that would take more than
+   TRIM_MOST of the surface: then the masks or cameras are not the mesh's.
+3. Cut. NeuS closes the object's open bottom with a surface that sags below
    the table. The table is the largest RANSAC plane among the SfM points around
    the mesh (and off it) that has most of the mesh and nearly every camera
    above it (nobody photographs through a table) and most of its points
    outside the object's footprint: a table shows around the object,
    while stray points near the surface can line up in a plane through it (26
    of them cut a strip off the base plate of a NeRF lego, which has no table).
-   Everything below the plane goes, and marching cubes over the cut
-   signed-distance field closes the hole with a cap. Faces stay as trained
-   except within GROW_VOXELS voxels of where the cut changed the field, so the
-   result is the trained mesh plus a cap, not a re-extraction.
-3. Carve. Without a mask loss (a run on the photos instead of masked frames)
+   Everything below the plane goes. The trimmed pieces and everything below the
+   plane are cut away together: marching cubes over the cut signed-distance field
+   closes the hole with a cap. Faces stay as trained except within GROW_VOXELS
+   voxels of where the cut changed the field, so the result is the trained mesh
+   plus a cap, not a re-extraction.
+4. Carve. Without a mask loss (a run on the photos instead of masked frames)
    the field also forms the table around the object. Its uneven surface sits
    partly above the fitted plane, so the cut leaves pieces of it, and the cap
    joins some of them to the base. With masks, a face (kept or cap) within
@@ -48,6 +59,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -62,6 +74,9 @@ SAMPLES = 200
 SEEN_SHARE, INSIDE_SHARE, MASK_GROW_PX = 0.25, 0.9, 3
 MIN_SUPPORT, HULL_SHARE = 2, 0.9
 OCCLUDE_TOL = 4e-4
+TRIM_SHARE, TRIM_MARGIN, TRIM_DEPTH = 0.2, 0.005, 0.025
+TRIM_VOXEL, TRIM_MOST = 0.004, 0.5
+TRIM_BACKDROP, TRIM_FLAT_PX = 8, 2  # of 255, the largest channel difference; pixels around
 H_MIN, PAD, MAX_VOXELS = 0.002, 0.02, 30e6
 TABLE_TOL, FOOTPRINT_MARGIN, OBJECT_GAP = 0.005, 0.25, 0.02
 BELOW, BELOW_SHARE = 0.02, 0.25  # a table has under 25% of the mesh more than this below it
@@ -73,15 +88,21 @@ GROW_VOXELS = 2
 CAP_TEXTURE = 1024
 CHUNK = 2_000_000
 CAP_MAPS = ("baseColorTexture", "metallicRoughnessTexture", "occlusionTexture")
+Height = Callable[[np.ndarray], np.ndarray]
+"""Signed height of points (n, 3) above a cut: what lies below 0 goes."""
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Drop floating parts of an SDF export and cut it at the table it stood on."
+        description="Drop floating parts of an SDF export, remove what its masks rule out and cut "
+        "it at the table it stood on."
     )
     parser.add_argument("mesh", type=Path, help="Textured mesh.glb from sdf-texture-mesh")
     parser.add_argument("--frame", type=Path, required=True, help="mesh_frame.json of the run")
     parser.add_argument("--sparse", type=Path, help="COLMAP model with points3D.bin (table plane)")
+    parser.add_argument(
+        "--no-mask-trim", action="store_true", help="Keep solid pieces that the masks rule out"
+    )
     parser.add_argument("-o", "--output", type=Path, help="Output GLB (default: <mesh>.clean.glb)")
     return parser.parse_args(argv)
 
@@ -249,11 +270,96 @@ def seen_in_mask(
     return ok, mask[w, u]
 
 
+def backdrop_distance(camera: dict) -> np.ndarray:
+    """For each pixel of CAMERA's photo that shows the backdrop, its distance in pixels from the
+    object mask; 0 for the mask and for whatever else lies outside it."""
+    import cv2
+    from PIL import Image
+
+    outside = ~mesh_frame.read_mask(camera["mask"])
+    if not outside.any():
+        return np.zeros(outside.shape, np.float32)
+    with Image.open(camera["image"]) as image:
+        rgb = np.asarray(image.convert("RGB"), np.int16)  # keeps the colour behind alpha
+    backdrop = np.median(rgb[outside], 0).astype(np.int16)
+    distance = cv2.distanceTransform(outside.astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    empty = (np.abs(rgb - backdrop).max(-1) <= TRIM_BACKDROP).astype(np.uint8)
+    # Only where the pixels around are backdrop too: a pale part has highlights of that colour, but
+    # an outline or shading close by.
+    empty = cv2.erode(empty, np.ones((2 * TRIM_FLAT_PX + 1,) * 2, np.uint8))
+    return np.where(empty > 0, distance, 0)
+
+
+def mask_violation(pts: np.ndarray, frames: list[dict], unit: float) -> np.ndarray:
+    """For each of PTS, the distance from the object mask (as a share of UNIT) that at least
+    TRIM_SHARE of the views that have it in their image, and at least MIN_SUPPORT of them, see it
+    beyond against the backdrop; 0 where they don't. Hidden points count too: a part of the object
+    projects into its mask even behind another part."""
+    away = np.full((len(pts), len(frames)), -1, np.float16)  # -1: not in the view's image
+    for i, camera in enumerate(frames):
+        uv, depth = mesh_frame.project(pts, camera)
+        ok = (depth > 0) & (uv >= 0).all(1) & (uv < [camera["w"], camera["h"]]).all(1)
+        pixels = backdrop_distance(camera)
+        x, y = np.floor(uv[ok]).astype(int).T
+        away[ok, i] = pixels[y, x] * depth[ok] / (camera["fx"] * unit)
+    out = np.zeros(len(pts), np.float32)
+    for start in range(0, len(pts), CHUNK // 10):
+        part = away[start : start + CHUNK // 10]
+        seeing = (part >= 0).sum(1)
+        need = np.maximum(np.ceil(TRIM_SHARE * seeing).astype(int), MIN_SUPPORT)
+        ranked = -np.sort(-part, axis=1)  # largest distance first
+        value = ranked[np.arange(len(part)), np.minimum(need, len(frames)) - 1]
+        out[start : start + len(part)] = np.where(seeing >= need, value, 0)
+    return out
+
+
+def mask_trim(v: np.ndarray, f: np.ndarray, frames: list[dict], unit: float) -> Height | None:
+    """The cut that removes the solid pieces of (V, F) which the masks rule out as a whole (see the
+    module docstring), as a height in mesh units; None when there is no such piece."""
+    import open3d as o3d
+    from scipy import ndimage
+
+    used = v[np.unique(f)]
+    violation = mask_violation(used, frames, unit)
+    if not (violation > TRIM_DEPTH).any():
+        return None
+    h = TRIM_VOXEL * unit
+    suspect = used[violation > TRIM_MARGIN]
+    origin = suspect.min(0) - PAD * unit
+    shape = np.ceil((suspect.max(0) + PAD * unit - origin) / h).astype(int)
+    grid = (origin + h * np.indices(shape, np.float32).reshape(3, -1).T).astype(np.float32)
+    scene = raycaster(v, f)
+    solid = np.concatenate(
+        [
+            scene.compute_signed_distance(o3d.core.Tensor(grid[i : i + CHUNK])).numpy() < h
+            for i in range(0, len(grid), CHUNK)
+        ]
+    )
+    value = np.zeros(len(grid), np.float32)
+    value[solid] = mask_violation(grid[solid], frames, unit)
+    label = ndimage.label((solid & (value > TRIM_MARGIN)).reshape(shape))[0]
+    deep = np.unique(label.ravel()[value > TRIM_DEPTH])
+    piece = np.isin(label, deep[deep > 0])
+    if not piece.any():
+        return None
+    # The voxels just outside a piece too, so that the zero crossing lies between measured values.
+    band = ndimage.binary_dilation(piece, iterations=GROW_VOXELS).ravel()
+    value[band & ~solid] = mask_violation(grid[band & ~solid], frames, unit)
+    volume = np.where(band, (TRIM_MARGIN - value) * unit, unit).reshape(shape)
+
+    def height(points: np.ndarray) -> np.ndarray:
+        return ndimage.map_coordinates(
+            volume, ((points - origin) / h).T, order=1, mode="constant", cval=unit
+        )
+
+    return height
+
+
 def cut(
-    v: np.ndarray, f: np.ndarray, n: np.ndarray, d: float, unit: float
+    v: np.ndarray, f: np.ndarray, height: Height, unit: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Indices into F of the faces that stay after cutting (V, F) at the plane n.x + d = 0, and the
-    cap (vertices, faces) that closes the cut."""
+    """Indices into F of the faces that stay after cutting away what of (V, F) lies below HEIGHT,
+    and the cap (vertices, faces) that closes the cut."""
     import open3d as o3d
     from scipy import ndimage
     from skimage.measure import marching_cubes
@@ -264,11 +370,12 @@ def cut(
     h = max(H_MIN * unit, float(np.prod(top - origin) / MAX_VOXELS) ** (1 / 3))
     shape = np.ceil((top - origin) / h).astype(int)
     axes = [(origin[i] + h * np.arange(shape[i])).astype(np.float32) for i in range(3)]
-    n32 = n.astype(np.float32)
-    up = (  # height above the table per voxel
-        (axes[0] * n32[0])[:, None, None] + (axes[1] * n32[1])[None, :, None]
-    ) + ((axes[2] * n32[2])[None, None, :] + np.float32(d))
-    # Only voxels near or below the table can change; the rest keep a positive stand-in distance,
+    plane = np.stack(np.meshgrid(axes[1], axes[2], indexing="ij"), -1).reshape(-1, 2)
+    up = np.empty(shape, np.float32)  # height above the cut per voxel
+    for i, x in enumerate(axes[0]):
+        points = np.column_stack([np.full(len(plane), x), plane])
+        up[i] = height(points).reshape(shape[1:])
+    # Only voxels near or below the cut can change; the rest keep a positive stand-in distance,
     # which flips nothing and whose marching-cubes faces fall outside the region below.
     sdf = np.full(shape, h, np.float32)
     near = np.flatnonzero(up.ravel() < (GROW_VOXELS + 3) * h)
@@ -285,14 +392,14 @@ def cut(
         return region[tuple(idx.T)]
 
     centre = v[f].mean(1)
-    keep = np.flatnonzero(~in_region(centre) & (centre @ n + d >= 0))
+    keep = np.flatnonzero(~in_region(centre) & (height(centre) >= 0))
     if not region.any():
         return keep, np.zeros((0, 3)), np.zeros((0, 3), np.int64)
     box = np.argwhere(region)
     lo = np.maximum(box.min(0) - 2, 0)
     hi = np.minimum(box.max(0) + 3, shape)
     window = tuple(slice(a, b) for a, b in zip(lo, hi, strict=True))
-    if field[window].min() >= 0:  # only parts wholly below the table: no hole to cap
+    if field[window].min() >= 0:  # only parts wholly below the cut: no hole to cap
         return keep, np.zeros((0, 3)), np.zeros((0, 3), np.int64)
     mv, mf, _, _ = marching_cubes(field[window], 0.0, spacing=(h, h, h))
     mv += origin + lo * h
@@ -446,7 +553,14 @@ def cap_mesh(cv: np.ndarray, cf: np.ndarray, n: np.ndarray, src, f: np.ndarray):
     return cap
 
 
-def clean(mesh_path: Path, frame_path: Path, sparse: Path | None, output: Path) -> None:
+def plane_height(n: np.ndarray, d: float) -> Height:
+    """Height above the plane n.x + d = 0."""
+    return lambda points: points @ n + d
+
+
+def clean(
+    mesh_path: Path, frame_path: Path, sparse: Path | None, output: Path, trim_masks: bool = True
+) -> None:
     import trimesh
 
     frame = mesh_frame.load(frame_path)
@@ -476,13 +590,34 @@ def clean(mesh_path: Path, frame_path: Path, sparse: Path | None, output: Path) 
         f"{len(f) - len(kept_faces)} of {len(f)} faces dropped"
     )
     fk = f[kept_faces]
+    kept = v[np.unique(fk)]
+    kunit = float(np.linalg.norm(kept.max(0) - kept.min(0)))
+
+    trim, trimmed = None, np.zeros(len(fk), bool)
+    if trim_masks and frame["masked"]:
+        trim = mask_trim(v, fk, frames, kunit)
+        if trim is not None:
+            trimmed = trim(v[fk].mean(1)) < 0
+            areas = face_areas(v, fk)
+            share = areas[trimmed].sum() / areas.sum()
+            if share > TRIM_MOST:
+                print(
+                    f"[WARN]: the masks rule out {share:.0%} of the surface, so they or the "
+                    "cameras don't fit the mesh; not trimming"
+                )
+                trim, trimmed = None, np.zeros(len(fk), bool)
+            elif not trimmed.any():
+                trim = None
+            else:
+                print(
+                    f"[INFO]: removed {trimmed.sum()} faces ({share:.1%} of the surface) "
+                    "that the masks rule out"
+                )
 
     plane = None
     if sparse is None or not sparse.is_dir():
         print("[WARN]: no SfM model; skipping the table cut")
     else:
-        kept = v[np.unique(fk)]
-        kunit = float(np.linalg.norm(kept.max(0) - kept.min(0)))
         xyz = footprint(mesh_frame.sfm_to_mesh(read_points(sparse)[0], frame), kept)
         if len(xyz):
             import open3d as o3d
@@ -494,14 +629,22 @@ def clean(mesh_path: Path, frame_path: Path, sparse: Path | None, output: Path) 
         if plane is None:
             print("[WARN]: no table plane around the mesh in the SfM points; skipping the cut")
     parts = {}
-    if plane is None:
+    heights = [] if trim is None else [trim]
+    if plane is not None:
+        n, d, inliers = plane
+        heights.append(plane_height(n, d))
+    else:
+        n, d, inliers = np.array([0.0, 0.0, 1.0]), 0.0, 0  # any frame serves the cap's UVs
+    if not heights:
         keep, cv, cf = np.arange(len(fk)), np.zeros((0, 3)), np.zeros((0, 3), np.int64)
     else:
-        n, d, inliers = plane
-        keep, cv, cf = cut(v, fk, n, d, kunit)
+        keep, cv, cf = cut(v, fk, lambda p: np.min([height(p) for height in heights], 0), kunit)
+    if plane is not None:
+        below = np.ones(len(fk), bool)
+        below[keep] = False
         print(
-            f"[INFO]: table plane from {inliers} SfM points; cut {len(fk) - len(keep)} faces, "
-            f"cap {len(cf)} faces"
+            f"[INFO]: table plane from {inliers} SfM points; cut {int((below & ~trimmed).sum())} "
+            f"faces, cap {len(cf)} faces"
         )
         if frame["masked"]:
             out = table_carve(
@@ -520,7 +663,7 @@ def clean(mesh_path: Path, frame_path: Path, sparse: Path | None, output: Path) 
         process=False,
     )
     if len(cf):
-        parts["cap"] = cap_mesh(cv, cf, n, src, fk)
+        parts["cap"] = cap_mesh(cv, cf, n, src, fk[~trimmed])
     trimesh.Scene(parts).export(output, include_normals=True)
     print(f"[INFO]: cleaned mesh -> {output}")
 
@@ -528,7 +671,7 @@ def clean(mesh_path: Path, frame_path: Path, sparse: Path | None, output: Path) 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     output = args.output or args.mesh.with_suffix(".clean.glb")
-    clean(args.mesh, args.frame, args.sparse, output)
+    clean(args.mesh, args.frame, args.sparse, output, not args.no_mask_trim)
 
 
 if __name__ == "__main__":

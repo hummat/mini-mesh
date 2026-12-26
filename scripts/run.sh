@@ -624,6 +624,7 @@ function show_help {
   echo "                       --no-web-copy                              Skip the compressed copy of an SDF mesh for web pages"
   echo "                       --round-base                               SDF only: exact rim and underside for a miniature's round base"
   echo "                       --no-clean                                 Skip splat cleanup and SDF mesh cleanup after export"
+  echo "                       --no-mask-trim                             SDF only: keep solid pieces the masks rule out"
   echo "                       --clean-opacity <float>                    Drop Gaussians below this opacity (default: 0.05)"
   echo "                       --clean-sor                                Statistical outlier removal on splat centres"
   echo "                       --data <path>                              Override data path (for Docker/local portability)"

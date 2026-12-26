@@ -10,7 +10,7 @@
 │   ├── train.sh              # config resolution and training dispatch
 │   ├── export.sh             # mesh extraction and texturing
 │   ├── mesh_frame.py         # SDF run's cameras, masks and SfM transform in the mesh frame (needs sdfstudio)
-│   ├── clean_mesh.py         # SDF mesh cleanup: small parts, table cut + cap, table carve -> mesh.clean.glb
+│   ├── clean_mesh.py         # SDF mesh cleanup: small parts, mask trim, table cut + cap, table carve -> mesh.clean.glb
 │   ├── idarb_delight.py      # export --delight idarb: IDArb maps per frame, bake to *.idarb.glb
 │   ├── web_copy.py           # compressed copy of the final mesh, every triangle kept -> *.web.glb
 │   ├── camera_path.py        # run's photo cameras as a Nerfstudio camera path (docs/blender.md)
