@@ -25,10 +25,12 @@ logfile=""
 original_command=("$0" "$@")
 pipeline_stage=""  # the stage whose banner came last: video, sfm, process, train, export
 stage_state=""     # its last reported state
+exp_path=""        # the training's run directory, once the train stage has it
 
 finish_script() {
   local exit_code=$?
   local status; status=$([ "$exit_code" -eq 0 ] && echo "SUCCESS" || echo "FAILED")
+  settle_previous_run
   if [ "$exit_code" -ne 0 ] && ! [ -e "${MINI_MESH_ATTEMPT_DIR:-}/stop" ]; then
     local reason="Ended with exit code $exit_code. The log shows why."
     if [ "$stage_state" = running ]; then
@@ -58,6 +60,51 @@ if [ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]; then
   # Without this the EXIT trap of a terminated shell sees the last command's status, often 0.
   trap 'exit 143' TERM
 fi
+
+# train --overwrite keeps the old run aside as <run>.previous until the new one has written its config.yml, which
+# both trainers do once they have accepted their options. Until then the old run goes back to its place, also on
+# the next run after one that was killed.
+settle_previous_run() {
+  [ -n "$exp_path" ] || return 0
+  if [ -d "$exp_path.previous" ]; then
+    if [ -f "$exp_path/config.yml" ]; then
+      rm -rf "$exp_path.previous"
+    else
+      rm -rf "$exp_path"
+      mv "$exp_path.previous" "$exp_path"
+      echo "[INFO]: No new training started; the earlier one stays in $exp_path"
+    fi
+  fi
+  settle_previous_checkpoints
+}
+
+# A training that starts over in the folder of a cut-off one would replace its checkpoints, so they wait in
+# previous_training, with the config they belong to, until the new one has saved a checkpoint of its own.
+set_aside_checkpoints() {
+  local checkpoint_dir="$1" kept="$exp_path/previous_training" file
+  compgen -G "$checkpoint_dir/step-*.ckpt" >/dev/null || return 0
+  mkdir "$kept"
+  for file in config.yml dataparser_transforms.json; do
+    [ ! -f "$exp_path/$file" ] || cp -p "$exp_path/$file" "$kept/"
+  done
+  # Last: the checkpoints in previous_training are what marks it as complete.
+  mv "$checkpoint_dir" "$kept/"
+}
+
+settle_previous_checkpoints() {
+  local kept="$exp_path/previous_training" checkpoint_dir file
+  [ -d "$kept" ] || return 0
+  checkpoint_dir=$(training_checkpoint_dir "$model" "$exp_path")
+  if [ -d "$kept/${checkpoint_dir##*/}" ] && ! compgen -G "$checkpoint_dir/step-*.ckpt" >/dev/null; then
+    for file in config.yml dataparser_transforms.json; do
+      [ ! -f "$kept/$file" ] || mv "$kept/$file" "$exp_path/"
+    done
+    rm -rf "$checkpoint_dir"
+    mv "$kept/${checkpoint_dir##*/}" "$exp_path/"
+    echo "[INFO]: No new checkpoint was saved; the earlier ones stay in $checkpoint_dir"
+  fi
+  rm -rf "$kept"
+}
 
 # stage_event STATE [REASON]: tell the app about the current stage, once per state.
 stage_event() {
@@ -534,7 +581,10 @@ function show_help {
   echo "                                                              or later)"
   echo "                       --pipeline.model.hull-init <bool>      Start the surface from the masks' visual hull instead"
   echo "                                                              of a sphere (object presets: on for at most 20"
-  echo "                                                              photos; needs the sdfstudio fork at v0.13.0 or later)"
+  echo "                                                              photos; needs the sdfstudio fork at v0.13.0 or later)."
+  echo "                                                              Unset, a neus-grid run still fog at step 2000"
+  echo "                                                              starts once again from the hull (needs a fork"
+  echo "                                                              with stop-on-fog)"
   echo "                       --resume                               Resume from existing checkpoint directory"
   echo "                       --resume-step <int>                    Resume from a specific checkpoint step"
   echo "                     Data processing flags (passed to nerfstudio-data):"
@@ -1186,6 +1236,7 @@ echo "============================="
 
 exp_model=$(experiment_model_dir_name "$model")
 exp_path="$input_dir/train/$name/$exp_model/run"
+settle_previous_run
 if [ "$train_skip" = true ]; then
   stage_skip "Train" "by --skip"
 else
@@ -1209,10 +1260,6 @@ else
     fi
     if [[ ${#train_args[@]} -gt 0 ]]; then
       echo "Train args: ${train_args[*]}"
-    fi
-    if [ -d "$exp_path" ] && { [ "$overwrite" = true ] || [ "$train_overwrite" = true ]; }; then
-      verbose_echo "Removing: $exp_path"
-      rm -rf "$exp_path"
     fi
     # Masked NeRF and splat runs composite the masked photos on a random colour; SDF models keep their
     # background model and mixed precision on masked data, since the mask loss acts on the
@@ -1246,8 +1293,15 @@ else
     else
       echo "[INFO]: Model $model with its own settings (train --model), no preset"
     fi
+    if [ -d "$exp_path" ] && { [ "$overwrite" = true ] || [ "$train_overwrite" = true ]; }; then
+      verbose_echo "Moving aside: $exp_path"
+      mv "$exp_path" "$exp_path.previous"
+    elif [[ " ${train_args[*]}" != *load-dir* && " ${train_args[*]}" != *load-config* ]]; then
+      set_aside_checkpoints "$(training_checkpoint_dir "$model" "$exp_path")"
+    fi
     run_cmd "$script_dir"/train.sh "$model" "$name" "$input_dir" "${preset_args[@]}" \
       "${train_args[@]}" --timestamp run
+    settle_previous_run
     stage_event "done"
   else
     output_skip "Train" "$exp_path/config.yml"

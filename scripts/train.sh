@@ -219,6 +219,22 @@ print(len(data.get("frames", [])) if data.get("fg_mask_from_alpha") else 0)' "$D
   fi
 fi
 
+# neus-grid starts from a sphere and at times never leaves the fog. A run of masked data then ends at step 2000
+# (the fork's stop_on_fog, exit code 86) and trains once more from the masks' visual hull. A hull-init or
+# stop-on-fog of the user or of HULL_PHOTOS, and a loaded checkpoint or config, rule that out.
+restart_on_fog=false
+if [ "$MODEL_NAME" = neus-grid ] \
+  && [[ " ${CONFIG_ARGS[*]} ${ARGS[*]}" != *" --pipeline.model.hull"[-_]"init"[\ =]* ]] \
+  && [[ " ${CONFIG_ARGS[*]} ${ARGS[*]}" != *" --pipeline.model.stop"[-_]"on"[-_]"fog"[\ =]* ]] \
+  && [[ " ${ARGS[*]}" != *" --trainer.load-"* ]] \
+  && grep -Eqs '"fg_mask_from_alpha": *true' "$DATA_DIR/transforms.json" \
+  && python -c 'import sys, importlib.util as u
+spec = u.find_spec("sdfstudio.models.neus")
+sys.exit(not spec or "stop_on_fog:" not in open(spec.origin).read())' 2>/dev/null; then
+  restart_on_fog=true
+  CONFIG_ARGS+=(--pipeline.model.stop-on-fog True)
+fi
+
 # The viewer's supervisor names the attempt; the trainer's live hook then reports metrics and
 # evaluation images there and serves previews on a socket.
 TRAINER=sdfstudio
@@ -281,28 +297,57 @@ if [[ "$(find_command_option_value --vis)" = viewer && -z "${TORCH_COMPILE_DISAB
   echo "[INFO] Disabled torch.compile for viewer mode to avoid Nerfstudio render-thread compile interrupts."
 fi
 
-if [ -z "$SLURM_JOB_NAME" ]; then
-  echo "[INFO] Running LOCALLY with COMMAND:" "${COMMAND[@]}"
-  "${COMMAND[@]}"
-else
-  echo "============================="
-  echo "        SLURM INFO           "
-  echo "============================="
-  echo "Node List:         $SLURM_NODELIST"
-  echo "Job ID:            $SLURM_JOB_ID"
-  echo "Job Name:          $SLURM_JOB_NAME"
-  echo "Partition:         $SLURM_JOB_PARTITION"
-  echo "Submit directory:  $SLURM_SUBMIT_DIR"
-  echo "Submit host:       $SLURM_SUBMIT_HOST"
-  echo "Nodes:             $SLURM_JOB_NUM_NODES"
-  echo "Tasks per node:    $SLURM_NTASKS_PER_NODE"
-  if [ "$SLURM_JOB_NAME" = "interactive" ]; then
-    echo "[INFO] Running INTERACTIVELY with COMMAND:" "${COMMAND[@]}"
+run_trainer() {
+  if [ -z "$SLURM_JOB_NAME" ]; then
+    echo "[INFO] Running LOCALLY with COMMAND:" "${COMMAND[@]}"
     "${COMMAND[@]}"
   else
-    echo "[INFO] Running on SLURM with COMMAND: srun" "${COMMAND[@]}"
-    srun "${COMMAND[@]}"
+    echo "============================="
+    echo "        SLURM INFO           "
+    echo "============================="
+    echo "Node List:         $SLURM_NODELIST"
+    echo "Job ID:            $SLURM_JOB_ID"
+    echo "Job Name:          $SLURM_JOB_NAME"
+    echo "Partition:         $SLURM_JOB_PARTITION"
+    echo "Submit directory:  $SLURM_SUBMIT_DIR"
+    echo "Submit host:       $SLURM_SUBMIT_HOST"
+    echo "Nodes:             $SLURM_JOB_NUM_NODES"
+    echo "Tasks per node:    $SLURM_NTASKS_PER_NODE"
+    if [ "$SLURM_JOB_NAME" = "interactive" ]; then
+      echo "[INFO] Running INTERACTIVELY with COMMAND:" "${COMMAND[@]}"
+      "${COMMAND[@]}"
+    else
+      echo "[INFO] Running on SLURM with COMMAND: srun" "${COMMAND[@]}"
+      srun "${COMMAND[@]}"
+    fi
   fi
+}
+
+status=0
+run_trainer || status=$?
+if [ "$status" = 86 ] && [ "$restart_on_fog" = true ]; then
+  echo
+  echo "[WARN] Started from a sphere, the surface is still a soft fog: training starts once again, from the masks'" \
+    "visual hull (--pipeline.model.hull-init True). train --pipeline.model.hull-init False keeps the sphere" \
+    "and never starts again."
+  # Nothing of the first attempt may be resumed or taken for the second. Exports of earlier runs stay, and
+  # run.sh has set aside the checkpoints of a cut-off training.
+  timestamp="$(find_command_option_value --timestamp)"
+  if [ -n "$timestamp" ]; then
+    run_dir="$(find_command_option_value --output-dir)/$(find_command_option_value --experiment-name)"
+    run_dir+="/$MODEL_NAME/$timestamp"
+    rm -rf "$run_dir/sdfstudio_models"
+    rm -f "$run_dir/config.yml" "$run_dir/dataparser_transforms.json" "$run_dir"/events.out.tfevents.*
+  fi
+  # The second attempt swaps stop-on-fog True for hull-init True.
+  for i in "${!COMMAND[@]}"; do
+    if [ "${COMMAND[i]}" = --pipeline.model.stop-on-fog ]; then
+      COMMAND[i]=--pipeline.model.hull-init
+    fi
+  done
+  run_trainer
+elif [ "$status" != 0 ]; then
+  exit "$status"
 fi
 
 end_time="$(date +%s)"

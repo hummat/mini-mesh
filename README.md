@@ -311,9 +311,14 @@ mesh snapshots. It prints what takes the
 space, and `--max-mb` makes it fail instead of writing a larger file. Paths, commands
 and logs stay out of the page; scores and ground truth go in only with `--with-gt`.
 
+`train --overwrite` removes the old run only once the trainer has accepted the new options. Until then it waits
+next to it as `run.previous`, and returns if the trainer refuses them or the run is interrupted (after a kill, on
+the next run).
+
 Training counts as completed once it saved the checkpoint of its last step, so a
-rerun after an interruption trains again from scratch. To resume instead, keeping
-the checkpoints:
+rerun after an interruption trains again from scratch. The cut-off training's
+checkpoints wait in `previous_training` in its folder until the new one has saved
+one, and return if it never does. To resume instead, keeping the checkpoints:
 
 ```bash
 docker/run.sh /path/to/input train --name my-run --resume
@@ -450,6 +455,12 @@ With at most 20 photos, the `object` family starts the surface from the visual h
 since from a sphere it often never finds the whole object. The log says so, and `train --pipeline.model.hull-init False`
 turns it off (`True` turns it on for more photos). With an sdfstudio fork of
 `v0.12.0` or older the run warns and starts from the sphere.
+
+A `neus-grid` run on masked data that started from a sphere and is still a soft fog at step 2000 (sdfstudio's
+warning) is stopped there and trained once more from the visual hull. The log says so, and the run directory, the
+export and the exit code are those of the second training; it can come out as fog too, and then there is no third.
+Setting `train --pipeline.model.hull-init` yourself (`True` or `False`) or resuming a run rules the restart out.
+The restart needs an sdfstudio fork with `--pipeline.model.stop-on-fog`; an older one only warns.
 
 A preset is a shell file in `config/`. A custom one needs a path with a `/`, such as `./my-preset.sh`, since a
 bare name never loads a file from the working directory; copy a bundled preset to start. `train --model NAME`
