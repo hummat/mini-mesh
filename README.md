@@ -456,6 +456,12 @@ since from a sphere it often never finds the whole object. The log says so, and 
 turns it off (`True` turns it on for more photos). With an sdfstudio fork of
 `v0.12.0` or older the run warns and starts from the sphere.
 
+The same happens, with any number of photos, when they are all one low ring: taken from one height (elevation about
+the object spread by at most 0.7 degrees, at most 10 degrees above or below it) with no gap over 90 degrees, as from a
+tripod and a turntable. From such a ring a sphere start often loses the base. A hull start fills what no outline shows,
+such as a well's shaft, and training has to open it again; for a hollow object photographed like this pass
+`train --pipeline.model.hull-init False`.
+
 A `neus-grid` run on masked data that started from a sphere and is still a soft fog at step 2000 (sdfstudio's
 warning) is stopped there and trained once more from the visual hull. The log says so, and the run directory, the
 export and the exit code are those of the second training; it can come out as fog too, and then there is no third.
