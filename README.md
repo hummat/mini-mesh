@@ -619,7 +619,8 @@ when at least a fifth of the views that have it in their image see it more than 
 diagonal out that way, somewhere by more than 2.5%. A part that is only somewhat too thick stays, and
 nothing is trimmed if that would take more than half of the surface (`export --no-mask-trim` turns the step off).
 It then
-fits the table plane to the SfM points around the object, cuts the mesh there, and closes the opening with a cap
+fits the table plane to the SfM points around the object (with masks, a plane under which the photos show the object
+is refused), cuts the mesh there, and closes the opening with a cap
 textured from the nearest surface. On a thermos scan the cut takes the chamfer distance to the ground truth from
 0.096 to 0.054 mm (F-score at 0.25 mm from 0.917 to 0.952). With masks it then carves off what the cut left of the
 table: faces within 3% of the object's bounding-box diagonal above the plane that lie outside the mask in at least

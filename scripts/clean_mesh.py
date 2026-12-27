@@ -38,6 +38,12 @@ Works on the textured `mesh.glb` that `sdf-texture-mesh` writes and the run's
    outside the object's footprint: a table shows around the object,
    while stray points near the surface can line up in a plane through it (26
    of them cut a strip off the base plate of a NeRF lego, which has no table).
+   With masks, a plane is not the table either when the photos show the object
+   under it: of the surface more than BELOW under the plane, at most
+   TABLE_OBJECT of the area may be seen by MIN_SUPPORT views that mostly have
+   it in the object mask. What NeuS closes under a table is hidden, and table
+   left around the object lies outside the masks; without this, 11 stray points
+   cut the base off a figure photographed on a turntable.
    Everything below the plane goes. The trimmed pieces and everything below the
    plane are cut away together: marching cubes over the cut signed-distance field
    gives the cap that closes the hole, simplified to triangles about as large as
@@ -90,6 +96,9 @@ FILM_TINT, FILM_BRIGHT, FILM_SHARE = 30, 200, 0.15  # of 255, of 255, of a patch
 H_MIN, PAD, MAX_VOXELS = 0.002, 0.02, 30e6
 TABLE_TOL, FOOTPRINT_MARGIN, OBJECT_GAP = 0.005, 0.25, 0.02
 BELOW, BELOW_SHARE = 0.02, 0.25  # a table has under 25% of the mesh more than this below it
+# and the photos show under 15% of the surface down there as the object; measured up to 8% for
+# true tables, 27% for a base cut off
+TABLE_OBJECT = 0.15
 AROUND_SHARE = 0.5  # and at least half its points outside the object's footprint on it
 EYES_SHARE = 0.9  # and nine in ten cameras above it, which leaves room for a few wrong poses
 CARVE_BAND, CARVE_SHARE, CARVE_PASSES = 0.03, 0.5, 4
@@ -178,12 +187,18 @@ def fit_plane(
 
 
 def table_plane(
-    xyz: np.ndarray, eyes: np.ndarray, kept: np.ndarray, unit: float, seed: int = 0
+    xyz: np.ndarray,
+    eyes: np.ndarray,
+    kept: np.ndarray,
+    unit: float,
+    object_below: Callable[[np.ndarray, float], float] | None = None,
+    seed: int = 0,
 ) -> tuple[np.ndarray, float, int] | None:
     """Unit normal N (toward the cameras at EYES), offset D and inlier count of the plane under the
     mesh vertices KEPT: of the SfM points XYZ (already off the mesh), the largest RANSAC plane with
-    most of the mesh and nearly every camera above it and most of its points around the mesh rather
-    than within its footprint. None when there is no such plane."""
+    most of the mesh and nearly every camera above it, most of its points around the mesh rather
+    than within its footprint and, by OBJECT_BELOW (see seen_below), at most TABLE_OBJECT of what
+    lies under it showing as the object. None when there is no such plane."""
     rng = np.random.default_rng(seed)
     for _ in range(PLANE_TRIES):
         if len(xyz) < 3:
@@ -196,7 +211,13 @@ def table_plane(
             and np.mean(eyes @ n + d > 0) >= EYES_SHARE
             and np.mean(outside_footprint(xyz[inliers], kept, n)) >= AROUND_SHARE
         ):
-            return n, d, len(inliers)
+            share = 0.0 if object_below is None else object_below(n, d)
+            if share <= TABLE_OBJECT:
+                return n, d, len(inliers)
+            print(
+                f"[INFO]: a plane through {len(inliers)} SfM points is no table: "
+                f"{share:.0%} of the surface under it shows in the masks"
+            )
         xyz = np.delete(xyz, inliers, 0)
     return None
 
@@ -229,6 +250,32 @@ def raycaster(v: np.ndarray, f: np.ndarray):
     scene = o3d.t.geometry.RaycastingScene()
     scene.add_triangles(o3d.core.Tensor(v.astype(np.float32)), o3d.core.Tensor(f.astype(np.uint32)))
     return scene
+
+
+def seen_below(
+    v: np.ndarray,
+    f: np.ndarray,
+    n: np.ndarray,
+    d: float,
+    frames: list[dict],
+    unit: float,
+) -> float:
+    """Of the surface (V, F) more than BELOW under the plane n.x + d = 0, the share of the area that
+    the photos show as the object: seen by at least MIN_SUPPORT views, inside the object mask in
+    most of them."""
+    centre = v[f].mean(1)
+    deep = np.flatnonzero(centre @ n + d < -BELOW * unit)
+    if not len(deep):
+        return 0.0
+    scene = raycaster(v, f)
+    seen, inside = np.zeros(len(deep), int), np.zeros(len(deep), int)
+    for camera in frames:
+        ok, hit = seen_in_mask(scene, centre[deep], camera, unit)
+        seen[ok] += 1
+        inside[ok] += hit
+    areas = face_areas(v, f[deep])
+    shown = (seen >= MIN_SUPPORT) & (inside > 0.5 * seen)
+    return float(areas[shown].sum() / max(areas.sum(), 1e-20))
 
 
 def mask_support(
@@ -743,7 +790,8 @@ def clean(
             gap = raycaster(v, fk).compute_distance(o3d.core.Tensor(xyz.astype(np.float32)))
             xyz = xyz[gap.numpy() > OBJECT_GAP * kunit]
         eyes = np.array([mesh_frame.camera_centre(c) for c in frames])
-        plane = table_plane(xyz, eyes, kept, kunit)
+        below = (lambda n, d: seen_below(v, fk, n, d, frames, kunit)) if frame["masked"] else None
+        plane = table_plane(xyz, eyes, kept, kunit, below)
         if plane is None:
             print("[WARN]: no table plane around the mesh in the SfM points; skipping the cut")
     parts = {}

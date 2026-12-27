@@ -158,8 +158,8 @@ step 5000: the 10k and 20k runs above all ended it there.
 **Painted miniatures.** `miniature` sets `--pipeline.model.fg-mask-loss-mult 0.01`, which `object` leaves at 0. With
 the photo itself as background nothing else penalises white in front of white: on two figures photographed against
 white it formed a block under the base and filled a gap between cloak and saddle, and both were gone with the loss,
-with nothing else lost (one run each, by eye). A loss of 0.1 had gouged two of the DTU test objects. Whether 0.01
-should be the default for every masked object is still being measured. The preset keeps 40,000 triangles: at three
+with nothing else lost (one run each, by eye). A loss of 0.1 had gouged two of the DTU test objects. It is not
+the default for every masked object: on DTU scan 114 the shape got worse, 0.387 to 0.535 mm (one run each). The preset keeps 40,000 triangles: at three
 times the photo's size 12,000 showed angular hair and helmets, and a 4096 texture showed nothing on 800 px photos.
 
 **Fine relief.** F-scores barely move when eyelets, buckles or faces get lost, so we also compare the surface normals
