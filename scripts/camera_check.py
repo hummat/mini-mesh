@@ -17,14 +17,24 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import binary_erosion, distance_transform_edt
+from scipy.ndimage import (
+    binary_closing,
+    binary_dilation,
+    binary_erosion,
+    binary_fill_holes,
+    binary_opening,
+    distance_transform_edt,
+    label,
+)
+from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mesh_frame  # noqa: E402
@@ -51,6 +61,14 @@ BLAMED = 20  # of the worst views, whose free outline is traced to the masks tha
 SHARE = 0.3  # of the free outline that a mask has to carve for its photo to be named
 SHOWN = 6  # photos in the picture
 PICTURE = "camera_check.jpg"
+# Mask repair. The bound from masks that lost a part cuts that part off, so it is searched in a
+# wider one; voxels near the carved points that this share of the photos hold are the lost part.
+BOX = 1.5  # times the object bound
+VOXEL = 1 / 500  # of the wider bound's longest side
+THICK = 0.6  # voxels around the carved points
+AGREE = 0.55
+LONG = 0.1  # of the object's longest side: shorter clusters of carved points are no part
+BACKUP = "images_unrepaired"
 
 
 @dataclass
@@ -200,6 +218,7 @@ class Verdict:
     before: np.ndarray  # error of every view
     dropped: list[int]  # frames to leave out; empty when nothing was wrong or nothing helped
     after: np.ndarray  # errors of the views kept
+    masked: list[Path] = field(default_factory=list)  # images whose masks got a lost part back
 
 
 def candidates(views: list[View], error: np.ndarray, centre: np.ndarray) -> list[list[int]]:
@@ -237,8 +256,9 @@ def tighten(views: list[View], meta: dict, root: Path, verdict: Verdict) -> None
         verdict.dropped, verdict.after = out, after
 
 
-def check(meta: dict, root: Path, repair: bool) -> Verdict | None:
-    """What is wrong with the views of META and which to leave out; None without a bound."""
+def check(meta: dict, root: Path, repair: bool, mask_repair: bool = False) -> Verdict | None:
+    """What is wrong with the views of META and which to leave out; None without a bound.
+    With MASK_REPAIR, masks that lost a part may get it back first, which changes META's bound."""
     bound = meta.get("object_bound")
     if bound is None or len(meta["frames"]) < object_bound.MIN_VIEWS:
         return None
@@ -246,7 +266,13 @@ def check(meta: dict, root: Path, repair: bool) -> Verdict | None:
         views = list(pool.map(lambda f: load_view(meta, root, f), meta["frames"]))
     centre, half = np.array(bound["center"]), np.array(bound["half_extents"])
     before = errors(views, centre, half)
-    verdict = Verdict(before, [], before)
+    changed: list[Path] = []
+    if mask_repair and not passes(before) and (done := repaired(meta, root, views, before)):
+        changed, new, before = done
+        meta["object_bound"] = new["object_bound"]
+        with ThreadPoolExecutor(8) as pool:
+            views = list(pool.map(lambda f: load_view(meta, root, f), meta["frames"]))
+    verdict = Verdict(before, [], before, changed)
     if not repair:
         return verdict
     if not passes(before):
@@ -293,15 +319,15 @@ def apply(path: Path, meta: dict, dropped: list[int]) -> None:
     path.write_text(json.dumps(meta, indent=4), encoding="utf-8")
 
 
-def blame(views: list[View], error: np.ndarray, meta: dict) -> list[tuple[int, np.ndarray]]:
-    """The photos whose masks carve away what other outlines hold, with the points in space they
-    carve. A part that masks lost shows up here: the photos that have it stand free, and the ones
-    that lack it are named, the most first. A wrong camera looks the same."""
-    centre, half = (np.array(meta["object_bound"][k]) for k in ("center", "half_extents"))
+def carved_points(
+    views: list[View], error: np.ndarray, centre: np.ndarray, half: np.ndarray, worst: int
+) -> tuple[list[tuple[int, np.ndarray]], int]:
+    """For every view, the points in space that its mask carves away although the outlines of the
+    WORST views reach them, and how many such points there are in all."""
     allowed = int((1 - KEEP) * (len(views) - 1))
     carved: list[list[np.ndarray]] = [[] for _ in views]
     total = 0
-    for i in np.argsort(-error)[: min(BLAMED, off_views(error))]:
+    for i in np.argsort(-error)[: min(worst, off_views(error))]:
         points, ray = ray_points(views[i], centre, half)
         if not len(points):
             continue
@@ -315,9 +341,131 @@ def blame(views: list[View], error: np.ndarray, meta: dict) -> list[tuple[int, n
         total += len(best)
         for k, j in enumerate(others):
             carved[j].append(points[best[out[k, best]]])
-    found = [(j, np.concatenate(p)) for j, p in enumerate(carved) if p]
+    return [(j, np.concatenate(p)) for j, p in enumerate(carved) if p], total
+
+
+def blame(views: list[View], error: np.ndarray, meta: dict) -> list[tuple[int, np.ndarray]]:
+    """The photos whose masks carve away what other outlines hold, the most first, with the points
+    they carve. A part that masks lost shows up here: the photos that have it stand free, and the
+    ones that lack it are named. A wrong camera looks the same."""
+    centre, half = (np.array(meta["object_bound"][k]) for k in ("center", "half_extents"))
+    found, total = carved_points(views, error, centre, half, BLAMED)
     found = [(j, p) for j, p in found if total and len(p) >= SHARE * total]
     return sorted(found, key=lambda f: -len(f[1]))
+
+
+def lost_part(views: list[View], error: np.ndarray, meta: dict) -> np.ndarray | None:
+    """Voxel centres of the parts that a few photos' masks lost, long ones such as a weapon; None
+    when there is none, or when so many masks carve that the cameras are more likely wrong."""
+    centre = np.array(meta["object_bound"]["center"])
+    half = BOX * np.array(meta["object_bound"]["half_extents"])
+    found, total = carved_points(views, error, centre, half, len(views))
+    if not total or sum(len(p) >= SHARE * total for _, p in found) > MOST * len(views):
+        return None
+    points = np.concatenate([p for _, p in found])
+    step = 2 * half.max() * VOXEL
+    cells = np.unique(np.round(points / step).astype(np.int64), axis=0)
+    low = cells.min(0)
+    grid = np.zeros(cells.max(0) - low + 1, bool)
+    grid[tuple((cells - low).T)] = True
+    labels, _ = label(grid, np.ones((3, 3, 3)))
+    cluster = labels[tuple((cells - low).T)]
+    longest = 2 * half.max() / BOX
+    long = [
+        k
+        for k in np.unique(cluster)
+        if np.linalg.norm(np.ptp(cells[cluster == k], axis=0)) * step >= LONG * longest
+    ]
+    if not long:
+        return None
+    cells = cells[np.isin(cluster, long)]
+    offsets = np.stack(np.meshgrid(*[np.arange(-1, 2)] * 3), -1).reshape(-1, 3)
+    near = np.unique((cells[:, None] + offsets[None]).reshape(-1, 3), axis=0) * step
+    near = near[cKDTree(points).query(near, workers=-1)[0] <= THICK * step]
+    share = sum(holds(v, near).astype(np.int32) for v in views) / len(views)
+    return near[share >= AGREE]
+
+
+def drawn_into(mask: np.ndarray, part: np.ndarray, camera: dict) -> np.ndarray:
+    """The pixels PART adds to MASK: where it reaches clearly off the mask, never a hole of it."""
+    h, w = mask.shape
+    drawn = np.zeros(mask.shape, bool)
+    uv, depth = mesh_frame.project(part, camera)
+    with np.errstate(invalid="ignore"):
+        ok = (depth > 0) & (uv >= 0).all(1) & (uv[:, 0] < w - 1) & (uv[:, 1] < h - 1)
+    u, v = uv[ok].astype(int).T
+    for dv in (0, 1):
+        for du in (0, 1):
+            drawn[v + dv, u + du] = True
+    add = binary_closing(drawn, iterations=2) & ~binary_fill_holes(mask)
+    far = binary_opening(add & ~binary_dilation(mask, iterations=3))
+    pieces, _ = label(far)
+    size = np.bincount(pieces.ravel())
+    size[0] = 0
+    return add & binary_dilation((size >= 40)[pieces], iterations=4)
+
+
+def repair_masks(meta: dict, root: Path, part: np.ndarray) -> list[Path]:
+    """Add PART to the masks that lack it, in images and its downscaled copies; the masked images
+    as they were go to images_unrepaired. The images changed."""
+
+    def one(frame: dict) -> Path | None:
+        path = root / frame["file_path"]
+        with Image.open(path) as image:
+            if image.mode != "RGBA":
+                return None
+            rgba = np.array(image)
+        h, w = rgba.shape[:2]
+        add = drawn_into(rgba[..., 3] > 127, part, object_bound.camera(meta, frame, w, h))
+        if not add.any():
+            return None
+        backup = root / BACKUP / path.name
+        backup.parent.mkdir(exist_ok=True)
+        shutil.copy2(path, backup)
+        rgba[add, 3] = 255
+        Image.fromarray(rgba).save(path)
+        downscaled(root, path, Image.fromarray(rgba[..., 3]))
+        return path
+
+    with ThreadPoolExecutor(8) as pool:
+        return [p for p in pool.map(one, meta["frames"]) if p]
+
+
+def downscaled(root: Path, image: Path, alpha: Image.Image) -> None:
+    """Give the downscaled copies of IMAGE the mask ALPHA."""
+    for factor in (2, 4, 8):
+        path = root / f"images_{factor}" / image.name
+        if path.is_file():
+            with Image.open(path) as small:
+                copy = small.copy()
+            copy.putalpha(alpha.resize(copy.size, Image.Resampling.NEAREST))
+            copy.save(path)
+
+
+def repaired(
+    meta: dict, root: Path, views: list[View], error: np.ndarray
+) -> tuple[list[Path], dict, np.ndarray] | None:
+    """Masks given back a lost part, kept only when the check passes with them: the images changed,
+    META with the new bound, and the new errors."""
+    part = lost_part(views, error, meta)
+    if part is None or not len(part):
+        return None
+    changed = repair_masks(meta, root, part)
+    if not changed:
+        return None
+    new = {**meta, "object_bound": bound_of(meta, root) or meta["object_bound"]}
+    with ThreadPoolExecutor(8) as pool:
+        views = list(pool.map(lambda f: load_view(new, root, f), new["frames"]))
+    centre, half = (np.array(new["object_bound"][k]) for k in ("center", "half_extents"))
+    after = errors(views, centre, half)
+    if passes(after):
+        return changed, new, after
+    for path in changed:
+        shutil.move(root / BACKUP / path.name, path)
+        with Image.open(path) as image:
+            downscaled(root, path, image.getchannel("A"))
+    (root / BACKUP).rmdir()
+    return None
 
 
 def picture(views: list[View], meta: dict, root: Path, found: list[tuple[int, np.ndarray]]) -> None:
@@ -376,15 +524,25 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Check a masked dataset's cameras and masks.")
     parser.add_argument("transforms", type=Path)
     parser.add_argument("--repair", choices=("auto", "off"), default="auto")
+    parser.add_argument("--mask-repair", choices=("auto", "off"), default="off")
     args = parser.parse_args(argv)
     meta = json.loads(args.transforms.read_text(encoding="utf-8"))
-    verdict = check(meta, args.transforms.parent, args.repair == "auto")
+    verdict = check(meta, args.transforms.parent, args.repair == "auto", args.mask_repair == "auto")
     if verdict is None:
         print("[INFO]: Cameras: not checked (no object bound).")
         return
     if verdict.dropped:
         apply(args.transforms, meta, verdict.dropped)
+    elif verdict.masked:  # the new bound
+        args.transforms.write_text(json.dumps(meta, indent=4), encoding="utf-8")
     message = report(verdict, args.transforms.parent)
+    if verdict.masked:
+        names = ", ".join(p.name for p in verdict.masked[:12])
+        more = f" and {len(verdict.masked) - 12} more" if len(verdict.masked) > 12 else ""
+        message = (
+            f"[INFO]: Masks: gave {len(verdict.masked)} photos back a part their masks had lost, "
+            f"seen in the others ({names}{more}); {BACKUP} has them as they were.\n{message}"
+        )
     (args.transforms.parent / PICTURE).unlink(missing_ok=True)
     if not verdict.dropped and not passes(verdict.before):
         root = args.transforms.parent

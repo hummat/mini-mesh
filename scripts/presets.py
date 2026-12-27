@@ -238,6 +238,20 @@ OVERRIDES: list[dict[str, Any]] = [
     },
     {
         "context": "process",
+        "name": "mask_repair",
+        "label": "Give masks lost parts back",
+        "flag": "--mask-repair",
+        "type": "choice",
+        "choices": ["auto", "off"],
+        "default": "auto",
+        "requires": {"mask": "rembg"},
+        "help": "When the camera check fails because a few photos' rembg masks lost a long thin "
+        "part, such as a blade over a printed page, auto draws it in from where the other photos "
+        "show it, and keeps that only if the check then passes. images_unrepaired keeps the masks "
+        "as they were. off only warns.",
+    },
+    {
+        "context": "process",
         "name": "camera_repair",
         "label": "Leave out misfit photos",
         "flag": "--camera-repair",

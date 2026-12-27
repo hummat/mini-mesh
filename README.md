@@ -697,6 +697,9 @@ wrongly.
   much is wrong, or with `off`, it warns: the mesh will be wrong there. Retake those photos or run `sfm` again. The same
   warning appears when masks lose a thin part, such as a grey blade over a printed page, in many photos: it then also
   names the photos whose masks cut away what others show, and `camera_check.jpg` has the lost part in red.
+- `--mask-repair <auto|off>` — With `--mask rembg`: when that check fails because a few photos' masks lost a long thin
+  part, `auto` (the default) draws the part into those masks from where the other photos show it, and keeps the change
+  only if the check then passes. The log names the photos and `images_unrepaired/` keeps them as they were.
 - `--min-match-ratio <float>` — Fail if fewer than this fraction of images get poses (default: 0.5)
 - `--crop-factor <top bot left right>` — Crop images before processing, or `auto` with masks: cut each
   frame to a window around its mask, all the size of the largest mask box plus 10% a side. Every frame
