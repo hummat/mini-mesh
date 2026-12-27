@@ -675,6 +675,8 @@ export interface PhotoJob {
 export interface PhotoModel {
   file: string;
   sheet: string | null;
+  size: number;
+  view: string;
   web: string | null;
 }
 export interface PhotoView {

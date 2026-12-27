@@ -48,6 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import create_cameras as cameras  # noqa: E402
 from matte import edit_glb  # noqa: E402
 from matte import matte as matte_paint  # noqa: E402
+from matte import opaque  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
@@ -1105,6 +1106,8 @@ def make_model(args: argparse.Namespace) -> None:
     final = out / final_name(project)
     if args.round_base or (args.round_base is None and args.base_diameter):
         result["settings"]["round_base"] = round_the_base(args, final)
+    if args.backend in SERVICES:
+        edit_glb(final, opaque)
     matte = args.backend in SERVICES if args.matte is None else args.matte
     if matte:
         edit_glb(final, matte_paint)

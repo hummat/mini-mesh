@@ -130,7 +130,7 @@ async function navigate(): Promise<void> {
   if (kind === "compare") return shell.open(new VersusView(api, files, gpu, scans, id, other));
   if (kind === "one") {
     const project = id && other ? { root: id, name: other } : null;
-    return shell.open(new OnePhotoView(api, project, (root, name) => go(photoHref(root, name))));
+    return shell.open(new OnePhotoView(api, gpu, project, (root, name) => go(photoHref(root, name))));
   }
   const start = (file: File) => {
     film = file;

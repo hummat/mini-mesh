@@ -55,6 +55,14 @@ def matte(document: dict) -> None:
         }
 
 
+def opaque(document: dict) -> None:
+    """Draw every material solid: Tripo marks its paint as see-through, and a viewer that blends it
+    shows the far side of the figure through the near one."""
+    for material in document.get("materials", []):
+        if material.get("alphaMode") == "BLEND":
+            del material["alphaMode"]
+
+
 def trained(document: dict) -> None:
     for material in document.get("materials", []):
         extras = material.get("extras", {})

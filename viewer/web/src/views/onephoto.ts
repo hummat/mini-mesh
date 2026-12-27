@@ -2,15 +2,19 @@
 // button that spends it. Nothing is ordered without a click on such a button.
 
 import type { Api } from "../net/api";
-import type { PhotoIndex, PhotoProject, PhotoView } from "../protocol.gen";
+import type { PhotoIndex, PhotoModel, PhotoProject, PhotoView } from "../protocol.gen";
+import type { Gpu } from "../render/gpu";
 import type { Page } from "../shell";
 import { type Child, fill, h, redraw } from "../ui/dom";
 import type { Command } from "../ui/palette";
+import { section } from "../ui/section";
+import { drawnSide, maskedPhoto } from "./enlarge";
+import { ModelView } from "./photomodel";
 import { notice } from "./view";
 
 const POLL_MS = 1500;
 const STEPS: Record<string, string> = {
-  mask: "Cutting out the figure",
+  mask: "Masking the figure",
   draw: "Drawing the sides",
   accept: "Taking the drawing",
   redo: "Dropping the drawing",
@@ -30,6 +34,7 @@ export class OnePhotoView implements Page {
   readonly details = h("div");
   readonly stage = h("div", { class: "fresh one" }, notice("busy", "Opening"));
   private readonly api: Api;
+  private readonly gpu: Gpu;
   private readonly project: { root: string; name: string } | null;
   private readonly opened: (root: string, name: string) => void;
   private readonly head = h("div");
@@ -42,25 +47,33 @@ export class OnePhotoView implements Page {
   private timer = 0;
   private closed = false;
   private sending = false;
+  private shown: { file: string; model: ModelView } | null = null;
 
   constructor(
     api: Api,
+    gpu: Gpu,
     project: { root: string; name: string } | null,
     opened: (root: string, name: string) => void,
   ) {
     this.api = api;
+    this.gpu = gpu;
     this.project = project;
     this.opened = opened;
     void this.load();
   }
 
   commands(): Command[] {
-    return [];
+    return this.shown?.model.view.commands() ?? [];
+  }
+
+  key(event: KeyboardEvent): boolean {
+    return this.shown?.model.view.key(event) ?? false;
   }
 
   dispose(): void {
     this.closed = true;
     clearTimeout(this.timer);
+    this.shown?.model.dispose();
   }
 
   private async load(): Promise<void> {
@@ -99,7 +112,7 @@ export class OnePhotoView implements Page {
       h(
         "p",
         null,
-        "A photo of a painted miniature becomes a model: it is cut out on this computer, an image model draws the other sides, you look at them, and Tripo makes the model. Drawing and making the model cost money, with your own key.",
+        "A photo of a painted miniature becomes a model: the figure is masked on this computer, an image model draws the other sides, you look at them, and Tripo makes the model. Drawing and making the model cost money, with your own key.",
       ),
       !prices.key_set &&
         h(
@@ -108,10 +121,10 @@ export class OnePhotoView implements Page {
           h(
             "p",
             null,
-            `${prices.key} is not set, so nothing can be drawn or ordered. Cutting out works without it. Get a key at `,
+            `${prices.key} is not set, so nothing can be drawn or ordered. Masking works without it. Get a key at `,
+            h("a", { href: prices.key_page, target: "_blank", rel: "noreferrer" }, prices.key_page),
+            `, set ${prices.key} in the environment and start the app again.`,
           ),
-          h("a", { href: prices.key_page, target: "_blank", rel: "noreferrer" }, prices.key_page),
-          h("p", null, `Set ${prices.key} in the environment and start the app again.`),
         ),
     ]);
     if (!this.project) {
@@ -154,7 +167,7 @@ export class OnePhotoView implements Page {
       null,
       roots.map((r) => h("option", { value: r.label }, `${r.label} (${r.name})`)),
     );
-    const go = h("button", { type: "submit", class: "primary" }, "Cut it out (free)");
+    const go = h("button", { type: "submit", class: "primary" }, "Mask the figure (free)");
     const submit = (event: Event) => {
       event.preventDefault();
       const photo = file.files?.[0];
@@ -207,43 +220,43 @@ export class OnePhotoView implements Page {
     const drawn = state.views.filter((v) => v.origin === "generated");
     const accepted =
       state.views.length > 0 && state.views.every((v) => v.state === "accepted") && state.to_draw === 0;
-    const picture = (path: string, alt: string) => h("img", { src: url(path), alt, class: "cut" });
+    if (given.length === 0) return [];
+    const photos = () =>
+      given.map((v) =>
+        h(
+          "figure",
+          null,
+          v.masked ? maskedPhoto(url(v.masked), `your photo, the ${v.side}, masked`) : null,
+          h("figcaption", null, `your photo: ${v.side}`),
+        ),
+      );
     const sections: Child[] = [
       h(
         "section",
         { class: "step" },
-        h("h2", null, "1. Cut out"),
-        h(
-          "div",
-          { class: "pictures" },
-          given.map((v) =>
-            h(
-              "figure",
-              null,
-              v.masked ? picture(v.masked, `${v.side}, cut out`) : null,
-              h("figcaption", null, `your photo: ${v.side}`),
-            ),
-          ),
-        ),
+        h("h2", null, "1. Mask"),
+        h("div", { class: "pictures" }, photos()),
         h(
           "p",
           { class: "hint" },
-          "A part that is missing here is missing in the model, and a piece of table that is still there becomes part of it. Then start again with another photo.",
+          "A part that is missing here is missing in the model, and a piece of table that is still there becomes part of it. Then start again with another photo. Click a picture to enlarge it.",
         ),
       ),
     ];
-    if (given.length === 0) return sections.slice(0, 0);
     const drawCost = state.to_draw * prices.drawing.usd;
     sections.push(
       h(
         "section",
         { class: "step" },
         h("h2", null, "2. The other sides"),
-        h(
-          "div",
-          { class: "pictures" },
-          drawn.map((v) => this.drawing(v, url, idle)),
-        ),
+        // The photo beside the drawings, to compare hands and weapons with
+        drawn.length > 0 &&
+          h(
+            "div",
+            { class: "pictures" },
+            photos(),
+            drawn.map((v) => this.drawing(v, url, idle)),
+          ),
         state.to_draw > 0 &&
           h(
             "div",
@@ -313,43 +326,48 @@ export class OnePhotoView implements Page {
         ),
       ),
     );
-    if (state.models.length > 0)
-      sections.push(
-        h(
-          "section",
-          { class: "step" },
-          h("h2", null, "4. Result"),
-          state.models
-            .toReversed()
-            .map((m) =>
-              h(
-                "div",
-                null,
-                m.sheet
-                  ? h(
-                      "a",
-                      { href: url(m.sheet), target: "_blank" },
-                      h("img", { src: url(m.sheet), alt: "The model beside its pictures", class: "sheet" }),
-                    )
-                  : h("p", null, "No picture sheet."),
-                h(
-                  "p",
-                  null,
-                  h("a", { href: url(m.file), download: "" }, "Download the model"),
-                  m.web
-                    ? [" or ", h("a", { href: url(m.web), download: "" }, "a small copy for web pages")]
-                    : null,
-                ),
-              ),
-            ),
-          h(
-            "p",
-            { class: "hint" },
-            "Generated by an AI model from pictures: parts no picture shows are invented. Don't measure on it.",
-          ),
-        ),
-      );
+    const newest = state.models.at(-1);
+    if (newest) sections.push(this.result(newest, state.models.slice(0, -1).toReversed(), url));
     return sections;
+  }
+
+  /** The newest model in the 3D view with its picture sheet, and the files of the models before it. */
+  private result(newest: PhotoModel, older: PhotoModel[], url: (path: string) => string): Child {
+    const { root, name } = this.project!;
+    if (this.shown?.file !== newest.view) {
+      this.shown?.model.dispose();
+      const id = `photo-${root}-${name}-${newest.view}`;
+      this.shown = { file: newest.view, model: new ModelView(this.api, this.gpu, id, url(""), newest) };
+      fill(this.details, section("light", "Light", this.shown.model.light, true).el);
+    }
+    const files = (m: PhotoModel) =>
+      h(
+        "p",
+        null,
+        h("a", { href: url(m.file), download: "" }, "Download the model"),
+        m.web ? [" or ", h("a", { href: url(m.web), download: "" }, "a small copy for web pages")] : null,
+      );
+    return h(
+      "section",
+      { class: "step" },
+      h("h2", null, "4. Result"),
+      this.shown.model.el,
+      h("p", { class: "hint" }, "Drag to turn, wheel to zoom. The light is in the panel on the right."),
+      newest.sheet
+        ? h(
+            "a",
+            { href: url(newest.sheet), target: "_blank" },
+            h("img", { src: url(newest.sheet), alt: "The model beside its pictures", class: "sheet" }),
+          )
+        : h("p", null, "No picture sheet."),
+      files(newest),
+      older.length > 0 && h("div", null, h("h3", null, "Models ordered before"), older.map(files)),
+      h(
+        "p",
+        { class: "hint" },
+        "Generated by an AI model from pictures: parts no picture shows are invented. Don't measure on it.",
+      ),
+    );
   }
 
   private drawing(view: PhotoView, url: (path: string) => string, idle: boolean): Child {
@@ -366,8 +384,8 @@ export class OnePhotoView implements Page {
       "figure",
       null,
       view.picture && view.state !== "requested"
-        ? h("img", { src: url(view.picture), alt: `the ${view.side}, drawn`, class: "cut" })
-        : h("div", { class: "cut empty" }, "not drawn yet"),
+        ? drawnSide(url(view.picture), `the ${view.side}, drawn`)
+        : h("div", { class: "side empty" }, "not drawn yet"),
       h(
         "figcaption",
         null,

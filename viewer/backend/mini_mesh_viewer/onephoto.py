@@ -119,11 +119,16 @@ class Studio:
         for result in state["models"]:
             glb = folder / result["file"]
             sheet, web = glb.with_suffix(".sheet.jpg"), glb.with_suffix(".web.glb")
+            shown = web if web.is_file() else glb
+            if not shown.is_file():
+                continue
             models.append(
                 PhotoModel(
                     file=result["file"],
                     sheet=str(sheet.relative_to(folder)) if sheet.is_file() else None,
                     web=str(web.relative_to(folder)) if web.is_file() else None,
+                    view=str(shown.relative_to(folder)),
+                    size=shown.stat().st_size,
                 )
             )
         return PhotoProject(

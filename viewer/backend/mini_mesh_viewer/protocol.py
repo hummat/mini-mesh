@@ -1033,6 +1033,8 @@ class PhotoModel(Model):
     file: str
     sheet: str | None = None
     web: str | None = None  # the compressed copy
+    view: str  # what the 3D view loads: the compressed copy where one was written
+    size: int  # its bytes
 
 
 class PhotoProject(Model):

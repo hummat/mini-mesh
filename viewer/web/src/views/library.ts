@@ -443,6 +443,13 @@ export class LibraryPage implements Page {
   /** One line per scan that was removed here, to undo it. */
   private readonly removed = h("div", { class: "removed", role: "status" });
   private readonly fresh: HTMLElement;
+  private readonly single = h(
+    "a",
+    { class: "tile new", href: "#/one", "data-tip": "Drawings and model cost money, with your own key" },
+    icon("image"),
+    h("span", null, "Model from one photo"),
+    h("small", null, "when you have no video"),
+  );
   private readonly made = new Made(true);
   /** The captures with several results, by dataset. */
   private readonly groups = new Map<string, { el: HTMLElement; title: HTMLElement; tiles: HTMLElement }>();
@@ -595,7 +602,7 @@ export class LibraryPage implements Page {
   private nothing(): (HTMLElement | false)[] {
     const { launcher } = this.api.session;
     return [
-      launcher && h("div", { class: "tiles" }, this.fresh),
+      launcher && h("div", { class: "tiles" }, this.fresh, this.single),
       notice(
         "empty",
         "No scans yet",
@@ -620,7 +627,7 @@ export class LibraryPage implements Page {
       return group.el;
     });
     const all = this.filter === "all" && !this.query;
-    arrange(this.tiles, all && this.api.session.launcher ? [this.fresh, ...wall] : wall);
+    arrange(this.tiles, all && this.api.session.launcher ? [this.fresh, this.single, ...wall] : wall);
     this.tiles.classList.toggle("picking", this.picked.length > 0);
   }
 

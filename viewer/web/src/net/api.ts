@@ -133,7 +133,7 @@ export class Api {
   orderPhoto = (root: string, name: string, max_usd: number, base_diameter: number | null) =>
     this.post<PhotoRef>(`${photoUrl(root, name)}/order`, { max_usd, base_diameter });
 
-  /** Start a model from one PHOTO: it is stored in a new folder of ROOT and cut out. */
+  /** Start a model from one PHOTO: it is stored in a new folder of ROOT and the figure is masked. */
   async startPhoto(root: string, photo: File, shows: string, about: string): Promise<PhotoRef> {
     const query = new URLSearchParams({ root, name: photo.name, shows, about });
     const headers = {

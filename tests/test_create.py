@@ -52,7 +52,7 @@ METAL = {"metallicFactor": 1.0, "metallicRoughnessTexture": {"index": 0}}
 
 def _glb(path: Path) -> None:
     document = {"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{}]}
-    document["materials"] = [{"pbrMetallicRoughness": METAL}]
+    document["materials"] = [{"pbrMetallicRoughness": METAL, "alphaMode": "BLEND"}]
     text = json.dumps(document).encode()
     text += b" " * (-len(text) % 4)
     path.write_bytes(
@@ -341,6 +341,7 @@ def test_an_online_model_is_ordered_once_and_only_for_the_confirmed_price(
     assert [m["seed"] for m in models] == [0, 1] and models[0]["backend"] == "tripo"
     assert [v["azimuth"] for v in models[0]["views"]] == [0, 90, 180, 270]
     matte, metal = (_document(project / m["file"])["materials"] for m in models)
+    assert "alphaMode" not in matte[0] and "alphaMode" not in metal[0]  # solid either way
     paint = [m["pbrMetallicRoughness"] for m in matte]
     assert paint == [{"metallicFactor": 0.0, "roughnessFactor": 0.72}]
     assert metal == [{"pbrMetallicRoughness": METAL}]
