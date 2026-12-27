@@ -6,22 +6,27 @@ repo_root="$(dirname "$script_dir")"
 
 usage() {
   cat <<EOF
-Usage: scripts/batch.sh [options] VIDEO_DIR -- PIPELINE_ARGS...
-       scripts/batch.sh [options] VIDEO1 [VIDEO2 ...] -- PIPELINE_ARGS...
+Usage: scripts/batch.sh [options] DIR -- PIPELINE_ARGS...
+       scripts/batch.sh [options] INPUT1 [INPUT2 ...] -- PIPELINE_ARGS...
 
-Runs mini-mesh once for each input video. A single directory input expands to
-all top-level video files in that directory. Each video gets its own work
-directory named after the video stem, then PIPELINE_ARGS are passed unchanged to
-scripts/run.sh or docker/run.sh. Runs are sequential and stop on the first
-failure.
+Runs mini-mesh once for each video and each folder of photos. An INPUT is a video
+or a photo folder: one with the photos in it, or in its images/ folder. A single
+DIR that is not a photo folder itself expands to its top-level videos and its
+photo subfolders. Each job gets its own work directory, named after the video
+stem or the folder, and PIPELINE_ARGS are passed unchanged to scripts/run.sh or
+docker/run.sh. Runs are sequential; a failed one does not stop the others, and
+the exit status is 1 if any failed.
 
 Options:
   --runner <docker|local>  Runner to use (default: docker)
-  --work-root <dir>        Parent directory for per-video work dirs (default: VIDEO_DIR)
+  --work-root <dir>        Parent directory for the work dirs (default: DIR, or
+                           the folder the inputs share)
   --copy                   Copy videos into work dirs instead of hardlinking
+                           (photos are always copied)
   -h, --help               Show this help
 
 Example:
+  scripts/batch.sh /data/figures -- train --preset miniature export --base-diameter 25
   scripts/batch.sh /data/videos -- \\
     video --fps 4 \\
     train --preset splat --name splat --vis viewer \\
@@ -40,6 +45,7 @@ work_root=""
 input_paths=()
 pipeline_args=()
 video_extensions=(mp4 mov m4v mkv avi webm)
+photo_extensions=(jpg jpeg png tif tiff bmp webp)
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -76,7 +82,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ ${#input_paths[@]} -gt 0 ]] || die "Missing VIDEO_DIR or VIDEO paths"
+[[ ${#input_paths[@]} -gt 0 ]] || die "Missing DIR or input paths"
 [[ ${#pipeline_args[@]} -gt 0 ]] || die "Missing PIPELINE_ARGS after --"
 
 case "$runner" in
@@ -91,10 +97,11 @@ case "$runner" in
     ;;
 esac
 
-is_video_path() {
+has_extension() {
   local lower_path="${1,,}"
   local extension
-  for extension in "${video_extensions[@]}"; do
+  shift
+  for extension in "$@"; do
     if [[ "$lower_path" == *."$extension" ]]; then
       return 0
     fi
@@ -102,53 +109,98 @@ is_video_path() {
   return 1
 }
 
-videos=()
-if [[ ${#input_paths[@]} -eq 1 && -d "${input_paths[0]}" ]]; then
-  video_dir="${input_paths[0]}"
-  if [[ -z "$work_root" ]]; then
-    work_root="$video_dir"
+# The folder's photos, NUL separated.
+photos_in() {
+  local file
+  [[ -d "$1" ]] || return 0
+  while IFS= read -r -d '' file; do
+    if has_extension "$file" "${photo_extensions[@]}"; then
+      printf '%s\0' "$file"
+    fi
+  done < <(find "$1" -maxdepth 1 -type f -print0 | sort -z)
+}
+
+is_photo_folder() {
+  local folder found=()
+  for folder in "$1/images" "$1/images_orig" "$1"; do
+    mapfile -d '' found < <(photos_in "$folder")
+    [[ ${#found[@]} -eq 0 ]] || return 0
+  done
+  return 1
+}
+
+has_video() {
+  local file
+  while IFS= read -r -d '' file; do
+    if has_extension "$file" "${video_extensions[@]}"; then
+      return 0
+    fi
+  done < <(find "$1" -maxdepth 1 -type f -print0)
+  return 1
+}
+
+# Videos and photo folders, in the order they run.
+jobs=()
+declare -A seen_stems=()
+add_job() {
+  local path="$1" stem
+  stem="$(basename "$path")"
+  if [[ -f "$path" ]]; then
+    stem="${stem%.*}"
   fi
+  if [[ -n "${seen_stems[$stem]:-}" ]]; then
+    die "Multiple inputs share the stem '$stem': ${seen_stems[$stem]} and $path"
+  fi
+  seen_stems[$stem]="$path"
+  jobs+=("$path")
+}
+
+if [[ ${#input_paths[@]} -eq 1 && -d "${input_paths[0]}" ]] &&
+  { has_video "${input_paths[0]}" || ! is_photo_folder "${input_paths[0]%/}"; }; then
+  input_dir="${input_paths[0]%/}"
+  work_root="${work_root:-$input_dir}"
 
   candidates=()
-  mapfile -d '' candidates < <(find "$video_dir" -maxdepth 1 -type f -print0 | sort -z)
+  mapfile -d '' candidates < <(find "$input_dir" -maxdepth 1 -type f -print0 | sort -z)
   for candidate in "${candidates[@]}"; do
-    if is_video_path "$candidate"; then
-      videos+=("$candidate")
+    if has_extension "$candidate" "${video_extensions[@]}"; then
+      add_job "$candidate"
+    fi
+  done
+  mapfile -d '' candidates < <(find "$input_dir" -mindepth 1 -maxdepth 1 -type d -not -name '.*' -print0 | sort -z)
+  for candidate in "${candidates[@]}"; do
+    # a video's own work folder from an earlier run holds its frames, not another job
+    if [[ -z "${seen_stems[$(basename "$candidate")]:-}" ]] && is_photo_folder "$candidate"; then
+      add_job "$candidate"
     fi
   done
 else
   common_parent=""
   for input_path in "${input_paths[@]}"; do
-    [[ -f "$input_path" ]] || die "Video path does not exist or is not a file: $input_path"
-    is_video_path "$input_path" || die "Unsupported video extension: $input_path"
-    videos+=("$input_path")
+    input_path="${input_path%/}"
+    if [[ -d "$input_path" ]]; then
+      is_photo_folder "$input_path" || die "No photos in $input_path"
+    else
+      [[ -f "$input_path" ]] || die "Input path does not exist: $input_path"
+      has_extension "$input_path" "${video_extensions[@]}" || die "Unsupported video extension: $input_path"
+    fi
+    add_job "$input_path"
     input_parent="$(dirname "$input_path")"
     if [[ -z "$common_parent" ]]; then
       common_parent="$input_parent"
     elif [[ "$common_parent" != "$input_parent" ]]; then
-      common_parent=""
-      break
+      common_parent="mixed"
     fi
   done
 
   if [[ -z "$work_root" ]]; then
-    [[ -n "$common_parent" ]] || die "--work-root is required when explicit video paths are from different directories"
+    [[ "$common_parent" != mixed ]] || die "--work-root is required when explicit input paths are from different directories"
     work_root="$common_parent"
   fi
 fi
 
-[[ ${#videos[@]} -gt 0 ]] || die "No videos found"
+[[ ${#jobs[@]} -gt 0 ]] || die "No videos or photo folders found"
 mkdir -p "$work_root"
-
-declare -A seen_stems=()
-for video_path in "${videos[@]}"; do
-  video_name="$(basename "$video_path")"
-  video_stem="${video_name%.*}"
-  if [[ -n "${seen_stems[$video_stem]:-}" ]]; then
-    die "Multiple videos share the stem '$video_stem': ${seen_stems[$video_stem]} and $video_path"
-  fi
-  seen_stems[$video_stem]="$video_path"
-done
 
 stage_video() {
   local video_path="$1"
@@ -184,19 +236,52 @@ stage_video() {
   esac
 }
 
-for video_path in "${videos[@]}"; do
-  video_name="$(basename "$video_path")"
-  video_stem="${video_name%.*}"
-  work_dir="$work_root/$video_stem"
-  work_video="$work_dir/$video_name"
+# run.sh reads the photos from <work dir>/images: copy them there unless the folder holds them already.
+stage_photos() {
+  local folder="$1" work_dir="$2" found=()
+  if [[ -d "$work_dir/images" || -d "$work_dir/images_orig" ]]; then
+    return 0
+  fi
+  mapfile -d '' found < <(photos_in "$folder/images")
+  if [[ ${#found[@]} -eq 0 ]]; then
+    mapfile -d '' found < <(photos_in "$folder")
+  fi
+  mkdir -p "$work_dir/images.tmp"
+  cp -p "${found[@]}" "$work_dir/images.tmp/"
+  mv "$work_dir/images.tmp" "$work_dir/images"
+}
 
-  mkdir -p "$work_dir"
-  stage_video "$video_path" "$work_video"
+failed=()
+for job in "${jobs[@]}"; do
+  name="$(basename "$job")"
+  if [[ -f "$job" ]]; then
+    work_dir="$work_root/${name%.*}"
+    run_input="$work_dir/$name"
+    mkdir -p "$work_dir"
+    stage_video "$job" "$run_input"
+  else
+    work_dir="$work_root/$name"
+    run_input="$work_dir/images"
+    mkdir -p "$work_dir"
+    stage_photos "$job" "$work_dir"
+  fi
 
   echo "============================="
-  echo "Running: $video_name"
+  echo "Running: $name"
   echo "Work dir: $work_dir"
   echo "Runner:   $runner"
   echo "============================="
-  "${runner_cmd[@]}" "$work_video" "${pipeline_args[@]}"
+  status=0
+  "${runner_cmd[@]}" "$run_input" "${pipeline_args[@]}" || status=$?
+  if [[ $status -eq 130 || $status -eq 143 ]]; then
+    exit "$status" # stopped by the user, so stop the batch too
+  elif [[ $status -ne 0 ]]; then
+    echo "[WARN]: $name failed with exit status $status; going on with the next" >&2
+    failed+=("$name")
+  fi
 done
+
+if [[ ${#failed[@]} -gt 0 ]]; then
+  echo "[ERROR]: ${#failed[@]} of ${#jobs[@]} failed: ${failed[*]}" >&2
+  exit 1
+fi

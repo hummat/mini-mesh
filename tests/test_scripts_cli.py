@@ -633,7 +633,7 @@ class TestBatchScript:
 
         assert result.returncode != 0
         assert (
-            "--work-root is required when explicit video paths are from different directories"
+            "--work-root is required when explicit input paths are from different directories"
             in result.stderr
         )
 
@@ -769,7 +769,31 @@ class TestBatchScript:
         )
 
         assert result.returncode != 0
-        assert "Multiple videos share the stem 'scene'" in result.stderr
+        assert "Multiple inputs share the stem 'scene'" in result.stderr
+
+    def test_batch_runs_photo_folders_and_goes_on_after_a_failure(self, tmp_path: Path) -> None:
+        """Every photo folder runs on its images/, even after one failed; the status says so."""
+        repo_root = Path(__file__).resolve().parents[1]
+        figures = tmp_path / "figures"
+        (figures / "alpha").mkdir(parents=True)
+        (figures / "alpha" / "01.jpg").write_bytes(b"a")
+        (figures / "beta" / "images").mkdir(parents=True)
+        (figures / "beta" / "images" / "01.png").write_bytes(b"b")
+
+        log_path = tmp_path / "batch_photos.log"
+        batch_repo = self._make_batch_repo(tmp_path, repo_root, log_path)
+        runner = batch_repo / "scripts" / "run.sh"
+        runner.write_text(runner.read_text() + '\n[[ "$1" != *alpha* ]]\n', encoding="utf-8")
+        result = _run_script(
+            batch_repo, "scripts/batch.sh", ["--runner", "local", str(figures), "--", "train"]
+        )
+
+        assert result.returncode == 1
+        assert "1 of 2 failed: alpha" in result.stderr
+        assert (figures / "alpha" / "images" / "01.jpg").read_bytes() == b"a"
+        log = log_path.read_text(encoding="utf-8")
+        assert f"{figures / 'alpha' / 'images'} train" in log
+        assert f"{figures / 'beta' / 'images'} train" in log
 
 
 class TestSceneScript:

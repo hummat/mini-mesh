@@ -12,7 +12,7 @@ FPS_SET=false
 FRAMES_TARGET=""
 MAX_FRAMES=""
 TIME_SLICE=""
-HDR=false
+HDR=auto
 UNIFORM=false
 OVERWRITE=false
 CHECK_OPTIONS=false
@@ -26,7 +26,8 @@ function show_help {
   echo "  --frames <int>             Extract approximately this many frames across the video or time slice"
   echo "  --max-frames <int>         Cap extracted frames by lowering FPS only when needed"
   echo "  --time_slice <start,end>   Extract images between <start> and <end> seconds (e.g. --time_slice 10,20)"
-  echo "  --hdr                      Convert HDR video to SDR"
+  echo "  --hdr, --no-hdr            Convert the video's HDR colours to SDR, or never (default: convert"
+  echo "                             when ffprobe says the video is HDR)"
   echo "  --uniform                  Take the frame at each fixed time step. By default the sharpest"
   echo "                             frame of each 1/FPS window is taken and a clearly blurred one is"
   echo "                             dropped while 32 remain (scripts/sharp_frames.py, needs python3"
@@ -104,6 +105,10 @@ while [[ $# -gt 0 ]]; do
     ;;
     --hdr)
       HDR=true
+      shift
+    ;;
+    --no-hdr)
+      HDR=false
       shift
     ;;
     --uniform)
@@ -193,6 +198,22 @@ if [[ -n "$MAX_FRAMES" ]]; then
   if ! FPS="$(awk -v fps="$FPS" -v frames="$MAX_FRAMES" -v duration="$duration" 'BEGIN { if (duration <= 0) exit 1; capped = frames / duration; if (fps * duration > frames) printf "%.6f", capped; else print fps }')"; then
     echo "[ERROR] Could not calculate FPS for --max-frames $MAX_FRAMES from duration '$duration'"
     exit 1
+  fi
+fi
+
+# PQ (HDR10) and HLG are the transfer curves of HDR video.
+if [[ "$HDR" = auto ]]; then
+  HDR=false
+  if command -v ffprobe &> /dev/null; then
+    transfer="$(ffprobe -v error -select_streams v:0 -show_entries stream=color_transfer \
+      -of default=nokey=1:noprint_wrappers=1 "$VIDEO_IN" || true)"
+    if [[ "$transfer" == smpte2084 || "$transfer" == arib-std-b67 ]]; then
+      if ffmpeg -hide_banner -filters 2>/dev/null | grep -q ' zscale '; then
+        HDR=true
+      else
+        echo "[WARN]: the video is HDR, but this ffmpeg has no zscale filter; colours are not converted"
+      fi
+    fi
   fi
 fi
 

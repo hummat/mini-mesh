@@ -358,11 +358,13 @@ pictures](docs/create.md) has the recipe, what it was tested on and the limits.
 
 ### Batch processing
 
-Use `scripts/batch.sh` to run the same pipeline over every top-level video in a
-directory, or over an explicit list of videos. It creates one work directory per
-video stem and stages the video there, so outputs do not collide.
+Use `scripts/batch.sh` to run the same pipeline over every video and every folder of photos in a directory, or over an
+explicit list of them. A photo folder holds the photos directly or in its `images/` folder. Each video and folder gets
+its own work directory, named after it, so outputs do not collide; a video is linked there and photos are copied to
+`images/` unless the folder has them there already.
 
 ```bash
+scripts/batch.sh /path/to/figures -- train --preset miniature export --base-diameter 25
 scripts/batch.sh /path/to/videos -- \
   video --fps 4 \
   train --preset splat --name splat --vis viewer \
@@ -370,9 +372,9 @@ scripts/batch.sh /path/to/videos -- \
 ```
 
 The default runner is Docker. Use `--runner local` for a local install, or
-`--copy` when hardlinks are not possible across filesystems. For explicit video
-lists from different parent directories, pass `--work-root`. Batch runs are
-sequential and stop on the first failed video.
+`--copy` when hardlinks are not possible across filesystems. For explicit lists from different parent directories, pass
+`--work-root`. Batch runs are sequential; a failed one does not stop the others, and the script reports the failures
+at the end and exits with status 1.
 
 ### Multiple videos of one scene
 

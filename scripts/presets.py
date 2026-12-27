@@ -179,8 +179,17 @@ OVERRIDES: list[dict[str, Any]] = [
         "flag": "--hdr",
         "type": "bool",
         "default": False,
-        "help": "Converts the colours of an HDR video to standard range (SDR). Turn it on when "
-        "the video was filmed in HDR.",
+        "help": "Converts the colours of an HDR video to standard range (SDR). This happens by "
+        "itself when the file says it is HDR; turn it on when it does not say.",
+    },
+    {
+        "context": "video",
+        "name": "no_hdr",
+        "label": "Keep HDR colours",
+        "flag": "--no-hdr",
+        "type": "bool",
+        "default": False,
+        "help": "Leaves the colours of an HDR video as they are.",
     },
     {
         "context": "sfm",
