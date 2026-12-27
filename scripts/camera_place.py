@@ -5,7 +5,9 @@ and all rings start at the same azimuth. The poses that fit give that axis and t
 camera is then solved from its matches to points triangulated from the fitting views, starting from
 its ring's place (or a neighbouring ring's, tilted, when the whole ring is wrong). A solution must
 agree with its ring and keep the common azimuth, which a symmetric outline (a round base from above)
-cannot tell. Without matches the ring's place is proposed. camera_check.py decides by the outlines.
+cannot tell. Without matches the ring's place is proposed. A proposal that the photo's matches
+contradict is withdrawn: the outlines cannot see every wrong camera. camera_check.py then decides by
+the outlines.
 
 sfm.sh runs it as a script to add the photos SfM left out to the model, those solved from matches.
 
@@ -19,6 +21,7 @@ import argparse
 import sys
 import tempfile
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -37,6 +40,7 @@ TOLERANCE = 5.0  # degrees a camera may be off its ring's place, and a lost ring
 CENTRE_TOLERANCE = 0.1  # the same for its position, as a share of the distance to the axis
 INLIER_PX = 4.0  # on an 800 px photo
 MIN_INLIERS = 20
+MIN_CHECKED = 8  # matches that can contradict a camera
 MIN_AGREEING = 3  # cameras that must agree on a ring that no fitting view shows
 TILTS = (0.0, -30.0, 30.0, -60.0, 60.0)  # degrees of elevation tried from a neighbouring ring
 
@@ -160,9 +164,10 @@ def reproject(pose: np.ndarray, points: np.ndarray) -> tuple[np.ndarray, np.ndar
 
 
 def solve(
-    starts: Sequence[np.ndarray], points: np.ndarray, xy: np.ndarray, focal: float, px: float
+    starts: Sequence[np.ndarray], points: np.ndarray, xy: np.ndarray, px: float
 ) -> np.ndarray | None:
-    """The pose that most of the 2D-3D matches agree on, started from each of STARTS."""
+    """The pose that most of the 2D-3D matches agree on, started from each of STARTS. XY and PX,
+    the size of a pixel of an 800 px photo, are in normalised image coordinates."""
     best, count = None, MIN_INLIERS - 1
     for start in starts:
 
@@ -173,7 +178,7 @@ def solve(
             return pose
 
         fit = least_squares(
-            lambda x: (reproject(pose_of(x), points)[0] - xy).ravel() * focal / px,
+            lambda x: (reproject(pose_of(x), points)[0] - xy).ravel() / px,
             np.zeros(6),
             loss="cauchy",
             f_scale=2.0,
@@ -182,9 +187,7 @@ def solve(
         )
         pose = pose_of(fit.x)
         seen, depth = reproject(pose, points)
-        inliers = int(
-            ((np.linalg.norm(seen - xy, axis=1) * focal < INLIER_PX * px) & (depth > 0)).sum()
-        )
+        inliers = int(((np.linalg.norm(seen - xy, axis=1) < INLIER_PX * px) & (depth > 0)).sum())
         if inliers > count:
             best, count = pose, inliers
         if inliers > 0.6 * len(points):
@@ -211,47 +214,70 @@ def track_points(
     return points, where
 
 
-def solve_lost(
-    table: Turntable,
-    database: Path,
-    camera: ModelCamera,
-    good: dict[str, np.ndarray],
-    lost: set[str],
-) -> dict[str, np.ndarray]:
-    """Poses of the LOST cameras from their matches. Each one that sits where its ring says joins
-    the GOOD ones, whose points then reach further, until no more come. A ring that no fitting view
-    shows is where most of its solved cameras agree it is."""
+@dataclass
+class Matches:
+    """The matched keypoints of all photos, one row per observation."""
+
+    names: list[str]  # of the photos
+    image: np.ndarray  # index into names
+    track: np.ndarray  # the scene point it shows
+    xy: np.ndarray  # undistorted, normalised image coordinates
+    px: float  # a pixel of an 800 px photo, in those coordinates
+
+    def points(self, poses: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+        """Points triangulated in the cameras of POSES, and per track the row of its point, or -1
+        without one that all of them see within INLIER_PX."""
+        row = {name: i for i, name in enumerate(poses)}
+        frame = np.array([row.get(name, -1) for name in self.names])[self.image]
+        return track_points(
+            np.stack(list(poses.values())), frame, self.track, self.xy, INLIER_PX * self.px
+        )
+
+    def of(self, name: str, where: np.ndarray) -> np.ndarray:
+        """Which observations of photo NAME have a point by WHERE."""
+        return (self.image == self.names.index(name)) & (where[self.track] >= 0)
+
+
+def read_matches(
+    database: Path, layout: sfm_fallback.Layout, camera: ModelCamera
+) -> Matches | None:
+    """The verified matches of DATABASE between neighbouring turntable photos, seen by CAMERA."""
     names = image_names(database)
     ids = sorted(names)
-    layout = table.layout
     obs, _ = sfm_fallback.ring_tracks(
         database, ids, layout, np.array([layout.frames[names[i]] for i in ids])
     )
     if obs is None:
-        return {}
+        return None
     fx, fy, cx, cy, rest = camera.intrinsics()
     k1, k2, p1, p2 = [*rest, 0.0, 0.0, 0.0, 0.0][:4]
     k3 = rest[4] if len(rest) > 4 else 0.0
     x, y = object_bound.undistort(
         (obs.uv[:, 0] - cx) / fx, (obs.uv[:, 1] - cy) / fy, (k1, k2, k3, p1, p2)
     )
-    xy = np.stack([x, y], 1)
-    px = max(1.0, max(camera.width, camera.height) / 800)
+    px = max(1.0, max(camera.width, camera.height) / 800) / fx
+    return Matches([names[i] for i in ids], obs.frame, obs.point, np.stack([x, y], 1), px)
 
+
+def solve_lost(
+    table: Turntable, matches: Matches, good: dict[str, np.ndarray], lost: set[str]
+) -> dict[str, np.ndarray]:
+    """Poses of the LOST cameras from their matches. Each one that sits where its ring says joins
+    the GOOD ones, whose points then reach further, until no more come. A ring that no fitting view
+    shows is where most of its solved cameras agree it is."""
+    layout = table.layout
     known = dict(good)
     pending = set(lost)
     while pending:
-        row = {name: i for i, name in enumerate(known)}
-        frame = np.array([row.get(names[i], -1) for i in ids])[obs.frame]
-        points, where = track_points(
-            np.stack(list(known.values())), frame, obs.point, xy, INLIER_PX * px / fx
-        )
+        points, where = matches.points(known)
         solved = {}
-        for k, image_id in enumerate(ids):
-            name = names[image_id]
-            mine = (obs.frame == k) & (where[obs.point] >= 0)
-            if name in pending and mine.sum() >= MIN_INLIERS:
-                pose = solve(table.starts(name), points[where[obs.point[mine]]], xy[mine], fx, px)
+        for name in matches.names:
+            if name not in pending:
+                continue
+            mine = matches.of(name, where)
+            if mine.sum() >= MIN_INLIERS:
+                seen = points[where[matches.track[mine]]]
+                pose = solve(table.starts(name), seen, matches.xy[mine], matches.px)
                 if pose is not None:
                     solved[name] = pose
         for ring in {layout.frames[n][0] for n in solved} - set(table.rings):
@@ -274,6 +300,23 @@ def solve_lost(
     return {name: pose for name, pose in known.items() if name in lost}
 
 
+def contradicted(
+    matches: Matches, good: dict[str, np.ndarray], poses: dict[str, np.ndarray]
+) -> set[str]:
+    """The POSES whose photo's matches, against points that the GOOD cameras alone give, lie
+    further off than a fitting camera's would."""
+    points, where = matches.points(good)
+    wrong = set()
+    for name, pose in poses.items():
+        mine = matches.of(name, where)
+        if mine.sum() < MIN_CHECKED:
+            continue
+        seen, _ = reproject(pose, points[where[matches.track[mine]]])
+        if np.median(np.linalg.norm(seen - matches.xy[mine], axis=1)) > INLIER_PX * matches.px:
+            wrong.add(name)
+    return wrong
+
+
 def register_rest(database: Path, sparse: Path) -> int:
     """Add to the model in SPARSE the turntable photos SfM left out whose matches place them on
     their ring; how many. A model that is no turntable, or has several cameras, stays as it is."""
@@ -293,7 +336,11 @@ def register_rest(database: Path, sparse: Path) -> int:
     except ValueError:
         return 0
     ((camera_id, camera),) = model.cameras.items()
-    solved = solve_lost(table, database, camera, poses, lost)
+    matches = read_matches(database, layout, camera)
+    solved = solve_lost(table, matches, poses, lost) if matches else {}
+    if matches and solved:
+        for name in contradicted(matches, poses, solved):
+            del solved[name]
     if not solved:
         return 0
     with tempfile.TemporaryDirectory(dir=database.parent, prefix=".sfm-rest.") as folder:
@@ -340,15 +387,15 @@ def propose(meta: dict, root: Path, lost: Sequence[int]) -> dict[int, np.ndarray
     except ValueError:
         return {}
 
-    camera = next(iter(read_model(sparse).cameras.values()))
-    solved = solve_lost(table, database, camera, good, gone)
-    proposals = {}
-    for i in lost:
-        name = name_of[i]
-        ring = table.rings.get(layout.frames[name][0])
-        if ring is not None:
-            proposals[i] = solved.get(name, table.pose(name, ring)) @ FLIP
-    return proposals
+    matches = read_matches(database, layout, next(iter(read_model(sparse).cameras.values())))
+    solved = solve_lost(table, matches, good, gone) if matches else {}
+    poses = {
+        name: solved.get(name, table.pose(name, table.rings[layout.frames[name][0]]))
+        for name in gone
+        if layout.frames[name][0] in table.rings
+    }
+    wrong = contradicted(matches, good, poses) if matches else set()
+    return {i: poses[n] @ FLIP for i, n in enumerate(name_of) if n in poses and n not in wrong}
 
 
 def main(argv: list[str] | None = None) -> None:

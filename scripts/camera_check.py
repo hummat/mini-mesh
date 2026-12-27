@@ -294,7 +294,9 @@ def place(meta: dict, root: Path, views: list[View], verdict: Verdict) -> None:
     after = errors(
         [views[i] for i in remaining], np.array(bound["center"]), np.array(bound["half_extents"])
     )
-    if passes(after):
+    everyone = list(range(len(views)))
+    gap = max(GAP, widest_gap(views, everyone, centre))
+    if passes(after) and widest_gap(views, remaining, centre) <= gap:  # no side may go missing
         verdict.dropped, verdict.after, verdict.placed = dropped, after, placed
 
 

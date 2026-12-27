@@ -112,10 +112,16 @@ def test_a_lost_sector_and_a_lost_ring_are_placed_where_they_were(tmp_path: Path
     lost = [i for i in range(36) if i % STEPS < 3 or i >= 2 * STEPS]
     for i in lost:
         meta["frames"][i]["transform_matrix"] = np.eye(4).tolist()
+    # One lost photo's keypoints fit no camera: its ring's place must not be proposed for it.
+    with sqlite3.connect(tmp_path / "database.db") as db:
+        ((rows, data),) = db.execute("SELECT rows, data FROM keypoints WHERE image_id = 2")
+        noise = np.random.default_rng(3).uniform(-60, 60, (rows, 2))
+        uv = (np.frombuffer(data, np.float32).reshape(rows, 2) + noise).astype(np.float32)
+        db.execute("UPDATE keypoints SET data = ? WHERE image_id = 2", (uv.tobytes(),))
 
     placed = camera_place.propose(meta, tmp_path, lost)
 
-    assert sorted(placed) == lost
+    assert sorted(placed) == [i for i in lost if i != 1]
     for i, matrix in placed.items():
         turn = matrix[:3, :3] @ truth[i, :3, :3].T
         assert np.degrees(np.arccos(min(1.0, (np.trace(turn) - 1) / 2))) < 0.5
