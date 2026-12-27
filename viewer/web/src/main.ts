@@ -14,6 +14,7 @@ import { initTheme } from "./ui/theme";
 import { checkField, field, initTips, withDefault } from "./ui/tip";
 import { LauncherView } from "./views/launcher";
 import { hrefOf, LibraryPage, LibraryPanel, NowRunning } from "./views/library";
+import { OnePhotoView, photoHref } from "./views/onephoto";
 import { VersusView } from "./views/versus";
 import { notice, type ViewName } from "./views/view";
 import { type Actions, Workspace } from "./workspace";
@@ -27,9 +28,10 @@ const gpu = new Gpu(new URLSearchParams(location.search).has("webgl"));
 const scans = new Scans(api, files, gpu);
 
 /** What the address asks for: #/ (all scans), #/new, #/new/<run to repeat>, #/compare/<result>/<result>,
- * #/run/<id>/<view> or #/dataset/<id>/<view>/<file to show first>; nothing means the scan that runs or ran last. */
+ * #/run/<id>/<view> or #/dataset/<id>/<view>/<file to show first>, #/one or #/one/<root>/<name> (a model from one
+ * photo); nothing means the scan that runs or ran last. */
 interface Route {
-  kind: "start" | "home" | "new" | "compare" | "run" | "dataset";
+  kind: "start" | "home" | "new" | "compare" | "run" | "dataset" | "one";
   id: string;
   view: ViewName | null;
   /** The second result, or the file. */
@@ -42,6 +44,7 @@ function route(): Route {
     .split("/")
     .map(decodeURIComponent);
   if (kind === "new") return { kind, id, view: null, other: "" };
+  if (kind === "one") return { kind, id, view: null, other: view ?? "" };
   if (kind === "compare" && id && view) return { kind, id, view: null, other: view };
   if ((kind === "run" || kind === "dataset") && id)
     return { kind, id, view: (view as ViewName | undefined) ?? null, other: file };
@@ -71,6 +74,7 @@ function begin(): void {
     commands: () => [
       { label: "All scans", hint: "G", run: () => go("#/") },
       ...(launcher ? [{ label: "New scan", hint: "page", run: () => go("#/new") }] : []),
+      ...(launcher ? [{ label: "Model from one photo", hint: "page", run: () => go("#/one") }] : []),
     ],
   });
   fill(app, shell.el);
@@ -94,7 +98,7 @@ function blank(...content: Node[]): Page {
 
 async function navigate(): Promise<void> {
   const { kind, id, view, other } = route();
-  const key = kind === "compare" ? `${kind}/${id}/${other}` : `${kind}/${id}`;
+  const key = kind === "compare" || kind === "one" ? `${kind}/${id}/${other}` : `${kind}/${id}`;
   if (key === current) {
     if (view) workspace?.visit(view);
     return;
@@ -124,6 +128,10 @@ async function navigate(): Promise<void> {
     return shell.open(page);
   }
   if (kind === "compare") return shell.open(new VersusView(api, files, gpu, scans, id, other));
+  if (kind === "one") {
+    const project = id && other ? { root: id, name: other } : null;
+    return shell.open(new OnePhotoView(api, project, (root, name) => go(photoHref(root, name))));
+  }
   const start = (file: File) => {
     film = file;
     go("#/new");

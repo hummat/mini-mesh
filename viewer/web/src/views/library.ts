@@ -273,6 +273,17 @@ export class LibraryPanel {
           icon("plus"),
           !rail && "New scan",
         ),
+      this.launcher &&
+        h(
+          "a",
+          {
+            class: "button quiet square",
+            href: "#/one",
+            "aria-label": "Model from one photo",
+            "data-tip": "Model from one photo",
+          },
+          icon("image"),
+        ),
       h("span", { class: "grow" }),
       h(
         "a",

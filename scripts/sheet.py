@@ -236,14 +236,62 @@ def sheet(mesh: Path, frame: Path) -> Image.Image:
     return page
 
 
+def fitted(path: Path) -> Image.Image:
+    """The object of a masked picture on white, filling a cell."""
+    with Image.open(path) as image:
+        image = image.convert("RGBA")
+        box = image.getchannel("A").point(lambda a: 255 if a > 127 else 0).getbbox()
+        image = image.crop(box) if box else image
+        cell = Image.new("RGBA", CELL, "white")
+        scale = min(CELL[0] / image.width, CELL[1] / image.height) / MARGIN
+        size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+        image = image.resize(size, Image.Resampling.LANCZOS)
+        cell.alpha_composite(image, ((CELL[0] - size[0]) // 2, (CELL[1] - size[1]) // 2))
+    return cell.convert("RGB")
+
+
+def sides_sheet(mesh: Path, pictures: dict[str, Path]) -> Image.Image:
+    """For a model without cameras, which looks along +z with +y up: each picture of a side above
+    the model from that side."""
+    azimuths = {"front": 0, "left": 90, "back": 180, "right": 270}  # towards the figure's left
+    model = Model(mesh)
+    up = np.array([0.0, 1.0, 0.0])
+    page = Image.new("RGB", (len(azimuths) * CELL[0], 2 * CELL[1]), "white")
+    draw = ImageDraw.Draw(page)
+    for column, (side, azimuth) in enumerate(azimuths.items()):
+        a = np.radians(azimuth)
+        rendered = turned(model, up, np.array([np.sin(a), 0.0, np.cos(a)]), 0)
+        cells = [rendered.resize(CELL, Image.Resampling.LANCZOS)]
+        if side in pictures:
+            cells.insert(0, fitted(pictures[side]))
+        for row, picture in enumerate(cells):
+            page.paste(picture, (column * CELL[0], (2 - len(cells) + row) * CELL[1]))
+        label = f"{side}: picture and model" if side in pictures else f"{side}: model"
+        draw.text((column * CELL[0] + 8, 8), label, fill=(110, 110, 110), font_size=18)
+    return page
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="One picture of a finished mesh.")
     parser.add_argument("mesh", type=Path, help="The finished GLB")
-    parser.add_argument("--frame", type=Path, required=True, help="The run's mesh_frame.json")
+    compared = parser.add_mutually_exclusive_group(required=True)
+    compared.add_argument("--frame", type=Path, help="The run's mesh_frame.json")
+    compared.add_argument(
+        "--pictures",
+        nargs="+",
+        metavar="SIDE=PICTURE",
+        help="For a model without cameras that looks along +z: masked pictures of its "
+        "front, left, back and right",
+    )
     parser.add_argument("-o", "--output", type=Path, help="default: <mesh>.sheet.jpg")
     args = parser.parse_args(argv)
     output = args.output or args.mesh.with_suffix(".sheet.jpg")
-    sheet(args.mesh, args.frame).save(output, quality=92)
+    if args.frame:
+        page = sheet(args.mesh, args.frame)
+    else:
+        pictures = {side: Path(path) for side, _, path in (p.partition("=") for p in args.pictures)}
+        page = sides_sheet(args.mesh, pictures)
+    page.save(output, quality=92)
     print(f"[INFO]: Picture sheet -> {output}")
 
 

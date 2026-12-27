@@ -376,7 +376,8 @@ def fal(monkeypatch: pytest.MonkeyPatch) -> list[str]:
             _photo(Path(target).parent / "drawn.png", 90).replace(target)
 
     def run(command: list, _log: Path | None, allow: tuple = ()) -> int:
-        if str(command[0]) != "uv":  # the web copy of the finished model
+        # The finished model's web copy and picture sheet need more than the tests have
+        if str(command[0]) != "uv" or Path(command[3]).name == "sheet.py":
             return 0
         monkeypatch.setattr(sys, "argv", [str(word) for word in command[3:]])
         try:

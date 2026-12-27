@@ -27,7 +27,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import Response, StreamingResponse
+from starlette.responses import FileResponse, Response, StreamingResponse
 from starlette.routing import BaseRoute, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -36,6 +36,7 @@ from starlette.websockets import WebSocket
 from . import export, journal, live, pictures, registry, runs
 from .artifacts import IMAGES, Gone, thumbnail
 from .gallery import Catalog
+from .onephoto import Studio
 from .removal import Removals
 from .service import VIDEOS, Problem, Service, package_version
 from .protocol import (
@@ -43,6 +44,10 @@ from .protocol import (
     CommandPreview,
     ExportRequest,
     LogDelta,
+    PhotoDraw,
+    PhotoOrder,
+    PhotoRef,
+    PhotoReview,
     Preset,
     ResumeRequest,
     Root,
@@ -56,6 +61,7 @@ from .protocol import (
 
 STATIC = Path(__file__).with_name("static")
 UPLOAD_LIMIT = 16 << 30  # bytes
+PHOTO_LIMIT = 50 << 20  # bytes of one photo
 BODY_LIMIT = 1 << 20  # bytes of a JSON request
 CHUNK = 1 << 20  # bytes read at a time
 POLL = 0.2  # seconds between looks at a growing journal or log
@@ -406,6 +412,63 @@ async def upload(request: Request) -> Response:
     return reply(UploadResult(root=label, input=input), 201)
 
 
+async def photo_index(request: Request) -> Response:
+    return reply(await run_in_threadpool(request.app.state.studio.index))
+
+
+async def photo_start(request: Request) -> Response:
+    studio: Studio = request.app.state.studio
+    query = request.query_params
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > PHOTO_LIMIT:
+            raise Problem(413, "too_large", "the photo is too large")
+    name = Path(query.get("name", ""))
+    args = (query.get("root", ""), name.stem, name.suffix.lower(), query.get("shows", "front"))
+    made = await run_in_threadpool(studio.create, *args, query.get("about", ""), bytes(data))
+    return reply(PhotoRef(root=args[0], name=made), 201)
+
+
+def photo_key(request: Request) -> tuple[Studio, str, str]:
+    return request.app.state.studio, request.path_params["root"], request.path_params["name"]
+
+
+async def photo_project(request: Request) -> Response:
+    studio, root, name = photo_key(request)
+    return reply(await run_in_threadpool(studio.project, root, name))
+
+
+async def photo_draw(request: Request) -> Response:
+    studio, root, name = photo_key(request)
+    asked = await body(request, PhotoDraw)
+    await run_in_threadpool(studio.draw, root, name, asked.max_usd)
+    return reply(PhotoRef(root=root, name=name), 202)
+
+
+async def photo_review(request: Request) -> Response:
+    studio, root, name = photo_key(request)
+    asked = await body(request, PhotoReview)
+    await run_in_threadpool(studio.review, root, name, asked.side, asked.decision, asked.note)
+    return reply(PhotoRef(root=root, name=name), 202)
+
+
+async def photo_order(request: Request) -> Response:
+    studio, root, name = photo_key(request)
+    asked = await body(request, PhotoOrder)
+    await run_in_threadpool(studio.order, root, name, asked.max_usd, asked.base_diameter)
+    return reply(PhotoRef(root=root, name=name), 202)
+
+
+async def photo_file(request: Request) -> Response:
+    studio, root, name = photo_key(request)
+    path = await run_in_threadpool(studio.file, root, name, request.path_params["path"])
+    headers = {"Cache-Control": "private, no-cache"}
+    if path.suffix == ".glb":
+        headers["Content-Disposition"] = f'attachment; filename="{path.name}"'
+    return FileResponse(path, headers=headers, media_type=TYPES[path.suffix.lower()])
+
+
 async def make_export(request: Request) -> Response:
     service: Service = request.app.state.service
     result = await run_in_threadpool(
@@ -603,8 +666,13 @@ async def watch_supervisors() -> None:
 
 
 def create_app(
-    roots: Mapping[str, Path], repo: Path, catalogue: Sequence[Preset], access: Access
+    roots: Mapping[str, Path],
+    repo: Path,
+    catalogue: Sequence[Preset],
+    access: Access,
+    create: list[str] | None = None,
 ) -> Starlette:
+    """CREATE is the command that the one-photo page runs, scripts/create.py of REPO by default."""
     service = Service(roots, repo, catalogue)
 
     @asynccontextmanager
@@ -639,6 +707,13 @@ def create_app(
         Route("/api/browse", browse),
         Route("/api/uploads", upload, methods=["POST"]),
         Route("/api/exports", make_export, methods=["POST"]),
+        Route("/api/photo", photo_index),
+        Route("/api/photo", photo_start, methods=["POST"]),
+        Route("/api/photo/{root}/{name}", photo_project),
+        Route("/api/photo/{root}/{name}/draw", photo_draw, methods=["POST"]),
+        Route("/api/photo/{root}/{name}/review", photo_review, methods=["POST"]),
+        Route("/api/photo/{root}/{name}/order", photo_order, methods=["POST"]),
+        Route("/api/photo/{root}/{name}/files/{path:path}", photo_file),
         Route("/artifacts/{id}/{rev:int}/{name:path}", artifact),
     ]
     if STATIC.is_dir():
@@ -654,4 +729,5 @@ def create_app(
     app.state.service, app.state.access = service, access
     app.state.catalog = Catalog(service)
     app.state.removals = Removals(service)
+    app.state.studio = Studio(service.roots, repo, create)
     return app
