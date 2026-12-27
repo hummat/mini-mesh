@@ -393,11 +393,11 @@ out as shards. On two phone captures, LPIPS / PSNR after a small alignment and a
 | gramophone and sofa | 0.316 / 18.4 | 0.522 / 16.0 (10k steps) |
 | fire engine | 0.270 / 19.6 | 0.499 / 18.2 (30k steps) |
 
-`train --model nerfacto` runs it with Nerfstudio's settings. Add `--pipeline.model.camera-optimizer.mode off`: nerfacto
-otherwise refines the camera poses while it trains, and COLMAP's were better. On the gramophone capture (10k steps, two
-seeds) LPIPS was 0.53 and 0.52 without the refinement against 0.66 and 0.60 with it, and a ghost copy of the gramophone
-went. On the fire engine and on a teapot filmed all round (30k steps, one seed) the two roughly tie once renders are
-aligned to the photos.
+`train --model nerfacto` runs it with Nerfstudio's settings, except that our fork leaves the camera poses alone.
+Nerfstudio refines them while it trains, and COLMAP's were better: on the gramophone capture (10k steps, two seeds) LPIPS
+was 0.53 and 0.52 without the refinement against 0.66 and 0.60 with it, with less white fog and a smaller ghost copy of
+the gramophone. On the fire engine and on a teapot filmed all round (30k steps, one seed) the two roughly tie once
+renders are aligned to the photos. `--pipeline.model.camera-optimizer.mode SO3xR3` turns the refinement back on.
 
 ## Changing a preset
 
