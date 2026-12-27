@@ -104,7 +104,7 @@ const ROLES: Record<ViewName, string[]> = {
   sfm: ["sfm_model"],
   prep: ["prep"],
   train: ["eval_image", "mesh_snapshot", "splat_snapshot"],
-  result: ["mesh", "point_cloud", "splat"],
+  result: ["mesh", "point_cloud", "splat", "video"],
   compare: ["scores"],
 };
 const STATE_LABEL = {

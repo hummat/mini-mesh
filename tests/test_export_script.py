@@ -15,6 +15,8 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 
 def _make_stub_binaries(bin_dir: Path, log_path: Path) -> None:
     """Create stub binaries that log their invocations."""
@@ -1376,6 +1378,39 @@ class TestExportScriptNerfWorkflow:
         result = _run_export_script(repo_root, exp_path, extra_args, env_overrides)
         log = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
         return result, log
+
+    def test_nerf_video_export_renders_the_camera_path_and_no_mesh(self, tmp_path: Path) -> None:
+        """The nerf preset exports a video; a mesh only when asked for."""
+        (tmp_path / "transforms.json").write_text("{}", encoding="utf-8")
+        result, log = self._run_and_log(tmp_path, "nerfacto", ["--method", "video"])
+        assert result.returncode == 0, result.stderr
+        assert "camera_path.py" in log
+        assert "--camera-path " in log
+        assert "ns-export" not in log
+
+    @pytest.mark.parametrize(
+        ("predicts", "estimated"), [("false", True), ("true", False)], ids=["no", "yes"]
+    )
+    def test_poisson_estimates_the_normals_a_model_does_not_predict(
+        self, tmp_path: Path, predicts: str, estimated: bool
+    ) -> None:
+        """ns-export poisson fails on a nerfacto without predicted normals unless told so."""
+        exp_path = tmp_path / "train" / "scene" / "nerfacto"
+        exp_path.mkdir(parents=True)
+        config = exp_path / "config.yml"
+        config.write_text(f"model:\n  predict_normals: {predicts}\n", encoding="utf-8")
+        log_path = tmp_path / "stub.log"
+        bin_dir = tmp_path / "bin"
+        _make_stub_binaries(bin_dir, log_path)
+        env_overrides = {
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+            "MINI_MESH_STUB_LOG": str(log_path),
+        }
+        result = _run_export_script(
+            Path(__file__).resolve().parents[1], exp_path, [], env_overrides
+        )
+        assert result.returncode == 0, result.stderr
+        assert ("--normal-method open3d" in log_path.read_text(encoding="utf-8")) is estimated
 
     def test_splat_export_crops_nothing_by_default(self, tmp_path: Path) -> None:
         """nerfstudio's default is no crop box; export.sh must not invent one."""

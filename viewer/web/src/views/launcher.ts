@@ -33,7 +33,7 @@ const GOALS: { label: string; text: string; kinds: string[] }[] = [
   {
     label: "Place",
     text: "Everything in the video",
-    kinds: ["splat", "splat-web", "unmasked"],
+    kinds: ["splat", "splat-web", "unmasked", "nerf"],
   },
   { label: "Preview", text: "An object with half the training", kinds: ["preview"] },
 ];

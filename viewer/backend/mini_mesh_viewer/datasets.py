@@ -285,6 +285,12 @@ class Library:
                 served.append(
                     self._serve(dataset, role, named, relpath, frame, edges, meta, problem)
                 )
+            if folder != root and (video := folder / "camera_path.mp4").is_file():
+                relpath = str(video.relative_to(root))
+                files = {video.name: video}
+                served.append(
+                    self._serve(dataset, "video", files, relpath, meta={"stage": "export"})
+                )
             if folder != root and (orbit := _images(folder / "orbit_frames")):
                 relpath = str((folder / "orbit_frames").relative_to(root))
                 files = {p.name: p for p in orbit}

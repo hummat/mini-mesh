@@ -93,8 +93,8 @@ class Resource(Model):
 
 class Artifact(Model):
     """A registered result. Roles: frames, sharpness, sfm_model, masks, object_bound, transforms,
-    prep, mesh, point_cloud, splat, orbit_frames, mesh_frame, sheet, scores, export, eval_image,
-    mesh_snapshot, splat_snapshot; readers skip the roles they do not know."""
+    prep, mesh, point_cloud, splat, video, orbit_frames, mesh_frame, sheet, scores, export,
+    eval_image, mesh_snapshot, splat_snapshot; readers skip the roles they do not know."""
 
     id: str
     rev: int = 1  # a higher revision replaces the lower ones
@@ -744,7 +744,7 @@ class Preset(Model):
     purpose: str
     evidence: str
     model: str
-    trainer: Literal["sdf", "splat"]
+    trainer: Literal["sdf", "splat", "nerf"]
     steps: int
     needs_masks: bool
     default_for: Literal["masked", "unmasked"] | None

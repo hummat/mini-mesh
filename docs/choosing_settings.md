@@ -23,6 +23,7 @@ thermos among them). Most comparisons ran once per scene and seed; two seeds of 
 | A camera walked round the object under room light or daylight | add `train --fixed-light` |
 | A scene or object you cannot mask | no `process --mask` (trains `unmasked`) |
 | A scene to look at rather than measure | `train --preset splat`, or `splat-web` for a web page |
+| You want a NeRF | `train --preset nerf` ([Splats and NeRF](#splats-and-nerf)) |
 
 `scripts/run.sh --list-presets` prints the same presets with one line of evidence each.
 
@@ -387,9 +388,11 @@ haze). 200,000 extra points from the RoMa matcher made one scene worse with both
 Growing to a million splats and keeping the 250,000 that matter most helped one of three scenes and hurt the others away
 from the path, so `splat-web` caps the count from the start.
 
-There is no NeRF preset: where the two were compared, `splat` rendered the held-out photos better than `nerfacto`. On a
-filmed office (18 photos, 30k steps) PSNR / LPIPS were 16.7 / 0.46 against 16.1 / 0.58, and nerfacto's Poisson mesh came
-out as shards. On three phone captures, LPIPS / PSNR after a small alignment and a colour fit:
+**NeRF.** For the best picture take `splat`: where the two were compared, it rendered the held-out photos better than
+`nerfacto` every time. `nerf` is there if you want a neural radiance field: it trains `nerfacto` for 30k steps, on the
+teapot about four times faster than `splat` (683 against 2774 s on an RTX 4070, in about 2.2 GB). On a filmed
+office (18 photos, 30k steps) PSNR / LPIPS were 16.7 / 0.46 for `splat` against 16.1 / 0.58. On three phone captures,
+LPIPS / PSNR after a small alignment and a colour fit:
 
 | Capture | `splat`, 30k | `nerfacto`, camera refinement off |
 |---|---|---|
@@ -397,7 +400,11 @@ out as shards. On three phone captures, LPIPS / PSNR after a small alignment and
 | fire engine | 0.270 / 19.6 | 0.499 / 18.2 (30k steps) |
 | teapot, filmed all round | 0.110 / 34.6 (46 min) | 0.167 / 27.9 (30k steps, 11 min) |
 
-`train --model nerfacto` runs it with Nerfstudio's settings, except that our fork leaves the camera poses alone.
+The export of `nerf` is `camera_path.mp4`, 10 s along the photos in the order of their file names, at most 1280 pixels
+on the longer side. A NeRF has no file to turn in a 3D view. `export --method poisson` adds a mesh (nerfacto's came out
+as shards on a room), `--method pointcloud` coloured points.
+
+The preset runs `nerfacto` as our fork ships it, which leaves the camera poses alone.
 Nerfstudio refines them while it trains, and COLMAP's were better: on the gramophone capture (10k steps, two seeds) LPIPS
 was 0.53 and 0.52 without the refinement against 0.66 and 0.60 with it, with less white fog and a smaller ghost copy of
 the gramophone. On the fire engine and on a teapot filmed all round (30k steps, one seed) the two roughly tie once

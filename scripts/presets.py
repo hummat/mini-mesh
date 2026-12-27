@@ -72,6 +72,11 @@ PRESETS: dict[str, dict[str, str]] = {
         "help": "At most 250,000 Gaussians, also saved as a small SOG file. They look right only "
         "in splat viewers that support antialiased splats, such as Spark.",
     },
+    "nerf": {
+        "label": "NeRF",
+        "help": "A neural radiance field, for those who want one: the result is a video along the "
+        "filmed path. For the best picture choose Splats. It trains about four times faster.",
+    },
     "unmasked": {
         "label": "Mesh with background",
         "help": "A mesh of everything in the photos, trained without masks. Use it when the "
@@ -96,7 +101,8 @@ FIELDS: list[dict[str, str]] = [
     {
         "name": "model",
         "label": "Training method",
-        "help": "What the preset trains: a surface for a mesh, or Gaussians for splats.",
+        "help": "What the preset trains: a surface for a mesh, Gaussians for splats or a neural "
+        "radiance field.",
     },
     {
         "name": "steps",
@@ -130,7 +136,7 @@ FIELDS: list[dict[str, str]] = [
     },
 ]
 
-# Overrides for every preset, or only for presets of the listed trainers ("sdf", "splat"),
+# Overrides for every preset, or only for presets of the listed trainers ("sdf", "splat", "nerf"),
 # or (masked) only for presets that need masks. Types:
 # bool (flag alone when true), int, float, choice, string_list (the flag once per item).
 # `excludes` names overrides of the same context that cannot be combined with this one, `requires`
@@ -311,7 +317,7 @@ OVERRIDES: list[dict[str, Any]] = [
         "label": "Steps between checkpoints",
         "flag": "--steps-per-save",
         "type": "int",
-        "trainers": ["splat"],
+        "trainers": ["splat", "nerf"],
         "min": 100,
         "max": 1000000,
         "default": 2000,
@@ -487,6 +493,18 @@ OVERRIDES: list[dict[str, Any]] = [
     },
     {
         "context": "export",
+        "name": "also",
+        "label": "Also export",
+        "flag": "--method",
+        "type": "choice",
+        "trainers": ["nerf"],
+        "choices": ["video", "poisson", "pointcloud"],
+        "default": "video",
+        "help": "The video is always made. poisson adds a mesh, which came out as shards on a "
+        "room; pointcloud adds coloured points.",
+    },
+    {
+        "context": "export",
         "name": "sog",
         "label": "SOG file",
         "flag": "--sog",
@@ -614,8 +632,10 @@ OVERRIDES: list[dict[str, Any]] = [
 
 
 def trainer(model: str) -> str:
-    """The trainer family of a preset's method; run.sh routes splats to ns-train."""
-    return "splat" if "splat" in model else "sdf"
+    """The trainer family of a preset's method; run.sh routes splats and NeRFs to ns-train."""
+    if "splat" in model:
+        return "splat"
+    return "nerf" if "nerf" in model else "sdf"
 
 
 def overrides(

@@ -634,6 +634,23 @@ run_nerfstudio_orbit_frames_export() {
   fi
 }
 
+# 10 s along the photos in the order of their names, at most 1280 pixels wide or high.
+run_nerfstudio_video_export() {
+  local exp_path="$1"
+  local output_path="$exp_path/camera_path.mp4"
+
+  if should_run_export "$output_path"; then
+    run_cmd python "$script_dir/camera_path.py" "$exp_path" --data "$data_path" \
+      --frames 240 --max-size 1280
+    run_task "Rendering the video" python "$script_dir/render_nerfstudio_orbit.py" \
+      --load-config "$exp_path/config.yml" \
+      --camera-path "$exp_path/camera_path.json" \
+      --output-path "$output_path" \
+      --data "$data_path"
+  fi
+  offer video "$output_path"
+}
+
 run_sdf_orbit_frames_export() {
   local exp_path="$1"
   local output_path
@@ -661,9 +678,9 @@ run_sdf_orbit_frames_export() {
 validate_export_method() {
   local method_name="$1"
   case "$method_name" in
-    poisson|tsdf|pointcloud|orbit-frames) ;;
+    poisson|tsdf|pointcloud|video|orbit-frames) ;;
     "") echo "[ERROR]: --method requires at least one value"; exit 1 ;;
-    *) echo "[ERROR]: --method must be one of: poisson, tsdf, pointcloud, orbit-frames"; exit 1 ;;
+    *) echo "[ERROR]: --method must be one of: poisson, tsdf, pointcloud, video, orbit-frames"; exit 1 ;;
   esac
 }
 
@@ -677,6 +694,8 @@ add_export_methods() {
     validate_export_method "$method_name"
     if [ "$method_name" = orbit-frames ]; then
       orbit_frames_requested=true
+    elif [ "$method_name" = video ]; then
+      video_requested=true
     else
       nerf_methods+=("$method_name")
     fi
@@ -716,7 +735,7 @@ function show_help {
   echo "                              --normal-map-convention <string>          Normal map convention: opengl, directx (default: opengl)"
   echo "                              --appearance-mode <mean|index>            Appearance bake mode for splatfacto-w-light (default: mean)"
   echo "                              --appearance-idx <int>                    Camera index for appearance embedding"
-  echo "                              --method <string[,string...]>             Export method(s): poisson, tsdf, pointcloud, orbit-frames (default: poisson for NeRF)"
+  echo "                              --method <string[,string...]>             Export method(s): poisson, tsdf, pointcloud, video, orbit-frames (default: poisson for NeRF)"
   echo "                              --orbit-image-format <jpeg|png>           Orbit frame format for NeRF/splat exports (default: jpeg)"
   echo "                              --obb-center <float float float>          Center of crop box, turns cropping on (default: 0 0 0)"
   echo "                              --obb-rotation <float float float>        Rotation of crop box, turns cropping on (default: 0 0 0)"
@@ -801,6 +820,7 @@ retopo_target=50000
 nerf_methods=()
 method_requested=false
 orbit_frames_requested=false
+video_requested=false
 sog_requested=false
 # Delivery frames are what orbit-frames is for, so JPEG stays the default. Frames
 # meant to be scored against other renders need png; see docs/evaluation.md.
@@ -1171,7 +1191,18 @@ if [ -f "$exp_path/config.yml" ]; then
       if [ "$orbit_frames_requested" = true ]; then
         run_nerfstudio_orbit_frames_export "$exp_path"
       fi
+      if [ "$video_requested" = true ]; then
+        run_nerfstudio_video_export "$exp_path"
+      fi
     else
+      if [ "$video_requested" = true ]; then
+        run_nerfstudio_video_export "$exp_path"
+      fi
+      # Poisson and point cloud want normals: a model that predicts none has Open3D estimate them.
+      normal_args=()
+      if grep -q 'predict_normals: false' "$exp_path/config.yml"; then
+        normal_args=(--normal-method open3d)
+      fi
       for method in "${nerf_methods[@]}"; do
         nerf_output_path="$(nerf_export_output_path "$exp_path" "$model_name" "$method")"
         method_options=("${nerf_obb_args[@]}" "${nerf_args[@]}")
@@ -1185,6 +1216,7 @@ if [ -f "$exp_path/config.yml" ]; then
               --output-dir "$exp_path" \
               "${nerf_obb_args[@]}" \
               --std-ratio 1 \
+              "${normal_args[@]}" \
               "${nerf_args[@]}"
           elif [ "$method" = tsdf ]; then
             run_cmd ns-export tsdf \
@@ -1202,6 +1234,7 @@ if [ -f "$exp_path/config.yml" ]; then
               "${nerf_obb_args[@]}" \
               --std-ratio 1 \
               --density-quantile 0.01 \
+              "${normal_args[@]}" \
               "${nerf_args[@]}"
           fi
           record_options "$nerf_output_path" "${method_options[@]}"
@@ -1363,6 +1396,9 @@ if [ -f "$exp_path/config.yml" ]; then
     fi
     if [ "$orbit_frames_requested" = true ]; then
       run_sdf_orbit_frames_export "$exp_path"
+    fi
+    if [ "$video_requested" = true ]; then
+      echo "[WARN]: --method video renders NeRF and splat runs only"
     fi
   fi
   if [ "$orbit_frames_requested" = true ]; then

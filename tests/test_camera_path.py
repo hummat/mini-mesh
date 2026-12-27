@@ -75,6 +75,21 @@ def test_sdf_cameras_come_from_the_mesh_frame(tmp_path: Path) -> None:
     assert camera["fov"] == pytest.approx(90)
 
 
+def test_a_video_path_moves_smoothly_between_the_photos_and_is_shrunk() -> None:
+    """Halfway between two cameras turned 90 degrees apart is a rotation turned 45."""
+    turned = [[0, -1, 0, 2], [1, 0, 0, 0], [0, 0, 1, 0]]
+    cameras = [
+        {"name": "a", "c2w": np.eye(4)[:3].tolist(), "w": 3000, "h": 1500, "fy": 1000.0},
+        {"name": "b", "c2w": turned, "w": 3000, "h": 1500, "fy": 1000.0},
+    ]
+    path = camera_path.camera_path(cameras, 24.0, frames=3, max_size=1000)
+    assert (path["render_width"], path["render_height"]) == (1000, 500)
+    middle = np.reshape(path["camera_path"][1]["camera_to_world"], (4, 4))
+    half = np.sqrt(0.5)
+    np.testing.assert_allclose(middle[:2, :2], [[half, -half], [half, half]], atol=1e-9)
+    assert middle[0, 3] == pytest.approx(1.0)
+
+
 def test_a_run_without_cameras_says_what_is_missing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
