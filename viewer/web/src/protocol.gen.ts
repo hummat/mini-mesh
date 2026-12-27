@@ -166,8 +166,8 @@ export interface DatasetDetail {
 }
 /**
  * A registered result. Roles: frames, sharpness, sfm_model, masks, object_bound, transforms,
- * prep, mesh, point_cloud, splat, orbit_frames, mesh_frame, sheet, scores, export, eval_image,
- * mesh_snapshot, splat_snapshot; readers skip the roles they do not know.
+ * prep, mesh, point_cloud, splat, video, orbit_frames, mesh_frame, sheet, scores, export,
+ * eval_image, mesh_snapshot, splat_snapshot; readers skip the roles they do not know.
  */
 export interface Artifact {
   attempt: number | null;
@@ -788,7 +788,7 @@ export interface Preset {
   overrides: Override[];
   purpose: string;
   steps: number;
-  trainer: "sdf" | "splat";
+  trainer: "sdf" | "splat" | "nerf";
 }
 /**
  * The texts of a field of the app's form that is no override.

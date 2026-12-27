@@ -48,13 +48,36 @@ def nerfstudio_cameras(dataparser_transforms: Path, transforms: Path) -> list[di
     return cameras
 
 
-def camera_path(cameras: list[dict], fps: float) -> dict:
-    """CAMERAS as a Nerfstudio camera path. Its one render size is the first camera's."""
+def resample(cameras: list[dict], count: int) -> list[dict]:
+    """COUNT cameras evenly along CAMERAS in order, so a video moves smoothly between photos."""
+    out = []
+    for t in np.linspace(0, len(cameras) - 1, count):
+        i = min(int(t), len(cameras) - 2) if len(cameras) > 1 else 0
+        a, b = cameras[i], cameras[min(i + 1, len(cameras) - 1)]
+        w = t - i
+        c2w = (1 - w) * np.asarray(a["c2w"], dtype=float) + w * np.asarray(b["c2w"], dtype=float)
+        u, _, vt = np.linalg.svd(c2w[:3, :3])  # the nearest rotation to the blend of two
+        c2w[:3, :3] = u @ vt
+        fy = (1 - w) * a["fy"] + w * b["fy"]
+        out.append({**a, "c2w": c2w[:3].tolist(), "fy": fy})
+    return out
+
+
+def camera_path(
+    cameras: list[dict], fps: float, frames: int | None = None, max_size: int | None = None
+) -> dict:
+    """CAMERAS as a Nerfstudio camera path, one frame each or FRAMES along them. Its one render
+    size is the first camera's, shrunk to MAX_SIZE on the longer side."""
     cameras = sorted(cameras, key=lambda camera: camera["name"])
+    width, height = int(cameras[0]["w"]), int(cameras[0]["h"])
+    if frames:
+        cameras = resample(cameras, frames)
+    shrink = min(1.0, max_size / max(width, height)) if max_size else 1.0
     return {
         "camera_type": "perspective",
-        "render_width": int(cameras[0]["w"]),
-        "render_height": int(cameras[0]["h"]),
+        # video encoders want even sides
+        "render_width": int(width * shrink) // 2 * 2,
+        "render_height": int(height * shrink) // 2 * 2,
         "fps": fps,
         "seconds": len(cameras) / fps,
         "camera_path": [
@@ -79,7 +102,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--data", type=Path, help="Data directory of a splat or NeRF run (default: found above it)"
     )
-    parser.add_argument("--fps", type=float, default=24.0, help="Photos per second (default: 24)")
+    parser.add_argument("--fps", type=float, default=24.0, help="Frames per second (default: 24)")
+    parser.add_argument(
+        "--frames", type=int, help="This many frames along the photos, not one per photo"
+    )
+    parser.add_argument("--max-size", type=int, help="Longest side of the render in pixels")
     args = parser.parse_args(argv)
 
     exp_path = args.exp_path.resolve()
@@ -101,7 +128,8 @@ def main(argv: list[str] | None = None) -> None:
             "nor dataparser_transforms.json (splat and NeRF runs)"
         )
     output = args.output or exp_path / "camera_path.json"
-    output.write_text(json.dumps(camera_path(cameras, args.fps), indent=2), encoding="utf-8")
+    path = camera_path(cameras, args.fps, args.frames, args.max_size)
+    output.write_text(json.dumps(path, indent=2), encoding="utf-8")
     print(f"[INFO]: {len(cameras)} cameras -> {output}")
 
 

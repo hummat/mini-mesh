@@ -622,7 +622,7 @@ function show_help {
   echo "                       --pad-px <int>                             Chart edge dilation pixels (default: 32)"
   echo "                       --normal-map-convention <str>              Normal map convention: opengl, directx (default: opengl)"
   echo "                       --appearance-idx <int>                     Camera index for appearance embedding"
-  echo "                       --method <str[,str...]>                    Export: poisson, tsdf, pointcloud, orbit-frames (repeatable)"
+  echo "                       --method <str[,str...]>                    Export: poisson, tsdf, pointcloud, video, orbit-frames (repeatable)"
   echo "                       --obb-rotation <float float float>          Rotation of oriented bounding-box (default: 0 0 0)"
   echo "                       --mesh-only                                Extract mesh but skip texturing (SDF only)"
   echo "                       --texture-only                             Texture existing mesh, skip extraction (SDF only)"

@@ -448,6 +448,7 @@ preset with the measurement behind it, and `--list-presets --json` adds the opti
 | `unmasked` | `neus-facto`, 20k | A capture without masks, background and all (default without masks) |
 | `splat` | `splatfacto-mcmc`, 30k | Gaussian splats as a PLY any splat viewer renders |
 | `splat-web` | `splatfacto-mcmc`, 30k | Splats for a web page, capped at 250k Gaussians and also written as SOG |
+| `nerf` | `nerfacto`, 30k | A NeRF with a video along the camera path; `splat` gives the better picture |
 
 **Painted miniatures.** One command goes from photos or a video to the finished figure:
 

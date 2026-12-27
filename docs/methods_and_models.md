@@ -100,7 +100,7 @@ sampling, and supervision.
 In mini-mesh, use these when you want **good NeRF-style view synthesis** and interactive tools rather than pure
 surface quality. Roughly:
 
-- default NeRF-ish choice: `nerfacto`, or `nerfacto-big` with more VRAM;  
+- default NeRF-ish choice: `nerfacto` (the `nerf` preset), or `nerfacto-big` with more VRAM;  
 - depth sensors / dense depth priors: `depth-nerfacto`;  
 - “quick & dirty” previews: `instant-ngp` / `instant-ngp-bounded`;  
 - generative text-to-3D: `generfacto`.

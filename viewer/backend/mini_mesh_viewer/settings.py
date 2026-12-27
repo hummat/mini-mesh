@@ -147,7 +147,7 @@ def of_config(folder: Path | None, roots: Sequence[Path], catalogue: Sequence[Pr
         rows.append(_row(_field(catalogue, "steps"), int(steps), None))
     if saved and model:
         nerfstudio = "splat" in model or "nerf" in model or "ngp" in model
-        kind = "splat" if nerfstudio else "sdf"
+        kind = "splat" if "splat" in model else "nerf" if nerfstudio else "sdf"
         for preset in catalogue:
             override = next((o for o in preset.overrides if o.name == "save_every"), None)
             if override and preset.trainer == kind:
