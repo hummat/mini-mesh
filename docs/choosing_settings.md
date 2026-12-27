@@ -389,12 +389,13 @@ from the path, so `splat-web` caps the count from the start.
 
 There is no NeRF preset: where the two were compared, `splat` rendered the held-out photos better than `nerfacto`. On a
 filmed office (18 photos, 30k steps) PSNR / LPIPS were 16.7 / 0.46 against 16.1 / 0.58, and nerfacto's Poisson mesh came
-out as shards. On two phone captures, LPIPS / PSNR after a small alignment and a colour fit:
+out as shards. On three phone captures, LPIPS / PSNR after a small alignment and a colour fit:
 
 | Capture | `splat`, 30k | `nerfacto`, camera refinement off |
 |---|---|---|
 | gramophone and sofa | 0.316 / 18.4 | 0.522 / 16.0 (10k steps) |
 | fire engine | 0.270 / 19.6 | 0.499 / 18.2 (30k steps) |
+| teapot, filmed all round | 0.110 / 34.6 (46 min) | 0.167 / 27.9 (30k steps, 11 min) |
 
 `train --model nerfacto` runs it with Nerfstudio's settings, except that our fork leaves the camera poses alone.
 Nerfstudio refines them while it trains, and COLMAP's were better: on the gramophone capture (10k steps, two seeds) LPIPS
