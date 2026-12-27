@@ -8,8 +8,9 @@ longest side. Thin parts leave short arcs of it even with good cameras, so a per
 
 With `--repair auto` (default) a whole ring of cameras (photos from the same height), or else the
 single views that are off, are left out: at most a third of them, keeping 24, without opening a gap
-of more than 90 degrees around the object, and only when the rest then passes. transforms.all.json
-keeps every frame.
+of more than 90 degrees around the object, and only when the rest then passes. A set that passes
+with a group of views a little off loses that group too, within the same limits, when the others
+then fit far better. transforms.all.json keeps every frame.
 """
 
 from __future__ import annotations
@@ -37,6 +38,11 @@ PERCENTILE = 97  # of a view's outline: short arcs on thin parts do not decide
 # the picture's longest side (51 px on a 1280 px photo). On about 90 sets of tabletop figures, good
 # cameras leave at most two views beyond it, and sets with a wrong ring of cameras four or more.
 OFF = 0.04
+# A set can pass and still be loose: a later pass around a figure that was nudged, or a phone that
+# stabilised its picture, leaves a group of views a little off while the others fit to the pixel.
+# Views beyond this are such a group; it is left out when the rest then fit far better.
+LOOSE = OFF / 3
+TIGHTER = 1 / 3  # the rest's 90th percentile must fall to this share of what it was
 MOST = 1 / 3  # share of the views that may be left out
 FEWEST = 24  # views that must remain
 GAP = 90.0  # degrees around the object without a camera that leaving out may open
@@ -202,6 +208,31 @@ def candidates(views: list[View], error: np.ndarray, centre: np.ndarray) -> list
     return [*groups, worst]
 
 
+def tighten(views: list[View], meta: dict, root: Path, verdict: Verdict) -> None:
+    """Leave out the loosely fitting views of a set that passes, when the others then fit far
+    better; within the same limits as a repair."""
+    if np.percentile(verdict.after, 90) <= LOOSE:  # no more than stragglers: a set that fits
+        return
+    everyone = list(range(len(views)))
+    kept = [i for i in everyone if i not in set(verdict.dropped)]
+    loose = [i for i, e in zip(kept, verdict.after, strict=True) if e > LOOSE]
+    out = sorted([*verdict.dropped, *loose])
+    rest = [i for i in everyone if i not in set(out)]
+    centre = np.array(meta["object_bound"]["center"])
+    gap = max(GAP, widest_gap(views, everyone, centre))
+    most = min(int(MOST * len(views)), len(views) - FEWEST)
+    if len(out) > most or widest_gap(views, rest, centre) > gap:
+        return
+    smaller = bound_of({**meta, "frames": [meta["frames"][k] for k in rest]}, root)
+    if smaller is None:
+        return
+    after = errors(
+        [views[k] for k in rest], np.array(smaller["center"]), np.array(smaller["half_extents"])
+    )
+    if passes(after) and np.percentile(after, 90) <= TIGHTER * np.percentile(verdict.after, 90):
+        verdict.dropped, verdict.after = out, after
+
+
 def check(meta: dict, root: Path, repair: bool) -> Verdict | None:
     """What is wrong with the views of META and which to leave out; None without a bound."""
     bound = meta.get("object_bound")
@@ -212,9 +243,18 @@ def check(meta: dict, root: Path, repair: bool) -> Verdict | None:
     centre, half = np.array(bound["center"]), np.array(bound["half_extents"])
     before = errors(views, centre, half)
     verdict = Verdict(before, [], before)
-    if not repair or passes(before):
+    if not repair:
         return verdict
+    if not passes(before):
+        leave_out(views, meta, root, verdict)
+    if passes(verdict.after):
+        tighten(views, meta, root, verdict)
+    return verdict
 
+
+def leave_out(views: list[View], meta: dict, root: Path, verdict: Verdict) -> None:
+    """Leave out a ring of views, or the single ones, that are off, when the rest then passes."""
+    before, centre = verdict.before, np.array(meta["object_bound"]["center"])
     everyone = list(range(len(views)))
     most = min(int(MOST * len(views)), len(views) - FEWEST)
     gap = max(GAP, widest_gap(views, everyone, centre))
@@ -236,7 +276,6 @@ def check(meta: dict, root: Path, repair: bool) -> Verdict | None:
             break
         stragglers = [kept[k] for k in np.flatnonzero(after > OFF)]
         tries.append([*out, *stragglers])
-    return verdict
 
 
 def apply(path: Path, meta: dict, dropped: list[int]) -> None:
