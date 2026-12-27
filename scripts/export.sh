@@ -135,13 +135,13 @@ sog_output() {
 option_changes=()
 options_unrecorded=false
 
-# One line per option in ARGS, the flag and its values; --data and --method (cpu or gpu) shape nothing.
+# One line per option in ARGS, the flag and its values; --data shapes nothing.
 option_lines() {
   local line="" arg
   for arg in "$@" --; do
     if [[ "$arg" == --* ]]; then
       case "$line" in
-        ""|"--data "*|"--method "*) ;;
+        ""|"--data "*) ;;
         *) echo "$line" ;;
       esac
       line="$arg"
@@ -712,7 +712,6 @@ function show_help {
   echo "                                                                        replaces --target-num-faces"
   echo "                              --use-average-appearance-embedding <bool> Use average appearance embedding (default: True)"
   echo "                              --num-cameras <int>                       Training cameras averaged per texel for texturing (default: 3)"
-  echo "                              --texture-method <string>                 Texturing method: cpu, gpu (default: gpu)"
   echo "                              --pad-px <int>                            Chart edge dilation pixels (default: 32)"
   echo "                              --normal-map-convention <string>          Normal map convention: opengl, directx (default: opengl)"
   echo "                              --appearance-mode <mean|index>            Appearance bake mode for splatfacto-w-light (default: mean)"
@@ -909,16 +908,6 @@ while [ $i -lt ${#export_args[@]} ]; do
         fi
       done
       texture_mesh_args=("${local_texture_args[@]}" "${export_args[$i]}" "$val")
-      i=$((i+2))
-      ;;
-    --texture-method)
-      require_args "${export_args[$i]}" 1 "$remaining"
-      val="${export_args[$((i+1))]}"
-      case "$val" in
-        cpu|gpu) ;;
-        *) echo "[ERROR]: --texture-method must be one of: cpu, gpu"; exit 1 ;;
-      esac
-      texture_mesh_args+=("--method" "$val")
       i=$((i+2))
       ;;
     --method)

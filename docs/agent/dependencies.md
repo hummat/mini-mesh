@@ -17,7 +17,7 @@ mini-mesh (scripts/, viewer/)
 ├── GLOMAP ..................... global SfM mapper (alternative to COLMAP's incremental mapper)
 ├── PoseLib .................... C++ pose estimation library (used by COLMAP/GLOMAP)
 ├── hummat/hloc-cli ............ CLI for HLoc deep-learning SfM
-│   └── cvg/Hierarchical-Localization  (editable install from a recursive clone)
+│   └── cvg/Hierarchical-Localization  (editable install; SuperPoint, SuperGlue and R2D2 are fetched when chosen)
 ├── hummat/vggsfm .............. visual-geometry-grounded SfM
 ├── transformers (SAM 3) ....... text-prompted segmentation for background masking
 ├── Lizb6626/IDArb ............. multi-view albedo/roughness/metallic (export --delight idarb)
@@ -29,7 +29,6 @@ mini-mesh (scripts/, viewer/)
 ├── Parskatt/RoMaV2 ............ dense matches between frames (train --dense-points, via the fork's dense_points.py)
 │   └── source at ROMAV2_REF in /opt/git/RoMaV2, full image only, run by the main environment's Python; weights and DINOv3 code from torch.hub
 ├── rembg ...................... automatic background removal (process --mask rembg, BiRefNet general)
-├── nvdiffrast ................. NVIDIA differentiable rasterizer (GPU texture baking)
 ├── Instant Meshes ............. quad-dominant remeshing (export --retopo instant), prebuilt binary
 ├── glTF Transform ............. compressed web copy of a mesh (export), with Node from NODE_IMAGE
 ├── splat-transform ............ SOG file of a splat (export --sog), on the GPU through Vulkan
@@ -57,7 +56,7 @@ mini-mesh (scripts/, viewer/)
 Key fork changes:
 - Modernized PyTorch (GradScaler, autocast imports for current PyTorch)
 - RTX 40XX support via configurable CUDA arch lists
-- Expects local/Docker builds to prebuild tiny-cuda-nn and nvdiffrast before install
+- Expects local/Docker builds to prebuild tiny-cuda-nn before install
 - Portable config paths and `--data` override for cross-environment usage
 - PBR/GLB export fixes (dielectric defaults, metallic channel)
 - Texture bake from the training cameras that face each texel (`--num-cameras`), not along the normal
@@ -140,7 +139,7 @@ Key fork changes:
 | **Upstream** | — (original project, not a fork) |
 | **Repo** | [hummat/hloc-cli](https://github.com/hummat/hloc-cli) `@1b714e1` |
 | **Role** | CLI wrapper for HLoc deep-learning SfM (`--method hloc`) |
-| **Depends on** | [cvg/Hierarchical-Localization](https://github.com/cvg/Hierarchical-Localization) `@3bdf494` (installed editable from a recursive clone) |
+| **Depends on** | [cvg/Hierarchical-Localization](https://github.com/cvg/Hierarchical-Localization) `@3bdf494` (installed editable; `scripts/fetch_models.py` fetches SuperPoint, SuperGlue and R2D2 when chosen) |
 
 Provides an `hloc` CLI command for running SuperGlue/SuperPoint-based feature
 extraction and matching through a COLMAP-like SfM pipeline.
@@ -202,7 +201,7 @@ Docker release builds target CUDA architectures `75;80;86;89;90` for CMake
 projects and `7.5;8.0;8.6;8.9;9.0+PTX` for PyTorch extension wheels. This gives
 native cubins through Ada/RTX 40xx and Hopper (H100, H200). tiny-cuda-nn has no
 PTX fallback, so a GPU newer than Hopper needs its architecture added and a rebuild;
-gsplat and nvdiffrast fall back to PTX JIT.
+gsplat falls back to PTX JIT.
 
 | Dependency | Pinned commit | Version | Purpose |
 |---|---|---|---|
@@ -210,7 +209,6 @@ gsplat and nvdiffrast fall back to PTX JIT.
 | [GLOMAP](https://github.com/colmap/glomap) | `0edb1b84` | ~1.2.0 | Global SfM mapper (faster, more robust than COLMAP mapper) |
 | [PoseLib](https://github.com/PoseLib/PoseLib) | `7e9f5f53` | 2.0.2 | Minimal pose solvers (used by COLMAP/GLOMAP) |
 | [tiny-cuda-nn](https://github.com/NVlabs/tiny-cuda-nn) | `32507f0` | ~1.7 | Multi-resolution hash encoding (used by sdfstudio) |
-| [nvdiffrast](https://github.com/NVlabs/nvdiffrast) | `253ac4f` | — | GPU-accelerated rasterization for texture baking |
 | [gsplat](https://github.com/nerfstudio-project/gsplat) | `v1.4.0` | 1.4.0 | CUDA Gaussian splatting kernels (used by nerfstudio) |
 | [Instant Meshes](https://github.com/wjakob/instant-meshes) | authors' Linux binary, SHA-256 `0ca8b712…` of the zip | no releases, last commit 2019 | Quad-dominant remeshing for `export --retopo instant` |
 

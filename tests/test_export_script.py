@@ -1487,7 +1487,7 @@ class TestExportScriptSdfPostprocessing:
 
     def test_cleanup_is_skipped_without_a_glb(self, tmp_path: Path) -> None:
         """A texturing run that wrote no GLB leaves nothing to clean."""
-        result, lines, _ = self._run(tmp_path, ["--texture-method", "cpu"], glb=False)
+        result, lines, _ = self._run(tmp_path, [], glb=False)
         assert result.returncode == 0, result.stderr
         assert "skipping mesh cleanup" in result.stdout
         assert not any("clean_mesh.py" in line for line in lines)

@@ -619,7 +619,6 @@ function show_help {
   echo "                       --retopo-target <int>                      Quads for --retopo, about twice as many triangles (default: 50000)"
   echo "                       --use-average-appearance-embedding <bool>  Use average appearance embedding (default: True)"
   echo "                       --num-cameras <int>                        Training cameras averaged per texel for texturing (default: 3)"
-  echo "                       --texture-method <str>                     Texturing method: cpu, gpu (default: gpu)"
   echo "                       --pad-px <int>                             Chart edge dilation pixels (default: 32)"
   echo "                       --normal-map-convention <str>              Normal map convention: opengl, directx (default: opengl)"
   echo "                       --appearance-idx <int>                     Camera index for appearance embedding"

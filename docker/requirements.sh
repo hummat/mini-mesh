@@ -38,7 +38,8 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 export_lock() {
-  uv export --frozen --no-header --no-annotate --no-emit-project --no-dev "$@"
+  uv export --frozen --no-header --no-annotate --no-emit-project --no-dev \
+    --no-emit-package vggsfm --no-emit-package nuscenes-devkit "$@"
 }
 
 # Package name of each requirement line ("name==1.0 ; marker" or "name @ git+url@commit ; marker").
@@ -103,7 +104,12 @@ version_of() {
 # require opencv-python, which the locks drop for opencv-python-headless (the same cv2).
 echo "triton==$(version_of triton "$work/full")" > "$out/core-absent.txt"
 opencv="opencv-python==$(version_of opencv-python-headless "$work/full")"
-echo "$opencv" > "$out/full-absent.txt"
+# Nerfstudio requires the nuScenes devkit and imports it only for a nuScenes dataset; its
+# classifier says free for non-commercial use. VGGSfM is not listed here because nothing
+# requires it: scripts/fetch_models.py fetches it when chosen.
+nuscenes="$(uv export --frozen --no-header --no-annotate --no-emit-project --no-dev \
+  --project "$repo_root" --no-hashes "${full_extras[@]}" | grep '^nuscenes-devkit==' | sed 's/[ ;].*//')"
+printf '%s\n' "$opencv" "$nuscenes" > "$out/full-absent.txt"
 # MoGe requires gradio and MapAnything rerun-sdk (docker/priors/pyproject.toml). Any version in
 # their declared ranges does; the image's `uv pip check` fails if one is outside.
 printf '%s\n' "$opencv" gradio==6.34.0 rerun-sdk==0.24.1 > "$out/priors-absent.txt"
