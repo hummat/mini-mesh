@@ -573,7 +573,8 @@ def edge_offsets(
     base: Base, camera: dict, mask: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray] | None:
     """For points of the base's lower edge on its outline in CAMERA: how many pixels outward the
-    mask's edge lies, and how that moves per unit of lower radius and of underside height."""
+    mask's edge lies, and how that moves per unit of lower radius, of underside height, of a
+    sideways shift (2) and of a tilt (2, as the rise at the edge)."""
     angle = np.linspace(0, 2 * np.pi, 180, endpoint=False)
     basis = plane_basis(base.axis)
     ring = np.outer(np.cos(angle), basis[0]) + np.outer(np.sin(angle), basis[1])
@@ -604,16 +605,24 @@ def edge_offsets(
     index = visible[ok]
     offset = steps[first_out[ok]] - 0.25
     delta = 0.01 * base.lower
-    wider = mesh_frame.project(bottom[index] + delta * ring[index], camera)[0]
-    higher = mesh_frame.project(bottom[index] + delta * base.axis, camera)[0]
-    moves = np.stack(
-        [((moved - pixel[index]) * normal[index]).sum(1) / delta for moved in (wider, higher)], 1
-    )
+    along = ring[index] @ basis.T
+    directions = [
+        ring[index],
+        base.axis,
+        basis[0],
+        basis[1],
+        along[:, :1] * base.axis,
+        along[:, 1:] * base.axis,
+    ]
+    moved = [mesh_frame.project(bottom[index] + delta * d, camera)[0] for d in directions]
+    moves = np.stack([((m - pixel[index]) * normal[index]).sum(1) / delta for m in moved], 1)
     return offset, moves
 
 
 def silhouette_error(base: Base, frame_path: Path) -> tuple[float, float] | None:
-    """By how much the photos' masks move the lower radius and the underside height of BASE."""
+    """By how much the photos' masks move the lower radius and the underside height of BASE. A
+    shift and a tilt are fitted too: left out, a base measured one degree off looks like a wrong
+    size. They are not applied, the mesh knows its own pose."""
     offsets, moves = [], []
     for camera in mesh_frame.load(frame_path)["frames"]:
         path = mask_path(camera, frame_path)
@@ -626,7 +635,7 @@ def silhouette_error(base: Base, frame_path: Path) -> tuple[float, float] | None
     if sum(map(len, offsets)) < 100:  # too few edge points to say anything
         return None
     offset, move = np.concatenate(offsets), np.concatenate(moves)
-    x = least_squares(lambda x: move @ x - offset, np.zeros(2), loss="cauchy", f_scale=1.0).x
+    x = least_squares(lambda x: move @ x - offset, np.zeros(6), loss="cauchy", f_scale=1.0).x
     return float(x[0]), float(x[1])
 
 

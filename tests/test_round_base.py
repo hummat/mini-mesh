@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import json
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -11,7 +12,7 @@ from types import ModuleType
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
@@ -180,6 +181,33 @@ def test_a_base_the_photos_show_smaller_still_gets_the_old_rim_colour(
     assert np.allclose(rim[:3], [0.3, 0.2, 0.1], atol=0.01)
     old = out["plinth"].position
     assert (np.hypot(old[:, 0], old[:, 1]) <= done.base.radius(old[:, 2]) + 1e-3).all()
+
+
+def test_a_base_measured_slightly_tilted_keeps_its_size(tmp_path: Path) -> None:
+    ring = np.linspace(0, 2 * np.pi, 180, endpoint=False)
+    circle = np.stack([np.cos(ring), np.sin(ring), 0 * ring], 1)
+    rims = np.vstack([LOWER * circle, UPPER * circle + [0, 0, HEIGHT]])
+    frames = []
+    for i, turn in enumerate(np.linspace(0, 2 * np.pi, 24, endpoint=False)):
+        # almost level with the base, where a tilt looks most like another size
+        back = np.array([np.cos(turn), np.sin(turn), 0.03]) / np.hypot(1, 0.03)
+        right = np.array([-np.sin(turn), np.cos(turn), 0.0])
+        c2w = np.stack([right, np.cross(back, right), back, 30 * back], 1)
+        camera = {"c2w": c2w.tolist(), "fx": 4500, "fy": 4500, "cx": 200, "cy": 150}
+        camera["distortion"] = [0.0] * 6
+        uv = round_base.mesh_frame.project(rims, camera)[0]
+        outline = uv[round_base.ConvexHull(uv).vertices]
+        picture = Image.new("L", (400, 300))
+        ImageDraw.Draw(picture).polygon([tuple(p) for p in outline], fill=255)
+        picture.save(tmp_path / f"{i}.png")
+        frames.append({**camera, "mask": str(tmp_path / f"{i}.png")})
+    frame = tmp_path / "mesh_frame.json"
+    frame.write_text(json.dumps({"frames": frames}), encoding="utf-8")
+    tilt = np.radians(1.4)
+    axis = np.array([np.sin(tilt), 0, np.cos(tilt)])
+    base = round_base.Base(axis, np.zeros(3), HEIGHT, LOWER, UPPER, 1.0, 0.0)
+
+    assert round_base.refine(base, frame).lower == LOWER, "the tilt was read as another size"
 
 
 def test_rim_colour_is_read_through_integer_uvs(tmp_path: Path) -> None:
