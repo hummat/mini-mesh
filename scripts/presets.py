@@ -543,6 +543,16 @@ OVERRIDES: list[dict[str, Any]] = [
     },
     {
         "context": "export",
+        "name": "lod",
+        "label": "Coarser copies (triangles)",
+        "flag": "--lod",
+        "type": "string_list",
+        "trainers": ["sdf"],
+        "help": "For levels of detail: one more copy of the mesh for each number, such as 10000, "
+        "with the same textures. The finest level is the mesh itself. Each copy takes seconds.",
+    },
+    {
+        "context": "export",
         "name": "no_web_copy",
         "label": "Skip web copy",
         "flag": "--no-web-copy",

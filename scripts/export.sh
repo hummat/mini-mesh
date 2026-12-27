@@ -312,6 +312,12 @@ remove_stale_meshes() {
       run_cmd rm -f "$derived"
     fi
   done
+  for derived in "$exp_path"/mesh*.lod*.glb; do
+    source="${derived%.lod*.glb}.glb"
+    if [ -f "$derived" ] && { [ ! -f "$source" ] || [ "$source" -nt "$derived" ]; }; then
+      run_cmd rm -f "$derived"
+    fi
+  done
 }
 
 # The mesh that cleanup and --delight leave as the result.
@@ -438,6 +444,32 @@ sheet_output() {
     run_task "Drawing the picture sheet" draw_sheet "$shown_mesh" --frame "$frame" --output "$picture"
   fi
   offer sheet "$picture"
+}
+
+make_levels() {
+  python "$script_dir/lod.py" "$@" || echo "[WARN]: The coarser levels failed; the mesh is complete."
+}
+
+# --lod: coarser copies of the finished mesh (lod.py), each simplified from it, with its textures.
+lod_output() {
+  local count level missing=()
+  if [ ${#lod_counts[@]} -eq 0 ] || [ ! -f "$shown_mesh" ]; then
+    return 0
+  fi
+  for count in "${lod_counts[@]}"; do
+    if ! sdf_output_current "${shown_mesh%.glb}.lod$count.glb" "$shown_mesh"; then
+      missing+=("$count")
+    fi
+  done
+  if [ ${#missing[@]} -gt 0 ]; then
+    run_task "Writing coarser levels" make_levels "$shown_mesh" "${missing[@]}"
+  fi
+  for count in "${lod_counts[@]}"; do
+    level="${shown_mesh%.glb}.lod$count.glb"
+    if [ -f "$level" ]; then
+      offer mesh "$level"
+    fi
+  done
 }
 
 # The final mesh once more as a small file for web pages: every triangle, compressed geometry and
@@ -654,6 +686,8 @@ function show_help {
   echo "                              --num-pixels-per-side <int>               Pixels per side (default: 2048)"
   echo "                              --target-num-faces <int>                  Reduce the mesh to this many triangles; 0 keeps all"
   echo "                                                                        (default: 0 for SDF models, 50000 for NeRF exports)"
+  echo "                              --lod <int>                               SDF only: a coarser copy with this many triangles beside the mesh;"
+  echo "                                                                        repeat for more levels (mesh[.clean][.round].lod<int>.glb)"
   echo "                              --retopo <off|instant>                    SDF only: rebuild the mesh from quads with Instant Meshes (mesh_retopo.ply)"
   echo "                                                                        and texture that instead of the simplified mesh (default: off)"
   echo "                              --retopo-target <int>                     Quads for --retopo, about twice as many triangles (default: 50000);"
@@ -737,6 +771,7 @@ sheet=true
 round_base=false
 drop_round_base=false
 base_diameter=""
+lod_counts=()
 matte=keep
 target_num_faces=None
 delight=none
@@ -909,6 +944,15 @@ while [ $i -lt ${#export_args[@]} ]; do
       sheet=false
       i=$((i+1))
       ;;
+    --lod)
+      require_args "${export_args[$i]}" 1 "$remaining"
+      if ! [[ "${export_args[$((i+1))]}" =~ ^[1-9][0-9]*$ ]]; then
+        echo "[ERROR]: --lod must be a number of triangles above 0"
+        exit 1
+      fi
+      lod_counts+=("${export_args[$((i+1))]}")
+      i=$((i+2))
+      ;;
     --no-web-copy)
       web_copy=false
       i=$((i+1))
@@ -1060,6 +1104,10 @@ if [ -f "$exp_path/config.yml" ]; then
     fi
     if [ "$round_base" = true ]; then
       echo "[ERROR]: --round-base and --base-diameter are only supported for SDF experiments."
+      exit 1
+    fi
+    if [ ${#lod_counts[@]} -gt 0 ]; then
+      echo "[ERROR]: --lod is only supported for SDF experiments."
       exit 1
     fi
     if [ "$matte" = on ]; then
@@ -1285,6 +1333,7 @@ if [ -f "$exp_path/config.yml" ]; then
       if [ -f "$shown_mesh" ]; then
         basename "$shown_mesh" >"$exp_path/final_mesh.txt"
       fi
+      lod_output
       web_copy_output "$exp_path"
       sheet_output "$exp_path"
       offer mesh_frame "$exp_path/mesh_frame.json"

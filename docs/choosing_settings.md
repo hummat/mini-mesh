@@ -286,6 +286,12 @@ edges are on average shorter than two steps gets no map, because the mesh shows 
 that starts at about 400,000 to 500,000 triangles. The map also brings back the faults of the full mesh: on the smooth
 thermos, small dimples return that the reduction to 50,000 had removed.
 
+**Levels of detail.** `export --lod 10000` writes a copy of the finished mesh with about 10,000 triangles
+(`mesh.clean.lod10000.glb`); repeat it for more levels. Each copy is simplified from the finished mesh, so it shares its
+textures and lies exactly on it, and costs seconds instead of another texture bake. Give the finest level with
+`--target-num-faces`. On a rider and horse baked at 100,000 triangles, the 40,000 copy could not be told apart from it
+and the 10,000 copy showed only slightly coarser outlines. The flat parts of a round base are kept as they are.
+
 **The web copy.** `mesh.clean.web.glb` is made for web pages: 9.2 MB instead of 60 MB for the full warrior-horseback,
 with every triangle. It moves vertices by less than 0.001 mm and the normal error by 0.01°. On a desktop with an
 RTX 4070 the first picture appears 0.3 to 0.5 s after the download, and a frame takes 3 ms or less. We compared:
