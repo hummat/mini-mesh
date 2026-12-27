@@ -384,9 +384,20 @@ haze). 200,000 extra points from the RoMa matcher made one scene worse with both
 Growing to a million splats and keeping the 250,000 that matter most helped one of three scenes and hurt the others away
 from the path, so `splat-web` caps the count from the start.
 
-There is no NeRF preset. On a filmed office, `nerfacto` with 30k steps rendered 18 held-out photos worse than `splat`
-(PSNR 16.1 against 16.7, LPIPS 0.58 against 0.46), and its Poisson mesh came out as shards. `train --model nerfacto`
-still runs it with Nerfstudio's settings.
+There is no NeRF preset: where the two were compared, `splat` rendered the held-out photos better than `nerfacto`. On a
+filmed office (18 photos, 30k steps) PSNR / LPIPS were 16.7 / 0.46 against 16.1 / 0.58, and nerfacto's Poisson mesh came
+out as shards. On two phone captures, LPIPS / PSNR after a small alignment and a colour fit:
+
+| Capture | `splat`, 30k | `nerfacto`, camera refinement off |
+|---|---|---|
+| gramophone and sofa | 0.316 / 18.4 | 0.522 / 16.0 (10k steps) |
+| fire engine | 0.270 / 19.6 | 0.499 / 18.2 (30k steps) |
+
+`train --model nerfacto` runs it with Nerfstudio's settings. Add `--pipeline.model.camera-optimizer.mode off`: nerfacto
+otherwise refines the camera poses while it trains, and COLMAP's were better. On the gramophone capture (10k steps, two
+seeds) LPIPS was 0.53 and 0.52 without the refinement against 0.66 and 0.60 with it, and a ghost copy of the gramophone
+went. On the fire engine and on a teapot filmed all round (30k steps, one seed) the two roughly tie once renders are
+aligned to the photos.
 
 ## Changing a preset
 
