@@ -95,6 +95,24 @@ def test_wrong_cameras_are_left_out_and_still_on_record(
     assert "left out 4 of 36 photos" in capsys.readouterr().out
 
 
+def test_only_a_new_camera_that_fits_is_taken(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, meta = _dataset(tmp_path, [13, 16])
+    right = _look(13 % 12 * 30.0, 45.0)
+    wrong = _look(16 % 12 * 30.0 + 50, 20.0)
+    monkeypatch.setattr(camera_check.camera_place, "propose", lambda *_: {13: right, 16: wrong})
+
+    camera_check.main([str(path)])
+
+    assert len(_frames(path)) == 35
+    assert "images/frame_00016.png" not in _frames(path)
+    new = json.loads(path.read_text(encoding="utf-8"))["frames"][13]["transform_matrix"]
+    np.testing.assert_allclose(new, right)
+    old = json.loads((tmp_path / "transforms.all.json").read_text(encoding="utf-8"))["frames"]
+    assert old[13] == meta["frames"][13]
+
+
 def test_too_many_wrong_cameras_only_warn(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
