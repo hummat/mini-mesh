@@ -238,6 +238,20 @@ OVERRIDES: list[dict[str, Any]] = [
     },
     {
         "context": "process",
+        "name": "mask_repair",
+        "label": "Give masks lost parts back",
+        "flag": "--mask-repair",
+        "type": "choice",
+        "choices": ["auto", "off"],
+        "default": "auto",
+        "requires": {"mask": "rembg"},
+        "help": "When the camera check fails because a few photos' rembg masks lost a long thin "
+        "part, such as a blade over a printed page, auto draws it in from where the other photos "
+        "show it, and keeps that only if the check then passes. images_unrepaired keeps the masks "
+        "as they were. off only warns.",
+    },
+    {
+        "context": "process",
         "name": "camera_repair",
         "label": "Leave out misfit photos",
         "flag": "--camera-repair",
@@ -246,7 +260,8 @@ OVERRIDES: list[dict[str, Any]] = [
         "default": "auto",
         "help": "After masking, checks each photo's outline against the others. auto leaves out "
         "photos that do not fit, a whole ring of them or single ones, at most a third, keeping 24, "
-        "and only if the rest then fits. off only warns.",
+        "and only if the rest then fits. It also leaves out a group that is only a little off when "
+        "the others then fit far better. off only warns.",
     },
     {
         "context": "train",
