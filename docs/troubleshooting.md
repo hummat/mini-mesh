@@ -79,8 +79,8 @@ instead of failing):
 1. `--matcher exhaustive` (instead of sequential)
 2. `--method glomap` (instead of COLMAP)
 3. `--extra` (extra flags for difficult cases, no GPU support)
-4. `--method hloc` (deep-learning features)
-5. `--method vggsfm` (learning-based SfM)
+4. `--method hloc` (deep-learning features; [non-commercial](../README.md#dependencies) as configured)
+5. `--method vggsfm` (learning-based SfM; [non-commercial](../README.md#dependencies))
 
 ## All frames register, but the cameras stack up on one side
 

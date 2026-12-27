@@ -46,6 +46,7 @@ from PIL import Image, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import create_cameras as cameras  # noqa: E402
+import licences  # noqa: E402
 from matte import edit_glb  # noqa: E402
 from matte import matte as matte_paint  # noqa: E402
 from matte import opaque  # noqa: E402
@@ -1094,6 +1095,7 @@ def buy(args: argparse.Namespace, project: Path, used: list[dict]) -> tuple[Path
 
 
 def model(args: argparse.Namespace) -> None:
+    licences.warn(args.backend)
     with paying(args.project, args.order_again) if args.backend in SERVICES else nullcontext():
         make_model(args)
 
@@ -1498,8 +1500,9 @@ def parser() -> argparse.ArgumentParser:
         "--backend",
         choices=(*BACKENDS, *SERVICES),
         default=DEFAULT_BACKEND,
-        help=f"Default: {DEFAULT_BACKEND}, on this machine. tripo: online, about "
-        f"${SERVICES['tripo'].usd:.2f} a model, with your key in {SERVICES['tripo'].key}",
+        help=f"Default: {DEFAULT_BACKEND}, on this machine, non-commercial as installed. tripo: "
+        f"online, about ${SERVICES['tripo'].usd:.2f} a model, with your key in "
+        f"{SERVICES['tripo'].key}",
     )
     ordering(sub)
     finishing(sub)

@@ -287,6 +287,7 @@ postprocess_sdf_mesh() {
     record_options "$clean_path" "${clean_options[@]}"
   fi
   if [ "$delight" = idarb ]; then
+    python3 "$script_dir/licences.py" idarb
     local predict_args=()
     if [ "${overwrite:-false}" = true ]; then
       predict_args+=(--overwrite)
@@ -726,6 +727,7 @@ function show_help {
   echo "                              --normal-fd-step <float|None>             SDF normal map from SDF finite differences over this share of the mesh diagonal;"
   echo "                                                                        None bakes the analytic gradient (default: 0.001)"
   echo "                              --delight <none|idarb>                    SDF only: bake IDArb's albedo, roughness and metallic onto the mesh"
+  echo "                                                                        (idarb: weights without a licence)"
   echo "                                                                        (needs masked data and a GPU; writes mesh[.clean].idarb.glb; default: none)"
   echo "                              --photo-detail                            SDF only: fine detail of the photos on the trained base colour"
   echo "                                                                        (needs sharp photos; writes mesh[.clean][.idarb].photo.glb)"
