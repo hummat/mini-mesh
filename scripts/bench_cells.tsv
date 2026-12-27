@@ -44,14 +44,17 @@ B	garden	nerfacto	42	core
 B	bicycle	splat	42	extended
 B	bicycle	nerfacto	42	extended
 B	firebrigade	splat	42	extended
+B	firebrigade	splat-web	42	extended
 B	firebrigade	nerfacto	42	extended
 B	gramophone	splat	42	extended
+B	gramophone	splat-web	42	extended
 B	gramophone	nerfacto	42	extended
 B	gramophone	zipnerf	42	extended
 B	gaudi_phone	splat	42	core
 B	gaudi_phone	splat-web	42	core
 B	gaudi_phone	nerfacto	42	core
 B	gaudi_phone	splat	7	extended
+B	gaudi_phone	splat-web	7	extended
 C	barn	2dgs-mv-tgam	42	extended
 C	barn	come	42	extended
 C	barn	pgsr	42	extended
