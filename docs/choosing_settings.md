@@ -5,7 +5,7 @@ which preset and options to pick and gives the numbers behind each choice. Statu
 
 Most numbers are F-scores at 0.1 mm and 0.05 mm (F@0.1, F@0.05) on the part of the reference surface the
 training cameras see, from the [benchmark](benchmark.md): rendered miniatures with known geometry (tarian,
-warrior-horseback, knight-polearm), a real capture with a reference scan (c3po) and lit synthetic objects (a
+warrior-horseback, a scanned knight), a real capture with a reference scan (c3po) and lit synthetic objects (a
 steel thermos among them). Most comparisons ran once per scene and seed; two seeds of the same run differ by
 0.002 to 0.004 at 0.1 mm, so smaller differences count as ties.
 
@@ -136,7 +136,7 @@ extracting the mesh at 2048³ instead of 1024³ only added noise.
 
 **Why `object`.** The object presets train `neus-grid`, NeuS on a hash grid, on crops around the mask
 (`process --crop-factor auto`) with the photo's background rendered past the object's box. Against the same
-model on masked photos this gained F@0.1 +0.033, +0.036 and +0.011 on tarian, warrior-horseback and knight-polearm.
+model on masked photos this gained F@0.1 +0.033, +0.036 and +0.011 on tarian, warrior-horseback and a scanned knight.
 The NeuS sampler also leaves no inner shell in a steel thermos, where `neus-facto` builds one (chamfer 0.03
 against 0.38 mm).
 

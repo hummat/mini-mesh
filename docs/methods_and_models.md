@@ -567,7 +567,7 @@ uses codebooks plus a k-means palette for other attributes and higher-order SH, 
 
 ### 6.7 What the tuning experiments measured
 
-These are results from matched runs on `gaudi_fountain`, `r2d2_new` and `guard_flag`, not defaults inherited from
+These are results from matched runs on `gaudi_fountain`, `r2d2_new` and `figure_c`, not defaults inherited from
 upstream. Read every LPIPS number here with the ceiling from `docs/evaluation.md`: an LPIPS win predicts a human
 preference about two times in three, so these are LPIPS rankings rather than established perceptual rankings.
 
@@ -581,7 +581,7 @@ minutes, about three times the per-image spread. On the transient-free `r2d2_new
 0.014 on gaudi, inside noise, so do not run 100k.
 
 **`splatfacto-mcmc` beats the default ADC densification** on both scenes tested: 0.1838 against 0.1974 on `r2d2_new`,
-0.0361 against 0.0373 on `guard_flag`. Small, same direction twice, no extra cost.
+0.0361 against 0.0373 on `figure_c`. Small, same direction twice, no extra cost.
 
 **`splatfacto-w` does not help these captures and its robust mask hurts.** Matched 30k triple on gaudi: mask on gives
 0.331 LPIPS, mask off 0.295, plain seeded mcmc 0.282. Renders confirm the ranking rather than a metric artefact. The
@@ -590,10 +590,10 @@ video walkthrough puts the same person in dozens of consecutive frames, so maski
 patch. Note that `-light` disables the mask by default, so a `splatfacto-w-light` run tests embeddings only.
 
 **Appearance embeddings buy nothing on this data.** Exposure drift was measured across the staged scenes as the 5th to
-95th percentile of log2 frame luminance. `guard_flag` tops the range at 3.14 stops, and even there a matched 30k triple
+95th percentile of log2 frame luminance. `figure_c` tops the range at 3.14 stops, and even there a matched 30k triple
 ties: plain splatfacto 0.0373, `splatfacto-w-light` 0.0362, `splatfacto-mcmc` 0.0361, all inside a 0.028 spread. On
 `r2d2_new` at 1.01 stops the embeddings cost 3.3 dB. They may still be worth having for a viewer with an exposure
-control. Exposure drift also fails to predict reconstruction difficulty: `guard_flag` has the most drift of any scene
+control. Exposure drift also fails to predict reconstruction difficulty: `figure_c` has the most drift of any scene
 and the best numbers of any scene measured.
 
 **Opacity pruning is not free.** Paired per-frame testing moves LPIPS by 0.0007 on gaudi and 0.0059 on `r2d2_new` at

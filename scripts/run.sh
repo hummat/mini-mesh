@@ -436,6 +436,7 @@ compute_normal_priors() {
     echo "[ERROR]: train --normal-prior needs masked data (process --mask rembg, sam3 or true)" >&2
     exit 1
   fi
+  python3 "$script_dir/licences.py" "$prior"
   prior_script=$(fork_script datasets/mono_priors.py) || exit 1
   if [ ! -f "$prior_script" ]; then
     echo "[ERROR]: train --normal-prior needs the sdfstudio fork at v0.12.0 or later, with" \
@@ -530,6 +531,7 @@ function show_help {
   echo "                                                              blurred ones dropped while 32 remain"
   echo "  sfm [...args]      Additional arguments for sfm.sh. Call sfm.sh --help for details."
   echo "                       --method <str>                         SfM method: colmap, glomap, hloc, vggsfm"
+  echo "                                                              (vggsfm, and hloc as configured: non-commercial)"
   echo "                     default auto: <=150 colmap exhaustive, >150 glomap exhaustive"
   echo "                                   video inputs with >500 frames use glomap sequential"
   echo "                       --fallback <str>                       Long focal lengths and a turntable fit: auto (when"
@@ -575,6 +577,8 @@ function show_help {
   echo "                                                              camera walked round the object in room light or daylight,"
   echo "                                                              not for a turntable, flash, torch or a light that moved"
   echo "                       --normal-prior <str>                   Monocular normal prior: moge3, metric3d, marigold"
+  echo "                                                              (moge3: non-commercial; metric3d: weights without a"
+  echo "                                                              licence)"
   echo "                                                              (SDF models on masked data; computes the priors for"
   echo "                                                              the processed frames and trains with the measured"
   echo "                                                              weight, decayed to 0 by step 5000 or halfway)"
@@ -626,6 +630,7 @@ function show_help {
   echo "                       --input-mesh-filename <path>               Custom mesh file for texturing (requires --texture-only)"
   echo "                       --normal-fd-step <float|None>              SDF normal map from finite differences (default: 0.001 of the diagonal)"
   echo "                       --delight <none|idarb>                     SDF only: bake IDArb albedo and material (masked data, GPU)"
+  echo "                                                                  (idarb: weights without a licence)"
   echo "                       --no-web-copy                              Skip the compressed copy of an SDF mesh for web pages"
   echo "                       --no-sheet                                 SDF only: skip the picture of photos beside the model"
   echo "                       --round-base, --no-round-base              SDF only: exact rim and underside for a miniature's round base"

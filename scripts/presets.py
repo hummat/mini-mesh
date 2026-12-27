@@ -199,7 +199,8 @@ OVERRIDES: list[dict[str, Any]] = [
         "type": "choice",
         "choices": ["colmap", "glomap", "hloc", "vggsfm"],
         "help": "Finds where each photo was taken. If not set, COLMAP does it for up to 150 "
-        "photos and GLOMAP for more. Try another one when many photos are left without a camera.",
+        "photos and GLOMAP for more. Try another one when many photos are left without a camera. "
+        "vggsfm, and hloc as configured, are for non-commercial use only.",
     },
     {
         "context": "sfm",
@@ -274,7 +275,8 @@ OVERRIDES: list[dict[str, Any]] = [
         "choices": ["moge3", "metric3d", "marigold"],
         "help": "Guides the surface with slopes that a network reads from each photo. Try it on "
         "dark or shiny objects: over 5 scans the mean error fell from 2.24 to 0.67 mm. It can "
-        "lose thin parts and downloads about 5 GB; moge3 is for non-commercial use only.",
+        "lose thin parts and downloads about 5 GB; moge3 is for non-commercial use only, and "
+        "metric3d's weights state no licence.",
     },
     {
         "context": "train",
@@ -481,7 +483,7 @@ OVERRIDES: list[dict[str, Any]] = [
         "default": "none",
         "help": "Estimates colour and material without the light of the room. Use it for matte or "
         "plastic surfaces, not for dark or mirror-like metal. It needs about 11 GB of GPU memory "
-        "and 6 s per photo, plus baking.",
+        "and 6 s per photo, plus baking. The idarb weights state no licence.",
     },
     {
         "context": "export",
