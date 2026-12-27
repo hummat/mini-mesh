@@ -163,9 +163,9 @@ docker/publish.sh <version>
   packages recorded in `/opt/mini-mesh/lock` installed exactly, with nothing
   installed that the record does not list; the torch and CUDA versions; the sdfstudio fork's
   fast tests at the installed commit against the installed package; on the full image,
-  the imports of SAM 3, the Nerfstudio methods, hloc, VGGSfM, rembg and IDArb; and no
+  the imports of SAM 3, the Nerfstudio methods, hloc, rembg and IDArb; and no
   unresolved shared libraries in the native extensions.
-- **GPU stage** (`--gpu`): tiny-cuda-nn, nvdiffrast and (full) gsplat and rembg on CUDA,
+- **GPU stage** (`--gpu`): tiny-cuda-nn and (full) gsplat and rembg on CUDA,
   then a 200-step `train --preset asset-pbr --steps 200` and export through
   `docker/run.sh` on a synthetic scene, checking the logged metrics, the eval images, the
   final checkpoint and the textured GLB; on the full image also a splat, trained and exported.

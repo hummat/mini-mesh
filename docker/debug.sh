@@ -43,7 +43,6 @@ COMPILE_POSELIB="${COMPILE_POSELIB:-ON}"
 COMPILE_COLMAP="${COMPILE_COLMAP:-ON}"
 COMPILE_GLOMAP="${COMPILE_GLOMAP:-ON}"
 COMPILE_TCNN="${COMPILE_TCNN:-ON}"
-COMPILE_NVDIFFRAST="${COMPILE_NVDIFFRAST:-ON}"
 COMPILE_GSPLAT="${COMPILE_GSPLAT:-${INSTALL_OPTIONAL_DEPS}}"
 
 run_step() {
@@ -73,7 +72,6 @@ echo "COMPILE_POSELIB       = ${COMPILE_POSELIB}"
 echo "COMPILE_COLMAP        = ${COMPILE_COLMAP}"
 echo "COMPILE_GLOMAP        = ${COMPILE_GLOMAP}"
 echo "COMPILE_TCNN          = ${COMPILE_TCNN}"
-echo "COMPILE_NVDIFFRAST    = ${COMPILE_NVDIFFRAST}"
 echo "COMPILE_GSPLAT        = ${COMPILE_GSPLAT}"
 echo
 
@@ -82,7 +80,6 @@ echo
 : "${COLMAP_REF:=c5f9cefc87e5dd596b638e4cee0ff543c7d14755}"   # ~= COLMAP 3.12.6
 : "${GLOMAP_REF:=0edb1b8435e0f9a594318908b81a31f078a51bf7}"   # ~= GLOMAP 1.2.0
 : "${TCNN_REF:=32507f059d7abc8c13f5df81ea9597b70923ee44}"     # ~= tiny-cuda-nn 1.7
-: "${NVDIFFRAST_REF:=253ac4fcea7de5f396371124af597e6cc957bfae}"
 : "${GSPLAT_VERSION:=1.4.0}"
 : "${IDARB_REF:=df26b90e6ea47b803e1281fd9eed63cf00bb11a4}"
 : "${ROMAV2_REF:=95c9968145c8906b7b59383258e9f73b02853d89}"
@@ -168,6 +165,7 @@ if [ "${COMPILE_COLMAP}" = "ON" ]; then
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_CUDA_ARCHITECTURES="${CMAKE_CUDA_ARCHITECTURES}" \
     -DGUI_ENABLED="${WITH_GUI}" \
+    -DLSD_ENABLED=OFF \
     -DCMAKE_INSTALL_PREFIX="${WORKDIR}/colmap"
   run_step 2d "ninja COLMAP" ninja -C build install -j"${MAX_JOBS}"
   echo "COLMAP installed to: ${WORKDIR}/colmap"
@@ -218,20 +216,6 @@ if [ "${COMPILE_TCNN}" = "ON" ]; then
   echo
 else
   echo "=== Step 4: SKIPPED (COMPILE_TCNN=${COMPILE_TCNN}) ==="
-fi
-
-if [ "${COMPILE_NVDIFFRAST}" = "ON" ]; then
-  echo "=== Step 4d: build nvdiffrast wheel (exact Dockerfile ref) ==="
-  rm -rf nvdiffrast
-  run_step 4d1 "clone nvdiffrast" git clone https://github.com/NVlabs/nvdiffrast.git
-  cd nvdiffrast
-  run_step 4d2 "checkout nvdiffrast ref" git checkout "${NVDIFFRAST_REF}"
-  echo "nvdiffrast HEAD: $(git rev-parse HEAD)" || true
-  run_step 4d3 "build nvdiffrast wheel" bash -c 'TORCH_CUDA_ARCH_LIST="'"${TORCH_CUDA_ARCH_LIST}"'" MAX_JOBS="'"${MAX_JOBS}"'" pip wheel . --no-build-isolation --no-deps -w "'"${WORKDIR}/wheels"'"'
-  cd "${WORKDIR}/git"
-  echo
-else
-  echo "=== Step 4d: SKIPPED (COMPILE_NVDIFFRAST=${COMPILE_NVDIFFRAST}) ==="
 fi
 
 if [ "${COMPILE_GSPLAT}" = "ON" ]; then
@@ -289,12 +273,12 @@ if [ "${INSTALL_PYTHON_DEPS}" = "ON" ]; then
 
   echo "=== Step 8: CUDA extension wheels from ${WORKDIR}/wheels ==="
   shopt -s nullglob
-  core_wheels=("${WORKDIR}"/wheels/tinycudann-*.whl "${WORKDIR}"/wheels/nvdiffrast-*.whl)
+  core_wheels=("${WORKDIR}"/wheels/tinycudann-*.whl)
   if [ "${#core_wheels[@]}" -gt 0 ]; then
-    run_step 8 "install tiny-cuda-nn and nvdiffrast wheels" \
+    run_step 8 "install the tiny-cuda-nn wheel" \
       uv pip install --python "${venv}" --no-deps "${core_wheels[@]}"
   else
-    echo "WARNING: no tiny-cuda-nn or nvdiffrast wheel under ${WORKDIR}/wheels" >&2
+    echo "WARNING: no tiny-cuda-nn wheel under ${WORKDIR}/wheels" >&2
   fi
 
   variant=core
@@ -310,10 +294,10 @@ if [ "${INSTALL_PYTHON_DEPS}" = "ON" ]; then
 
     hloc_ref="$(sed -n 's/^hloc @ git+.*@\([0-9a-f]\{40\}\) .*/\1/p' "${REQ}/sources.txt")"
     rm -rf Hierarchical-Localization
-    run_step 9d "clone hloc" git clone --recursive https://github.com/cvg/Hierarchical-Localization.git
+    run_step 9d "clone hloc" git clone https://github.com/cvg/Hierarchical-Localization.git
     cd Hierarchical-Localization
     run_step 9e "checkout hloc ${hloc_ref}" git checkout "${hloc_ref}"
-    git submodule update --init --recursive
+    git submodule update --init --recursive third_party/d2net third_party/deep-image-retrieval
     run_step 9f "install hloc (editable)" \
       uv pip install --python "${venv}" --no-deps --no-build-isolation -e .
     cd "${WORKDIR}/git"

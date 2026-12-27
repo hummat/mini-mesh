@@ -75,7 +75,6 @@ ARG TORCH_CUDA_ARCH_LIST=7.5;8.0;8.6;8.9;9.0+PTX
 ARG MAX_JOBS=8
 ARG CXXFLAGS="-O3 -DNDEBUG"
 ARG WITH_GUI=ON
-ARG NVDIFFRAST_REF=253ac4fcea7de5f396371124af597e6cc957bfae
 
 ENV QT_XCB_GL_INTEGRATION=xcb_egl
 ENV CUDA_HOME=/usr/local/cuda
@@ -147,6 +146,7 @@ RUN --mount=type=cache,target=/root/.cache/ccache,sharing=locked \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_CUDA_ARCHITECTURES="${CMAKE_CUDA_ARCHITECTURES}" \
     -DGUI_ENABLED=${WITH_GUI} \
+    -DLSD_ENABLED=OFF \
     -DCMAKE_INSTALL_PREFIX=/workspace/colmap && \
     ninja -C build install -j ${MAX_JOBS} && \
     cd /workspace/git && rm -rf colmap
@@ -181,13 +181,6 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     cd bindings/torch && \
     TCNN_CUDA_ARCHITECTURES="${CMAKE_CUDA_ARCHITECTURES}" MAX_JOBS=${MAX_JOBS} pip wheel . --no-build-isolation --no-deps -w /wheels/core && \
     cd /workspace/git && rm -rf tiny-cuda-nn
-
-# nvdiffrast wheel for GPU-accelerated SDF texture baking
-RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
-    cd /workspace/git && git clone https://github.com/NVlabs/nvdiffrast.git && cd nvdiffrast && \
-    git checkout "${NVDIFFRAST_REF}" && \
-    TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST}" MAX_JOBS=${MAX_JOBS} pip wheel . --no-build-isolation --no-deps -w /wheels/core && \
-    cd /workspace/git && rm -rf nvdiffrast
 
 # gsplat wheel for nerfstudio Gaussian splatting methods, at the lock's version
 # (docker/test.sh checks it).
@@ -310,10 +303,10 @@ RUN --mount=type=bind,from=requirements,source=/requirements/pylock.core.toml,ta
 
 # CUDA extension wheels built in the builder stage
 RUN --mount=type=bind,from=builder,source=/wheels/core,target=/tmp/wheels \
-    ls /tmp/wheels/tinycudann-*.whl /tmp/wheels/nvdiffrast-*.whl >/dev/null && \
+    ls /tmp/wheels/tinycudann-*.whl >/dev/null && \
     uv pip install --python /opt/venv --no-cache --no-deps /tmp/wheels/*.whl
 
-# Optional deps: rembg, Nerfstudio, Splatfacto-W, SAM 3 (transformers), VGGSfM, HLoc.
+# Optional deps: rembg, Nerfstudio, Splatfacto-W, SAM 3 (transformers), HLoc, and what VGGSfM needs.
 # - triton's library carries 350 MB of symbols. It compiles its GPU driver with cc on first use, which
 #   MoGe-3's import and splatfacto's torch.compile both trigger.
 # - imageio-ffmpeg brings its own ffmpeg; IMAGEIO_FFMPEG_EXE points it at the system's.
@@ -340,17 +333,21 @@ RUN --mount=type=bind,from=requirements,source=/requirements/pylock.full.toml,ta
     find "$site/pymatting" -type d -name __pycache__ -exec chmod 777 {} + ; \
     fi
 
-# HLoc, editable from a recursive clone at the locked commit: it imports its
-# third_party submodules from the source tree. The lock supplied its dependencies.
+# HLoc, editable from a clone at the locked commit: it imports its third_party submodules from
+# the source tree. The lock supplied its dependencies. SuperPoint, SuperGlue and R2D2 are for
+# non-commercial use only and are left out: scripts/fetch_models.py fetches one when it is
+# chosen and links it into third_party, which any user of the container can therefore write.
 RUN --mount=type=bind,from=requirements,source=/requirements/sources.txt,target=/tmp/req/sources.txt \
     --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     if [ "$INSTALL_OPTIONAL_DEPS" = "ON" ]; then \
     hloc_ref="$(sed -n 's/^hloc @ git+.*@\([0-9a-f]\{40\}\) .*/\1/p' /tmp/req/sources.txt)" && \
     test -n "$hloc_ref" && \
-    git clone --recursive https://github.com/cvg/Hierarchical-Localization.git /opt/git/Hierarchical-Localization && \
+    git clone https://github.com/cvg/Hierarchical-Localization.git /opt/git/Hierarchical-Localization && \
     cd /opt/git/Hierarchical-Localization && \
     git checkout "$hloc_ref" && \
-    git submodule update --init --recursive && \
+    git submodule update --init --recursive third_party/d2net third_party/deep-image-retrieval && \
+    rmdir third_party/SuperGluePretrainedNetwork third_party/r2d2 && \
+    chmod 777 third_party && \
     find . -name .git -prune -exec rm -rf {} + && \
     uv pip install --python /opt/venv --no-deps --no-build-isolation -e . ; \
     fi

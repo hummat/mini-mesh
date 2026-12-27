@@ -63,7 +63,7 @@ core = [
     "ninja==1.13.0",
     "scikit-build-core>=0.11",
     "pybind11>=2.6",
-    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@4e3a960cc74885fa18b2659e18442b21e2e173ee",
+    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@fc761cb39bb9a1bc9608d76c9dd19eb4280a9b27",
 ]
 # Background removal. onnxruntime-gpu 1.20 is the last release built against
 # CUDA 12.x in general; 1.21 and later need CUDA 12.8, torch 2.6 brings 12.4.

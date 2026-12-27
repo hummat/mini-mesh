@@ -175,6 +175,7 @@ if [ "$METHOD" = hloc ]; then
   NUM_THREADS=$(nproc --all)
 
   python3 "$script_dir/licences.py" "$HLOC_FEATURE" "$HLOC_MATCHER"
+  python3 "$script_dir/fetch_models.py" "$HLOC_FEATURE" "$HLOC_MATCHER"
   hloc --images "$IMAGES" \
        --feature "$HLOC_FEATURE" \
        --pairs "$MATCHER" \
@@ -184,13 +185,11 @@ if [ "$METHOD" = hloc ]; then
        --num-threads "$NUM_THREADS"
   keep_largest_hloc_model "$DIR/sparse"
 elif [ "$METHOD" = vggsfm ]; then
-  if ! command -v vggsfm-video >/dev/null 2>&1 || ! command -v vggsfm-image >/dev/null 2>&1; then
-    echo "[ERROR]: vggsfm-video or vggsfm-image not found in PATH"
-    echo "         Please install vggsfm following the instructions in README.md:"
-    exit 1
-  fi
-
   python3 "$script_dir/licences.py" vggsfm
+  if ! command -v vggsfm-video >/dev/null 2>&1; then
+    vggsfm_dir=$(python3 "$script_dir/fetch_models.py" vggsfm)
+    export PATH="$vggsfm_dir/bin:$PATH" PYTHONPATH="$vggsfm_dir${PYTHONPATH:+:$PYTHONPATH}"
+  fi
   if [ "$MATCHER" = sequential ]; then
     vggsfm-video SCENE_DIR="$DIR" \
       shared_camera=True \

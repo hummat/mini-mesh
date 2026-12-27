@@ -74,6 +74,15 @@ scripts/run.sh /path/to/scene.mp4 train --preset splat-web --name web
 `splat` writes a PLY that any splat viewer renders. `splat-web` caps the count at 250k Gaussians, trains
 antialiased and also writes a much smaller SOG file.
 
+## A NeRF video
+
+```bash
+scripts/run.sh /path/to/scene.mp4 video --fps 2 train --preset nerf
+```
+
+The export is `camera_path.mp4` in the run folder, a flight along the filmed path. `splat` gives the better picture
+([choosing_settings.md](choosing_settings.md#splats-and-nerf)).
+
 ## One scene from several videos
 
 When several clips show the same object or room, `scripts/scene.sh` puts their frames into one image folder and runs

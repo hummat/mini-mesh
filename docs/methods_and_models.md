@@ -100,7 +100,7 @@ sampling, and supervision.
 In mini-mesh, use these when you want **good NeRF-style view synthesis** and interactive tools rather than pure
 surface quality. Roughly:
 
-- default NeRF-ish choice: `nerfacto`, or `nerfacto-big` with more VRAM;  
+- default NeRF-ish choice: `nerfacto` (the `nerf` preset), or `nerfacto-big` with more VRAM;  
 - depth sensors / dense depth priors: `depth-nerfacto`;  
 - “quick & dirty” previews: `instant-ngp` / `instant-ngp-bounded`;  
 - generative text-to-3D: `generfacto`.
@@ -567,8 +567,8 @@ uses codebooks plus a k-means palette for other attributes and higher-order SH, 
 
 ### 6.7 What the tuning experiments measured
 
-These are results from matched runs on `gaudi_fountain`, `r2d2_new` and `figure_c`, not defaults inherited from
-upstream. Read every LPIPS number here with the ceiling from `docs/evaluation.md`: an LPIPS win predicts a human
+These are results from matched runs on `gaudi_fountain`, the indoor object video and `figure_c`, not defaults inherited
+from upstream. Read every LPIPS number here with the ceiling from `docs/evaluation.md`: an LPIPS win predicts a human
 preference about two times in three, so these are LPIPS rankings rather than established perceptual rankings.
 
 **Pass `sparse_pc.ply`.** Seeding from SfM points is the largest single win found and costs nothing: LPIPS 0.468 to
@@ -576,12 +576,12 @@ preference about two times in three, so these are LPIPS rankings rather than est
 floor for a day.
 
 **30k steps pays on cluttered scenes, not clean ones.** On `gaudi_fountain`, 10k to 30k buys 0.105 LPIPS for 26 extra
-minutes, about three times the per-image spread. On the transient-free `r2d2_new` the same step buys 0.039 against a
-0.039 to 0.049 spread. Longer training appears to spend the extra steps averaging out transients. 30k to 100k buys
-0.014 on gaudi, inside noise, so do not run 100k.
+minutes, about three times the per-image spread. On the transient-free indoor object video the same step buys 0.039
+against a 0.039 to 0.049 spread. Longer training appears to spend the extra steps averaging out transients. 30k to 100k
+buys 0.014 on gaudi, inside noise, so do not run 100k.
 
-**`splatfacto-mcmc` beats the default ADC densification** on both scenes tested: 0.1838 against 0.1974 on `r2d2_new`,
-0.0361 against 0.0373 on `figure_c`. Small, same direction twice, no extra cost.
+**`splatfacto-mcmc` beats the default ADC densification** on both scenes tested: 0.1838 against 0.1974 on the indoor
+object video, 0.0361 against 0.0373 on `figure_c`. Small, same direction twice, no extra cost.
 
 **`splatfacto-w` does not help these captures and its robust mask hurts.** Matched 30k triple on gaudi: mask on gives
 0.331 LPIPS, mask off 0.295, plain seeded mcmc 0.282. Renders confirm the ranking rather than a metric artefact. The
@@ -591,16 +591,16 @@ patch. Note that `-light` disables the mask by default, so a `splatfacto-w-light
 
 **Appearance embeddings buy nothing on this data.** Exposure drift was measured across the staged scenes as the 5th to
 95th percentile of log2 frame luminance. `figure_c` tops the range at 3.14 stops, and even there a matched 30k triple
-ties: plain splatfacto 0.0373, `splatfacto-w-light` 0.0362, `splatfacto-mcmc` 0.0361, all inside a 0.028 spread. On
-`r2d2_new` at 1.01 stops the embeddings cost 3.3 dB. They may still be worth having for a viewer with an exposure
-control. Exposure drift also fails to predict reconstruction difficulty: `figure_c` has the most drift of any scene
-and the best numbers of any scene measured.
+ties: plain splatfacto 0.0373, `splatfacto-w-light` 0.0362, `splatfacto-mcmc` 0.0361, all inside a 0.028 spread. On the
+indoor object video at 1.01 stops the embeddings cost 3.3 dB. They may still be worth having for a viewer with an
+exposure control. Exposure drift also fails to predict reconstruction difficulty: `figure_c` has the most drift of any
+scene and the best numbers of any scene measured.
 
-**Opacity pruning is not free.** Paired per-frame testing moves LPIPS by 0.0007 on gaudi and 0.0059 on `r2d2_new` at
-threshold 0.05, the same sign on every frame, with PSNR and SSIM agreeing. It was called free because the marginal
-spread is 0.05 and 0.035, which buried it. From a 1M cap, 0.05 leaves 628k and 619k Gaussians, a cut of roughly 38% in
-both, and moves the image at the capture poses by 0.0032 and 0.0078 LPIPS against the unpruned export. Threshold 0.1
-leaves 446k and 324k, cuts of 55% and 68%, and moves it by 0.020 and 0.054.
+**Opacity pruning is not free.** Paired per-frame testing moves LPIPS by 0.0007 on gaudi and 0.0059 on the indoor object
+video at threshold 0.05, the same sign on every frame, with PSNR and SSIM agreeing. It was called free because the
+marginal spread is 0.05 and 0.035, which buried it. From a 1M cap, 0.05 leaves 628k and 619k Gaussians, a cut of roughly
+38% in both, and moves the image at the capture poses by 0.0032 and 0.0078 LPIPS against the unpruned export. Threshold
+0.1 leaves 446k and 324k, cuts of 55% and 68%, and moves it by 0.020 and 0.054.
 
 **Segmenting transients out of the loss removes them and puts streaks in their place.** Per-frame person masks (SAM 3
 or RF-DETR) do remove the people from the render. Scored on the pixels excluded from both render and ground truth the

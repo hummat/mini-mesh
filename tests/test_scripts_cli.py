@@ -2776,9 +2776,11 @@ class TestRunScript:
                 "unmasked",
                 "splat",
                 "splat-web",
+                "nerf",
             ]
         )
         assert all(p["purpose"] and p["evidence"] and p["model"] for p in presets.values())
+        assert presets["nerf"]["trainer"] == "nerf"
         assert presets["object"]["default_for"] == "masked"
         assert presets["unmasked"]["default_for"] == "unmasked"
         object_overrides = {

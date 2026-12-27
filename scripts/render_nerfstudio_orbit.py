@@ -16,6 +16,7 @@ scores worse than q95. See docs/evaluation.md.
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 from typing import Literal
 
@@ -60,8 +61,10 @@ def render_orbit_frames(
     jpeg_quality: int,
     downscale_factor: float,
     eval_num_rays_per_chunk: int | None,
+    camera_path_file: Path | None = None,
 ) -> None:
-    from nerfstudio.cameras.camera_paths import get_spiral_path
+    """Spiral orbit frames into OUTPUT_PATH, or with a CAMERA_PATH_FILE its video."""
+    from nerfstudio.cameras.camera_paths import get_path_from_json, get_spiral_path
     from nerfstudio.scripts.render import _render_trajectory_video
     from nerfstudio.utils import install_checks
     from nerfstudio.utils.eval_utils import eval_setup
@@ -77,9 +80,14 @@ def render_orbit_frames(
         ),
     )
 
-    steps = int(frame_rate * seconds)
-    camera_start = _get_spiral_seed_camera(pipeline)
-    camera_path = get_spiral_path(camera_start, steps=steps, radius=radius)
+    if camera_path_file:
+        described = json.loads(camera_path_file.read_text(encoding="utf-8"))
+        camera_path = get_path_from_json(described)
+        seconds = described["seconds"]
+    else:
+        steps = int(frame_rate * seconds)
+        camera_start = _get_spiral_seed_camera(pipeline)
+        camera_path = get_spiral_path(camera_start, steps=steps, radius=radius)
 
     _render_trajectory_video(
         pipeline,
@@ -88,7 +96,7 @@ def render_orbit_frames(
         rendered_output_names=["rgb"],
         rendered_resolution_scaling_factor=1.0 / downscale_factor,
         seconds=seconds,
-        output_format="images",
+        output_format="video" if camera_path_file else "images",
         image_format=image_format,
         jpeg_quality=jpeg_quality,
     )
@@ -106,6 +114,9 @@ def main() -> None:
     parser.add_argument("--jpeg-quality", type=int, default=100)
     parser.add_argument("--downscale-factor", type=float, default=1.0)
     parser.add_argument("--eval-num-rays-per-chunk", type=int, default=None)
+    parser.add_argument(
+        "--camera-path", type=Path, help="Render this camera path to a video at --output-path"
+    )
     args = parser.parse_args()
 
     render_orbit_frames(
@@ -119,6 +130,7 @@ def main() -> None:
         jpeg_quality=args.jpeg_quality,
         downscale_factor=args.downscale_factor,
         eval_num_rays_per_chunk=args.eval_num_rays_per_chunk,
+        camera_path_file=args.camera_path,
     )
 
 

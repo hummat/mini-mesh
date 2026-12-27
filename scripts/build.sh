@@ -11,7 +11,6 @@ cd "$repo_root"
 : "${COLMAP_REF:=c5f9cefc87e5dd596b638e4cee0ff543c7d14755}"
 : "${GLOMAP_REF:=0edb1b8435e0f9a594318908b81a31f078a51bf7}"
 : "${TCNN_REF:=32507f059d7abc8c13f5df81ea9597b70923ee44}"
-: "${NVDIFFRAST_REF:=253ac4fcea7de5f396371124af597e6cc957bfae}"
 : "${GSPLAT_VERSION:=1.4.0}"
 : "${BUILD_SFM:=ON}"
 : "${INSTALL_PYTHON_DEPS:=ON}"
@@ -232,6 +231,7 @@ build_colmap() {
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_CUDA_ARCHITECTURES="$CMAKE_CUDA_ARCHITECTURES" \
     -DGUI_ENABLED="$WITH_GUI" \
+    -DLSD_ENABLED=OFF \
     -DCMAKE_INSTALL_PREFIX="$MINI_MESH_LOCAL_PREFIX"
   mark_built "$stamp"
 }
@@ -306,18 +306,16 @@ install_cuda_package() {
 
 install_python_deps() {
   # sdfstudio, Nerfstudio, Splatfacto-W and the rest install at the locked versions.
-  run_step "sync Python local extras" uv sync --project "$repo_root" --extra local --frozen --inexact
+  # VGGSfM (non-commercial) is fetched when chosen (fetch_models.py); nothing here uses the
+  # nuScenes devkit, whose classifier says free for non-commercial use.
+  run_step "sync Python local extras" uv sync --project "$repo_root" --extra local --frozen --inexact \
+    --no-install-package vggsfm --no-install-package nuscenes-devkit
 
   install_cuda_package tiny-cuda-nn tinycudann \
     https://github.com/nvlabs/tiny-cuda-nn.git \
     tiny-cuda-nn \
     "$TCNN_REF" \
     bindings/torch
-  install_cuda_package nvdiffrast nvdiffrast \
-    https://github.com/NVlabs/nvdiffrast.git \
-    nvdiffrast \
-    "$NVDIFFRAST_REF" \
-    .
   install_cuda_package gsplat gsplat \
     https://github.com/nerfstudio-project/gsplat.git \
     gsplat \
@@ -327,8 +325,9 @@ install_python_deps() {
 
 install_hloc() {
   # The hloc extra brings hloc-cli and HLoc's dependencies at the locked versions.
-  # HLoc itself then installs editable from a recursive clone at the locked commit,
-  # because it imports its third_party submodules from the source tree.
+  # HLoc itself then installs editable from a clone at the locked commit, because it
+  # imports its third_party submodules from the source tree. The non-commercial ones,
+  # SuperPoint, SuperGlue and R2D2, are fetched when chosen (fetch_models.py).
   local hloc_ref
 
   run_step "sync Python hloc extra" uv sync --project "$repo_root" --extra hloc --frozen --inexact
@@ -338,7 +337,9 @@ install_hloc() {
     echo "ERROR: no hloc commit in uv.lock" >&2
     exit 1
   fi
-  checkout_repo https://github.com/cvg/Hierarchical-Localization.git Hierarchical-Localization "$hloc_ref" ON
+  checkout_repo https://github.com/cvg/Hierarchical-Localization.git Hierarchical-Localization "$hloc_ref"
+  run_step "update Hierarchical-Localization submodules" \
+    git submodule update --init --recursive third_party/d2net third_party/deep-image-retrieval
   run_step "install Hierarchical-Localization" uv pip install --no-build-isolation --no-deps -e "$MINI_MESH_BUILD_ROOT/Hierarchical-Localization"
 }
 

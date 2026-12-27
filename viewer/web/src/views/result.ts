@@ -34,6 +34,7 @@ const GROUPS = [
   { role: "mesh", label: "Meshes" },
   { role: "point_cloud", label: "Point clouds" },
   { role: "splat", label: "Gaussian splats" },
+  { role: "video", label: "Videos" },
 ];
 /** The turn that brings each choice of a file's own axis upright, for files without a recorded transform. */
 const UPRIGHT: Record<string, Matrix> = {
@@ -68,6 +69,7 @@ export class ResultView implements View {
   private readonly world = new THREE.Scene();
   private viewport: Viewport | null = null;
   private splats: SplatLayer | null = null;
+  private player: HTMLVideoElement | null = null;
   private studio: Studio | null = null;
   private rig: Rig | null = null;
   private readonly small = new Map<string, ImageBitmap>();
@@ -208,6 +210,9 @@ export class ResultView implements View {
       return fill(this.notice, problem);
     }
     const name = artifact.resources[0].name;
+    this.player?.remove();
+    this.player = null;
+    if (artifact.role === "video") return this.openVideo(artifact, name);
     const bar = h("progress", { max: 1, value: 0, "aria-label": `Loading ${name}` });
     fill(this.notice, !swap && notice("busy", `Loading ${name}`, bar));
     try {
@@ -242,6 +247,39 @@ export class ResultView implements View {
       this.ctx.ready();
       fill(this.notice, notice("failed", `${name} did not open`, h("p", null, (error as Error).message)));
     }
+  }
+
+  /** A NeRF has no file to turn in space: its export is a video along the filmed path. */
+  private openVideo(artifact: Artifact, name: string): void {
+    this.clear();
+    this.splats?.view.unmount();
+    this.viewport?.setPanes([]);
+    this.viewport?.unmount();
+    this.viewport = null;
+    fill(this.channels);
+    fill(this.notice);
+    this.look.light.hidden = true;
+    const player = h("video", {
+      src: this.ctx.files.url(artifact, name),
+      controls: true,
+      loop: true,
+      autoplay: true,
+      muted: true,
+      playsInline: true,
+      style: "width: 100%; height: 100%; object-fit: contain",
+    });
+    player.onloadedmetadata = () =>
+      // placed: a video has no axis of its own to turn upright
+      this.describe(artifact, [["pixels", `${player.videoWidth} × ${player.videoHeight}`]], true);
+    player.onerror = () =>
+      fill(
+        this.notice,
+        notice("failed", `${name} did not open`, h("p", null, "This browser cannot play it.")),
+      );
+    this.player = player;
+    this.scene.append(player);
+    this.ctx.ready();
+    this.ctx.changed();
   }
 
   private async openGeometry(
@@ -457,7 +495,9 @@ export class ResultView implements View {
   }
 
   get titles() {
-    const kind = { mesh: "Mesh", point_cloud: "Points", splat: "Splats" }[this.file?.role ?? "mesh"];
+    const kind = { mesh: "Mesh", point_cloud: "Points", splat: "Splats", video: "Video" }[
+      this.file?.role ?? "mesh"
+    ];
     return { facts: kind, picture: "Still picture" };
   }
 

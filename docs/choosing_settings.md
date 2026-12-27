@@ -3,11 +3,11 @@
 mini-mesh offers one preset per use case and keeps an option only where a measurement backs it. This page says
 which preset and options to pick and gives the numbers behind each choice. Status: 2026-12-21.
 
-Most numbers are F-scores at 0.1 mm and 0.05 mm (F@0.1, F@0.05) on the part of the reference surface the
-training cameras see, from the [benchmark](benchmark.md): rendered miniatures with known geometry (tarian,
-warrior-horseback, a scanned knight), a real capture with a reference scan (c3po) and lit synthetic objects (a
-steel thermos among them). Most comparisons ran once per scene and seed; two seeds of the same run differ by
-0.002 to 0.004 at 0.1 mm, so smaller differences count as ties.
+Most numbers are F-scores at 0.1 mm and 0.05 mm (F@0.1, F@0.05) on the part of the reference surface the training
+cameras see, from the [benchmark](benchmark.md): rendered miniatures with known geometry (tarian, warrior-horseback, a
+scanned knight), a private capture with a reference scan (the glossy plastic figure) and lit synthetic objects (a steel
+thermos among them). Most comparisons ran once per scene and seed; two seeds of the same run differ by 0.002 to 0.004 at
+0.1 mm, so smaller differences count as ties.
 
 ## The short version
 
@@ -23,6 +23,7 @@ steel thermos among them). Most comparisons ran once per scene and seed; two see
 | A camera walked round the object under room light or daylight | add `train --fixed-light` |
 | A scene or object you cannot mask | no `process --mask` (trains `unmasked`) |
 | A scene to look at rather than measure | `train --preset splat`, or `splat-web` for a web page |
+| You want a NeRF | `train --preset nerf` ([Splats and NeRF](#splats-and-nerf)) |
 
 `scripts/run.sh --list-presets` prints the same presets with one line of evidence each.
 
@@ -180,24 +181,23 @@ of the unreduced mesh with the true ones in views kept out of the training. The 
 For the most detail, train longer: `train --preset object-best --steps 50000`. `object-best` with the MoGe-3 prior comes
 close in less than half the steps, if its licence allows your use.
 
-**Colour.** The object presets keep the fork's PBR colour head: base colour, roughness and metallic under a
-learned light. Against it, the plain radiance head tied on tarian and gained +0.007 / +0.012 on
-warrior-horseback, but broke on the steel thermos: normal consistency fell from 0.974 to 0.914 and the
-90th-percentile accuracy error rose from 0.03 to 2.7 mm. Radiance is not offered for objects for that reason.
-The reflective head (a Ref-NeRF split without geometry features in the specular part) lost on tarian (-0.011 /
--0.026), gained +0.005 / +0.014 on warrior-horseback and tied on c3po and the thermos, so it is not offered
-either.
+**Colour.** The object presets keep the fork's PBR colour head: base colour, roughness and metallic under a learned
+light. Against it, the plain radiance head tied on tarian and gained +0.007 / +0.012 on warrior-horseback, but broke on
+the steel thermos: normal consistency fell from 0.974 to 0.914 and the 90th-percentile accuracy error rose from 0.03 to
+2.7 mm. Radiance is not offered for objects for that reason. The reflective head (a Ref-NeRF split without geometry
+features in the specular part) lost on tarian (-0.011 / -0.026), gained +0.005 / +0.014 on warrior-horseback and tied on
+the glossy plastic figure and the thermos, so it is not offered either.
 
-**Material maps (`asset-pbr`).** Every object preset exports base colour plus an ORM texture; `asset-pbr` adds
-the ambient occlusion traced through the SDF. The PBR base colour beat the photo texture by 2.7 to 6.0 dB on
-five of seven lit objects (it lost on a glazed vase and a chrome lighter). The traced occlusion tied on the
-figures and cost c3po -0.007 / -0.005, which is why only `asset-pbr` turns it on. For matte or plastic objects,
-`export --delight idarb` gives a better base colour (23.3 dB on the vase, 26.3 on a plastic thermos); skip it
-for dark or mirror-like metal, where it scored below the trained PBR colour.
+**Material maps (`asset-pbr`).** Every object preset exports base colour plus an ORM texture; `asset-pbr` adds the
+ambient occlusion traced through the SDF. The PBR base colour beat the photo texture by 2.7 to 6.0 dB on five of seven
+lit objects (it lost on a glazed vase and a chrome lighter). The traced occlusion tied on the figures and cost the
+glossy plastic figure -0.007 / -0.005, which is why only `asset-pbr` turns it on. For matte or plastic objects, `export
+--delight idarb` gives a better base colour (23.3 dB on the vase, 26.3 on a plastic thermos); skip it for dark or
+mirror-like metal, where it scored below the trained PBR colour.
 
-**Highlights (`glossy`).** `glossy` ignores pixels clipped at 0.98, which no colour head can match. On c3po, the
-one capture with blown highlights, it tied (-0.001 / +0.001), so it is a choice for objects whose highlights
-you can see burn out, not a measured improvement.
+**Highlights (`glossy`).** `glossy` ignores pixels clipped at 0.98, which no colour head can match. On the glossy
+plastic figure, the one capture with blown highlights, it tied (-0.001 / +0.001), so it is a choice for objects whose
+highlights you can see burn out, not a measured improvement.
 
 **Normal prior.** `train --normal-prior moge3` predicts a normal map per frame and pulls the surface towards it
 until step 5000 (halfway through shorter runs). Of all options this one helps most. On five scans of the DTU benchmark
@@ -218,15 +218,19 @@ snowmen (0.82 and 0.73) and improves the gold figure (1.89 and 1.82), at the pri
 on the same five scans, 2DGS 0.86 and Neuralangelo 0.59.
 
 On figures photographed all round, which work without it, it gained +0.011 / +0.014 on tarian, +0.015 / +0.026 on
-warrior-horseback and +0.003 on c3po. Relief gained more than these scores suggest: it matched the truth better on
-seven of eight rendered objects (one run each, two on tarian), most on a glazed vase (0.84 against 0.68), brass goblets
-(0.68 against 0.47) and a steel thermos (0.37 against 0.22). A model ship with thin rigging lost surface instead.
-Of these figures, `metric3d` and `marigold` gained on warrior-horseback only.
-Each model downloads about 5 GB of weights, and the weights carry their own licences: MoGe-3's are
-CC BY-NC-SA 4.0 (non-commercial use only), Metric3D's code is BSD 2-Clause and its weights state no licence,
-and Marigold's are CreativeML Open RAIL++-M. So the prior stays opt-in. A prior at constant weight lost badly
-(-0.024 / -0.060 and -0.088 / -0.180 for Marigold), since every estimator is off by 36 to 44° inside deep
-recesses.
+warrior-horseback and +0.003 on the glossy plastic figure. Relief gained more than these scores suggest: it matched the
+truth better on seven of eight rendered objects (one run each, two on tarian), most on a glazed vase (0.84 against
+0.68), brass goblets (0.68 against 0.47) and a steel thermos (0.37 against 0.22). A model ship with thin rigging lost
+surface instead. Of these figures, `metric3d` and `marigold` gained on warrior-horseback only. Each model downloads
+about 5 GB of weights, and the weights carry their own licences: MoGe-3's are CC BY-NC-SA 4.0 (non-commercial use only),
+Metric3D's code is BSD 2-Clause and its weights state no licence, and Marigold's are CreativeML Open RAIL++-M. So the
+prior stays opt-in. A prior at constant weight lost badly (-0.024 / -0.060 and -0.088 / -0.180 for Marigold), since
+every estimator is off by 36 to 44° inside deep recesses.
+
+`marigold` isn't on by default for the same reason as `moge3`'s loss on the ship: it helps where training fails and can
+hurt where it works. With version 0.9.0 it lost 0.017 (F-score at 0.1 mm, two seeds) on tarian and 0.097 on the model
+ship, which grew loose sheets around it, gained 0.013 on warrior-horseback and 0.02 mm on the DTU scans 106 and 114, and
+one phone capture of a painted figure collapsed into a block (one seed).
 
 **Dense match points.** `train --dense-points roma` matches the training frames with RoMa v2, triangulates points on
 the object and pulls the surface to them throughout the run (weight 0.1). Try it when the default mesh has recesses
@@ -384,16 +388,23 @@ haze). 200,000 extra points from the RoMa matcher made one scene worse with both
 Growing to a million splats and keeping the 250,000 that matter most helped one of three scenes and hurt the others away
 from the path, so `splat-web` caps the count from the start.
 
-There is no NeRF preset: where the two were compared, `splat` rendered the held-out photos better than `nerfacto`. On a
-filmed office (18 photos, 30k steps) PSNR / LPIPS were 16.7 / 0.46 against 16.1 / 0.58, and nerfacto's Poisson mesh came
-out as shards. On two phone captures, LPIPS / PSNR after a small alignment and a colour fit:
+**NeRF.** For the best picture take `splat`: where the two were compared, it rendered the held-out photos better than
+`nerfacto` every time. `nerf` is there if you want a neural radiance field: it trains `nerfacto` for 30k steps, on the
+teapot about four times faster than `splat` (683 against 2774 s on an RTX 4070, in about 2.2 GB). On a filmed
+office (18 photos, 30k steps) PSNR / LPIPS were 16.7 / 0.46 for `splat` against 16.1 / 0.58. On three phone captures,
+LPIPS / PSNR after a small alignment and a colour fit:
 
 | Capture | `splat`, 30k | `nerfacto`, camera refinement off |
 |---|---|---|
 | gramophone and sofa | 0.316 / 18.4 | 0.522 / 16.0 (10k steps) |
 | fire engine | 0.270 / 19.6 | 0.499 / 18.2 (30k steps) |
+| teapot, filmed all round | 0.110 / 34.6 (46 min) | 0.167 / 27.9 (30k steps, 11 min) |
 
-`train --model nerfacto` runs it with Nerfstudio's settings, except that our fork leaves the camera poses alone.
+The export of `nerf` is `camera_path.mp4`, 10 s along the photos in the order of their file names, at most 1280 pixels
+on the longer side. A NeRF has no file to turn in a 3D view. `export --method poisson` adds a mesh (nerfacto's came out
+as shards on a room), `--method pointcloud` coloured points.
+
+The preset runs `nerfacto` as our fork ships it, which leaves the camera poses alone.
 Nerfstudio refines them while it trains, and COLMAP's were better: on the gramophone capture (10k steps, two seeds) LPIPS
 was 0.53 and 0.52 without the refinement against 0.66 and 0.60 with it, with less white fog and a smaller ghost copy of
 the gramophone. On the fire engine and on a teapot filmed all round (30k steps, one seed) the two roughly tie once
