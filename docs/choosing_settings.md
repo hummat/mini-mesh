@@ -3,11 +3,11 @@
 mini-mesh offers one preset per use case and keeps an option only where a measurement backs it. This page says
 which preset and options to pick and gives the numbers behind each choice. Status: 2026-12-21.
 
-Most numbers are F-scores at 0.1 mm and 0.05 mm (F@0.1, F@0.05) on the part of the reference surface the
-training cameras see, from the [benchmark](benchmark.md): rendered miniatures with known geometry (tarian,
-warrior-horseback, a scanned knight), a real capture with a reference scan (c3po) and lit synthetic objects (a
-steel thermos among them). Most comparisons ran once per scene and seed; two seeds of the same run differ by
-0.002 to 0.004 at 0.1 mm, so smaller differences count as ties.
+Most numbers are F-scores at 0.1 mm and 0.05 mm (F@0.1, F@0.05) on the part of the reference surface the training
+cameras see, from the [benchmark](benchmark.md): rendered miniatures with known geometry (tarian, warrior-horseback, a
+scanned knight), a private capture with a reference scan (the glossy plastic figure) and lit synthetic objects (a steel
+thermos among them). Most comparisons ran once per scene and seed; two seeds of the same run differ by 0.002 to 0.004 at
+0.1 mm, so smaller differences count as ties.
 
 ## The short version
 
@@ -180,24 +180,23 @@ of the unreduced mesh with the true ones in views kept out of the training. The 
 For the most detail, train longer: `train --preset object-best --steps 50000`. `object-best` with the MoGe-3 prior comes
 close in less than half the steps, if its licence allows your use.
 
-**Colour.** The object presets keep the fork's PBR colour head: base colour, roughness and metallic under a
-learned light. Against it, the plain radiance head tied on tarian and gained +0.007 / +0.012 on
-warrior-horseback, but broke on the steel thermos: normal consistency fell from 0.974 to 0.914 and the
-90th-percentile accuracy error rose from 0.03 to 2.7 mm. Radiance is not offered for objects for that reason.
-The reflective head (a Ref-NeRF split without geometry features in the specular part) lost on tarian (-0.011 /
--0.026), gained +0.005 / +0.014 on warrior-horseback and tied on c3po and the thermos, so it is not offered
-either.
+**Colour.** The object presets keep the fork's PBR colour head: base colour, roughness and metallic under a learned
+light. Against it, the plain radiance head tied on tarian and gained +0.007 / +0.012 on warrior-horseback, but broke on
+the steel thermos: normal consistency fell from 0.974 to 0.914 and the 90th-percentile accuracy error rose from 0.03 to
+2.7 mm. Radiance is not offered for objects for that reason. The reflective head (a Ref-NeRF split without geometry
+features in the specular part) lost on tarian (-0.011 / -0.026), gained +0.005 / +0.014 on warrior-horseback and tied on
+the glossy plastic figure and the thermos, so it is not offered either.
 
-**Material maps (`asset-pbr`).** Every object preset exports base colour plus an ORM texture; `asset-pbr` adds
-the ambient occlusion traced through the SDF. The PBR base colour beat the photo texture by 2.7 to 6.0 dB on
-five of seven lit objects (it lost on a glazed vase and a chrome lighter). The traced occlusion tied on the
-figures and cost c3po -0.007 / -0.005, which is why only `asset-pbr` turns it on. For matte or plastic objects,
-`export --delight idarb` gives a better base colour (23.3 dB on the vase, 26.3 on a plastic thermos); skip it
-for dark or mirror-like metal, where it scored below the trained PBR colour.
+**Material maps (`asset-pbr`).** Every object preset exports base colour plus an ORM texture; `asset-pbr` adds the
+ambient occlusion traced through the SDF. The PBR base colour beat the photo texture by 2.7 to 6.0 dB on five of seven
+lit objects (it lost on a glazed vase and a chrome lighter). The traced occlusion tied on the figures and cost the
+glossy plastic figure -0.007 / -0.005, which is why only `asset-pbr` turns it on. For matte or plastic objects, `export
+--delight idarb` gives a better base colour (23.3 dB on the vase, 26.3 on a plastic thermos); skip it for dark or
+mirror-like metal, where it scored below the trained PBR colour.
 
-**Highlights (`glossy`).** `glossy` ignores pixels clipped at 0.98, which no colour head can match. On c3po, the
-one capture with blown highlights, it tied (-0.001 / +0.001), so it is a choice for objects whose highlights
-you can see burn out, not a measured improvement.
+**Highlights (`glossy`).** `glossy` ignores pixels clipped at 0.98, which no colour head can match. On the glossy
+plastic figure, the one capture with blown highlights, it tied (-0.001 / +0.001), so it is a choice for objects whose
+highlights you can see burn out, not a measured improvement.
 
 **Normal prior.** `train --normal-prior moge3` predicts a normal map per frame and pulls the surface towards it
 until step 5000 (halfway through shorter runs). Of all options this one helps most. On five scans of the DTU benchmark
@@ -218,15 +217,14 @@ snowmen (0.82 and 0.73) and improves the gold figure (1.89 and 1.82), at the pri
 on the same five scans, 2DGS 0.86 and Neuralangelo 0.59.
 
 On figures photographed all round, which work without it, it gained +0.011 / +0.014 on tarian, +0.015 / +0.026 on
-warrior-horseback and +0.003 on c3po. Relief gained more than these scores suggest: it matched the truth better on
-seven of eight rendered objects (one run each, two on tarian), most on a glazed vase (0.84 against 0.68), brass goblets
-(0.68 against 0.47) and a steel thermos (0.37 against 0.22). A model ship with thin rigging lost surface instead.
-Of these figures, `metric3d` and `marigold` gained on warrior-horseback only.
-Each model downloads about 5 GB of weights, and the weights carry their own licences: MoGe-3's are
-CC BY-NC-SA 4.0 (non-commercial use only), Metric3D's code is BSD 2-Clause and its weights state no licence,
-and Marigold's are CreativeML Open RAIL++-M. So the prior stays opt-in. A prior at constant weight lost badly
-(-0.024 / -0.060 and -0.088 / -0.180 for Marigold), since every estimator is off by 36 to 44° inside deep
-recesses.
+warrior-horseback and +0.003 on the glossy plastic figure. Relief gained more than these scores suggest: it matched the
+truth better on seven of eight rendered objects (one run each, two on tarian), most on a glazed vase (0.84 against
+0.68), brass goblets (0.68 against 0.47) and a steel thermos (0.37 against 0.22). A model ship with thin rigging lost
+surface instead. Of these figures, `metric3d` and `marigold` gained on warrior-horseback only. Each model downloads
+about 5 GB of weights, and the weights carry their own licences: MoGe-3's are CC BY-NC-SA 4.0 (non-commercial use only),
+Metric3D's code is BSD 2-Clause and its weights state no licence, and Marigold's are CreativeML Open RAIL++-M. So the
+prior stays opt-in. A prior at constant weight lost badly (-0.024 / -0.060 and -0.088 / -0.180 for Marigold), since
+every estimator is off by 36 to 44° inside deep recesses.
 
 **Dense match points.** `train --dense-points roma` matches the training frames with RoMa v2, triangulates points on
 the object and pulls the surface to them throughout the run (weight 0.1). Try it when the default mesh has recesses

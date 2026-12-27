@@ -107,7 +107,7 @@ an unverified benefit on the other.
 
 **The cleanup threshold.** Filtering at opacity 0.05 removes between 4.9% and
 62% of the Gaussians depending on the scene, and it is not free. Paired testing
-moves LPIPS by 0.0007 on `gaudi_fountain` and 0.0059 on `r2d2_new`, the same
+moves LPIPS by 0.0007 on `gaudi_fountain` and 0.0059 on the indoor object video, the same
 sign on every frame of both, with PSNR and SSIM agreeing. It was called free
 because the marginal spread is 0.05 and 0.035, which buried it. Whether a median
 28% size saving is worth that is the trade the paired-comparison study exists to
@@ -188,14 +188,14 @@ to sit in the same range, which is untested.
 | classic to antialiased | 5 | +0.0016 | [-0.004, +0.007] | 0.005 | 0.064 | 3/5 |
 | prune 0.05, gaudi | 5 | +0.0007 | [+0.0004, +0.0010] | 0.0002 | 0.050 | 5/5 |
 | prune 0.1, gaudi | 5 | +0.0042 | [+0.003, +0.005] | 0.0009 | 0.050 | 5/5 |
-| prune 0.05, r2d2 | 7 | +0.0059 | [+0.004, +0.008] | 0.002 | 0.035 | 7/7 |
-| prune 0.1, r2d2 | 7 | +0.0373 | [+0.029, +0.046] | 0.010 | 0.038 | 7/7 |
+| prune 0.05, indoor object video | 7 | +0.0059 | [+0.004, +0.008] | 0.002 | 0.035 | 7/7 |
+| prune 0.1, indoor object video | 7 | +0.0373 | [+0.029, +0.046] | 0.010 | 0.038 | 7/7 |
 
 ### How independent are the eval frames
 
 nerfstudio's fraction split takes the eval frames as the complement of an evenly
 spaced training set, which lands them at 23, 46, 69, 92 and 115 on gaudi and
-about 22 apart on r2d2. Spacing is not independence, so measure the correlation
+about 22 apart on the indoor object video. Spacing is not independence, so measure the correlation
 of the thing being averaged: the paired per-frame LPIPS difference, computed on
 every frame of the walkthrough in capture order.
 
@@ -204,12 +204,12 @@ It depends on which comparison, and by more than the spacing does:
 | comparison            | rho at lag 1 | rho at eval spacing | below 0.1 at lag | ESS / n    |
 | --------------------- | ------------ | ------------------- | ---------------- | ---------- |
 | prune 0.05, gaudi     | 0.79         | +0.11 (lag 23)      | 31               | 6.5 / 112  |
-| prune 0.05, r2d2      | 0.61         | -0.02 (lag 21)      | 5                | 25.8 / 147 |
+| prune 0.05, indoor object video      | 0.61         | -0.02 (lag 21)      | 5                | 25.8 / 147 |
 | seed off to on, gaudi | 0.97         | +0.19 (lag 23)      | 25               | 4.6 / 112  |
 
 Seeding is the slowly varying one, which fits what it does: it changes how well
 the whole reconstruction resolves, so neighbouring views move together. Pruning
-on r2d2 is nearly white by lag 5.
+on the indoor object video is nearly white by lag 5.
 
 Summing the autocorrelation over the actual pairwise lags of the eval frames
 gives the variance inflation for the mean. Estimated directly it comes out below
@@ -224,7 +224,7 @@ two as a sensitivity analysis:
 | comparison             | as estimated | negatives to zero | width factor |
 | ---------------------- | ------------ | ----------------- | ------------ |
 | prune 0.05, gaudi      | 0.86         | 1.18              | up to 1.09   |
-| prune 0.05, r2d2       | 0.85         | 1.10              | up to 1.05   |
+| prune 0.05, indoor object video       | 0.85         | 1.10              | up to 1.05   |
 | seed off to on, gaudi  | 0.76         | 1.31              | up to 1.15   |
 
 At both values every row except seeding keeps its verdict, a 5 to 9% widening
@@ -241,7 +241,7 @@ both configurations over all 112 training views and moving-block bootstrapping
 the mean gives -0.0714 with [-0.098, -0.045] at block length 20 and
 [-0.102, -0.041] at 40, excluding zero at every block length tried, and the same
 treatment resolves both pruning comparisons at every block length: +0.00054
-[+0.00029, +0.00078] on gaudi and +0.00430 [+0.00395, +0.00463] on r2d2. Those
+[+0.00029, +0.00078] on gaudi and +0.00430 [+0.00395, +0.00463] on the indoor object video. Those
 intervals need no effective sample size and no autocorrelation sum, because the
 resampling carries the dependence itself.
 
@@ -279,7 +279,7 @@ of their own and are assumed to sit inside the same range, which is untested.
 Three things fall out.
 
 **Opacity pruning produces a repeatable objective regression.** At 0.05 it moves
-LPIPS by 0.0007 on gaudi and 0.0059 on r2d2, and the sign holds on every frame
+LPIPS by 0.0007 on gaudi and 0.0059 on the indoor object video, and the sign holds on every frame
 of both scenes, with PSNR and SSIM agreeing. The marginal spread is 70 times the
 gaudi effect, which is why it read as noise.
 
@@ -436,13 +436,13 @@ standard protocol it returned 0.30.
 #### What each one did
 
 The rungs to watch are the fine ones, because the section below measures what
-actually separates them: 61 dB on gaudi and 68 dB on r2d2 between the unpruned
+actually separates them: 61 dB on gaudi and 68 dB on the indoor object video between the unpruned
 render and the 0.01 rung, 53 and 57 dB at 0.02. The images there differ, but
 barely. Whether an estimator ought to resolve a difference that small is a
 question about how much difference matters, which nothing in this document
 settles.
 
-| rung    | gaudi FID | gaudi KID x1000 | gaudi CMMD | r2d2 FID | r2d2 KID x1000 | r2d2 CMMD |
+| rung    | gaudi FID | gaudi KID x1000 | gaudi CMMD | indoor object video FID | indoor object video KID x1000 | indoor object video CMMD |
 | ------- | --------- | --------------- | ---------- | -------- | -------------- | --------- |
 | 0       | 62.68     | 20.251          | 0.4554     | 35.83    | 7.563          | 0.6907    |
 | 0.00392 | 62.68     | 20.251          | 0.4554     | 35.83    | 7.563          | 0.6907    |
@@ -456,7 +456,7 @@ over one bootstrap index stream, so the three columns are the same resample of
 the same frames rather than three separate jobs. KID is the paired-U form
 described under "The two sets are not independent samples" below, the estimator
 this document ends up endorsing, not the standard one it rejects; the standard
-one puts the gaudi column at 16.55 and the r2d2 column at 4.21 and is compared
+one puts the gaudi column at 16.55 and the indoor object video column at 4.21 and is compared
 against this one there.
 
 All three pass the null rung exactly, returning zero with a zero-width interval
@@ -472,7 +472,7 @@ Steps, with an interval excluding zero marked R:
 | 0.02 → 0.05     | +0.702 [+0.221, +1.409]   | +0.041 [-0.318, +0.793]   | +0.0132 [+0.0099, +0.0179] R |
 | 0.05 → 0.1      | +4.772 [+3.964, +6.823] R | +1.634 [+0.634, +3.528]   | +0.0618 [+0.0465, +0.0883] R |
 
-| r2d2 step       | ΔFID                         | ΔKID x1000                | ΔCMMD                        |
+| indoor object video step       | ΔFID                         | ΔKID x1000                | ΔCMMD                        |
 | --------------- | ---------------------------- | ------------------------- | ---------------------------- |
 | 0 → 0.00392     | +0.000 [+0.000, +0.000]      | +0.000 [+0.000, +0.000]   | +0.0000 [+0.0000, +0.0000]   |
 | 0.00392 → 0.01  | -0.001 [-0.012, +0.012]      | -0.005 [-0.018, +0.007]   | +0.0006 [-0.0007, +0.0019]   |
@@ -482,7 +482,7 @@ Steps, with an interval excluding zero marked R:
 
 The coarse end belongs to CMMD and FID. CMMD resolves all four coarse steps,
 FID three of them, and the two agree on direction throughout. KID resolves one,
-r2d2's 0.05 to 0.1. An interval carries the R only where the percentile and the
+the indoor object video's 0.05 to 0.1. An interval carries the R only where the percentile and the
 basic construction agree and the block-length sweep does not overturn them, the
 two conditions set out under "What the intervals assume" below. The step FID
 loses on the first of them is gaudi's 0.02 to 0.05: the percentile interval is
@@ -492,7 +492,7 @@ At 400 replicates it did not cross at all; four thousand put the upper tail
 further out and the reflected lower end followed it down through zero, which is
 what happens to a verdict that was never far from the line.
 
-The fine end resolves once, for CMMD, on r2d2's 0.01 to 0.02 step at +0.0071
+The fine end resolves once, for CMMD, on the indoor object video's 0.01 to 0.02 step at +0.0071
 with [+0.0045, +0.0095]. FID spans zero there, and on the other three fine steps
 every metric does.
 
@@ -504,7 +504,7 @@ clear at every block length the sweep below tries, and there is no selector
 behind the choice of 20 for a set-level statistic, so the exclusion is a
 property of the resampling scheme and carries no R.
 
-The disagreement on r2d2's 0.01 to 0.02 step used to be sharper. KID gives
+The disagreement on the indoor object video's 0.01 to 0.02 step used to be sharper. KID gives
 -0.061 there on the same images and the same frames, and under the standard
 estimator its interval excluded zero under both constructions, so two estimators
 were resolving one step in opposite directions. That was never a fact about the
@@ -551,7 +551,7 @@ The resulting bias is O(1/n) and depends on the configuration being scored,
 which is the combination a difference between configurations cannot cancel.
 
 Dropping the paired terms costs one line and settles the size. On the levels it
-is enormous for KID. Gaudi's ladder moves from 16.55 to 20.25 and r2d2's from
+is enormous for KID. Gaudi's ladder moves from 16.55 to 20.25 and the indoor object video's from
 4.21 to 7.56, because a render and its own photograph are far more alike than a
 render and someone else's pose. CMMD's unbiased check moves about 2%, from
 0.4394 to 0.4490 and from 0.6751 to 0.6861.
@@ -559,17 +559,17 @@ render and someone else's pose. CMMD's unbiased check moves about 2%, from
 On the differences it is small and uneven. Every CMMD step moves by under 1% of
 itself and not one classification changes, under either interval construction;
 the one step that is zero to four decimals moves by 0.00002 in absolute terms,
-where a percentage means nothing. KID's move by up to 12%: r2d2's 0.02 to 0.05
+where a percentage means nothing. KID's move by up to 12%: the indoor object video's 0.02 to 0.05
 goes from +0.499 to +0.448 and its 0.05 to 0.1 from +3.735 to +3.521. The
 correction to the levels also shrinks as the rungs coarsen instead of holding
 constant, which is the configuration dependence showing up directly.
 
-It swaps which fine step KID excludes zero on. With the paired terms in, r2d2's
+It swaps which fine step KID excludes zero on. With the paired terms in, the indoor object video's
 0.01 to 0.02 excludes it under both constructions and gaudi's 0.00392 to 0.01
-does not; with them out it is the other way round. The r2d2 step is the one that
+does not; with them out it is the other way round. The indoor object video step is the one that
 used to disagree with CMMD, and the disagreement was an artifact of the
 estimator. Neither survives the block-length check, so the tables, which are the
-paired-U column throughout, leave KID resolving one of the eight steps, r2d2's
+paired-U column throughout, leave KID resolving one of the eight steps, the indoor object video's
 0.05 to 0.1.
 
 FID is untouched. It uses each set's own mean and covariance and never forms a
@@ -592,7 +592,7 @@ end fewer chances to appear than the ones in the middle, which is its own bias.
 Neither choice is free.
 
 Here the join really is artificial. Gaudi's first and last camera positions are
-28.5 median frame steps apart, 61% of the scene's extent, and r2d2's are 9.1
+28.5 median frame steps apart, 61% of the scene's extent, and the indoor object video's are 9.1
 steps and 37%, so the last frame is nowhere near the first on either capture. At
 block length 20 that splice is common rather than rare: 64% of replicates
 contain one, about one join per replicate on both scenes.
@@ -638,7 +638,7 @@ terms dropped, and CMMD the V-statistic accumulated in float64.
 
 Which point estimate gets reported is not a formality here. The replicates of a
 nonlinear statistic do not centre on the observed value, and the percentile
-interval is dragged with them: on r2d2's 0.05 to 0.1 step FID reads +10.577 with
+interval is dragged with them: on the indoor object video's 0.05 to 0.1 step FID reads +10.577 with
 [+9.860, +14.639], which puts the observed value 0.72 above the lower end and
 4.06 below the upper, and KID reads +3.521 with [+2.503, +6.111], 1.02 against
 2.59. CMMD on the same step is nearly symmetric, 0.042 against 0.049.
@@ -647,7 +647,7 @@ That shift belongs to the resampling rather than to the sampling uncertainty,
 and a percentile interval carries it into the verdict. The basic interval
 removes it by reflecting the replicates through the observed value, and the two
 constructions disagree on four steps. Three are KID, which loses its exclusion
-of zero on gaudi's 0.05 to 0.1 and on both of r2d2's fine and coarse middle
+of zero on gaudi's 0.05 to 0.1 and on both of the indoor object video's fine and coarse middle
 steps; one is FID on gaudi's 0.02 to 0.05, where the reflected interval clears
 zero by 0.006 on a step of +0.702. CMMD keeps every classification under both.
 So R marks a step whose interval excludes zero under both constructions, and the
@@ -680,15 +680,15 @@ shows, so a long block is not a conservative block here either.
 
 Crossing that sweep with the interval construction sorts the three metrics. CMMD
 holds every coarse verdict under both constructions at every block length, and
-holds r2d2's fine 0.01 to 0.02 step the same way. FID holds its coarse verdicts
+holds the indoor object video's fine 0.01 to 0.02 step the same way. FID holds its coarse verdicts
 except gaudi's 0.02 to 0.05, which clears zero under both constructions at block
 length 1 and from 30 up and fails the basic interval at 5, 10 and 20; the tables
 report 20, which is why it carries no R there. KID's verdicts move with the
-block length, the construction or both on every step except r2d2's coarsest. Its
+block length, the construction or both on every step except the indoor object video's coarsest. Its
 gaudi 0.05 to 0.1 step, for one, excludes zero under the basic interval at block
 length 1 and from 60 up, and not between.
 
-Two cases sit on the line rather than move around. r2d2's 0.01 to 0.02 KID step
+Two cases sit on the line rather than move around. The indoor object video's 0.01 to 0.02 KID step
 clears zero under the basic interval by 0.00014 at 2000 replicates and misses it
 by 0.0026 at 4000, same data and same block length, so the tables' unresolved
 verdict is the better tail estimate rather than a different finding. Gaudi's
@@ -700,7 +700,7 @@ the resampling scheme rather than survived. This is the case that set the rule
 above. It carries no R, and every step that does carries it at every block
 length tried.
 
-Past 40 the collapse manufactures resolutions outright: r2d2's 0.01 to 0.02
+Past 40 the collapse manufactures resolutions outright: the indoor object video's 0.01 to 0.02
 turns resolved for FID at 60, gaudi's 0.00392 to 0.01 for CMMD at 80 and for FID
 at 100, and gaudi's 0.01 to 0.02 for KID at 100. The coarse conclusions for CMMD
 survive both the block length and the construction, FID's survive everywhere
@@ -742,7 +742,7 @@ it is about 1500 times faster per evaluation at 112 frames, so the 4000
 replicates the tables use cost a tenth of what 25 of the old ones did.
 
 Two classifications moved when those two changes landed, both from resolved to
-unresolved. FID resolved r2d2's 0.01 to 0.02 step on 25 replicates, where -0.049
+unresolved. FID resolved the indoor object video's 0.01 to 0.02 step on 25 replicates, where -0.049
 carried [-0.098, -0.001], and does not once the replicate count can support the
 tail: the same -0.049 carries [-0.119, +0.012] at the 4000 the tables report.
 KID resolved gaudi's 0.00392 to 0.01 step under the i.i.d. bootstrap and not
@@ -758,11 +758,11 @@ V-statistic rather than the unbiased U-statistic, and its bias is not a constant
 that a difference can be relied on to cancel: the excess over the U-statistic is
 one minus the mean off-diagonal kernel similarity, divided by n, once per set,
 and that quantity depends on the configuration being scored. On this ladder it
-does not move. The excess is 0.0160 on gaudi and 0.0156 on r2d2, the same to
+does not move. The excess is 0.0160 on gaudi and 0.0156 on the indoor object video, the same to
 four decimals across all six rungs, and the configuration-dependent factor
 varies only in the fifth decimal. Recomputing every step with the unbiased
 estimator shifts none of them by more than 0.00015 and leaves every
-classification standing: r2d2's 0.01 to 0.02 step reads +0.00711 with
+classification standing: the indoor object video's 0.01 to 0.02 step reads +0.00711 with
 [+0.00453, +0.00948] biased and +0.00713 with [+0.00454, +0.00950] unbiased.
 
 Checking that turned up a fourth thing, which has nothing to do with either
@@ -793,7 +793,7 @@ estimator on the unpruned run, mean and standard deviation over the draws:
 | 84     | 65.55 ± 1.06 | 20.27 ± 0.85 | 0.4584 ± 0.0103 |
 | 112    | 62.68        | 20.25        | 0.4554          |
 
-| frames | r2d2 FID     | r2d2 KID    | r2d2 CMMD       |
+| frames | indoor object video FID     | indoor object video KID    | indoor object video CMMD       |
 | ------ | ------------ | ----------- | --------------- |
 | 36     | 45.08 ± 2.39 | 7.49 ± 0.99 | 0.7067 ± 0.0460 |
 | 73     | 40.98 ± 1.20 | 7.59 ± 0.48 | 0.6964 ± 0.0258 |
@@ -806,7 +806,7 @@ tables above rather than the protocols this document has since rejected.
 
 FID's mean falls with every frame added, on both scenes, which is the bias
 Chong and Forsyth describe and not an accident of which poses were drawn: 11.2
-points on gaudi and 9.3 on r2d2, against ladders whose whole range is 5.5 and
+points on gaudi and 9.3 on the indoor object video, against ladders whose whole range is 5.5 and
 12.1. The fall is three to four times the pose scatter at the smallest count
 and far more than that against the scatter of the mean, so the number cannot be
 read on its own and two configurations evaluated at different frame counts
@@ -821,7 +821,7 @@ KID's problem is the other one. Its mean barely moves with the count, which is
 what an unbiased estimator is supposed to do, but the spread at the smallest
 count is 2.60 on gaudi against a KID ladder spanning 1.68 end to end. One draw
 at that size says nothing about the configuration; it says which poses were
-drawn. An earlier version of this table read -6.4 for r2d2 at 36 frames and I
+drawn. An earlier version of this table read -6.4 for the indoor object video at 36 frames and I
 took that as a fact about the sample size. It was the subset-averaging protocol
 rejected above, applied to one draw: under the full-set estimator, 200 draws at
 36 frames put the 5th percentile at 6.0 and none of them went negative. An
@@ -879,8 +879,8 @@ differ:
 | ---------------- | ---- | ---- | ----- |
 | gaudi 0.02→0.05  | 2.32 | 0.15 | 6.44  |
 | gaudi 0.05→0.1   | 6.54 | 2.21 | 5.79  |
-| r2d2 0.02→0.05   | 4.64 | 1.99 | 11.43 |
-| r2d2 0.05→0.1    | 8.68 | 3.83 | 10.45 |
+| indoor object video 0.02→0.05   | 4.64 | 1.99 | 11.43 |
+| indoor object video 0.05→0.1    | 8.68 | 3.83 | 10.45 |
 
 CMMD leads in three of the four and KID trails in all four, while FID takes the
 largest step on gaudi's coarsest. That is the comparison this conclusion needed.
@@ -900,7 +900,7 @@ CMMD resolves both coarse steps on both scenes, FID three of the four, and the
 two agree on direction, which is the regime where the choice between them stops
 mattering. KID does not join them. It fails gaudi's 0.02 to 0.05 outright, at
 +0.041 with [-0.318, +0.793] and unresolved at every block length tried, and
-loses gaudi's 0.05 to 0.1 and r2d2's 0.02 to 0.05 once the interval stops
+loses gaudi's 0.05 to 0.1 and the indoor object video's 0.02 to 0.05 once the interval stops
 carrying its own resampling bias.
 
 The larger conclusion is that this line of attack was aimed at a problem we do
@@ -937,7 +937,7 @@ plausible place for it to differ, since a Gaussian that is edge-on from the
 capture is not edge-on from everywhere. Rendering the same rungs along an orbit
 would settle it and costs one more render pass.
 
-| threshold | gaudi LPIPS vs unpruned      | PSNR dB | r2d2 LPIPS vs unpruned       | PSNR dB |
+| threshold | gaudi LPIPS vs unpruned      | PSNR dB | indoor object video LPIPS vs unpruned       | PSNR dB |
 | --------- | ---------------------------- | ------- | ---------------------------- | ------- |
 | 0         | 0.00000 [0.00000, 0.00000]   | inf     | 0.00000 [0.00000, 0.00000]   | inf     |
 | 0.00392   | 0.00000 [0.00000, 0.00000]   | inf     | 0.00000 [0.00000, 0.00000]   | inf     |
@@ -950,16 +950,16 @@ These are lossless renders. The first attempt wrote JPEG at quality 95, the
 setting hardcoded in the throwaway script that rendered these frames, and
 produced 0.00085 and 0.00038 at the 0.01 rung, seventeen and nineteen times the
 truth. Re-encoding each lossless frame at q95 and scoring it against its own
-source puts the encoder's error at 0.00795 LPIPS and 48.5 dB on r2d2, 0.00597
+source puts the encoder's error at 0.00795 LPIPS and 48.5 dB on the indoor object video, 0.00597
 and 46.0 dB on gaudi. None of that comes from the rendering: the JPEG pass is
 byte for byte identical to those re-encodings on all 147 and 112 frames, so both
 passes drew the same pixels and the encoder is the only thing left between them.
 The repository's own orbit renderer defaults to quality 100, which is a
 different setting and not a safer one. Encoding the same frames across the range
-gives LPIPS of 0.01941, 0.01084, 0.00795, 0.00802 and 0.00843 on r2d2 at q80,
+gives LPIPS of 0.01941, 0.01084, 0.00795, 0.00802 and 0.00843 on the indoor object video at q80,
 q90, q95, q98 and q100, and 0.01954, 0.00983, 0.00597, 0.00430 and 0.00396 on
 gaudi. PSNR climbs with the setting on both scenes, 44.7 to 50.4 dB and 41.7 to
-49.4 dB, and LPIPS does not: on r2d2 it bottoms out at q95 and rises again, so
+49.4 dB, and LPIPS does not: on the indoor object video it bottoms out at q95 and rises again, so
 the q100 default costs 6% more LPIPS than q95 while writing files 2.2 times the
 size. The two scenes disagree about the direction, which is the point. Against a
 photograph the number is nothing, since renders sit around 22 dB from those, and
@@ -985,7 +985,7 @@ variance at a bandwidth of 40, and no pair comes closer at any block length from
 1 to 100. Closing the tightest of those gaps takes a factor of 2.6 in width,
 against the tenth that separates the three treatments. CMMD does better than the
 other two at the fine end: it orders both ladders correctly, and it is the only
-one of the three that resolves r2d2's 0.01 to 0.02 step.
+one of the three that resolves the indoor object video's 0.01 to 0.02 step.
 
 The reason is not that LPIPS is a better metric than CMMD. It is that the
 comparison is paired at the level of individual frames against an exact
@@ -998,13 +998,13 @@ interval and why the choice of poses matters. The question changed, and the
 easier question has a much better answer, but it is not an exact one.
 
 What it buys is a real decision. Both scenes start from a 1M cap. Pruning at
-0.05 leaves 628k Gaussians on gaudi and 619k on r2d2, a cut of roughly 38% in
+0.05 leaves 628k Gaussians on gaudi and 619k on the indoor object video, a cut of roughly 38% in
 both, and moves the image at the capture poses by 0.0032 and 0.0078 LPIPS at 42
 to 43 dB.
 Pruning at 0.1 leaves 446k and 324k, cuts of 55% and 68%, and moves it by 0.020
 and 0.054 at around 32 dB.
 
-The fine rungs come out very small indeed: 61 dB on gaudi and 68 dB on r2d2 at
+The fine rungs come out very small indeed: 61 dB on gaudi and 68 dB on the indoor object video at
 0.01. That says nothing about 0.05, the default at the time. The step
 from 0.01 to 0.05 is where almost all of the deviation and almost all of the
 size saving happen, and 0.0032 and 0.0078 LPIPS at 42 dB is a magnitude, not a

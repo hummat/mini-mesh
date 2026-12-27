@@ -624,10 +624,9 @@ def test_separate_shifts_flags_the_camera_off_the_global_move() -> None:
 
 def test_fetch_unpacks_a_packed_scene_without_host_paths(tmp_path: Path) -> None:
     scene = tmp_path / "build" / "toy"
-    (scene / "reference" / "gt_backup" / "old").mkdir(parents=True)
+    (scene / "reference").mkdir(parents=True)
     (scene / "input" / "images").mkdir(parents=True)
     (scene / "input" / "images" / "0001.png").write_bytes(b"png")
-    (scene / "reference" / "gt_backup" / "old" / "gt_mesh.npz").write_bytes(b"old")
     meta = {"tier": "real", "source": "/home/someone/captures/toy", "gt_mesh": "/data/gt/toy.ply"}
     (scene / "reference" / "scene.json").write_text(json.dumps(meta))
     tar = tmp_path / "dist" / "toy.tar"
@@ -645,7 +644,6 @@ def test_fetch_unpacks_a_packed_scene_without_host_paths(tmp_path: Path) -> None
     bench.fetch_scenes(table, tmp_path / "root")
     got = tmp_path / "root" / "scenes" / "toy"
     assert (got / "input" / "images" / "0001.png").read_bytes() == b"png"
-    assert not (got / "reference" / "gt_backup").exists()
     fetched = json.loads((got / "reference" / "scene.json").read_text())
     assert fetched == {"tier": "real", "source": "toy", "gt_mesh": "toy.ply"}
 

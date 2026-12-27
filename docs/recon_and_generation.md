@@ -27,7 +27,7 @@ the second ([create.md](create.md)).
 
 | capture | use | measured |
 |---|---|---|
-| full orbit of a matte, painted or textured object | NeuS | F@0.25 seen 0.99 to 1.00 against 0.74 for Pixal3D on the knight scan, 0.55 against 0.42 on the binoculars; c3po ties (0.81, 0.80) |
+| full orbit of a matte, painted or textured object | NeuS | F@0.25 seen 0.99 to 1.00 against 0.74 for Pixal3D on the knight scan, 0.55 against 0.42 on the binoculars; glossy plastic figure ties (0.81, 0.80) |
 | glossy or mirror-like surfaces | Pixal3D | chrome lighter 0.94 against 0.73, glazed vase 1.00 against 0.80, brass goblets 0.87 against 0.73 |
 | one side only | NeuS for the seen side, Pixal3D for a closed object | binoculars, 16 views on a 120° arc: seen side 0.51 against 0.44, whole-object Chamfer 1.22 against 0.85 mm |
 | a result within minutes | Pixal3D | 2.5 to 5 minutes plus about 2 to load the model, against 37 to 67 for NeuS |
@@ -163,17 +163,17 @@ capture, Pixal3D on 16 of them; its minutes leave out loading the models, as abo
 |---|---|---|---|---|---|---|---|---|
 | mokka | 0.20 | 77 | 0.252 | 0.495 | 0.521 | 0.766 | 40.1 | 6.1 |
 | coffee_machine | 0.42 | 112 | 0.203 | 0.289 | 0.439 | 0.551 | 38.0 | 7.0 |
-| r2d2 | 0.27 | 149 | 0.166 | 0.224 | 0.366 | 0.428 | 36.9 | 2.9 |
-| c3po | 0.11 | 214 | 0.445 | 0.479 | 0.786 | 0.790 | 36.9 | 2.4 |
-| jazz_quartett | 0.27 | 147 | 0.233 | 0.213 | 0.494 | 0.429 | 37.4 | 2.4 |
-| typewriter | 0.42 | 178 | 0.171 | 0.154 | 0.377 | 0.294 | 36.5 | 3.1 |
+| small plastic robot | 0.27 | 149 | 0.166 | 0.224 | 0.366 | 0.428 | 36.9 | 2.9 |
+| glossy plastic figure | 0.11 | 214 | 0.445 | 0.479 | 0.786 | 0.790 | 36.9 | 2.4 |
+| group of plastic figures | 0.27 | 147 | 0.233 | 0.213 | 0.494 | 0.429 | 37.4 | 2.4 |
+| plastic typewriter model | 0.42 | 178 | 0.171 | 0.154 | 0.377 | 0.294 | 36.5 | 3.1 |
 
-Contrary to the synthetic tier, Pixal3D leads on three of the six scenes at both thresholds, draws
-level with mini-mesh on c3po at 0.25 mm, and trails on jazz_quartett and typewriter. Most real
-objects are glossy, while the synthetic figures are matte scans rendered without lighting. The
-widest gap is on mokka, the glossiest object, where 32% of mini-mesh's samples have a normal off by
-more than 30 degrees, against 11% of Pixal3D's. Pixal3D's coffee_machine mesh skips the remesh step
-of the export, which ran out of memory at 1024 resolution.
+Contrary to the synthetic tier, Pixal3D leads on three of the six scenes at both thresholds, draws level with mini-mesh
+on the glossy plastic figure at 0.25 mm, and trails on the group of plastic figures and the plastic typewriter model.
+Most real objects are glossy, while the synthetic figures are matte scans rendered without lighting. The widest gap is
+on mokka, the glossiest object, where 32% of mini-mesh's samples have a normal off by more than 30 degrees, against 11%
+of Pixal3D's. Pixal3D's coffee_machine mesh skips the remesh step of the export, which ran out of memory at 1024
+resolution.
 
 The scorer places each mesh by ICP against the SfM points. On mokka that placement ends up 6 px off
 at the held-out cameras, with the scale 2.7% small, so its numbers understate every method there:
@@ -198,11 +198,11 @@ minutes, with F@0.1 vis 0.968 against 0.976 and F@0.25 vis 0.987 against 0.988.
 
 Ref-NeRF's split of the colour into a diffuse and a specular part (`core-rough`) improves the
 geometry of the glossy mokka (Chamfer 0.96 to 0.73 mm, normals off by more than 30 degrees 0.32 to
-0.25) and leaves c3po and the knight scan about where they were. Its base colour comes out too dark
+0.25) and leaves the glossy plastic figure and the knight scan about where they were. Its base colour comes out too dark
 on every scene, with figure A's held-out PSNR falling from 15.8 to 9.9 dB, which we attribute to the
 specular branch: it also receives the geometry features and takes over the colour. With those
 features removed from the specular branch (`core-rough-nogeo`), figure A's base colour scores 15.8
-dB against 16.0 for the camera bake, while c3po's stays 2.0 dB below the baseline's.
+dB against 16.0 for the camera bake, while the glossy plastic figure's stays 2.0 dB below the baseline's.
 
 With version 0.11.0 of its sdfstudio fork, mini-mesh adds what the experiments below support.
 Masked runs apply the foreground-mask loss to the object's opacity alone and keep the background
@@ -378,7 +378,7 @@ run and moved to [Later](#later). The lit scenes are seven Poly Haven objects (a
 vase, brass goblets, a steel thermos, a plastic thermos, a Bunsen burner, binoculars and a chrome
 lighter) rendered under an indoor environment map. The benchmark scores their base colour against
 the asset's after one brightness scale per run, roughness and metallic by mean absolute error, and
-renders each result under two environments no run trained on. Two seeds of NeuS on c3po differ by
+renders each result under two environments no run trained on. Two seeds of NeuS on the glossy plastic figure differ by
 0.003 F@0.25 vis, two of Pixal3D by 0.007 to 0.019, and two NeuS runs on the vase by 0.05, which
 bounds what one run per variant can show.
 
@@ -391,14 +391,13 @@ bounds what one run per variant can show.
    cos⁴ and in linear light, reaches 17.3 dB on figure A and 23.3 on mokka (camera bake 16.3 and
    22.6). The same test showed that the scorer's ICP placement had cost mokka's bake 5 dB (see
    [Real scenes](#real-scenes)).
-2. Monocular normals against the reference mesh. Median angular error, NeuS / DSINE / Marigold /
-   StableNormal: mokka 14.2 / 11.1 / 13.4 / 11.4, coffee_machine 10.4 / 16.5 / 11.6 / 11.4, c3po
-   23.7 / 23.8 / 24.0 / 25.2, jazz_quartett 28.2 / 22.1 / 20.5 / 19.3, typewriter 14.8 / 13.1 /
-   10.8 / 11.7 (r2d2's reference is too rough to score). The three models stay within a few degrees
-   of each other and beat NeuS on three of five scenes, and where NeuS is off by more than 30° they
-   are too on 52 to 76% of those pixels (mokka 17 to 25%). We counted that as a weak pass and took
-   Marigold to item 5: it needs 3.7 GiB and 0.4 to 0.7 s per crop, and its ensemble gives a
-   confidence.
+2. Monocular normals against the reference mesh. Median angular error, NeuS / DSINE / Marigold / StableNormal: mokka
+   14.2 / 11.1 / 13.4 / 11.4, coffee_machine 10.4 / 16.5 / 11.6 / 11.4, the glossy plastic figure 23.7 / 23.8 / 24.0 /
+   25.2, the group of plastic figures 28.2 / 22.1 / 20.5 / 19.3, the plastic typewriter model 14.8 / 13.1 / 10.8 / 11.7
+   (the small plastic robot's reference is too rough to score). The three models stay within a few degrees of each other
+   and beat NeuS on three of five scenes, and where NeuS is off by more than 30° they are too on 52 to 76% of those
+   pixels (mokka 17 to 25%). We counted that as a weak pass and took Marigold to item 5: it needs 3.7 GiB and 0.4 to 0.7
+   s per crop, and its ensemble gives a confidence.
 
 ### Speed
 
@@ -414,7 +413,7 @@ bounds what one run per variant can show.
    vase falls from 0.800 to 0.66 to 0.72 and on the lighter from 0.712 to 0.62 to 0.64, in either
    precision, and it stays within 0.015 on the other five lit objects. Masked runs now keep the
    background model under mixed precision. A float16 overflow in that model's colour head, which
-   sent c3po runs to NaN after 3,700 to 6,300 steps, is gone with the background model in bfloat16,
+   sent the glossy plastic figure runs to NaN after 3,700 to 6,300 steps, is gone with the background model in bfloat16,
    at the same 135 ms per step.
 
 ### Miniatures
@@ -426,8 +425,8 @@ bounds what one run per variant can show.
 5. A monocular normal prior. Marigold weighted by its confidence, at a constant weight, helps the
    glossy real scan and costs the synthetic figure its detail: mokka's F@0.25 vis rises from 0.708
    to 0.803 (above Pixal3D's 0.778) and its accuracy error falls from 1.55 to 0.82 mm, while
-   the knight scan falls from 0.987 to 0.935 and from 0.975 to 0.866 at 0.1 mm, and c3po from 0.786
-   to 0.771. On c3po Marigold is off by a median 36° near the surface NeuS misses, at the same
+   the knight scan falls from 0.987 to 0.935 and from 0.975 to 0.866 at 0.1 mm, and the glossy plastic figure from 0.786
+   to 0.771. On the glossy plastic figure Marigold is off by a median 36° near the surface NeuS misses, at the same
    confidence as elsewhere, so the weight cannot filter it.
 
    A second round lowered the weight linearly to 0 by step 5000, so that the prior shapes the
@@ -436,7 +435,7 @@ bounds what one run per variant can show.
    F@0.05 mm on the reference surface the training cameras see, change against the same recipe
    without a prior:
 
-   | prior and weight | tarian | warrior-horseback | c3po |
+   | prior and weight | tarian | warrior-horseback | glossy plastic figure |
    |---|---|---|---|
    | MoGe-3 normals, Metric3D v2 confidence, 0.064 | +0.011 / +0.014 (seed 7: +0.015 / +0.019) | +0.015 / +0.026 | +0.003 / +0.003 |
    | Metric3D v2, 0.064 | -0.004 / -0.004 | +0.010 / +0.010 | |
@@ -449,17 +448,16 @@ bounds what one run per variant can show.
    +0.009, warrior-horseback +0.008 / +0.010 and +0.007 / +0.012, against controls at two seeds;
    Marigold gets -0.003 and +0.007 / +0.009 there. A weight that followed image texture lost as
    well. On the training frames MoGe-3's normals lie closest to the reference (median 17.2, 14.1
-   and 21.6° on tarian, warrior-horseback and c3po, Marigold 23.2, 18.3 and 22.7), but inside
+   and 21.6° on tarian, warrior-horseback and the glossy plastic figure, Marigold 23.2, 18.3 and 22.7), but inside
    tarian's deep recesses every estimator is off by 36 to 44°, which a constant weight presses
    into the surface. MoGe-3's and Metric3D's confidences average 0.78 of Marigold's, hence 0.064
    instead of 0.05. The decayed prior ships as `train --normal-prior` and stays off by default: the
    gain is small, each model downloads about 5 GB of weights, and MoGe-3's weights are licensed for
    non-commercial use only (see the README).
-6. Albedo and materials. Removing the export's factor of 2 on the Ref-NeRF diffuse colour darkens
-   figure A's base colour from 15.8 to 14.0 dB, since the specular branch already holds the
-   brightness, so the factor stays. Marigold-IID per frame gives a plausible albedo on mokka and
-   c3po, but on the miniatures it removes the painted shading, turns figure A's cloak teal and calls
-   plastic handles metal; it stays a comparison.
+6. Albedo and materials. Removing the export's factor of 2 on the Ref-NeRF diffuse colour darkens figure A's base colour
+   from 15.8 to 14.0 dB, since the specular branch already holds the brightness, so the factor stays. Marigold-IID per
+   frame gives a plausible albedo on mokka and the glossy plastic figure, but on the miniatures it removes the painted
+   shading, turns figure A's cloak teal and calls plastic handles metal; it stays a comparison.
 
    The lit scenes made the rest measurable. PBR mode, a metallic-roughness colour model with a
    learned environment light and occlusion traced through the SDF, beats mini-mesh's photo texture
@@ -477,7 +475,7 @@ bounds what one run per variant can show.
    much on the NeuS mesh (vase 23.3, steel thermos 22.7, plastic thermos 26.3 dB), so the gain
    comes from IDArb, whichever mesh carries it. It loses on dark or mirror-like metal (see the
    table at the top). Baking 16 frames instead of all costs about 0.6 dB, and IDArb takes about
-   6 s per frame on the RTX 4070. On c3po and mokka the bake removes the photos' shading and warm
+   6 s per frame on the RTX 4070. On the glossy plastic figure and mokka the bake removes the photos' shading and warm
    cast by eye, with fewer panel lines than the photo texture keeps. IDArb's code is MIT; the model
    card of its weights, fine-tuned from Stable Diffusion 2.1 base (OpenRAIL++-M), states no
    licence.
@@ -490,7 +488,7 @@ bounds what one run per variant can show.
    scene can be the floor (59 mm under mokka's stool), while the points under the object's
    footprint find the table within 0.08° and 0.07 mm on the lit scenes. Chamfer falls from 0.593
    to 0.539 mm on the brass goblets, from 0.096 to 0.053 on the steel thermos and from 0.228 to
-   0.185 on c3po (F@0.25 vis 0.809 to 0.824). Filling the hollows no camera sees would also close
+   0.185 on the glossy plastic figure (F@0.25 vis 0.809 to 0.824). Filling the hollows no camera sees would also close
    the plastic thermos (0.455 to 0.031 mm), but it fills the vase's neck and the knight scan's base
    recess (0.366 to 0.461 mm), so the fill stays off. The normal map comes from finite differences of
    the SDF. Their first step of about 0.2 mm removed the ripple of the analytic gradient (the
@@ -499,24 +497,21 @@ bounds what one run per variant can show.
 
 ### Generation pinned to the reconstruction
 
-8. Masked sampling in TRELLIS.2, through Pixal3D. It fits in 12 GB (86 to 106 s and 8.6 to 9.8 GiB
-   per scene; coffee_machine runs out of memory), and the shape VAE reproduces the NeuS mesh to
-   within 0.015 to 0.055 mm. Pinning the tokens the cameras saw makes the result track NeuS: at the
-   exact pose F@0.25 vis stays within 0.005 of NeuS on five real scenes, so Pixal3D's lead on mokka
-   (0.778 against 0.708) is lost, and the pins pay only on unseen surface (all-surface F@0.25 on
-   mokka 0.627 against 0.504). Pins kept only where NeuS lies within 0.25 mm of the reference, an
-   oracle, gain 0.03 to 0.05 over the better of NeuS and unpinned Pixal3D (c3po 0.834 against
-   0.786, mokka 0.810 against 0.778, typewriter 0.415 against 0.381). Visibility does not predict
-   NeuS's error; agreement with the unpinned generation does on five of six scenes (AUC 0.61 to
-   0.81). Releasing the pins late helps a little (at t = 0.9, c3po 0.789 to 0.809 and typewriter
-   0.376 to 0.392), RePaint's resampling adds nothing, and trust tiers recover 5 to 32% of the
-   oracle's gain. Fifty even sampler steps instead of the released 12 change F@0.25 vis by at most
-   0.006, within seed noise. Pinning the texture to the photos ties plain generation with a photo
-   bake on top (c3po 18.6 against 18.7 dB) and carries the photos' light into the base colour of
-   the lit scenes. Transparency survives up to the export: Pixal3D's decoded alpha reaches the
-   texture, and TRELLIS.2's export marks the material opaque. Only the binoculars have any (1.54% of
-   voxels, 79% of them on the glass), and exporting them as blended leaves geometry and PSNR as they
-   were.
+8. Masked sampling in TRELLIS.2, through Pixal3D. It fits in 12 GB (86 to 106 s and 8.6 to 9.8 GiB per scene;
+   coffee_machine runs out of memory), and the shape VAE reproduces the NeuS mesh to within 0.015 to 0.055 mm. Pinning
+   the tokens the cameras saw makes the result track NeuS: at the exact pose F@0.25 vis stays within 0.005 of NeuS on
+   five real scenes, so Pixal3D's lead on mokka (0.778 against 0.708) is lost, and the pins pay only on unseen surface
+   (all-surface F@0.25 on mokka 0.627 against 0.504). Pins kept only where NeuS lies within 0.25 mm of the reference, an
+   oracle, gain 0.03 to 0.05 over the better of NeuS and unpinned Pixal3D (the glossy plastic figure 0.834 against
+   0.786, mokka 0.810 against 0.778, the plastic typewriter model 0.415 against 0.381). Visibility does not predict
+   NeuS's error; agreement with the unpinned generation does on five of six scenes (AUC 0.61 to 0.81). Releasing the
+   pins late helps a little (at t = 0.9, the glossy plastic figure 0.789 to 0.809 and the plastic typewriter model 0.376
+   to 0.392), RePaint's resampling adds nothing, and trust tiers recover 5 to 32% of the oracle's gain. Fifty even
+   sampler steps instead of the released 12 change F@0.25 vis by at most 0.006, within seed noise. Pinning the texture
+   to the photos ties plain generation with a photo bake on top (the glossy plastic figure 18.6 against 18.7 dB) and
+   carries the photos' light into the base colour of the lit scenes. Transparency survives up to the export: Pixal3D's
+   decoded alpha reaches the texture, and TRELLIS.2's export marks the material opaque. Only the binoculars have any
+   (1.54% of voxels, 79% of them on the glass), and exporting them as blended leaves geometry and PSNR as they were.
 
 ### Beyond the plan
 
@@ -525,10 +520,10 @@ bounds what one run per variant can show.
   to an empty field. The fork's loss on the mask brings the goblet back (completeness 7.26 to 0.22
   mm) and trains both empty scenes (F@0.25 vis 0.951 and 0.556). It had counted the background
   model's opacity as the object's; with the object's alone, the seen surface stays within
-  run-to-run noise on c3po, the vase, the Bunsen burner and the steel thermos (the lighter gains
+  run-to-run noise on the glossy plastic figure, the vase, the Bunsen burner and the steel thermos (the lighter gains
   0.05, the binoculars lose 0.04), and base colour and relit scores move by at most 0.5 dB. We keep
   the corrected loss.
-- A colour loss weighted towards dark pixels. It fills part of c3po's dark waist (F@0.25 vis 0.820
+- A colour loss weighted towards dark pixels. It fills part of the glossy plastic figure's dark waist (F@0.25 vis 0.820
   to 0.841 on the largest component) and loses seen detail on all eight other objects it ran on
   (mokka 0.708 to 0.560, binoculars 0.528 to 0.432), growing an inner shell in some (37.6% of the
   steel thermos's samples more than 1 mm off, against 2.8%). The waist is a poor target: no camera
@@ -544,7 +539,7 @@ bounds what one run per variant can show.
   better seen side (F@0.25 0.511, against 0.436 for Pixal3D and 0.421 for PBR mode) and Pixal3D the
   better whole object (Chamfer 0.852 against 1.221 mm).
 - Mask errors. Masks 14 px too small or too large cost both methods: on the vase NeuS falls from
-  0.800 to 0.487 and 0.618 F@0.25 vis and Pixal3D from 0.998 to 0.829 and 0.762, on c3po Pixal3D
+  0.800 to 0.487 and 0.618 F@0.25 vis and Pixal3D from 0.998 to 0.829 and 0.762, on the glossy plastic figure Pixal3D
   from 0.800 to 0.652 and 0.553. Cutting 15% off 5 of Pixal3D's 16 views costs nothing (0.990).
   SAM 3's prompt "figurine" left the black base out on three of the five painted miniatures;
   "figurine with base", now mini-mesh's default, keeps it in all 24 frames we checked.

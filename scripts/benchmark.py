@@ -99,7 +99,7 @@ POSE_BLUR_PX = 1.0
 POSE_NEIGHBOURS = 4
 # scene.json fields that may hold paths on the machine that built the scene; `pack` keeps their
 # file names only.
-SCENE_PATH_FIELDS = ("source", "gt_mesh", "gt_reposed")
+SCENE_PATH_FIELDS = ("source", "gt_mesh")
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg"}
 
 
@@ -1993,12 +1993,8 @@ def public_scene_json(data: bytes) -> bytes:
 def pack_scene(scene: Path, out: Path) -> str:
     """Write SCENE as the uncompressed tar OUT (PNGs do not compress) holding <scene name>/...,
     byte for byte the same on every run; return its sha256. reference/scene.json goes through
-    public_scene_json, and reference/gt_backup (meshes `ldraw_gt.py drop` replaced) stays out."""
-    files = sorted(
-        p
-        for p in scene.rglob("*")
-        if p.is_file() and not p.relative_to(scene).as_posix().startswith("reference/gt_backup/")
-    )
+    public_scene_json."""
+    files = sorted(p for p in scene.rglob("*") if p.is_file())
     out.parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(out, "w", format=tarfile.PAX_FORMAT) as tar:
         for p in files:
