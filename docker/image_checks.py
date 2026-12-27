@@ -118,15 +118,14 @@ def cmd_imports(_: argparse.Namespace) -> None:
         fail(f"Nerfstudio methods missing: {', '.join(sorted(missing))}")
     print(f"Nerfstudio methods include {', '.join(sorted(wanted))}")
     import hloc
-    import vggsfm
 
-    print(f"hloc {hloc.__file__}, vggsfm {vggsfm.__file__}")
+    print(f"hloc {hloc.__file__}")
     # Some of these CLIs parse sys.argv as soon as they are imported, so each runs on its own.
-    for name in ("hloc", "vggsfm-image", "vggsfm-video", "rembg"):
+    for name in ("hloc", "rembg"):
         result = subprocess.run([name, "--help"], capture_output=True, text=True, check=False)
         if result.returncode != 0:
             fail(f"{name} --help exited {result.returncode}: {result.stderr[-2000:]}")
-    print("console scripts hloc, vggsfm-image, vggsfm-video, rembg run")
+    print("console scripts hloc and rembg run")
 
 
 def cmd_idarb_imports(_: argparse.Namespace) -> None:
@@ -170,7 +169,7 @@ def cmd_libs(args: argparse.Namespace) -> None:
     after_torch = dict(
         os.environ, LD_LIBRARY_PATH=":".join([*lib_dirs, os.environ.get("LD_LIBRARY_PATH", "")])
     )
-    targets = {"tinycudann": (r"\.so$", after_torch), "nvdiffrast": (r"\.so$", after_torch)}
+    targets = {"tinycudann": (r"\.so$", after_torch)}
     if args.variant == "full":
         targets["gsplat"] = (r"\.so$", after_torch)
         targets["onnxruntime-gpu"] = (r"libonnxruntime_providers_cuda\.so$", dict(os.environ))
@@ -234,18 +233,6 @@ def cmd_gpu_native(_: argparse.Namespace) -> None:
     if all(float(g.abs().sum()) == 0 for g in grads if g is not None):
         fail("tiny-cuda-nn backward produced zero gradients")
     print(f"tiny-cuda-nn forward {tuple(out.shape)} and backward on CUDA")
-    import nvdiffrast.torch as dr
-
-    ctx = dr.RasterizeCudaContext()
-    pos = torch.tensor(
-        [[[-0.8, -0.8, 0.0, 1.0], [0.8, -0.8, 0.0, 1.0], [0.0, 0.8, 0.0, 1.0]]], device="cuda"
-    )
-    tri = torch.tensor([[0, 1, 2]], dtype=torch.int32, device="cuda")
-    rast, _ = dr.rasterize(ctx, pos, tri, resolution=[64, 64])
-    covered = int((rast[..., 3] > 0).sum())
-    if not 0 < covered < 64 * 64:
-        fail(f"nvdiffrast covered {covered} of {64 * 64} pixels")
-    print(f"nvdiffrast CUDA rasterization covers {covered} pixels")
 
 
 def cmd_gpu_full(_: argparse.Namespace) -> None:

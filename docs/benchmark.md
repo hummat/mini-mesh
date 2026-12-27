@@ -51,16 +51,18 @@ pixel convention, where pixel (i, j) covers [i, i+1) x [j, j+1).
 
 ```bash
 uv run scripts/benchmark.py fetch scripts/benchmark-scenes.tsv /data/benchmark
-uv run scripts/benchmark.py fetch scripts/benchmark-scenes.tsv /data/benchmark --only c3po r2d2
+uv run scripts/benchmark.py fetch scripts/benchmark-scenes.tsv /data/benchmark \
+  --only brass_goblets-small_empty_room_1 garden_gnome-small_empty_room_1
 ```
 
-`fetch` downloads the scenes listed in `scripts/benchmark-scenes.tsv` (28 of them, 6 GB in all,
-184 to 463 MB each), checks each archive's sha256 and unpacks it to
-`/data/benchmark/scenes/<scene>`. It skips scenes that are already there. The table gives each
-scene's licence and source:
+`fetch` downloads the scenes listed in `scripts/benchmark-scenes.tsv` (24 of them, 5 GB in all,
+184 to 244 MB each), checks each archive's sha256 and unpacks it to
+`/data/benchmark/scenes/<scene>`. It skips scenes that are already there. All of them are renders:
+the download has no photo capture. Some results in these docs come from private captures that
+aren't published: a glossy plastic figure, a small plastic robot, a plastic typewriter model, a
+group of plastic figures and an indoor object video, among others. The table gives each scene's
+licence and source:
 
-- Four LEGO sets (`c3po`, `r2d2`, `typewriter`, `jazz_quartett`): our captures (CC BY 4.0) with
-  ground truth built from LDraw parts (CC BY 2.0) as in [LEGO models](#lego-models).
 - Thirteen Poly Haven models (CC0) as [lit scenes](#lit-scenes) under `small_empty_room_1`, nine of
   them also as a `-turntable` variant. The four without one (concrete cat, garden gnome, gothic
   statue, horse statue) are 40 mm tall; the cat and the statue are matte (mean roughness 0.97 and
@@ -71,10 +73,8 @@ scene's licence and source:
 
 The archives come from `benchmark.py pack SCENE... --out DIR`, which writes one tar per scene,
 byte for byte the same on every run, and prints the sha256 and size for the table. It cuts
-`source`, `gt_mesh` and `gt_reposed` in `scene.json` to file names, so no archive carries paths
-of the machine that built it, and it leaves out `reference/gt_backup/`. The scorer reads none of
-these fields; `ldraw_gt.py fit` and `drop` do, so run them on the scene you built, not on a
-downloaded one.
+`source` and `gt_mesh` in `scene.json` to file names, so no archive carries paths
+of the machine that built it. The scorer reads none of these fields.
 
 ### Synthetic
 
@@ -182,72 +182,6 @@ fails, because scaled ICP can shrink a few stray points onto any patch of the me
 catches that, and also masks that cut out the wrong region. Masks must cover the object alone:
 rembg keeps the stand or stool an object sits on, and its SfM points then pull the registration.
 
-#### LEGO models
-
-A LEGO set comes with an exact model when it was built from a BrickLink Studio or LDraw file, and
-`scripts/ldraw_gt.py` turns that model into ground truth for its capture. It needs the LDraw parts
-library, which you download yourself from [ldraw.org](https://library.ldraw.org) (`complete.zip`,
-licensed CC BY 2.0) and unpack anywhere; pass its root, the directory with `parts/` and `p/`, as
-`--lib`, or set `$LDRAWDIR`. Export Studio models as LDraw (`.ldr` or `.mpd`).
-
-```bash
-uv run scripts/ldraw_gt.py mesh my_set.ldr /data/gt/my_set_full.ply --lib ~/ldraw
-uv run scripts/ldraw_gt.py shell /data/gt/my_set_full.ply /data/gt/my_set.ply
-uv run scripts/benchmark.py real /data/reconstruction/my_set /data/benchmark/scenes/my_set \
-  --gt-mesh /data/gt/my_set.ply
-uv run scripts/ldraw_gt.py fit /data/benchmark/scenes/my_set --apply
-uv run scripts/ldraw_gt.py overlay /data/benchmark/scenes/my_set my_set_gt.jpg
-```
-
-`mesh` flattens the model into one triangle mesh in millimetres (1 LDU = 0.4 mm). It keeps the
-LDraw axes, with -y up, which `real` handles like any other mesh axis. Parts the library lacks,
-such as Studio's custom parts, go in a directory passed with `--parts`; `mesh` lists every file
-it could not find. Next to the mesh it writes `my_set_full.labels.npz`, which records for each
-face the submodel it comes from, and it prints the submodels with their face counts. `shell` keeps
-only the faces that a ray from outside can hit and carries the labels over. That drops the studs
-and tubes inside the bricks, which no camera sees but which would count against completeness.
-The later steps find the labels next to the mesh at the path that `scene.json` records, so pass
-`--gt-mesh` a path that stays valid and keep the two files together.
-
-A built set rarely matches its file: heads, arms and hinged panels sit at other angles, and the
-global fit of `real` cannot pose them. `fit` re-poses the model's top-level submodels to the
-masks, so in Studio, put each movable assembly in a submodel of its own. Submodels that touch
-form a tree. Starting with the largest subtree, a submodel whose projected surface falls more
-than 3% outside the masks (`--min-out`) turns about its contact with its parent and carries its
-children along. The turn maximises the mean silhouette IoU on about 40 frames, and it is kept
-only if the share of the subtree's surface near SfM points drops by at most 0.02, so a panel
-cannot swing out into empty space to cover a stray patch of mask. Without `--apply`, `fit` only
-reports each move. With it, the re-posed mesh replaces `reference/gt_mesh.npz` if the IoU on
-another 40 frames improved, the global fit moves to `gt_mesh_global.npz`, and `gt_mask_iou` is
-updated; a later `fit` starts again from the global fit.
-
-That check needs SfM points on the submodel itself. Plain panels (all white, say) get few, and
-`fit` can then swing them out unopposed; fit the set's real hinge instead:
-
-```bash
-uv run scripts/ldraw_gt.py hinge /data/benchmark/scenes/my_set /data/gt/my_set.ply \
-  /data/gt/my_set_bent.ply --fixed "/legs" --pivot 0 -60 0 --axis 1 0 0 --angles -40 40 10
-uv run scripts/ldraw_gt.py drop /data/benchmark/scenes/my_set my_set_trim --group "/stand"
-```
-
-`hinge` turns everything except the `--fixed` submodels (named as `mesh` prints them, nested ones
-included) about the axis through `--pivot`, both in the mesh's millimetres. Each angle goes
-through the registration of `real`, and the angle with the highest silhouette IoU is written as a
-new mesh with labels. `--drop` leaves submodels out of it. Build the scene again from that mesh.
-
-`drop` removes parts the photos do not show, such as a display stand or loose bricks lying
-next to the set: whole submodels with `--group`, or any faces with `--faces`, a boolean `.npy`
-with one entry per face of `reference/gt_mesh.npz`. It writes the trimmed mesh and labels next to
-the old ones under the new name, trims `gt_mesh.npz` (and `gt_mesh_global.npz` after `fit
---apply`) to match, and points `scene.json` at the new mesh. The files it replaces go to
-`reference/gt_backup/<old mesh stem>/`, or to `--backup DIR`; `drop` refuses to overwrite an
-earlier backup or an existing mesh.
-
-`overlay` outlines the GT silhouette in green and the masks in red on six held-out photos and
-prints each photo's IoU. With `--diff` it colours the disagreement instead: red where the mask
-has no GT, blue where the GT leaves the mask. A part that `fit` left out of place shows up there
-as a red and a blue patch side by side.
-
 ## Choosing scenes
 
 Training a method on every scene costs one run per scene, and most questions about a change need
@@ -263,8 +197,8 @@ become a default runs on every scene first.
 | Fine geometric detail (grid size and resolution, regularisation) | `tarian`, `celtic-warrior`: sculpts with exact geometry | `modified_thermos`: smooth |
 | Thin parts (ray sampling, masks, the object bound) | `warrior-horseback` (reins, legs), `celtic-warrior` (sword) | `modified_thermos` |
 | Materials, delighting, intrinsic decomposition | under `small_empty_room_1`: `antique_ceramic_vase_01` (glazed), `brass_goblets` (metal), `modified_thermos` (steel, enamel) | `concrete_cat_statue` under the same light: matte |
-| Texture detail | `warrior-horseback` (hand-painted), `flight_helmet` | `c3po`: mostly one colour |
-| Capture problems (masks, poses, exposure) | `typewriter`, `jazz_quartett` | `c3po`: real, with ground-truth geometry |
+| Texture detail | `warrior-horseback` (hand-painted), `flight_helmet` | `concrete_cat_statue`: mostly one colour |
+| Capture problems (masks, poses, exposure) | none in the download: build a scene from your own photos with [`real`](#real) | the same capture without the change |
 
 Check the baseline on each candidate first. A scene where it already scores near the ceiling (an
 `F@0.1 vis` above 0.99, say) cannot show a gain.
@@ -493,9 +427,10 @@ for `F@0.1 vis` (0.065) and `detail_amp` (0.08). The metallic scores were not pu
 ## Checking camera poses
 
 ```bash
-uv run scripts/benchmark.py poses /data/benchmark/scenes/c3po --out c3po_poses
-uv run scripts/benchmark.py poses /data/benchmark/scenes/c3po --mesh <run>/mesh.glb \
-  --placement <run>/score/metrics.json --out c3po_run_poses
+scene=/data/benchmark/scenes/brass_goblets-small_empty_room_1
+uv run scripts/benchmark.py poses $scene --out goblets_poses
+uv run scripts/benchmark.py poses $scene --mesh <run>/mesh.glb \
+  --placement <run>/score/metrics.json --out goblets_run_poses
 ```
 
 `poses` ray casts a mesh's silhouette at a scene's cameras, 4 x 4 rays per pixel, and compares

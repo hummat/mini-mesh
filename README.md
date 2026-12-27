@@ -64,8 +64,8 @@ docker/run.sh /path/to/video.mp4 sfm --undistort process --mask sam3
 | `hummat/mini-mesh:latest` | 5.1GB | 16GB | Default — includes all features |
 | `hummat/mini-mesh:slim` | 4.0GB | 12GB | Limited VRAM or disk space (no rembg, nerfstudio, SAM 3, hloc, vggsfm) |
 
-The full image prebuilds CUDA wheels for `nvdiffrast` and `gsplat`, so texture baking and
-nerfstudio Gaussian splatting methods do not compile CUDA extensions at runtime.
+The full image prebuilds the CUDA wheel for `gsplat`, so nerfstudio Gaussian splatting methods do
+not compile CUDA extensions at runtime.
 
 Also available on GitHub Container Registry: `ghcr.io/hummat/mini-mesh`
 
@@ -133,8 +133,8 @@ Manual setup requires:
 <summary><strong>Optional dependencies</strong></summary>
 
 `make build` installs the local optional stack for runs without Docker:
-nerfstudio, Splatfacto-W, rembg, SAM 3 (via transformers), VGGSfM, HLoc, tiny-cuda-nn,
-nvdiffrast, and gsplat.
+nerfstudio, Splatfacto-W, rembg, SAM 3 (via transformers), HLoc, tiny-cuda-nn, gsplat and
+what VGGSfM needs.
 The CUDA extension sources are pinned to the same refs as the Docker image.
 
 For custom environments, install the extras you need from `uv.lock` so every package
@@ -142,13 +142,15 @@ gets the version the Docker image and `make build` use. The extras are `core`, `
 (nerfstudio), `splat` (Splatfacto-W), `rembg`, `sam3`, `vggsfm` and `hloc`:
 
 ```bash
-uv sync --frozen --extra core --extra splat --extra rembg --extra sam3 --extra vggsfm --extra hloc
+uv sync --frozen --extra core --extra splat --extra rembg --extra sam3 --extra vggsfm --extra hloc \
+  --no-install-package vggsfm --no-install-package nuscenes-devkit
 
 # HLoc reads its third_party sources at run time, so replace the locked package with an
-# editable recursive clone at the same commit
-git clone --recursive https://github.com/cvg/Hierarchical-Localization.git
+# editable clone at the same commit. SuperPoint, SuperGlue and R2D2 (non-commercial) stay
+# out; `sfm` fetches the one you choose.
+git clone https://github.com/cvg/Hierarchical-Localization.git
 git -C Hierarchical-Localization checkout 3bdf494c852f157db57a1cf2039a6c826d52e702
-git -C Hierarchical-Localization submodule update --init --recursive
+git -C Hierarchical-Localization submodule update --init --recursive third_party/d2net third_party/deep-image-retrieval
 uv pip install --no-deps --no-build-isolation -e Hierarchical-Localization
 
 # IDArb materials (export --delight idarb). Its diffusers needs transformers 4, which clashes
@@ -164,9 +166,6 @@ unzip instant-meshes-linux.zip && install -Dm755 "Instant Meshes" .local/mini-me
 
 # glTF Transform (the export's compressed web copy), needs Node; without it the export skips the copy
 npm ci --prefix viewer/web
-
-# GPU texture baking (nvdiffrast) - requires CUDA toolkit
-uv pip install --no-deps --no-build-isolation git+https://github.com/NVlabs/nvdiffrast.git@253ac4fcea7de5f396371124af597e6cc957bfae
 ```
 
 </details>
@@ -678,7 +677,7 @@ wrongly.
   `masks/`, which `--overwrite` keeps), `none`
 - `--mask-prompt <text>` — Object `--mask sam3` keeps (default: `figurine with base`; plain
   `figurine` leaves a miniature's base out). Name the object you captured, e.g. `"coffee pot"` or
-  `"lego set"`. SAM 3 finds every instance of the prompt and tracks it through the frames, back to
+  `"toy car"`. SAM 3 finds every instance of the prompt and tracks it through the frames, back to
   the first ones too; if no frame gets a mask, try another prompt. Repeat the option to add parts
   the object holds, which its own mask often leaves out; a part counts only in frames where it
   touches the object. Without the option, masks keep `figurine with base` plus `weapon`, which
@@ -846,7 +845,6 @@ libraries where upstream is stale or we need faster iteration.
 | **HLoc CLI** | — | [hummat/hloc-cli](https://github.com/hummat/hloc-cli) | CLI wrapper for [Hierarchical-Localization](https://github.com/cvg/Hierarchical-Localization) deep-learning SfM. | Apache-2.0, as is HLoc. **Its default SuperPoint and SuperGlue are non-commercial** |
 | **COLMAP** | [colmap/colmap](https://github.com/colmap/colmap) | — | Classical SfM (feature extraction, matching, mapping) | BSD-3-Clause. Its bundled GPU SIFT, **SiftGPU, is licensed for educational, research and non-profit use only**; `sfm --extra` runs COLMAP on the CPU without it (much slower) |
 | **GLOMAP** | [colmap/glomap](https://github.com/colmap/glomap) | — | Global SfM mapper (faster alternative to COLMAP's incremental mapper) | BSD-3-Clause |
-| **nvdiffrast** | [NVlabs/nvdiffrast](https://github.com/NVlabs/nvdiffrast) | — | Rasterizes the texture bake by default; `export --texture-method cpu` avoids it but takes hours at the default texture size | **NVIDIA Source Code License, non-commercial** |
 | **Instant Meshes** | [wjakob/instant-meshes](https://github.com/wjakob/instant-meshes) | none | Quad-dominant remeshing for `export --retopo instant` | BSD-3-Clause |
 | **glTF Transform** | [donmccurdy/glTF-Transform](https://github.com/donmccurdy/glTF-Transform) | none | Compresses the export's web copy | MIT |
 | **MoGe-3** | [microsoft/MoGe](https://github.com/microsoft/MoGe) | — | `train --normal-prior moge3` ([weights](https://huggingface.co/microsoft/moge-3-vitg)); its confidence comes from Metric3D | Code MIT. **Weights CC BY-NC-SA 4.0, non-commercial** |
@@ -859,4 +857,5 @@ libraries where upstream is stale or we need faster iteration.
 | **Pixal3D** | [TencentARC/Pixal3D](https://github.com/TencentARC/Pixal3D) | — | `create.py model`, installed separately ([docs](docs/create.md)) | MIT, code and weights. **Non-commercial as installed**, because of nvdiffrast |
 
 Licences as read on 2026-12-27; no legal advice. Choosing a model for non-commercial use, or one whose weights state no
-licence, logs a warning.
+licence, logs a warning. Neither the image nor the local build installs SuperPoint, SuperGlue, R2D2 or VGGSfM:
+choosing one fetches it, which needs the network once, into `~/.cache/torch/mini-mesh`.
