@@ -47,6 +47,10 @@ MOST = 1 / 3  # share of the views that may be left out
 FEWEST = 24  # views that must remain
 GAP = 90.0  # degrees around the object without a camera that leaving out may open
 RING = 10.0  # degrees of elevation that separate two rings of cameras
+BLAMED = 20  # of the worst views, whose free outline is traced to the masks that carve it away
+SHARE = 0.3  # of the free outline that a mask has to carve for its photo to be named
+SHOWN = 6  # photos in the picture
+PICTURE = "camera_check.jpg"
 
 
 @dataclass
@@ -289,6 +293,68 @@ def apply(path: Path, meta: dict, dropped: list[int]) -> None:
     path.write_text(json.dumps(meta, indent=4), encoding="utf-8")
 
 
+def blame(views: list[View], error: np.ndarray, meta: dict) -> list[tuple[int, np.ndarray]]:
+    """The photos whose masks carve away what other outlines hold, with the points in space they
+    carve. A part that masks lost shows up here: the photos that have it stand free, and the ones
+    that lack it are named, the most first. A wrong camera looks the same."""
+    centre, half = (np.array(meta["object_bound"][k]) for k in ("center", "half_extents"))
+    allowed = int((1 - KEEP) * (len(views) - 1))
+    carved: list[list[np.ndarray]] = [[] for _ in views]
+    total = 0
+    for i in np.argsort(-error)[: min(BLAMED, off_views(error))]:
+        points, ray = ray_points(views[i], centre, half)
+        if not len(points):
+            continue
+        others = [j for j in range(len(views)) if j != i]
+        out = np.stack([~holds(views[j], points) for j in others])
+        misses = out.sum(0)
+        # Of every ray, the point that most masks hold: where the outline's part most likely is.
+        order = np.lexsort((misses, ray))
+        best = order[np.unique(ray[order], return_index=True)[1]]
+        best = best[(misses[best] > allowed) & (misses[best] <= len(views) // 2)]
+        total += len(best)
+        for k, j in enumerate(others):
+            carved[j].append(points[best[out[k, best]]])
+    found = [(j, np.concatenate(p)) for j, p in enumerate(carved) if p]
+    found = [(j, p) for j, p in found if total and len(p) >= SHARE * total]
+    return sorted(found, key=lambda f: -len(f[1]))
+
+
+def picture(views: list[View], meta: dict, root: Path, found: list[tuple[int, np.ndarray]]) -> None:
+    """The first photos of FOUND with the points their masks carve away in red, where they see them,
+    and what their masks leave out darkened."""
+    tiles = []
+    for j, points in found[:SHOWN]:
+        h, w = views[j].grown.shape
+        with Image.open(root / meta["frames"][j]["file_path"]) as photo:
+            rgb = np.array(photo.convert("RGB").resize((w, h)), dtype=np.float32)
+        rgb[~views[j].grown] *= 0.45
+        uv, depth = mesh_frame.project(points, views[j].camera)
+        with np.errstate(invalid="ignore"):
+            ok = (depth > 0) & (uv >= 0).all(1) & (uv[:, 0] < w - 1) & (uv[:, 1] < h - 1)
+        u, v = uv[ok].astype(int).T
+        for dv in (0, 1):
+            for du in (0, 1):
+                rgb[v + dv, u + du] = (255, 30, 30)
+        tiles.append(Image.fromarray(rgb.astype(np.uint8)))
+    columns = min(3, len(tiles))
+    w, h = max(t.width for t in tiles), max(t.height for t in tiles)
+    sheet = Image.new("RGB", (columns * w, -(-len(tiles) // columns) * h))
+    for i, tile in enumerate(tiles):
+        sheet.paste(tile, ((i % columns) * w, (i // columns) * h))
+    sheet.save(root / PICTURE, quality=90)
+
+
+def masks_hint(meta: dict, found: list[tuple[int, np.ndarray]]) -> str:
+    names = [Path(meta["frames"][j]["file_path"]).name for j, _ in found]
+    listed = ", ".join(names[:12]) + (f" and {len(names) - 12} more" if len(names) > 12 else "")
+    return (
+        f"[WARN]: Masks: if the cameras are right, a thin part such as a weapon may be missing "
+        f"from the masks of {listed}: they cut away what other photos show ({PICTURE} has it in "
+        "red). Try --mask sam3 with --mask-prompt naming the part, or your own masks."
+    )
+
+
 def report(verdict: Verdict, root: Path) -> str:
     total, off = len(verdict.before), off_views(verdict.before)
     if verdict.dropped:
@@ -319,6 +385,14 @@ def main(argv: list[str] | None = None) -> None:
     if verdict.dropped:
         apply(args.transforms, meta, verdict.dropped)
     message = report(verdict, args.transforms.parent)
+    (args.transforms.parent / PICTURE).unlink(missing_ok=True)
+    if not verdict.dropped and not passes(verdict.before):
+        root = args.transforms.parent
+        with ThreadPoolExecutor(8) as pool:
+            views = list(pool.map(lambda f: load_view(meta, root, f), meta["frames"]))
+        if found := blame(views, verdict.before, meta):
+            picture(views, meta, root, found)
+            message = f"{message}\n{masks_hint(meta, found)}"
     print(message)
     note = {"off": off_views(verdict.before), "dropped": len(verdict.dropped), "message": message}
     (args.transforms.parent / "camera_check.json").write_text(json.dumps(note), encoding="utf-8")
