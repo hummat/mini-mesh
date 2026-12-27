@@ -396,9 +396,17 @@ LPIPS / PSNR after a small alignment and a colour fit:
 
 | Capture | `splat`, 30k | `nerfacto`, camera refinement off |
 |---|---|---|
-| gramophone and sofa | 0.316 / 18.4 | 0.522 / 16.0 (10k steps) |
+| gramophone and sofa | 0.316 / 18.4 | 0.498 / 16.0 (30k steps) |
 | fire engine | 0.270 / 19.6 | 0.499 / 18.2 (30k steps) |
 | teapot, filmed all round | 0.110 / 34.6 (46 min) | 0.167 / 27.9 (30k steps, 11 min) |
+
+Larger NeRFs did not earn a place in the preset. On the same three captures (30k steps, one seed, a rented RTX 3090),
+against `nerf`: a hash table of 2^21 with `--pipeline.model.max-res 4096` tied (LPIPS 0.52, 0.47 and 0.16) and
+`nerfacto-big` scored lower PSNR on all three, with 11.7 GB of GPU memory. [Zip-NeRF](https://arxiv.org/abs/2304.06706)
+was the best NeRF: LPIPS 0.49, 0.45 and 0.12, and on the teapot 32.8 dB against 27.9, with less white fog in the room.
+It was clearly ahead on the teapot only, took 53 minutes and 10.5 GB without reaching its 25k steps, and
+[zipnerf-pytorch](https://github.com/SuLvXiangXin/zipnerf-pytorch) needs a CUDA extension compiled for your card and
+patches for our nerfstudio fork, so mini-mesh doesn't ship it. `splat` still beat it on all three.
 
 The export of `nerf` is `camera_path.mp4`, 10 s along the photos in the order of their file names, at most 1280 pixels
 on the longer side. A NeRF has no file to turn in a 3D view. `export --method poisson` adds a mesh (nerfacto's came out
