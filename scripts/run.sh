@@ -26,6 +26,7 @@ original_command=("$0" "$@")
 pipeline_stage=""  # the stage whose banner came last: video, sfm, process, train, export
 stage_state=""     # its last reported state
 exp_path=""        # the training's run directory, once the train stage has it
+trained=false      # whether this run trained it to the end
 
 finish_script() {
   local exit_code=$?
@@ -45,6 +46,10 @@ finish_script() {
   echo "          $status (exit $exit_code)"
   echo "============================="
   echo "Job '$name': $status"
+  # Last, so it is the line a reader ends on.
+  if [ "$trained" = true ] && [ "$model" = neus-grid ]; then
+    python3 "$script_dir/soft_surface.py" "$exp_path" "$input_dir/transforms.json" || true
+  fi
   if [ -n "$mail_addr" ] && [ -n "$logfile" ]; then
     if command -v mail >/dev/null; then
       mail -s "[mini-mesh] Job '$name': $status" "$mail_addr" < "$logfile"
@@ -1358,6 +1363,7 @@ else
     fi
     run_cmd "$script_dir"/train.sh "$model" "$name" "$input_dir" "${preset_args[@]}" \
       "${train_args[@]}" --timestamp run
+    trained=true
     settle_previous_run
     stage_event "done"
   else
