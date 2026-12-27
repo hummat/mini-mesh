@@ -51,18 +51,16 @@ pixel convention, where pixel (i, j) covers [i, i+1) x [j, j+1).
 
 ```bash
 uv run scripts/benchmark.py fetch scripts/benchmark-scenes.tsv /data/benchmark
-uv run scripts/benchmark.py fetch scripts/benchmark-scenes.tsv /data/benchmark --only c3po aragorn
+uv run scripts/benchmark.py fetch scripts/benchmark-scenes.tsv /data/benchmark --only c3po r2d2
 ```
 
-`fetch` downloads the scenes listed in `scripts/benchmark-scenes.tsv` (33 of them, 8 GB in all,
+`fetch` downloads the scenes listed in `scripts/benchmark-scenes.tsv` (28 of them, 6 GB in all,
 184 to 463 MB each), checks each archive's sha256 and unpacks it to
 `/data/benchmark/scenes/<scene>`. It skips scenes that are already there. The table gives each
 scene's licence and source:
 
 - Four LEGO sets (`c3po`, `r2d2`, `typewriter`, `jazz_quartett`): our captures (CC BY 4.0) with
   ground truth built from LDraw parts (CC BY 2.0) as in [LEGO models](#lego-models).
-- Five miniatures (`aragorn`, `boromir`, `gandalf`, `guard`, `guard_flag`): our captures
-  (CC BY 4.0), real tier without ground-truth geometry.
 - Thirteen Poly Haven models (CC0) as [lit scenes](#lit-scenes) under `small_empty_room_1`, nine of
   them also as a `-turntable` variant. The four without one (concrete cat, garden gnome, gothic
   statue, horse statue) are 40 mm tall; the cat and the statue are matte (mean roughness 0.97 and
@@ -91,14 +89,7 @@ figure to `--height-mm` (base included), puts the base on z = 0, and renders thr
 frames at 15, 35 and 55 degrees elevation, 1080 x 1440 px with a 30 degree horizontal field of
 view. Every eighth frame (12 of 96) is held out.
 
-Ten of the thirteen assets are CC-BY 4.0 scans of painted miniatures: infantry, robed casters,
-cavalry, monsters with thin wings, and metallic paint. The licence covers the scan; most of the
-sculpts are commercial designs. The files carry no real-world scale, so the heights in the table
-are estimates from the figure type, and each comes with a single 1024 x 1024 texture, which is
-coarser than a close-up photo. The scans' ground truth is the scan, holes under the base and
-smoothed detail included, and its mesh is often coarser than the 0.1 mm F-score threshold.
-
-The other three are CC-BY 4.0 sculpts made for printing, so their geometry is exact: mean edges
+The three assets are CC-BY 4.0 sculpts made for printing, so their geometry is exact: mean edges
 of 0.05 mm (`tarian`), 0.06 mm (`celtic-warrior`) and 0.12 mm (`warrior-horseback`, which is
 55 mm tall). The horseman carries hand-painted textures. The other two have none, and the renderer
 paints any asset without an image texture or varying vertex colour, since a uniform colour leaves
@@ -166,7 +157,7 @@ the miniature scenes, the lego is 23 mm long and the ship's tub 26 mm across. Di
 ### Real
 
 ```bash
-uv run scripts/benchmark.py real /data/reconstruction/aragorn /data/benchmark/scenes/aragorn
+uv run scripts/benchmark.py real /data/reconstruction/my_figure /data/benchmark/scenes/my_figure
 ```
 
 This needs a capture with a COLMAP model in `sparse/`, the frames it was solved on (`images_orig/`
@@ -270,10 +261,10 @@ become a default runs on every scene first.
 | Change aimed at | Scenes that show it | Control |
 |---|---|---|
 | Fine geometric detail (grid size and resolution, regularisation) | `tarian`, `celtic-warrior`: sculpts with exact geometry | `modified_thermos`: smooth |
-| Thin parts (ray sampling, masks, the object bound) | `warrior-horseback` (reins, legs), `elven-centaur` (spear, antlers), `gandalf` (staff; real) | `modified_thermos` |
+| Thin parts (ray sampling, masks, the object bound) | `warrior-horseback` (reins, legs), `celtic-warrior` (sword) | `modified_thermos` |
 | Materials, delighting, intrinsic decomposition | under `small_empty_room_1`: `antique_ceramic_vase_01` (glazed), `brass_goblets` (metal), `modified_thermos` (steel, enamel) | `concrete_cat_statue` under the same light: matte |
-| Texture detail | `warrior-horseback` (hand-painted), `flight_helmet`, the real miniatures | `c3po`: mostly one colour |
-| Capture problems (masks, poses, exposure) | `gandalf`, `guard`, `aragorn` | `c3po`: real, with ground-truth geometry |
+| Texture detail | `warrior-horseback` (hand-painted), `flight_helmet` | `c3po`: mostly one colour |
+| Capture problems (masks, poses, exposure) | `typewriter`, `jazz_quartett` | `c3po`: real, with ground-truth geometry |
 
 Check the baseline on each candidate first. A scene where it already scores near the ceiling (an
 `F@0.1 vis` above 0.99, say) cannot show a gain.
@@ -445,7 +436,7 @@ masks, resolution and scorer.
 
 | Test | Question | Scenes | Scores |
 |---|---|---|---|
-| A | shape of objects | `tarian`, `warrior-horseback`, steel thermos, glazed vase, `aragorn`; DTU 63, 69, 110 | the scores above; DTU by the official protocol |
+| A | shape of objects | `tarian`, `warrior-horseback`, steel thermos, glazed vase; DTU 63, 69, 110 | the scores above; DTU by the official protocol |
 | B | new views of scenes | Mip-NeRF 360 counter, garden, bicycle (every eighth photo held out); three phone captures (a contiguous quarter of the path held out) | PSNR, SSIM, LPIPS, exported size, time, memory |
 | C | surfaces of whole scenes | Tanks and Temples barn, truck, meetingroom | the official F-score |
 
@@ -465,7 +456,6 @@ The core stage, seed 42:
 | A | `tarian`, `warrior-horseback` | `object`, `object-best` |
 | A | DTU 110 | `object`, `object-prior` (Marigold normals) |
 | A | glazed vase | `object`, `object-fixed-light` (`--fixed-light`) |
-| A | `aragorn` | `object` |
 | B | counter, garden | `splat`, `nerfacto` |
 | B | one phone capture | `splat`, `splat-web`, `nerfacto` |
 
