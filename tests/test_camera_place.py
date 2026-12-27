@@ -75,6 +75,38 @@ def _capture(root: Path) -> tuple[dict, np.ndarray]:
     return meta, matrices
 
 
+def test_photos_sfm_left_out_join_the_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, truth = _capture(tmp_path)
+    sparse = tmp_path / "sparse"
+    lines = []
+    for i, matrix in enumerate(truth):
+        if i % STEPS < 2:
+            continue
+        w2c = np.linalg.inv(matrix @ camera_place.FLIP)
+        values = (*sfm_fallback.quaternion(w2c[:3, :3]), *w2c[:3, 3])
+        name = f"{i // STEPS + 1:02d}-{i % STEPS + 1:02d}.jpg"
+        lines.append(f"{i + 1} {' '.join(map(str, values))} 1 {name}\n\n")
+    (sparse / "images.txt").write_text("".join(lines))
+
+    def copy(_log: Path, _command: str, _in: str, source: Path, _out: str, target: Path, *_) -> int:
+        for file in source.glob("*.txt"):
+            (target / file.name).write_text(file.read_text())
+        return 0
+
+    monkeypatch.setattr(sfm_fallback, "colmap", copy)
+
+    assert camera_place.register_rest(tmp_path / "database.db", sparse) == 6
+
+    images = camera_place.read_model(sparse).images
+    assert len(images) == 36
+    for image in images:
+        ring, step = (int(v) - 1 for v in Path(image.name).stem.split("-"))
+        expected = (truth[ring * STEPS + step] @ camera_place.FLIP)[:3, 3]
+        np.testing.assert_allclose(image.c2w[:3, 3], expected, atol=0.01)
+
+
 def test_a_lost_sector_and_a_lost_ring_are_placed_where_they_were(tmp_path: Path) -> None:
     meta, truth = _capture(tmp_path)
     lost = [i for i in range(36) if i % STEPS < 3 or i >= 2 * STEPS]

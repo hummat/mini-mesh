@@ -693,7 +693,8 @@ wrongly.
   all masks allow, seen from that camera, must reach the outline. With `auto` (default), photos that do not fit are
   left out, a whole ring taken from one height or single ones, when they are at most a third, at least 24 remain, no
   gap of more than 90 degrees around the object opens, and the rest then fits. On a turntable set (`HH-AA` file
-  names), a photo that would be left out first gets a new camera, from its matches with the others or its ring's
+  names), `sfm` also places the photos COLMAP left out, from their matches. A photo that would be left out first
+  gets a new camera, from its matches with the others or its ring's
   place on the turntable, and stays when its outline then fits. `transforms.all.json` keeps every camera as it was.
   When too much is wrong, or with `off`, it warns: the mesh will be wrong there. Retake those photos or run `sfm` again.
 - `--min-match-ratio <float>` — Fail if fewer than this fraction of images get poses (default: 0.5)

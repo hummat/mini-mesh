@@ -7,12 +7,17 @@ its ring's place (or a neighbouring ring's, tilted, when the whole ring is wrong
 agree with its ring and keep the common azimuth, which a symmetric outline (a round base from above)
 cannot tell. Without matches the ring's place is proposed. camera_check.py decides by the outlines.
 
-Poses here are camera-to-world with OpenCV axes, in the world of transforms.json.
+sfm.sh runs it as a script to add the photos SfM left out to the model, those solved from matches.
+
+Poses here are camera-to-world with OpenCV axes, in the world of transforms.json (of the COLMAP
+model in sfm.sh).
 """
 
 from __future__ import annotations
 
+import argparse
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -269,6 +274,48 @@ def solve_lost(
     return {name: pose for name, pose in known.items() if name in lost}
 
 
+def register_rest(database: Path, sparse: Path) -> int:
+    """Add to the model in SPARSE the turntable photos SfM left out whose matches place them on
+    their ring; how many. A model that is no turntable, or has several cameras, stays as it is."""
+    names = image_names(database)
+    layout = sfm_fallback.ring_layout(sorted(names.values()))
+    found = find_model(sparse)
+    if layout is None or found is None:
+        return 0
+    model = read_model(found)
+    poses = {image.name: image.c2w for image in model.images}
+    lost = set(names.values()) - set(poses)
+    turns = {name: pose[:3, :3] for name, pose in poses.items()}
+    if not lost or len(model.cameras) != 1 or sfm_fallback.turntable_faults(turns, layout):
+        return 0
+    try:
+        table = Turntable(poses, layout)
+    except ValueError:
+        return 0
+    ((camera_id, camera),) = model.cameras.items()
+    solved = solve_lost(table, database, camera, poses, lost)
+    if not solved:
+        return 0
+    with tempfile.TemporaryDirectory(dir=database.parent, prefix=".sfm-rest.") as folder:
+        text, log = Path(folder), Path(folder) / "colmap.log"
+        convert = ("model_converter", "--input_path", found, "--output_path", text)
+        if sfm_fallback.colmap(log, *convert, "--output_type", "TXT"):
+            raise SystemExit(f"[ERROR]: COLMAP could not read the model:\n{log.read_text()}")
+        ids = {name: image_id for image_id, name in names.items()}
+        with (text / "images.txt").open("a", encoding="utf-8") as images:
+            for name, pose in solved.items():
+                rotation = pose[:3, :3].T
+                values = (*sfm_fallback.quaternion(rotation), *(-rotation @ pose[:3, 3]))
+                numbers = " ".join(f"{v:.12g}" for v in values)
+                images.write(f"{ids[name]} {numbers} {camera_id} {name}\n\n")
+        for extra in ("frames.txt", "rigs.txt"):  # COLMAP makes new ones, with the new photos
+            (text / extra).unlink(missing_ok=True)
+        convert = ("model_converter", "--input_path", text, "--output_path", found)
+        if sfm_fallback.colmap(log, *convert, "--output_type", "BIN"):
+            raise SystemExit(f"[ERROR]: COLMAP could not write the model:\n{log.read_text()}")
+    return len(solved)
+
+
 def propose(meta: dict, root: Path, lost: Sequence[int]) -> dict[int, np.ndarray]:
     """New transform_matrix for those frames LOST (indices into META) that the turntable and the
     matches can place; empty when META is no turntable set."""
@@ -302,3 +349,17 @@ def propose(meta: dict, root: Path, lost: Sequence[int]) -> dict[int, np.ndarray
         if ring is not None:
             proposals[i] = solved.get(name, table.pose(name, ring)) @ FLIP
     return proposals
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Add the turntable photos SfM left out.")
+    parser.add_argument("database", type=Path)
+    parser.add_argument("sparse", type=Path)
+    args = parser.parse_args(argv)
+    added = register_rest(args.database, args.sparse)
+    if added:
+        print(f"[INFO]: Turntable: placed {added} photos SfM had left out, from their matches.")
+
+
+if __name__ == "__main__":
+    main()
