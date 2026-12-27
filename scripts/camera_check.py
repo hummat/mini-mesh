@@ -266,18 +266,17 @@ def check(meta: dict, root: Path, repair: bool, mask_repair: bool = False) -> Ve
         views = list(pool.map(lambda f: load_view(meta, root, f), meta["frames"]))
     centre, half = np.array(bound["center"]), np.array(bound["half_extents"])
     before = errors(views, centre, half)
-    changed: list[Path] = []
-    if mask_repair and not passes(before) and (done := repaired(meta, root, views, before)):
-        changed, new, before = done
+    verdict = Verdict(before, [], before)
+    if repair and not passes(before):
+        leave_out(views, meta, root, verdict)
+    # Only where leaving photos out cannot help: a few wrong cameras would else be painted over.
+    if mask_repair and not passes(verdict.after) and (done := repaired(meta, root, views, before)):
+        verdict.masked, new, after = done
         meta["object_bound"] = new["object_bound"]
+        verdict.before = verdict.after = after
         with ThreadPoolExecutor(8) as pool:
             views = list(pool.map(lambda f: load_view(meta, root, f), meta["frames"]))
-    verdict = Verdict(before, [], before, changed)
-    if not repair:
-        return verdict
-    if not passes(before):
-        leave_out(views, meta, root, verdict)
-    if passes(verdict.after):
+    if repair and passes(verdict.after):
         tighten(views, meta, root, verdict)
     return verdict
 
