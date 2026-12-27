@@ -286,6 +286,19 @@ edges are on average shorter than two steps gets no map, because the mesh shows 
 that starts at about 400,000 to 500,000 triangles. The map also brings back the faults of the full mesh: on the smooth
 thermos, small dimples return that the reduction to 50,000 had removed.
 
+**Detail from the photos.** `export --photo-detail` puts the fine detail of the photos on the trained base colour: the
+broad colour stays that of training, and what a photo shows finer than a few pixels is laid over it, mostly from the
+photo that looks most squarely at each spot (`mesh.clean.photo.glb`). Eyes, links of mail and painted lines get sharper
+close up; at the size of the whole figure the difference hardly shows. It needs sharp photos that fit their cameras, and
+a glint in one photo can stay in the paint. It takes a few minutes on the processor and is off by default.
+
+For a figure seen close up and on a table, one export gives both: a fine mesh with a large texture and the detail, and
+a coarser copy of it with the same textures.
+
+```bash
+export --photo-detail --target-num-faces 100000 --num-pixels-per-side 4096 --lod 40000
+```
+
 **Levels of detail.** `export --lod 10000` writes a copy of the finished mesh with about 10,000 triangles
 (`mesh.clean.lod10000.glb`); repeat it for more levels. Each copy is simplified from the finished mesh, so it shares its
 textures and lies exactly on it, and costs seconds instead of another texture bake. Give the finest level with
