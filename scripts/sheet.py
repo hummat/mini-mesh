@@ -200,7 +200,7 @@ def chosen(frames: list[dict], up: np.ndarray) -> list[dict]:
     centres = np.array([mesh_frame.camera_centre(f) for f in frames])
     centres -= centres.mean(0)
     height = np.abs(centres @ up) / np.maximum(np.linalg.norm(centres, axis=1), 1e-12)
-    low = [i for i in range(len(frames)) if height[i] <= np.median(height) + 1e-9]
+    low = [i for i in range(len(frames)) if height[i] <= height.min() + 0.2]  # the lowest ring
     first = low[0]
     sides = np.array([levelled(centres[i], up) for i in low])
     second = low[int(np.argmin(sides @ levelled(centres[first], up)))]
