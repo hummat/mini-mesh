@@ -694,10 +694,16 @@ wrongly.
   left out, a whole ring taken from one height or single ones, when they are at most a third, at least 24 remain, no
   gap of more than 90 degrees around the object opens, and the rest then fits. On a turntable set (`HH-AA` file
   names), `sfm` also places the photos COLMAP left out, from their matches. A photo that would be left out first
-  gets a new camera, from its matches with the others or its ring's
-  place on the turntable, and stays when its matches agree with that camera and its outline then fits.
-  `transforms.all.json` keeps every camera as it was.
-  When too much is wrong, or with `off`, it warns: the mesh will be wrong there. Retake those photos or run `sfm` again.
+  gets a new camera, from its matches with the others or its ring's place on the turntable, and stays when its
+  matches agree with that camera and its outline then fits. A set can also pass with a group of photos a little off,
+  for example a second round after the figure was nudged; `auto` leaves that group out too when the others then fit
+  far better, within the same limits. `transforms.all.json` keeps every photo and camera as it was. When too much is
+  wrong, or with `off`, it warns: the mesh will be wrong there. Retake those photos or run `sfm` again. The same
+  warning appears when masks lose a thin part, such as a grey blade over a printed page, in many photos: it then also
+  names the photos whose masks cut away what others show, and `camera_check.jpg` has the lost part in red.
+- `--mask-repair <auto|off>` — With `--mask rembg`: when that check fails because a few photos' masks lost a long thin
+  part, `auto` (the default) draws the part into those masks from where the other photos show it, and keeps the change
+  only if the check then passes. The log names the photos and `images_unrepaired/` keeps them as they were.
 - `--min-match-ratio <float>` — Fail if fewer than this fraction of images get poses (default: 0.5)
 - `--crop-factor <top bot left right>` — Crop images before processing, or `auto` with masks: cut each
   frame to a window around its mask, all the size of the largest mask box plus 10% a side. Every frame

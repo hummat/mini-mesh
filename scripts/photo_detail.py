@@ -70,6 +70,8 @@ def sample(image: np.ndarray, x: np.ndarray, y: np.ndarray, how: int = cv2.INTER
     mx = np.pad(np.float32(x), (0, pad)).reshape(-1, width)
     my = np.pad(np.float32(y), (0, pad)).reshape(-1, width)
     image = image if image.ndim == 3 else image[..., None]
+    if not n:  # a photo may see none of a chunk of texels, and remap takes no empty map
+        return np.empty((0, image.shape[2]), image.dtype)
     parts = [  # remap takes at most four channels
         cv2.remap(image[..., c : c + 4], mx, my, how, borderMode=cv2.BORDER_REPLICATE).reshape(
             mx.size, -1
@@ -114,15 +116,16 @@ class Surface:
     def __init__(self, path: Path):
         self.doc, self.blob = read_glb(path)
         parts = parts_of(self.doc, self.blob)
-        textured = {
-            i
+        images = {
+            i: self.image_of(p)
             for i, p in enumerate(parts)
             if "baseColorTexture" in self.material(p).get("pbrMetallicRoughness", {})
         }
-        images = {self.image_of(parts[i]) for i in textured}
-        if len(images) != 1:
-            raise SystemExit(f"[ERROR]: {path} needs one base colour texture, has {len(images)}")
-        (self.image,) = images
+        if not images:
+            raise SystemExit(f"[ERROR]: {path} has no base colour texture")
+        # the largest part's: clean_mesh.py gives the cap under a cut figure a texture of its own
+        self.image = images[max(images, key=lambda i: len(parts[i].faces))]
+        textured = {i for i, image in images.items() if image == self.image}
         v = [p.position for p in parts]
         offsets = np.cumsum([0, *(len(p) for p in v)])
         self.vertices = np.concatenate(v).astype(np.float64)
