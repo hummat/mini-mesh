@@ -32,6 +32,7 @@ from .protocol import (
     CheckpointEvent,
     ErrorData,
     ErrorEvent,
+    NoticeEvent,
     ExitRecord,
     ProducerRecord,
     ProgressEvent,
@@ -223,6 +224,8 @@ def snapshot(run_id: str, attempt_dir: Path, brief: bool = False) -> AttemptStat
             checkpoints[event.data.step] = event.data
         elif isinstance(event, SnapshotSkippedEvent):
             state.snapshots_skipped.append(event.data)
+        elif isinstance(event, NoticeEvent):
+            state.notices.append(event.data.text)
         else:
             state.errors.append(event.data)
     state.progress = list(progress.values())
@@ -395,6 +398,7 @@ class Sequencer:
                 "scalars": ScalarsEvent,
                 "checkpoint": CheckpointEvent,
                 "snapshot.skipped": SnapshotSkippedEvent,
+                "notice": NoticeEvent,
             }
             self.commit(kinds[record.type], record.producer, record.data, record.t, src)
 

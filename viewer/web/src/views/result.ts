@@ -65,6 +65,7 @@ export class ResultView implements View {
   readonly label = h("div");
   private readonly list = h("nav", { class: "files", "aria-label": "Exported files" });
   private readonly details = h("div");
+  private readonly warnings = h("ul", { class: "warnings" });
   readonly sections: View["sections"];
   private readonly world = new THREE.Scene();
   private viewport: Viewport | null = null;
@@ -97,7 +98,7 @@ export class ResultView implements View {
     this.look = new Look(ctx.api !== null);
     this.still = new StillPanel(ctx, this.look, this.over);
     this.sections = {
-      facts: this.details,
+      facts: h("div", null, this.warnings, this.details),
       files: this.list,
       light: this.look.light,
       picture: this.still.el,
@@ -114,6 +115,13 @@ export class ResultView implements View {
     const files = this.files;
     this.offerPhoto();
     this.list.hidden = this.details.hidden = !files.length;
+    // What the run warned about its result, once there is one.
+    const notices = (files.length && this.ctx.work.run?.state.notices) || [];
+    fill(
+      this.warnings,
+      notices.map((text) => h("li", null, text)),
+    );
+    this.warnings.hidden = !notices.length;
     if (!files.length) {
       this.ctx.ready();
       return fill(this.notice, emptyNotice(this.ctx.work, "export", "This scan has no finished model"));

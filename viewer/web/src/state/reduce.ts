@@ -83,6 +83,9 @@ export function reduce(state: AttemptState, event: Event): Outcome {
     case "snapshot.skipped":
       state.snapshots_skipped.push(event.data);
       break;
+    case "notice":
+      state.notices.push(event.data.text);
+      break;
     case "producer.error":
       state.errors.push(event.data);
       break;
