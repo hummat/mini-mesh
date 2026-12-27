@@ -226,6 +226,11 @@ Metric3D's code is BSD 2-Clause and its weights state no licence, and Marigold's
 prior stays opt-in. A prior at constant weight lost badly (-0.024 / -0.060 and -0.088 / -0.180 for Marigold), since
 every estimator is off by 36 to 44° inside deep recesses.
 
+`marigold` isn't on by default for the same reason as `moge3`'s loss on the ship: it helps where training fails and can
+hurt where it works. With version 0.9.0 it lost 0.017 (F-score at 0.1 mm, two seeds) on tarian and 0.097 on the model
+ship, which grew loose sheets around it, gained 0.013 on warrior-horseback and 0.02 mm on the DTU scans 106 and 114, and
+one phone capture of a painted figure collapsed into a block (one seed).
+
 **Dense match points.** `train --dense-points roma` matches the training frames with RoMa v2, triangulates points on
 the object and pulls the surface to them throughout the run (weight 0.1). Try it when the default mesh has recesses
 or folds at the wrong depth. On warrior-horseback it gained +0.013 / +0.007 and +0.011 / -0.011 (seeds 42 and 7), on
