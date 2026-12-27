@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import struct
 import sys
 from pathlib import Path
@@ -351,6 +352,41 @@ def test_backdrop_film_removes_a_white_film_in_a_gap_only(tmp_path: Path) -> Non
     film = clean_mesh.backdrop_film(v, f, uv, texture, frames)
 
     assert film.tolist() == [True, True, False, False, False, False]
+
+
+def test_clean_keeps_a_base_that_stray_points_would_cut_off(tmp_path: Path) -> None:
+    """Points around an object on a turntable can line up in a plane through its base; the photos
+    show the object under that plane, so it is no table and nothing is cut."""
+    pytest.importorskip("open3d")
+    pytest.importorskip("scipy")
+    trimesh = pytest.importorskip("trimesh")
+    image = pytest.importorskip("PIL.Image")
+    body, rod, frames = _standing_object(tmp_path, mask_drops_below=None)
+    body, rod = body.subdivide().subdivide().subdivide(), rod.subdivide().subdivide()
+    mesh = trimesh.util.concatenate([body, rod])
+    mesh.visual = trimesh.visual.TextureVisuals(
+        uv=np.zeros((len(mesh.vertices), 2)),
+        material=trimesh.visual.material.PBRMaterial(
+            baseColorTexture=image.new("RGB", (4, 4), (60, 60, 60))
+        ),
+    )
+    mesh.export(tmp_path / "mesh.glb")
+    identity = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]
+    frame = {"transform": identity, "scale_factor": 1, "masked": True, "frames": frames}
+    (tmp_path / "mesh_frame.json").write_text(json.dumps(frame), encoding="utf-8")
+    angle = np.linspace(0, 2 * np.pi, 40, endpoint=False)
+    stray = np.c_[0.8 * np.cos(angle), 0.8 * np.sin(angle), np.full(40, 0.15)]
+    (tmp_path / "points3D.txt").write_text(
+        "".join(f"{i} {x} {y} {z} 0 0 0 0.5\n" for i, (x, y, z) in enumerate(stray, 1)),
+        encoding="utf-8",
+    )
+
+    clean_mesh.clean(
+        tmp_path / "mesh.glb", tmp_path / "mesh_frame.json", tmp_path, tmp_path / "out.glb"
+    )
+
+    out = trimesh.load(tmp_path / "out.glb", force="mesh")
+    assert out.vertices[:, 2].min() < 0.01
 
 
 def _camera(**extra: object) -> dict:
