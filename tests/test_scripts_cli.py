@@ -1313,7 +1313,8 @@ esac
 
         assert result.returncode == 0, result.stderr
         assert runs_fallback or any(tmp_path.rglob("cameras.bin"))
-        calls = log_path.read_text().splitlines() if log_path.is_file() else []
+        ran = log_path.read_text().splitlines() if log_path.is_file() else []
+        calls = [call for call in ran if "sfm_fallback.py" in call]
         assert any("--verify" not in call for call in calls) is runs_fallback
         # A model that is kept still gets the studio turntable check, unless the fallback is off.
         assert any("--verify" in call for call in calls) is (

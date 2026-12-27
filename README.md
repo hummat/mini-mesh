@@ -506,13 +506,7 @@ than these scores show, and on dark or shiny objects `marigold` helps as much as
 ([choosing_settings.md](docs/choosing_settings.md#objects)). MoGe-3's weights are for
 non-commercial use only and each model downloads about 5 GB on first use, so the prior stays off by default.
 
-The weights come with their own licences. MoGe-3's ([`microsoft/moge-3-vitg`](https://huggingface.co/microsoft/moge-3-vitg))
-are CC BY-NC-SA 4.0, for non-commercial use only. Metric3D v2's (`JUGGHM/Metric3D`, used by `moge3` and `metric3d`)
-state no licence; its code is [BSD 2-Clause](https://github.com/YvanYin/Metric3D/blob/main/LICENSE) and the
-authors [ask for commercial inquiries](https://github.com/YvanYin/Metric3D#license-and-contact). Marigold's
-([`prs-eth/marigold-normals-v1-1`](https://huggingface.co/prs-eth/marigold-normals-v1-1)) are CreativeML Open
-RAIL++-M, which allows commercial use under its use restrictions; use `marigold` where the others' terms rule a
-use out.
+The weights come with their own licences ([Dependencies](#dependencies)); use `marigold` for commercial work.
 
 The option needs the sdfstudio fork at `v0.12.0` or later. In Docker the full image runs
 the script in its own environment (`/opt/priors`, locked by `docker/priors/uv.lock`), since MoGe-3 needs
@@ -624,7 +618,7 @@ is refused), cuts the mesh there, and closes the opening with a cap
 textured from the nearest surface. On a thermos scan the cut takes the chamfer distance to the ground truth from
 0.096 to 0.054 mm (F-score at 0.25 mm from 0.917 to 0.952). With masks it then carves off what the cut left of the
 table: faces within 3% of the object's bounding-box diagonal above the plane that lie outside the mask in at least
-half the views seeing them. A run without a mask loss also forms the table around the object; on a Gandalf capture
+half the views seeing them. A run without a mask loss also forms the table around the object; on a capture of a painted figure
 trained that way the carve takes the held-out silhouette IoU from 0.84 to 0.93, and on the same capture trained on
 masks it removes 4 faces. Without masks only the size rule runs (parts above 5% of the area) and nothing is
 carved, and without SfM points or a plane around the object the cut is skipped; the log says which. The script
@@ -692,8 +686,18 @@ wrongly.
 - `--camera-repair <auto|off>` — With masks, `process` checks every photo's outline against the others: the shape
   all masks allow, seen from that camera, must reach the outline. With `auto` (default), photos that do not fit are
   left out, a whole ring taken from one height or single ones, when they are at most a third, at least 24 remain, no
-  gap of more than 90 degrees around the object opens, and the rest then fits. `transforms.all.json` keeps every photo. When too
-  much is wrong, or with `off`, it warns: the mesh will be wrong there. Retake those photos or run `sfm` again.
+  gap of more than 90 degrees around the object opens, and the rest then fits. On a turntable set (`HH-AA` file
+  names), `sfm` also places the photos COLMAP left out, from their matches. A photo that would be left out first
+  gets a new camera, from its matches with the others or its ring's place on the turntable, and stays when its
+  matches agree with that camera and its outline then fits. A set can also pass with a group of photos a little off,
+  for example a second round after the figure was nudged; `auto` leaves that group out too when the others then fit
+  far better, within the same limits. `transforms.all.json` keeps every photo and camera as it was. When too much is
+  wrong, or with `off`, it warns: the mesh will be wrong there. Retake those photos or run `sfm` again. The same
+  warning appears when masks lose a thin part, such as a grey blade over a printed page, in many photos: it then also
+  names the photos whose masks cut away what others show, and `camera_check.jpg` has the lost part in red.
+- `--mask-repair <auto|off>` — With `--mask rembg`: when that check fails because a few photos' masks lost a long thin
+  part, `auto` (the default) draws the part into those masks from where the other photos show it, and keeps the change
+  only if the check then passes. The log names the photos and `images_unrepaired/` keeps them as they were.
 - `--min-match-ratio <float>` — Fail if fewer than this fraction of images get poses (default: 0.5)
 - `--crop-factor <top bot left right>` — Crop images before processing, or `auto` with masks: cut each
   frame to a window around its mask, all the size of the largest mask box plus 10% a side. Every frame
@@ -789,7 +793,7 @@ Common issues and solutions:
 |---------|-----------|
 | Bad results | Improve input: 30-120s video, good lighting, cover all angles; then see [FAQ](docs/faq.md) |
 | CUDA OOM | Reduce `--pipeline.datamanager.train-num-rays-per-batch`; `--downscale-factor 2` fits too but costs accuracy |
-| Few SfM poses | Try `--matcher exhaustive`, `--method glomap`, or `--method hloc` |
+| Few SfM poses | Try `--matcher exhaustive`, `--method glomap`, or `--method hloc` ([non-commercial](#dependencies) as configured) |
 | `No usable camera poses` | Under half of the photos got a pose, and the turntable fallback found none it trusts; see [troubleshooting](docs/troubleshooting.md#sfm-registers-few-or-no-images) |
 | Training diverges | Check dataparser near/far logs; SDF defaults auto-derive bounds, but explicit `near-plane`/`far-plane` still override |
 | Wrong mesh scale | Adjust `--scale-factor` (default 2.5); masked runs scale the object from its mask hull to radius 0.8 of the SDF sphere, `--object-radius 0` restores the camera-based scale |
@@ -831,17 +835,28 @@ Visit the [GitHub Pages site](https://hummat.github.io/mini-mesh) for:
 mini-mesh builds on several open-source projects. We maintain active forks of
 libraries where upstream is stale or we need faster iteration.
 
-| Component | Upstream | Fork | Role |
-|-----------|----------|------|------|
-| **SDFStudio** | [autonomousvision/sdfstudio](https://github.com/autonomousvision/sdfstudio) | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) | NeuS/VolSDF surface reconstruction, mesh extraction, texture baking. Fork modernizes PyTorch and adds RTX 40XX support, a foreground mask loss on the object's opacity, a bfloat16 NeRF background so mixed precision trains with or without a background model, a PBR colour model with ray-traced occlusion and PBR texture export (base colour + ORM), finite-difference normal baking (`sdf-texture-mesh --normal-fd-step`), masks from the image alpha channel (`"fg_mask_from_alpha": true` in `transforms.json`) and optional monocular normal priors. |
-| **IDArb** | [Lizb6626/IDArb](https://github.com/Lizb6626/IDArb) | — | Multi-view albedo, roughness and metallic prediction for `export --delight idarb`. Code under MIT; the `lizb6626/IDArb` weights on the Hugging Face hub state no licence. |
-| **nerfstudio** | [nerfstudio-project/nerfstudio](https://github.com/nerfstudio-project/nerfstudio) | [hummat/nerfstudio](https://github.com/hummat/nerfstudio) | NeRF and Gaussian splatting training + export. Fork fixes deprecated PyTorch imports. |
-| **BiRefNet** | [ZhengPeng7/BiRefNet](https://github.com/ZhengPeng7/BiRefNet) | — | Background masking (`--mask rembg`), run by [rembg](https://github.com/danielgatis/rembg). Both are MIT. |
-| **SAM 3** | [facebookresearch/sam3](https://github.com/facebookresearch/sam3) | — | Text-prompted segmentation for background masking (`--mask sam3`), run through Hugging Face transformers. The `facebook/sam3` weights are gated under Meta's SAM License. |
-| **VGGSfM** | [facebookresearch/vggsfm](https://github.com/facebookresearch/vggsfm) | [hummat/vggsfm](https://github.com/hummat/vggsfm) | Deep-learning SfM. Fork makes it pip-installable and fixes CUDA compatibility. |
-| **HLoc CLI** | — | [hummat/hloc-cli](https://github.com/hummat/hloc-cli) | CLI wrapper for [Hierarchical-Localization](https://github.com/cvg/Hierarchical-Localization) deep-learning SfM. |
-| **COLMAP** | [colmap/colmap](https://github.com/colmap/colmap) | — | Classical SfM (feature extraction, matching, mapping) |
-| **GLOMAP** | [colmap/glomap](https://github.com/colmap/glomap) | — | Global SfM mapper (faster alternative to COLMAP's incremental mapper) |
-| **nvdiffrast** | [NVlabs/nvdiffrast](https://github.com/NVlabs/nvdiffrast) | — | GPU-accelerated rasterization for texture baking |
-| **Instant Meshes** | [wjakob/instant-meshes](https://github.com/wjakob/instant-meshes) | none | Quad-dominant remeshing for `export --retopo instant` (BSD-3-Clause) |
-| **glTF Transform** | [donmccurdy/glTF-Transform](https://github.com/donmccurdy/glTF-Transform) | none | Compresses the export's web copy (MIT) |
+| Component | Upstream | Fork | Role | Licence |
+|-----------|----------|------|------|---------|
+| **SDFStudio** | [autonomousvision/sdfstudio](https://github.com/autonomousvision/sdfstudio) | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) | NeuS/VolSDF surface reconstruction, mesh extraction, texture baking. Fork modernizes PyTorch and adds RTX 40XX support, a foreground mask loss on the object's opacity, a bfloat16 NeRF background so mixed precision trains with or without a background model, a PBR colour model with ray-traced occlusion and PBR texture export (base colour + ORM), finite-difference normal baking (`sdf-texture-mesh --normal-fd-step`), masks from the image alpha channel (`"fg_mask_from_alpha": true` in `transforms.json`) and optional monocular normal priors. | Apache-2.0 |
+| **IDArb** | [Lizb6626/IDArb](https://github.com/Lizb6626/IDArb) | — | Multi-view albedo, roughness and metallic prediction for `export --delight idarb`. | Code MIT. **The weights state no licence** |
+| **nerfstudio** | [nerfstudio-project/nerfstudio](https://github.com/nerfstudio-project/nerfstudio) | [hummat/nerfstudio](https://github.com/hummat/nerfstudio) | NeRF and Gaussian splatting training + export. Fork fixes deprecated PyTorch imports. | Apache-2.0 |
+| **BiRefNet** | [ZhengPeng7/BiRefNet](https://github.com/ZhengPeng7/BiRefNet) | — | Background masking (`--mask rembg`), run by [rembg](https://github.com/danielgatis/rembg), which falls back to U²-Net (Apache-2.0) on the CPU. | MIT, code and weights; rembg MIT |
+| **SAM 3** | [facebookresearch/sam3](https://github.com/facebookresearch/sam3) | — | Text-prompted segmentation for background masking (`--mask sam3`), run through Hugging Face transformers. The `facebook/sam3` weights are gated. | SAM License (commercial use allowed, with use restrictions) |
+| **VGGSfM** | [facebookresearch/vggsfm](https://github.com/facebookresearch/vggsfm) | [hummat/vggsfm](https://github.com/hummat/vggsfm) | Deep-learning SfM. Fork makes it pip-installable and fixes CUDA compatibility. | **CC BY-NC 4.0, non-commercial**, code and weights |
+| **HLoc CLI** | — | [hummat/hloc-cli](https://github.com/hummat/hloc-cli) | CLI wrapper for [Hierarchical-Localization](https://github.com/cvg/Hierarchical-Localization) deep-learning SfM. | Apache-2.0, as is HLoc. **Its default SuperPoint and SuperGlue are non-commercial** |
+| **COLMAP** | [colmap/colmap](https://github.com/colmap/colmap) | — | Classical SfM (feature extraction, matching, mapping) | BSD-3-Clause. Its GPU SIFT, **SiftGPU, allows educational, research and non-profit use only** |
+| **GLOMAP** | [colmap/glomap](https://github.com/colmap/glomap) | — | Global SfM mapper (faster alternative to COLMAP's incremental mapper) | BSD-3-Clause |
+| **nvdiffrast** | [NVlabs/nvdiffrast](https://github.com/NVlabs/nvdiffrast) | — | Rasterizes the texture bake by default; `export --texture-method cpu` avoids it but takes hours at the default texture size | **NVIDIA Source Code License, non-commercial** |
+| **Instant Meshes** | [wjakob/instant-meshes](https://github.com/wjakob/instant-meshes) | none | Quad-dominant remeshing for `export --retopo instant` | BSD-3-Clause |
+| **glTF Transform** | [donmccurdy/glTF-Transform](https://github.com/donmccurdy/glTF-Transform) | none | Compresses the export's web copy | MIT |
+| **MoGe-3** | [microsoft/MoGe](https://github.com/microsoft/MoGe) | — | `train --normal-prior moge3` ([weights](https://huggingface.co/microsoft/moge-3-vitg)); its confidence comes from Metric3D | Code MIT. **Weights CC BY-NC-SA 4.0, non-commercial** |
+| **Metric3D v2** | [YvanYin/Metric3D](https://github.com/YvanYin/Metric3D) | — | `train --normal-prior metric3d` (`JUGGHM/Metric3D` weights) | Code BSD-2-Clause. **The weights state no licence**; the authors [ask for commercial inquiries](https://github.com/YvanYin/Metric3D#license-and-contact) |
+| **Marigold** | [prs-eth/Marigold](https://github.com/prs-eth/Marigold) | — | `train --normal-prior marigold` ([weights](https://huggingface.co/prs-eth/marigold-normals-v1-1)) | CreativeML Open RAIL++-M (commercial use allowed, with use restrictions) |
+| **RoMa v2** | [Parskatt/RoMaV2](https://github.com/Parskatt/RoMaV2) | — | `train --dense-points roma` | Code MIT; DINOv3 License for its backbone (commercial use allowed, with use restrictions) |
+| **MapAnything** | [facebookresearch/map-anything](https://github.com/facebookresearch/map-anything) | — | `sfm --pair-prior mapanything` (`facebook/map-anything-apache` weights) | Apache-2.0, code and these weights |
+| **SuperPoint, SuperGlue** | [magicleap/SuperGluePretrainedNetwork](https://github.com/magicleap/SuperGluePretrainedNetwork) | — | HLoc's default feature and matcher (`sfm --method hloc`) | **Non-commercial research only** |
+| **R2D2** | [naver/r2d2](https://github.com/naver/r2d2) | — | `sfm --method hloc --hloc_feature r2d2` | **CC BY-NC-SA 3.0, non-commercial** |
+| **Pixal3D** | [TencentARC/Pixal3D](https://github.com/TencentARC/Pixal3D) | — | `create.py model`, installed separately ([docs](docs/create.md)) | MIT, code and weights. **Non-commercial as installed**, because of nvdiffrast |
+
+Licences as read on 2026-12-27; no legal advice. Choosing a model for non-commercial use, or one whose weights state no
+licence, logs a warning.

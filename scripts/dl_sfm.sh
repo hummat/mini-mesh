@@ -54,6 +54,7 @@ function show_help {
   echo
   echo "Options:"
   echo "  --method <str>                    Deep Learning SfM method: hloc, vggsfm (default: hloc)"
+  echo "                                    vggsfm: non-commercial; hloc: so are its default feature and matcher"
   echo "  --matcher <str>                   Matching method: exhaustive, sequential (default: exhaustive)"
   echo "  --hloc_feature <str>              HLoc feature extractor config. See hloc --help for available options (default: superpoint_aachen)"
   echo "  --hloc_matcher <str>              HLoc matcher config. See hloc --help for available options (default: superglue)"
@@ -173,6 +174,7 @@ if [ "$METHOD" = hloc ]; then
   fi
   NUM_THREADS=$(nproc --all)
 
+  python3 "$script_dir/licences.py" "$HLOC_FEATURE" "$HLOC_MATCHER"
   hloc --images "$IMAGES" \
        --feature "$HLOC_FEATURE" \
        --pairs "$MATCHER" \
@@ -188,6 +190,7 @@ elif [ "$METHOD" = vggsfm ]; then
     exit 1
   fi
 
+  python3 "$script_dir/licences.py" vggsfm
   if [ "$MATCHER" = sequential ]; then
     vggsfm-video SCENE_DIR="$DIR" \
       shared_camera=True \

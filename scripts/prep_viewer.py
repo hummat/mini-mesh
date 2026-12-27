@@ -463,7 +463,7 @@ def camera_warnings(root: Path, roots: list[Path] | None) -> list[str]:
     if not path.is_file():
         return []
     note = json.loads(allowed(path, roots).read_text(encoding="utf-8"))
-    if not note["dropped"] and "[WARN]" not in note["message"]:
+    if not note["dropped"] and not note.get("placed") and "[WARN]" not in note["message"]:
         return []
     return [note["message"].split("]: ", 1)[1]]
 

@@ -27,12 +27,12 @@ the second ([create.md](create.md)).
 
 | capture | use | measured |
 |---|---|---|
-| full orbit of a matte, painted or textured object | NeuS | F@0.25 seen 0.99 to 1.00 against 0.74 for Pixal3D on knight-polearm, 0.55 against 0.42 on the binoculars; c3po ties (0.81, 0.80) |
+| full orbit of a matte, painted or textured object | NeuS | F@0.25 seen 0.99 to 1.00 against 0.74 for Pixal3D on the knight scan, 0.55 against 0.42 on the binoculars; c3po ties (0.81, 0.80) |
 | glossy or mirror-like surfaces | Pixal3D | chrome lighter 0.94 against 0.73, glazed vase 1.00 against 0.80, brass goblets 0.87 against 0.73 |
 | one side only | NeuS for the seen side, Pixal3D for a closed object | binoculars, 16 views on a 120° arc: seen side 0.51 against 0.44, whole-object Chamfer 1.22 against 0.85 mm |
 | a result within minutes | Pixal3D | 2.5 to 5 minutes plus about 2 to load the model, against 37 to 67 for NeuS |
 | masks a few pixels off | neither; fix the masks | masks 14 px too small or too large drop NeuS on the vase from 0.80 to 0.49 and 0.62, Pixal3D from 1.00 to 0.83 and 0.76 |
-| poses from mini-mesh's own SfM | NeuS; check the poses first if the object's pattern repeats around its axis ([folded cameras](troubleshooting.md#all-frames-register-but-the-cameras-stack-up-on-one-side)) | Chamfer on knight-polearm 0.27 mm with SfM poses against 0.26 with the true ones; on the glazed vase 1.09 against 0.37 mm |
+| poses from mini-mesh's own SfM | NeuS; check the poses first if the object's pattern repeats around its axis ([folded cameras](troubleshooting.md#all-frames-register-but-the-cameras-stack-up-on-one-side)) | Chamfer on the knight scan 0.27 mm with SfM poses against 0.26 with the true ones; on the glazed vase 1.09 against 0.37 mm |
 | more fine detail from NeuS on masked data | `train --normal-prior moge3` | F@0.1 mm +0.011 and +0.015 on two sculpts, +0.003 on a glossy real capture (item 5) |
 | recesses at the wrong depth in a NeuS mesh | `train --dense-points roma` | F@0.1 mm +0.013 and +0.011 on warrior-horseback (two seeds), +0.004 on tarian, within noise; no gain shown at 0.05 mm |
 
@@ -115,7 +115,7 @@ we have not separated pose error from shape error.
 
 ### Commercial generators
 
-On knight-polearm, with the same four views (front, left, back, right) sent through fal.ai:
+On the knight scan, with the same four views (front, left, back, right) sent through fal.ai:
 
 | method | views | F@0.1 vis | F@0.25 vis | NC | CD mm | PSNR | min |
 |---|---|---|---|---|---|---|---|
@@ -132,9 +132,9 @@ metric, so only Tripo ran on two more scenes. F@0.1 vis per scene:
 
 | scene | Tripo H3.5, 4 views | Pixal3D, 4 | Pixal3D, 8 | Pixal3D, 16 | mini-mesh, 84 |
 |---|---|---|---|---|---|
-| knight-polearm | 0.564 | 0.372 | 0.445 | | 0.976 |
-| dwarven-thane | 0.607 | 0.418 | 0.489 | 0.504 | 0.964 |
-| elven-centaur | 0.326 | 0.279 | 0.356 | 0.401 | 0.922 |
+| knight scan | 0.564 | 0.372 | 0.445 | | 0.976 |
+| infantry scan | 0.607 | 0.418 | 0.489 | 0.504 | 0.964 |
+| centaur scan | 0.326 | 0.279 | 0.356 | 0.401 | 0.922 |
 
 At four views each, Tripo leads Pixal3D on all three scenes (0.50 against 0.36 on average). On the
 centaur it falls behind Pixal3D with 8 or 16 views, and its silhouette IoU (0.897) is below
@@ -142,13 +142,13 @@ Pixal3D's at 8 views (0.925), so the lead depends on the figure. The API times (
 include queueing. mini-mesh stays free and runs locally, so these services are reference points,
 not candidates for the pipeline.
 
-The PBR maps disagree with each other. On knight-polearm Meshy's metallic map stays near zero (99th
+The PBR maps disagree with each other. On the knight scan Meshy's metallic map stays near zero (99th
 percentile 0.02), while Hunyuan's reaches 0.67 at the 99th percentile. The benchmark has no material
 ground truth, so we cannot say which is closer; that needs captures under known, varied lighting.
 
 ### Real scenes
 
-aragorn has no ground-truth geometry and scores only held-out photos. Silhouette IoU is 0.938 for
+Figure A, a photographed miniature, has no ground-truth geometry and scores only held-out photos. Silhouette IoU is 0.938 for
 mini-mesh, 0.934 for Pixal3D at 8 views and 0.939 at 16, and 0.797 for ReconViaGen. PSNR on real
 photos penalises de-lit textures (see [benchmark.md](benchmark.md#metrics)), so it does not rank
 the methods here.
@@ -188,7 +188,7 @@ that face the texel most directly raises mokka's held-out PSNR from 8.7 to 17.5 
 from 0.39 to 0.19, while on the five other real scenes PSNR changes by -0.05 to +0.22 dB. mini-mesh
 exports this way since version 0.10.0 of its sdfstudio fork.
 
-On knight-polearm, with 2,048 rays per batch and 20,000 steps, Neuralangelo's numerical gradients
+On the knight scan, with 2,048 rays per batch and 20,000 steps, Neuralangelo's numerical gradients
 lower the share of normals off by more than 30 degrees from 0.191 to 0.148 at about the same F@0.1
 vis (0.975 against 0.968), while the run takes 45 instead of 30 minutes. Its coarse-to-fine
 schedule on top drops F@0.1 vis to 0.883, which we attribute to the finest hash level opening only
@@ -198,10 +198,10 @@ minutes, with F@0.1 vis 0.968 against 0.976 and F@0.25 vis 0.987 against 0.988.
 
 Ref-NeRF's split of the colour into a diffuse and a specular part (`core-rough`) improves the
 geometry of the glossy mokka (Chamfer 0.96 to 0.73 mm, normals off by more than 30 degrees 0.32 to
-0.25) and leaves c3po and knight-polearm about where they were. Its base colour comes out too dark
-on every scene, with aragorn's held-out PSNR falling from 15.8 to 9.9 dB, which we attribute to the
+0.25) and leaves c3po and the knight scan about where they were. Its base colour comes out too dark
+on every scene, with figure A's held-out PSNR falling from 15.8 to 9.9 dB, which we attribute to the
 specular branch: it also receives the geometry features and takes over the colour. With those
-features removed from the specular branch (`core-rough-nogeo`), aragorn's base colour scores 15.8
+features removed from the specular branch (`core-rough-nogeo`), figure A's base colour scores 15.8
 dB against 16.0 for the camera bake, while c3po's stays 2.0 dB below the baseline's.
 
 With version 0.11.0 of its sdfstudio fork, mini-mesh adds what the experiments below support.
@@ -218,10 +218,10 @@ small components the masks do not support and cut the mesh at the table plane (i
 
 Pinning a generator to a reconstruction means encoding the reconstruction into the generator's
 latent space, so the encoder must not lose what we measured. We encoded and decoded two free 28 mm
-D&D sculpts by MZ4250 (Dwarf Veteran, 27.8 mm, and Needle Blight, 39.2 mm) with the TRELLIS.2 shape
+Two free sculpts by MZ4250 (27.8 and 39.2 mm, one with thin spikes) with the TRELLIS.2 shape
 VAE, without sampling. At 1024 resolution a voxel is 27 to 38 µm, the 99th percentile of the
 surface distance is 0.16 to 0.18 voxels in both directions, and no point is more than 1.1 voxels
-(0.04 mm) off. The thin spikes of the Needle Blight survive. At 512 resolution the 99th percentile
+(0.04 mm) off. The thin spikes of the second survive. At 512 resolution the 99th percentile
 grows to 0.43 to 0.55 of the same voxels, with at most 2. A round trip takes 25 to 50 s and at most
 7.1 GiB of VRAM. Both sculpts are low-poly (43k and 214k faces), so this bounds thin parts and
 edges, not fine sculpted texture. As far as these two figures show, the accuracy we lose comes from
@@ -230,7 +230,7 @@ generation.
 ### Feed-forward depth and poses
 
 Feed-forward models could replace SfM and supply the partial geometry within seconds. We ran Depth
-Anything 3 (Large) on aragorn, 37 views at 504 px, and compared it with the COLMAP points inside
+Anything 3 (Large) on figure A, 37 views at 504 px, and compared it with the COLMAP points inside
 the masks. Its cameras are within 1.3° of COLMAP's (median rotation error), computed in about 3 s.
 Fusing its depth maps into a TSDF with the COLMAP cameras puts the median SfM point 0.46 cells from
 the surface, where a cell is 1/64 of the figure's longest side (about 0.6 mm for a 40 mm figure);
@@ -384,11 +384,11 @@ bounds what one run per variant can show.
 
 ### Diagnostics
 
-1. Field or bake. At the exact pose, aragorn's trained field renders the held-out views at 19.5 dB
+1. Field or bake. At the exact pose, figure A's trained field renders the held-out views at 19.5 dB
    masked PSNR and its camera bake at 16.3 dB, while both are about as sharp (mean gradient 0.48
    and 0.54 of the photo's). The blur sits in the field, and part of the gap is view-dependent light
    that one texture cannot hold. A bake that averages every photo seeing a texel, weighted by
-   cos⁴ and in linear light, reaches 17.3 dB on aragorn and 23.3 on mokka (camera bake 16.3 and
+   cos⁴ and in linear light, reaches 17.3 dB on figure A and 23.3 on mokka (camera bake 16.3 and
    22.6). The same test showed that the scorer's ICP placement had cost mokka's bake 5 dB (see
    [Real scenes](#real-scenes)).
 2. Monocular normals against the reference mesh. Median angular error, NeuS / DSINE / Marigold /
@@ -402,7 +402,7 @@ bounds what one run per variant can show.
 
 ### Speed
 
-3. A shorter NeuS run. The gate was a drop of at most 0.01 in F@0.1 vis. On knight-polearm, 10,000
+3. A shorter NeuS run. The gate was a drop of at most 0.01 in F@0.1 vis. On the knight scan, 10,000
    steps with annealing over 5,000 score 0.957 against 0.975 and train in 1,535 instead of 2,277 s;
    with 2,048 rays per batch 0.953 in 982 s; annealing over 15,000 of the 20,000 steps 0.973.
    Held-out PSNR falls from 35.4 to 34.7 and 30.8 dB. None passes, so the default stays. On mokka
@@ -420,13 +420,13 @@ bounds what one run per variant can show.
 ### Miniatures
 
 4. Crops at the source resolution did not run. Item 1 pointed to them; a larger colour field ran
-   first and showed that capacity does not limit knight-polearm (a hash table of 2²¹ entries up to
+   first and showed that capacity does not limit the knight scan (a hash table of 2²¹ entries up to
    resolution 4096 with a four-layer colour head: 35.03 against 35.37 dB held-out PSNR, at 37% more
    time), and the round then moved to materials.
 5. A monocular normal prior. Marigold weighted by its confidence, at a constant weight, helps the
    glossy real scan and costs the synthetic figure its detail: mokka's F@0.25 vis rises from 0.708
    to 0.803 (above Pixal3D's 0.778) and its accuracy error falls from 1.55 to 0.82 mm, while
-   knight-polearm falls from 0.987 to 0.935 and from 0.975 to 0.866 at 0.1 mm, and c3po from 0.786
+   the knight scan falls from 0.987 to 0.935 and from 0.975 to 0.866 at 0.1 mm, and c3po from 0.786
    to 0.771. On c3po Marigold is off by a median 36° near the surface NeuS misses, at the same
    confidence as elsewhere, so the weight cannot filter it.
 
@@ -456,9 +456,9 @@ bounds what one run per variant can show.
    gain is small, each model downloads about 5 GB of weights, and MoGe-3's weights are licensed for
    non-commercial use only (see the README).
 6. Albedo and materials. Removing the export's factor of 2 on the Ref-NeRF diffuse colour darkens
-   aragorn's base colour from 15.8 to 14.0 dB, since the specular branch already holds the
+   figure A's base colour from 15.8 to 14.0 dB, since the specular branch already holds the
    brightness, so the factor stays. Marigold-IID per frame gives a plausible albedo on mokka and
-   c3po, but on the miniatures it removes the painted shading, turns aragorn's cloak teal and calls
+   c3po, but on the miniatures it removes the painted shading, turns figure A's cloak teal and calls
    plastic handles metal; it stays a comparison.
 
    The lit scenes made the rest measurable. PBR mode, a metallic-roughness colour model with a
@@ -485,16 +485,16 @@ bounds what one run per variant can show.
    centre crosses the mesh six times), not from a spike under the base; dropping the faces fewer
    than two training cameras see takes its accuracy from 1.54 to 0.24 mm. The export keeps a
    simpler rule. It drops small components unless the training masks support them, which keeps 29
-   real parts of knight-polearm that a plain 5% area rule drops, and cuts the mesh at the support
+   real parts of the knight scan that a plain 5% area rule drops, and cuts the mesh at the support
    plane with a cap. That plane comes from the SfM points under the object: the dominant plane of a
    scene can be the floor (59 mm under mokka's stool), while the points under the object's
    footprint find the table within 0.08° and 0.07 mm on the lit scenes. Chamfer falls from 0.593
    to 0.539 mm on the brass goblets, from 0.096 to 0.053 on the steel thermos and from 0.228 to
    0.185 on c3po (F@0.25 vis 0.809 to 0.824). Filling the hollows no camera sees would also close
-   the plastic thermos (0.455 to 0.031 mm), but it fills the vase's neck and knight-polearm's base
+   the plastic thermos (0.455 to 0.031 mm), but it fills the vase's neck and the knight scan's base
    recess (0.366 to 0.461 mm), so the fill stays off. The normal map comes from finite differences of
    the SDF. Their first step of about 0.2 mm removed the ripple of the analytic gradient (the
-   per-channel spread of knight-polearm's map fell from 15.0 to 8.9), but relief along with it, so the
+   per-channel spread of the knight scan's map fell from 15.0 to 8.9), but relief along with it, so the
    default is now a quarter of that ([choosing_settings.md](choosing_settings.md#export)).
 
 ### Generation pinned to the reconstruction
@@ -537,7 +537,7 @@ bounds what one run per variant can show.
   edge swings from -11 to +19 px between neighbouring frames) despite a reprojection error of 0.83
   px. Learned camera refinement during training moves mokka's F@0.25 vis from 0.721 to 0.743,
   within run-to-run noise, and worsens Chamfer from 0.568 to 0.637 mm, so it stays off. Running
-  mini-mesh's own SfM instead of the given cameras costs knight-polearm nothing (F@0.25 vis 0.988
+  mini-mesh's own SfM instead of the given cameras costs the knight scan nothing (F@0.25 vis 0.988
   and 0.990, Chamfer 0.263 and 0.273 mm), while on the glossy vase Chamfer triples (0.372 to 1.092
   mm) and the worst tenth of the surface moves from 0.68 to 3.2 mm off.
 - One-sided captures. On the binoculars filmed along a 120° arc with 16 views, NeuS keeps the
@@ -578,7 +578,7 @@ bounds what one run per variant can show.
 - A real tier with appearance ground truth: painted figures filmed twice under different room light,
   close-ups of the brushwork held out for scoring, held-out frames localised against SfM from the
   training frames alone, and scenes filmed a second time along a different path, as in Nerfbusters.
-- Object crops at the source resolution (item 4): the figure covers 4% of aragorn's frames, and
+- Object crops at the source resolution (item 4): the figure covers 4% of figure A's frames, and
   crops would give it four times as many pixels.
 - Advice before training that names the side or detail a capture missed; a repair has to beat one
   short extra pass in minutes and fidelity. Frame selection (the sharpest frame within each time
@@ -595,7 +595,7 @@ bounds what one run per variant can show.
 - Merging Pixal3D's faces (16 views) into the NeuS mesh where no camera saw it. On the ten
   synthetic scenes, taking the nearer of the NeuS and Pixal3D surfaces for each ground-truth sample,
   an upper bound on what a merge can recover, raises recall at 0.25 mm by 0.033 on average (0.003
-  to 0.117, the most on fizban-wizard). Adding the Pixal3D faces that no training camera could see
+  to 0.117, the most on the robed-figure scan). Adding the Pixal3D faces that no training camera could see
   past the NeuS surface lowers F@0.1 on every scene, by 0.05 to 0.17: precision falls further than
   recall rises.
 - VoxHammer's inversion for pinning a generator to the NeuS mesh: it needs at least 40 GB, and

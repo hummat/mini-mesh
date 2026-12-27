@@ -374,7 +374,7 @@ rembg_command() {
 
 # rembg's masked photos are black off the object. Put the photo back under their alpha, as SAM 3 writes
 # them: presets that train on the photo's background need its colours there. On a clipped white
-# backdrop, the mask also gets back what the model dropped (white_backdrop.py).
+# backdrop, the mask is also put right (white_backdrop.py).
 restore_photo_under_masks() {
   run_cmd python3 - "$1" "$2" "$script_dir" <<'EOF'
 import sys
@@ -383,7 +383,7 @@ from pathlib import Path
 from PIL import Image
 
 sys.path.insert(0, sys.argv[3])
-from white_backdrop import dropped_pieces
+from white_backdrop import repaired
 
 frames, masks = Path(sys.argv[1]), Path(sys.argv[2])
 photos = {p.stem: p for p in frames.iterdir() if p.is_file()}
@@ -394,19 +394,19 @@ missing = sorted(
 )
 if missing:
     sys.exit(f"[ERROR]: rembg made no mask for {len(missing)} photos ({missing[0]} first); see its messages above")
-repaired = []
+changed = []
 for mask_path in sorted(masks.glob("*.png")):
     with Image.open(mask_path) as masked, Image.open(photos[mask_path.stem]) as photo:
         image = photo.convert("RGB")
         alpha = masked.getchannel("A")
-    pieces = dropped_pieces(image, alpha)
-    if pieces is not None:
-        alpha.paste(255, mask=Image.fromarray(pieces))
-        repaired.append(mask_path.name)
+    mask = repaired(image, alpha)
+    if mask is not None:
+        alpha = Image.fromarray(mask.astype("uint8") * 255)
+        changed.append(mask_path.name)
     image.putalpha(alpha)
     image.save(mask_path)
-if repaired:
-    print(f"[INFO]: White backdrop: gave {len(repaired)} masks back pieces the model had dropped")
+if changed:
+    print(f"[INFO]: White backdrop: put {len(changed)} masks right at the object's edge or base")
 EOF
 }
 
@@ -436,6 +436,7 @@ compute_normal_priors() {
     echo "[ERROR]: train --normal-prior needs masked data (process --mask rembg, sam3 or true)" >&2
     exit 1
   fi
+  python3 "$script_dir/licences.py" "$prior"
   prior_script=$(fork_script datasets/mono_priors.py) || exit 1
   if [ ! -f "$prior_script" ]; then
     echo "[ERROR]: train --normal-prior needs the sdfstudio fork at v0.12.0 or later, with" \
@@ -530,6 +531,7 @@ function show_help {
   echo "                                                              blurred ones dropped while 32 remain"
   echo "  sfm [...args]      Additional arguments for sfm.sh. Call sfm.sh --help for details."
   echo "                       --method <str>                         SfM method: colmap, glomap, hloc, vggsfm"
+  echo "                                                              (vggsfm, and hloc as configured: non-commercial)"
   echo "                     default auto: <=150 colmap exhaustive, >150 glomap exhaustive"
   echo "                                   video inputs with >500 frames use glomap sequential"
   echo "                       --fallback <str>                       Long focal lengths and a turntable fit: auto (when"
@@ -547,6 +549,8 @@ function show_help {
   echo "                       --mask <str>                           Mask background: sam3, rembg, true (your own in"
   echo "                                                              masks/), none (default: none)"
   echo "                       --mask-prompt <str>                    Object for --mask sam3 to keep; repeat to add parts it holds (default: 'figurine with base', then 'weapon')"
+  echo "                       --mask-repair <auto|off>               With --mask rembg: give masks back a thin part that"
+  echo "                                                              a few photos lost (default: auto)"
   echo "                       --camera-repair <auto|off>             With masks: leave out photos whose outlines do not fit the"
   echo "                                                              others, at most a third (default: auto)"
   echo "                       --min-match-ratio <float>              Acceptable percentage of estimated camera poses"
@@ -573,6 +577,8 @@ function show_help {
   echo "                                                              camera walked round the object in room light or daylight,"
   echo "                                                              not for a turntable, flash, torch or a light that moved"
   echo "                       --normal-prior <str>                   Monocular normal prior: moge3, metric3d, marigold"
+  echo "                                                              (moge3: non-commercial; metric3d: weights without a"
+  echo "                                                              licence)"
   echo "                                                              (SDF models on masked data; computes the priors for"
   echo "                                                              the processed frames and trains with the measured"
   echo "                                                              weight, decayed to 0 by step 5000 or halfway)"
@@ -624,6 +630,7 @@ function show_help {
   echo "                       --input-mesh-filename <path>               Custom mesh file for texturing (requires --texture-only)"
   echo "                       --normal-fd-step <float|None>              SDF normal map from finite differences (default: 0.001 of the diagonal)"
   echo "                       --delight <none|idarb>                     SDF only: bake IDArb albedo and material (masked data, GPU)"
+  echo "                                                                  (idarb: weights without a licence)"
   echo "                       --no-web-copy                              Skip the compressed copy of an SDF mesh for web pages"
   echo "                       --no-sheet                                 SDF only: skip the picture of photos beside the model"
   echo "                       --round-base, --no-round-base              SDF only: exact rim and underside for a miniature's round base"
@@ -680,6 +687,7 @@ mask=none
 mask_given=false
 mask_prompts=()
 camera_repair=auto
+mask_repair=auto
 model=""
 preset=""
 steps=""
@@ -784,6 +792,18 @@ while [ $# -gt 0 ]; do
         echo "Error: --mask-prompt can only be used with the process context"
         exit 1
       fi
+      ;;
+    --mask-repair)
+      if [ "$current_context" != "process" ]; then
+        echo "Error: --mask-repair can only be used with the process context"
+        exit 1
+      fi
+      if [ "$2" != auto ] && [ "$2" != off ]; then
+        echo "Error: --mask-repair needs auto or off, got '$2'"
+        exit 1
+      fi
+      mask_repair="$2"
+      shift 2
       ;;
     --camera-repair)
       if [ "$current_context" != "process" ]; then
@@ -1175,7 +1195,8 @@ else
       rm -rf "${stale_dirs[@]}"
       verbose_echo "Removing: $input_dir/transforms.json $input_dir/sparse_pc.ply"
       rm -f "$input_dir/transforms.json" "$input_dir/sparse_pc.ply" "$input_dir/transforms.all.json" \
-        "$input_dir/camera_check.json"
+        "$input_dir/camera_check.json" "$input_dir/camera_check.jpg"
+      rm -rf "$input_dir/images_unrepaired"
       if [ -d "$input_dir/images_orig" ]; then
         verbose_echo "Removing: $input_dir/images (will be restored from images_orig)"
         rm -rf "$input_dir/images"
@@ -1239,8 +1260,9 @@ EOF
       # The object's bound from its mask hull; the fork's dataparser centres and scales the object by it.
       run_cmd python3 "$script_dir/object_bound.py" "$input_dir/transforms.json"
       # Photos whose outlines do not fit the others have a wrong camera or mask.
+      # Only rembg's masks get a lost part back: the others are the user's or follow a prompt.
       if ! run_cmd python3 "$script_dir/camera_check.py" "$input_dir/transforms.json" \
-        --repair "$camera_repair"; then
+        --repair "$camera_repair" --mask-repair "$([ "$mask" = rembg ] && echo "$mask_repair" || echo off)"; then
         echo "[WARN]: camera check failed; processing goes on without it"
       fi
     fi

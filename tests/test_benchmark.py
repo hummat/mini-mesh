@@ -246,8 +246,8 @@ def test_pose_model_holds_the_given_cameras(tmp_path: Path) -> None:
 
 def test_real_scene_trains_on_black_outside_the_mask(tmp_path: Path) -> None:
     """sdfstudio drops a masked photo's alpha, so a real scene's training photos must be black
-    outside the mask (aragorn trained on the table when they were not); held-out frames keep the
-    photo."""
+    outside the mask (a figure capture trained on the table when they were not); held-out frames
+    keep the photo."""
     import argparse
     import struct
 
