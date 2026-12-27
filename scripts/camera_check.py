@@ -8,9 +8,10 @@ longest side. Thin parts leave short arcs of it even with good cameras, so a per
 
 With `--repair auto` (default) a whole ring of cameras (photos from the same height), or else the
 single views that are off, are left out: at most a third of them, keeping 24, without opening a gap
-of more than 90 degrees around the object, and only when the rest then passes. A set that passes
-with a group of views a little off loses that group too, within the same limits, when the others
-then fit far better. transforms.all.json keeps every frame.
+of more than 90 degrees around the object, and only when the rest then passes. A turntable photo
+that would be left out gets a new camera instead (camera_place.py) if its outline then fits the
+others. A set that passes with a group of views a little off loses that group too, within the same
+limits, when the others then fit far better. transforms.all.json keeps every frame as it was.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ import json
 import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -37,6 +38,7 @@ from scipy.ndimage import (
 from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import camera_place  # noqa: E402
 import mesh_frame  # noqa: E402
 import object_bound  # noqa: E402
 
@@ -57,6 +59,8 @@ MOST = 1 / 3  # share of the views that may be left out
 FEWEST = 24  # views that must remain
 GAP = 90.0  # degrees around the object without a camera that leaving out may open
 RING = 10.0  # degrees of elevation that separate two rings of cameras
+TURNED = 3.0  # degrees, or SHIFTED of the distance to the object: a camera that is another
+SHIFTED = 0.05
 BLAMED = 20  # of the worst views, whose free outline is traced to the masks that carve it away
 SHARE = 0.3  # of the free outline that a mask has to carve for its photo to be named
 SHOWN = 6  # photos in the picture
@@ -218,6 +222,8 @@ class Verdict:
     before: np.ndarray  # error of every view
     dropped: list[int]  # frames to leave out; empty when nothing was wrong or nothing helped
     after: np.ndarray  # errors of the views kept
+    # new transform_matrix of the frames that keep their photo with another camera
+    placed: dict[int, np.ndarray] = field(default_factory=dict)
     masked: list[Path] = field(default_factory=list)  # images whose masks got a lost part back
 
 
@@ -257,8 +263,9 @@ def tighten(views: list[View], meta: dict, root: Path, verdict: Verdict) -> None
 
 
 def check(meta: dict, root: Path, repair: bool, mask_repair: bool = False) -> Verdict | None:
-    """What is wrong with the views of META and which to leave out; None without a bound.
-    With MASK_REPAIR, masks that lost a part may get it back first, which changes META's bound."""
+    """What is wrong with the views of META, which get a new camera and which to leave out; None
+    without a bound. With REPAIR, wrong turntable cameras are replaced or their photos left out;
+    with MASK_REPAIR, masks that lost a part may then get it back, which changes META's bound."""
     bound = meta.get("object_bound")
     if bound is None or len(meta["frames"]) < object_bound.MIN_VIEWS:
         return None
@@ -267,17 +274,36 @@ def check(meta: dict, root: Path, repair: bool, mask_repair: bool = False) -> Ve
     centre, half = np.array(bound["center"]), np.array(bound["half_extents"])
     before = errors(views, centre, half)
     verdict = Verdict(before, [], before)
+    suspect = {}  # new cameras that only repaired masks can bear out
     if repair and not passes(before):
         leave_out(views, meta, root, verdict)
-    # Only where leaving photos out cannot help: a few wrong cameras would else be painted over.
-    if mask_repair and not passes(verdict.after) and (done := repaired(meta, root, views, before)):
-        verdict.masked, new, after = done
-        meta["object_bound"] = new["object_bound"]
-        verdict.before = verdict.after = after
-        with ThreadPoolExecutor(8) as pool:
-            views = list(pool.map(lambda f: load_view(meta, root, f), meta["frames"]))
+        lost = verdict.dropped or np.flatnonzero(before > OFF).tolist()
+        proposals = camera_place.propose(meta, root, lost)
+        fitting = place(meta, root, views, verdict, lost, proposals) if proposals else {}
+        if not passes(verdict.after):
+            suspect = {
+                i: m for i, m in proposals.items() if elsewhere(meta["frames"][i], m, centre)
+            } | fitting
+    cameras = verdict.placed | suspect
+    used = with_cameras(meta, cameras)
+    for i, matrix in cameras.items():
+        views[i] = moved(views[i], meta, meta["frames"][i], matrix)
+    # Only where leaving photos out cannot help, and never from cameras known to be wrong: a few
+    # of those would else be painted over.
+    if mask_repair and not passes(verdict.after):
+        error = before
+        if suspect:
+            error = errors(views, centre, half)
+        if done := repaired(used, root, views, error):
+            verdict.masked, new, after = done
+            meta["object_bound"] = used["object_bound"] = new["object_bound"]
+            verdict.dropped, verdict.before, verdict.after = [], after, after
+            verdict.placed = cameras
+            with ThreadPoolExecutor(8) as pool:
+                views = list(pool.map(lambda f: load_view(used, root, f), used["frames"]))
     if repair and passes(verdict.after):
-        tighten(views, meta, root, verdict)
+        tighten(views, used, root, verdict)
+        verdict.placed = {i: m for i, m in verdict.placed.items() if i not in verdict.dropped}
     return verdict
 
 
@@ -307,15 +333,101 @@ def leave_out(views: list[View], meta: dict, root: Path, verdict: Verdict) -> No
         tries.append([*out, *stragglers])
 
 
-def apply(path: Path, meta: dict, dropped: list[int]) -> None:
-    """Take the DROPPED frames out of transforms.json, keeping them all in transforms.all.json."""
+def moved(view: View, meta: dict, frame: dict, matrix: np.ndarray) -> View:
+    """VIEW with the camera MATRIX (transform_matrix) instead of its own."""
+    height, width = view.grown.shape
+    frame = {**frame, "transform_matrix": matrix.tolist()}
+    return replace(view, camera=object_bound.camera(meta, frame, width, height))
+
+
+def with_cameras(meta: dict, placed: dict[int, np.ndarray]) -> dict:
+    """META with the transform_matrix of PLACED."""
+    frames = [
+        {**f, "transform_matrix": placed[i].tolist()} if i in placed else f
+        for i, f in enumerate(meta["frames"])
+    ]
+    return {**meta, "frames": frames}
+
+
+def elsewhere(frame: dict, matrix: np.ndarray, centre: np.ndarray) -> bool:
+    """Whether MATRIX is another camera than FRAME's, beyond how well two solutions agree."""
+    old = np.array(frame["transform_matrix"])
+    cosine = (np.trace(old[:3, :3].T @ matrix[:3, :3]) - 1) / 2
+    shift = np.linalg.norm(matrix[:3, 3] - old[:3, 3])
+    return bool(
+        cosine < np.cos(np.radians(TURNED)) or shift > SHIFTED * np.linalg.norm(old[:3, 3] - centre)
+    )
+
+
+def place(
+    meta: dict,
+    root: Path,
+    views: list[View],
+    verdict: Verdict,
+    lost: list[int],
+    proposals: dict[int, np.ndarray],
+) -> dict[int, np.ndarray]:
+    """Give the LOST frames (those VERDICT would leave out or, when it found no way, those that are
+    off) the cameras of PROPOSALS where the outlines bear them out, and leave out the rest, when
+    what is left then passes. Returns the cameras the outlines bear out, taken or not."""
+    kept = [i for i in range(len(views)) if i not in set(lost)]
+    others = {**meta, "frames": [meta["frames"][i] for i in kept]}
+    bound = bound_of(others, root)
+    if bound is None:
+        return {}
+    centre, half = np.array(bound["center"]), np.array(bound["half_extents"])
+    fitting = [views[i] for i in kept]
+
+    def fits(view: View) -> bool:
+        return view_error([*fitting, view], len(fitting), centre, half) <= OFF
+
+    new_views, placed, unmoved = list(views), {}, set()
+    for i in lost:
+        if fits(views[i]):  # dropped with its ring, but fine against the others: stays as it is
+            unmoved.add(i)
+        elif i in proposals:
+            view = moved(views[i], meta, meta["frames"][i], proposals[i])
+            if fits(view):
+                placed[i] = proposals[i]
+                new_views[i] = view
+    if not placed and not unmoved:
+        return {}
+    everyone = list(range(len(views)))
+    dropped = sorted(set(lost) - set(placed) - unmoved)
+    remaining = [i for i in everyone if i not in set(dropped)]
+    used = with_cameras(meta, placed)
+    bound = bound_of({**used, "frames": [used["frames"][i] for i in remaining]}, root)
+    if bound is None:
+        return placed
+    after = errors(
+        [new_views[i] for i in remaining],
+        np.array(bound["center"]),
+        np.array(bound["half_extents"]),
+    )
+    most = min(int(MOST * len(views)), len(views) - FEWEST)
+    gap = max(GAP, widest_gap(views, everyone, centre))
+    if passes(after) and (
+        not dropped or len(dropped) <= most and widest_gap(new_views, remaining, centre) <= gap
+    ):
+        verdict.dropped, verdict.after, verdict.placed = dropped, after, placed
+    return placed
+
+
+def apply(path: Path, meta: dict, verdict: Verdict) -> None:
+    """Move the placed cameras and take the dropped frames out of transforms.json, keeping them all
+    as they were in transforms.all.json."""
     path.with_name("transforms.all.json").write_text(json.dumps(meta, indent=4), encoding="utf-8")
-    gone = set(dropped)
-    meta = {**meta, "frames": [f for i, f in enumerate(meta["frames"]) if i not in gone]}
-    bound = bound_of(meta, path.parent)
+    path.write_text(json.dumps(corrected(meta, path.parent, verdict), indent=4), encoding="utf-8")
+
+
+def corrected(meta: dict, root: Path, verdict: Verdict) -> dict:
+    """META with VERDICT's cameras and without its dropped frames."""
+    frames = with_cameras(meta, verdict.placed)["frames"]
+    meta = {**meta, "frames": [f for i, f in enumerate(frames) if i not in set(verdict.dropped)]}
+    bound = bound_of(meta, root)
     if bound is not None:
         meta["object_bound"] = bound
-    path.write_text(json.dumps(meta, indent=4), encoding="utf-8")
+    return meta
 
 
 def carved_points(
@@ -504,6 +616,12 @@ def masks_hint(meta: dict, found: list[tuple[int, np.ndarray]]) -> str:
 
 def report(verdict: Verdict, root: Path) -> str:
     total, off = len(verdict.before), off_views(verdict.before)
+    if verdict.placed:
+        left = f", left out {len(verdict.dropped)}" if verdict.dropped else ""
+        return (
+            f"[INFO]: Cameras: gave {len(verdict.placed)} of {total} photos a new camera{left}; "
+            "transforms.all.json keeps the old ones."
+        )
     if verdict.dropped:
         return (
             f"[INFO]: Cameras: left out {len(verdict.dropped)} of {total} photos whose outlines do "
@@ -530,8 +648,8 @@ def main(argv: list[str] | None = None) -> None:
     if verdict is None:
         print("[INFO]: Cameras: not checked (no object bound).")
         return
-    if verdict.dropped:
-        apply(args.transforms, meta, verdict.dropped)
+    if verdict.dropped or verdict.placed:
+        apply(args.transforms, meta, verdict)
     elif verdict.masked:  # the new bound
         args.transforms.write_text(json.dumps(meta, indent=4), encoding="utf-8")
     message = report(verdict, args.transforms.parent)
@@ -543,7 +661,7 @@ def main(argv: list[str] | None = None) -> None:
             f"seen in the others ({names}{more}); {BACKUP} has them as they were.\n{message}"
         )
     (args.transforms.parent / PICTURE).unlink(missing_ok=True)
-    if not verdict.dropped and not passes(verdict.before):
+    if not verdict.dropped and not verdict.placed and not passes(verdict.before):
         root = args.transforms.parent
         with ThreadPoolExecutor(8) as pool:
             views = list(pool.map(lambda f: load_view(meta, root, f), meta["frames"]))
@@ -551,7 +669,12 @@ def main(argv: list[str] | None = None) -> None:
             picture(views, meta, root, found)
             message = f"{message}\n{masks_hint(meta, found)}"
     print(message)
-    note = {"off": off_views(verdict.before), "dropped": len(verdict.dropped), "message": message}
+    note = {
+        "off": off_views(verdict.before),
+        "dropped": len(verdict.dropped),
+        "placed": len(verdict.placed),
+        "message": message,
+    }
     (args.transforms.parent / "camera_check.json").write_text(json.dumps(note), encoding="utf-8")
 
 

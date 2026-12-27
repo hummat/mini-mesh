@@ -441,6 +441,12 @@ if [ "$replaced" = false ]; then
   fi
 fi
 
+# A turntable photo SfM left out still has matches that say where its camera was.
+if [ "$FALLBACK" != none ]; then
+  python3 "$script_dir/camera_place.py" "$DB" "$SPARSE" \
+    || echo "[WARN]: Placing the left-out turntable photos did not finish; keeping the model" >&2
+fi
+
 if [ "$CONVERT_TXT" = true ]; then
   colmap model_converter \
     --input_path "$SPARSE" \

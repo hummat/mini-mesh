@@ -111,6 +111,24 @@ def test_wrong_cameras_are_left_out_and_still_on_record(
     assert "left out 4 of 36 photos" in capsys.readouterr().out
 
 
+def test_only_a_new_camera_that_fits_is_taken(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, meta = _dataset(tmp_path, [13, 16])
+    right = _look(13 % 12 * 30.0, 45.0)
+    wrong = _look(16 % 12 * 30.0 + 50, 20.0)
+    monkeypatch.setattr(camera_check.camera_place, "propose", lambda *_: {13: right, 16: wrong})
+
+    camera_check.main([str(path)])
+
+    assert len(_frames(path)) == 35
+    assert "images/frame_00016.png" not in _frames(path)
+    new = json.loads(path.read_text(encoding="utf-8"))["frames"][13]["transform_matrix"]
+    np.testing.assert_allclose(new, right)
+    old = json.loads((tmp_path / "transforms.all.json").read_text(encoding="utf-8"))["frames"]
+    assert old[13] == meta["frames"][13]
+
+
 def test_masks_that_lost_a_part_are_named_with_a_picture(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -156,6 +174,34 @@ def test_a_thin_part_that_few_masks_lost_is_given_back(
             assert (np.array(Image.open(file))[..., 3][rod] > 127).mean() > 0.8
         else:
             assert file.read_bytes() == before[i]
+
+
+def test_a_new_camera_is_taken_before_masks_are_repaired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # outlines sampled as finely as a photo's, so the part's points hang together
+    monkeypatch.setitem(globals(), "SIZE", 400)
+    monkeypatch.setitem(globals(), "FOCAL", 840.0)
+    path, meta = _dataset(tmp_path, [], (10.0, 45.0), ROD)
+    files = [tmp_path / frame["file_path"] for frame in meta["frames"]]
+    poses = [np.array(frame["transform_matrix"]) for frame in meta["frames"]]
+    for i in range(0, len(files), 4):  # masks that lost the thin part
+        image = np.array(Image.open(files[i]))
+        image[..., 3] = _render(poses[i], None) * 255
+        Image.fromarray(image).save(files[i])
+    wrong = poses[4].copy()
+    wrong[:3, 3] += 0.4 * wrong[:3, 0]  # one of them also has a wrong camera
+    meta["frames"][4]["transform_matrix"] = wrong.tolist()
+    path.write_text(json.dumps(meta), encoding="utf-8")
+    monkeypatch.setattr(camera_check.camera_place, "propose", lambda *_: {4: poses[4]})
+
+    camera_check.main([str(path), "--mask-repair", "auto"])
+
+    frames = json.loads(path.read_text(encoding="utf-8"))["frames"]
+    assert len(frames) == 24
+    np.testing.assert_allclose(frames[4]["transform_matrix"], poses[4])
+    rod = _render(poses[4], ROD) & ~_render(poses[4], None)
+    assert (np.array(Image.open(files[4]))[..., 3][rod] > 127).mean() > 0.8
 
 
 def test_too_many_wrong_cameras_only_warn(

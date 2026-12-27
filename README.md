@@ -686,10 +686,13 @@ wrongly.
 - `--camera-repair <auto|off>` — With masks, `process` checks every photo's outline against the others: the shape
   all masks allow, seen from that camera, must reach the outline. With `auto` (default), photos that do not fit are
   left out, a whole ring taken from one height or single ones, when they are at most a third, at least 24 remain, no
-  gap of more than 90 degrees around the object opens, and the rest then fits. A set can also pass with a group of photos a
-  little off, for example a second round after the figure was nudged; `auto` leaves that group out too when the others then
-  fit far better, within the same limits. `transforms.all.json` keeps every photo. When too
-  much is wrong, or with `off`, it warns: the mesh will be wrong there. Retake those photos or run `sfm` again. The same
+  gap of more than 90 degrees around the object opens, and the rest then fits. On a turntable set (`HH-AA` file
+  names), `sfm` also places the photos COLMAP left out, from their matches. A photo that would be left out first
+  gets a new camera, from its matches with the others or its ring's place on the turntable, and stays when its
+  matches agree with that camera and its outline then fits. A set can also pass with a group of photos a little off,
+  for example a second round after the figure was nudged; `auto` leaves that group out too when the others then fit
+  far better, within the same limits. `transforms.all.json` keeps every photo and camera as it was. When too much is
+  wrong, or with `off`, it warns: the mesh will be wrong there. Retake those photos or run `sfm` again. The same
   warning appears when masks lose a thin part, such as a grey blade over a printed page, in many photos: it then also
   names the photos whose masks cut away what others show, and `camera_check.jpg` has the lost part in red.
 - `--mask-repair <auto|off>` — With `--mask rembg`: when that check fails because a few photos' masks lost a long thin
