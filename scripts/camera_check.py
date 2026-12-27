@@ -218,7 +218,8 @@ def check(meta: dict, root: Path, repair: bool) -> Verdict | None:
     everyone = list(range(len(views)))
     most = min(int(MOST * len(views)), len(views) - FEWEST)
     gap = max(GAP, widest_gap(views, everyone, centre))
-    for out in candidates(views, before, centre):
+    tries = candidates(views, before, centre)
+    for out in tries:  # grows while it is walked: a ring that leaves stragglers is tried with them
         kept = [i for i in everyone if i not in set(out)]
         if len(out) > most or widest_gap(views, kept, centre) > gap:
             continue
@@ -233,6 +234,8 @@ def check(meta: dict, root: Path, repair: bool) -> Verdict | None:
         if passes(after):
             verdict.dropped, verdict.after = sorted(out), after
             break
+        stragglers = [kept[k] for k in np.flatnonzero(after > OFF)]
+        tries.append([*out, *stragglers])
     return verdict
 
 
