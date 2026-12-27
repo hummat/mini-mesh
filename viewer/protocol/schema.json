@@ -56,7 +56,7 @@
    "type": "object"
   },
   "Artifact": {
-   "description": "A registered result. Roles: frames, sharpness, sfm_model, masks, object_bound, transforms,\nprep, mesh, point_cloud, splat, orbit_frames, mesh_frame, scores, export, eval_image,\nmesh_snapshot, splat_snapshot; readers skip the roles they do not know.",
+   "description": "A registered result. Roles: frames, sharpness, sfm_model, masks, object_bound, transforms,\nprep, mesh, point_cloud, splat, orbit_frames, mesh_frame, sheet, scores, export, eval_image,\nmesh_snapshot, splat_snapshot; readers skip the roles they do not know.",
    "properties": {
     "attempt": {
      "anyOf": [
@@ -2325,6 +2325,17 @@
     "name": {
      "type": "string"
     },
+    "off_flag": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
     "requires": {
      "additionalProperties": {
       "type": "string"
@@ -2348,6 +2359,7 @@
     "name",
     "label",
     "flag",
+    "off_flag",
     "type",
     "help",
     "default",

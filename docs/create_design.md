@@ -8,8 +8,9 @@ page is for whoever extends the command or builds its screens in the app.
 | command | does | writes |
 |---|---|---|
 | `install [BACKEND]` | shows the licences, asks, installs the generator | `.local/create/<backend>/` with `installed.json` (what was accepted, when) |
+| `photo PROJECT PICTURE` | `new`, `views --draw`, a look by the user, `review accept`, `model --backend tripo` | as those |
 | `new PROJECT [SIDE=]PICTURE...` | copies the pictures and masks the object | `pictures/`, `masked/`, `create.json` |
-| `views PROJECT [SIDE...]` | asks for the missing sides | `views/<side>.txt` (the prompt), `views/requests.json` |
+| `views PROJECT [SIDE...]` | asks for the missing sides; `--draw` has them drawn | `views/<side>.txt` (the prompt), `views/requests.json` |
 | `review PROJECT SIDE accept\|redo\|replace` | takes or drops a picture of a missing side | the decision in `create.json`; dropped pictures in `views/rejected/` |
 | `model PROJECT` | cameras, generation, clean-up | `models/<n>/` |
 | `status PROJECT` | nothing | |
@@ -27,7 +28,12 @@ after the review. `model` refuses to start while a picture waits for a decision,
 have none.
 
 `views/requests.json` lists what is wanted: side, azimuth, prompt file, the pictures to attach and where to save the
-answer. A person can work from it as well as a program.
+answer. A person can work from it as well as a program. The back is asked for first, from the given pictures and the
+details (`details` in `create.json`, from `--detail`); left and right from the front and the back alone.
+
+`--draw` does the same as such a person, with `scripts/generators/nano-banana/generate.py`. Its job in
+`views/orders/<n>/job.json` has `backend`, `prompt`, `images` (path and SHA-256, numbered as the prompt does; masked
+where there is a mask) and `output`, the proposal in `views/`.
 
 `models/<n>/` holds `job.json` (what the generator got), `mesh_frame.json` (the cameras, as a scan's export writes
 them), `raw.glb`, `log.txt`, `<project>.generated.glb` and `<project>.generated.json`: models with revisions, seed,
@@ -60,12 +66,18 @@ unless two masks support them.
 A generator online is an entry in `SERVICES` (price with its source, name of the key's variable, what the user should
 know) and a `generate.py` with its dependencies in the header, which `uv` runs. Tripo H3.5 on fal.ai is the only one. Its
 job has `backend`, `seed`, `faces` (or null), `output` and `views` with name, picture and the picture's SHA-256, without
-cameras. It turns the mesh into the same frame, front towards +z, and nothing cleans it afterwards.
+cameras. It turns the mesh into the same frame, front towards +z, and nothing cleans it afterwards. `create.py` then
+sets the metalness of its materials to 0 unless `--no-matte` is given.
 
-`spend` is the only way to an order. It shows the price and what the project has cost so far, and returns only when the
-user types yes or has passed `--max-usd`. The booking goes to `costs.jsonl` before the order. `generate.py` writes the
-order's number to `request.json` before it waits. As long as there is no `result.json` beside it, `model` with the same
-job fetches that order instead of placing a new one. A request the service turned down becomes `request.failed.json`.
+Every order goes through `confirm`, which shows the price and what the project has cost so far and returns only when the
+user types yes or has passed `--max-usd`, and `book`, which writes it to `costs.jsonl` before it is sent. Paid commands
+hold a lock on `PROJECT/.lock`.
+
+`generators/fal_order.py` writes `request.json` with endpoint, price and time, sends the order once and adds its number.
+A `request.json` without a number stops every paid command until the user adds the number or passes `--order-again`,
+which renames it to `request.lost.json`. With a number, the same job takes up that order instead of placing a new one:
+a model until its `.generated.json` is written, a drawing until its `result.json` is. A request the service turned down
+becomes `request.failed.json`.
 
 ## The app
 

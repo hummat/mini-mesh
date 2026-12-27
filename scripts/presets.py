@@ -29,10 +29,11 @@ source "$1"
 printf '%s\0' "$default_masked_preset" "$default_unmasked_preset"
 for name in $(preset_names); do
   load_preset "$(preset_path "$name")" || exit 1
-  printf '%s\0' "$name" "$PURPOSE" "$EVIDENCE" "$MODEL" "$MASKS" "$STEPS" "${EXPORT[*]}"
+  printf '%s\0' "$name" "$PURPOSE" "$EVIDENCE" "$MODEL" "$MASKS" "$MASK" "$STEPS" \
+    "${CONFIG[*]}" "${EXPORT[*]}"
 done
 """
-_FIELDS = 7
+_FIELDS = 9
 
 # What the app calls each preset, and its tooltip.
 PRESETS: dict[str, dict[str, str]] = {
@@ -40,6 +41,11 @@ PRESETS: dict[str, dict[str, str]] = {
         "label": "Standard",
         "help": "Mesh and texture of one object, without its background. Choose Finest detail for "
         "the final mesh and Preview to check the photos first.",
+    },
+    "miniature": {
+        "label": "Painted miniature",
+        "help": "A painted figure on a round base: matt paint, 40,000 triangles, an exact base and "
+        "masks made for you. Enter the base diameter to get the figure's real size.",
     },
     "object-best": {
         "label": "Finest detail",
@@ -173,8 +179,17 @@ OVERRIDES: list[dict[str, Any]] = [
         "flag": "--hdr",
         "type": "bool",
         "default": False,
-        "help": "Converts the colours of an HDR video to standard range (SDR). Turn it on when "
-        "the video was filmed in HDR.",
+        "help": "Converts the colours of an HDR video to standard range (SDR). This happens by "
+        "itself when the file says it is HDR; turn it on when it does not say.",
+    },
+    {
+        "context": "video",
+        "name": "no_hdr",
+        "label": "Keep HDR colours",
+        "flag": "--no-hdr",
+        "type": "bool",
+        "default": False,
+        "help": "Leaves the colours of an HDR video as they are.",
     },
     {
         "context": "sfm",
@@ -205,7 +220,10 @@ OVERRIDES: list[dict[str, Any]] = [
         "choices": ["none", "sam3", "rembg", "true"],
         "default": "none",
         "help": "Separates the object from its background. sam3 finds what you name and needs a "
-        "Hugging Face login, rembg needs neither, and true takes your own files from masks/. "
+        "Hugging Face login, rembg finds the object by itself, and true takes your own files from "
+        "masks/. rembg downloads 1 GB the first time and needs 8 GB of free GPU memory (about a "
+        "minute for 100 photos). With 7 GB it takes a smaller, less accurate model (224 MB), with "
+        "less an older, clearly less accurate one on the CPU (u2net, 2 GB of RAM). "
         "Masks 14 pixels off cut the score from 0.80 to 0.62 or less.",
     },
     {
@@ -219,6 +237,18 @@ OVERRIDES: list[dict[str, Any]] = [
         "empty, it looks for a figurine with its base, and a weapon.",
     },
     {
+        "context": "process",
+        "name": "camera_repair",
+        "label": "Leave out misfit photos",
+        "flag": "--camera-repair",
+        "type": "choice",
+        "choices": ["auto", "off"],
+        "default": "auto",
+        "help": "After masking, checks each photo's outline against the others. auto leaves out "
+        "photos that do not fit, a whole ring of them or single ones, at most a third, keeping 24, "
+        "and only if the rest then fits. off only warns.",
+    },
+    {
         "context": "train",
         "name": "normal_prior",
         "label": "Normal prior",
@@ -230,6 +260,20 @@ OVERRIDES: list[dict[str, Any]] = [
         "help": "Guides the surface with slopes that a network reads from each photo. Try it on "
         "dark or shiny objects: over 5 scans the mean error fell from 2.24 to 0.67 mm. It can "
         "lose thin parts and downloads about 5 GB; moge3 is for non-commercial use only.",
+    },
+    {
+        "context": "train",
+        "name": "mask_loss",
+        "label": "Mask loss",
+        "flag": "--pipeline.model.fg-mask-loss-mult",
+        "type": "float",
+        "trainers": ["sdf"],
+        "masked": True,
+        "min": 0,
+        "max": 1,
+        "default": 0,
+        "help": "Holds the surface inside the masks. 0.01 stopped white gaps and a white block "
+        "under a figure photographed against white. 0.1 gouged two test objects.",
     },
     {
         "context": "train",
@@ -310,6 +354,18 @@ OVERRIDES: list[dict[str, Any]] = [
     },
     {
         "context": "train",
+        "name": "fixed_light",
+        "label": "Fixed light",
+        "flag": "--fixed-light",
+        "type": "bool",
+        "trainers": ["sdf"],
+        "default": False,
+        "help": "Learns each photo's exposure and white balance, not a light per photo. Turn it on "
+        "after walking round the object in room light or daylight; a turntable, flash or moving "
+        "light ruins the shape. It gained 2 to 3 dB of base colour.",
+    },
+    {
+        "context": "train",
         "name": "photo_colours",
         "label": "Exposure per photo",
         "flag": "--pipeline.model.use-ppisp",
@@ -328,9 +384,9 @@ OVERRIDES: list[dict[str, Any]] = [
         "type": "choice",
         "trainers": ["splat"],
         "choices": ["False", "True"],
-        "default": "False",
-        "help": "Learns a small distortion for each photo. Set it to True for phone video, which "
-        "became sharper near the filmed path. With exact cameras it costs a little quality.",
+        "default": "True",
+        "help": "Learns a small distortion for each photo, which made phone video sharper near "
+        "the filmed path. With exact cameras it costs a little quality.",
     },
     {
         "context": "export",
@@ -449,6 +505,63 @@ OVERRIDES: list[dict[str, Any]] = [
     },
     {
         "context": "export",
+        "name": "no_mask_trim",
+        "label": "Skip mask trim",
+        "flag": "--no-mask-trim",
+        "type": "bool",
+        "trainers": ["sdf"],
+        "default": False,
+        "help": "Keeps solid pieces that the photos' masks rule out, such as a white block under a "
+        "base. Turn it on when trimming removed a part you need.",
+    },
+    {
+        "context": "export",
+        "name": "round_base",
+        "label": "Round base",
+        "flag": "--round-base",
+        "off_flag": "--no-round-base",
+        "type": "bool",
+        "trainers": ["sdf"],
+        "default": False,
+        "help": "Gives a miniature's round base a smooth rim and underside in one colour and "
+        "keeps the modelled top. A model without a round base stays as it is.",
+    },
+    {
+        "context": "export",
+        "name": "base_diameter",
+        "label": "Base diameter (mm)",
+        "flag": "--base-diameter",
+        "type": "float",
+        "trainers": ["sdf"],
+        "min": 1,
+        "max": 1000,
+        "help": "The width of the figure's round base at the bottom, such as 25 or 40. The model "
+        "gets its real size from it. Without it the shape is right and the size is not.",
+    },
+    {
+        "context": "export",
+        "name": "matte",
+        "label": "Matt paint",
+        "flag": "--matte",
+        "off_flag": "--no-matte",
+        "type": "bool",
+        "trainers": ["sdf"],
+        "default": False,
+        "help": "Makes the whole mesh matt: metalness 0, roughness 0.72. Training takes much paint "
+        "for metal, which shines under a lamp. Turn it off for real metal objects.",
+    },
+    {
+        "context": "export",
+        "name": "lod",
+        "label": "Coarser copies (triangles)",
+        "flag": "--lod",
+        "type": "string_list",
+        "trainers": ["sdf"],
+        "help": "For levels of detail: one more copy of the mesh for each number, such as 10000, "
+        "with the same textures. The finest level is the mesh itself. Each copy takes seconds.",
+    },
+    {
+        "context": "export",
         "name": "no_web_copy",
         "label": "Skip web copy",
         "flag": "--no-web-copy",
@@ -458,6 +571,17 @@ OVERRIDES: list[dict[str, Any]] = [
         "help": "Leaves out the compressed copy of the mesh for web pages. One copy took 9 MB "
         "where the mesh took 60 MB.",
     },
+    {
+        "context": "export",
+        "name": "no_sheet",
+        "label": "Skip picture sheet",
+        "flag": "--no-sheet",
+        "type": "bool",
+        "trainers": ["sdf"],
+        "default": False,
+        "help": "Leaves out the picture of two photos beside the model, with the model from the "
+        "sides and from above.",
+    },
 ]
 
 
@@ -466,10 +590,14 @@ def trainer(model: str) -> str:
     return "splat" if "splat" in model else "sdf"
 
 
-def overrides(kind: str, needs_masks: bool, export: list[str]) -> list[dict[str, Any]]:
+def overrides(
+    kind: str, needs_masks: bool, mask: str, config: list[str], export: list[str]
+) -> list[dict[str, Any]]:
     """The overrides a preset of trainer KIND allows; one that needs masks drops mask `none`, and
-    a switch among the preset's EXPORT arguments is on by default."""
+    what the preset's MASK, CONFIG and EXPORT arguments set is the default: a switch is on, others
+    take the value."""
     allowed = []
+    preset_args = {"train": config, "export": export}
     for override in OVERRIDES:
         if kind not in override.get("trainers", [kind]) or (
             override.get("masked") and not needs_masks
@@ -478,9 +606,15 @@ def overrides(kind: str, needs_masks: bool, export: list[str]) -> list[dict[str,
         entry = {k: v for k, v in override.items() if k not in ("trainers", "masked")}
         if needs_masks and entry["name"] == "mask":
             entry["choices"] = [c for c in entry["choices"] if c != "none"]
-            entry["default"] = "sam3"
-        if entry["context"] == "export" and entry["type"] == "bool" and entry["flag"] in export:
-            entry["default"] = True
+            entry["default"] = mask or "sam3"
+        args = preset_args.get(entry["context"], [])
+        if entry["flag"] in args:
+            if entry["type"] == "bool":
+                entry["default"] = True
+            else:
+                value = args[args.index(entry["flag"]) + 1]
+                convert = {"int": int, "float": float}.get(entry["type"], str)
+                entry["default"] = convert(value)
         allowed.append(entry)
     return allowed
 
@@ -496,7 +630,9 @@ def load_presets() -> list[dict[str, Any]]:
     masked, unmasked, records = fields[0], fields[1], fields[2:]
     presets = []
     for i in range(0, len(records), _FIELDS):
-        name, purpose, evidence, model, masks, steps, export = records[i : i + _FIELDS]
+        name, purpose, evidence, model, masks, mask, steps, config, export = records[
+            i : i + _FIELDS
+        ]
         kind = trainer(model)
         needs_masks = masks == "required"
         presets.append(
@@ -510,7 +646,7 @@ def load_presets() -> list[dict[str, Any]]:
                 "steps": int(steps),
                 "needs_masks": needs_masks,
                 "default_for": {masked: "masked", unmasked: "unmasked"}.get(name),
-                "overrides": overrides(kind, needs_masks, export.split()),
+                "overrides": overrides(kind, needs_masks, mask, config.split(), export.split()),
                 "fields": FIELDS,
             }
         )

@@ -7,10 +7,14 @@ without requiring COLMAP, ffmpeg, nerfstudio, GPUs, etc.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
+import signal
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -629,7 +633,7 @@ class TestBatchScript:
 
         assert result.returncode != 0
         assert (
-            "--work-root is required when explicit video paths are from different directories"
+            "--work-root is required when explicit input paths are from different directories"
             in result.stderr
         )
 
@@ -765,7 +769,31 @@ class TestBatchScript:
         )
 
         assert result.returncode != 0
-        assert "Multiple videos share the stem 'scene'" in result.stderr
+        assert "Multiple inputs share the stem 'scene'" in result.stderr
+
+    def test_batch_runs_photo_folders_and_goes_on_after_a_failure(self, tmp_path: Path) -> None:
+        """Every photo folder runs on its images/, even after one failed; the status says so."""
+        repo_root = Path(__file__).resolve().parents[1]
+        figures = tmp_path / "figures"
+        (figures / "alpha").mkdir(parents=True)
+        (figures / "alpha" / "01.jpg").write_bytes(b"a")
+        (figures / "beta" / "images").mkdir(parents=True)
+        (figures / "beta" / "images" / "01.png").write_bytes(b"b")
+
+        log_path = tmp_path / "batch_photos.log"
+        batch_repo = self._make_batch_repo(tmp_path, repo_root, log_path)
+        runner = batch_repo / "scripts" / "run.sh"
+        runner.write_text(runner.read_text() + '\n[[ "$1" != *alpha* ]]\n', encoding="utf-8")
+        result = _run_script(
+            batch_repo, "scripts/batch.sh", ["--runner", "local", str(figures), "--", "train"]
+        )
+
+        assert result.returncode == 1
+        assert "1 of 2 failed: alpha" in result.stderr
+        assert (figures / "alpha" / "images" / "01.jpg").read_bytes() == b"a"
+        log = log_path.read_text(encoding="utf-8")
+        assert f"{figures / 'alpha' / 'images'} train" in log
+        assert f"{figures / 'beta' / 'images'} train" in log
 
 
 class TestSceneScript:
@@ -1736,6 +1764,70 @@ class TestTrainScript:
         assert ("the surface starts from" in result.stdout) == (values == ["True"])
         assert ("cannot start from" in result.stderr) != fork_has_hull
 
+    @pytest.mark.parametrize(
+        ("rings", "arc", "extra", "starts"),
+        [
+            # One ring, also one that lost a sixth of its photos.
+            ([5], 360, [], ["hull"]),
+            ([5], 300, [], ["hull"]),
+            ([5, 45], 360, [], ["stop-on-fog"]),
+            ([5], 180, [], ["stop-on-fog"]),
+            # A level ring high above the object.
+            ([22], 360, [], ["stop-on-fog"]),
+            ([5], 360, ["--pipeline.model.hull-init", "False"], []),
+        ],
+    )
+    def test_train_starts_one_ring_of_photos_from_the_hull(
+        self, tmp_path: Path, rings: list[int], arc: int, extra: list[str], starts: list[str]
+    ) -> None:
+        """Cameras level around an object in data whose up is y; a sphere start stops on fog."""
+        bin_dir, log_path, data = tmp_path / "bin", tmp_path / "train.log", tmp_path / "data"
+        data.mkdir()
+        centre = (1.0, 2.0, 3.0)
+        frames = []
+        for elevation in map(math.radians, rings):
+            for i in range(24):
+                azimuth = math.radians(arc * i / 24)
+                position = (
+                    centre[0] + 2 * math.cos(elevation) * math.cos(azimuth),
+                    centre[1] + 2 * math.sin(elevation),
+                    centre[2] + 2 * math.cos(elevation) * math.sin(azimuth),
+                )
+                # Only the up column and the position matter.
+                frames.append(
+                    {
+                        "transform_matrix": [
+                            [1, 0, 0, position[0]],
+                            [0, 1, 0, position[1]],
+                            [0, 0, 1, position[2]],
+                        ]
+                    }
+                )
+        meta = {"fg_mask_from_alpha": True, "object_bound": {"center": centre}, "frames": frames}
+        (data / "transforms.json").write_text(json.dumps(meta), encoding="utf-8")
+        self._make_train_stubs(bin_dir, log_path)
+        package = tmp_path / "site" / "sdfstudio"
+        for name in ("model_components", "models"):
+            (package / name).mkdir(parents=True)
+            (package / name / "__init__.py").touch()
+        (package / "__init__.py").touch()
+        (package / "model_components" / "visual_hull.py").touch()
+        (package / "models" / "neus.py").write_text("stop_on_fog: bool = False\n")
+        result = _run_script(
+            Path(__file__).resolve().parents[1],
+            "scripts/train.sh",
+            ["neus-grid", "exp", str(data), "--preset", "object", *extra],
+            {
+                "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                "PYTHONPATH": str(tmp_path / "site"),
+            },
+        )
+        assert result.returncode == 0, result.stderr
+        log = log_path.read_text(encoding="utf-8")
+        assert ("--pipeline.model.hull-init True" in log) == (starts == ["hull"])
+        assert ("--pipeline.model.stop-on-fog True" in log) == (starts == ["stop-on-fog"])
+        assert ("All photos from one height" in result.stdout) == (starts == ["hull"])
+
     def test_train_preset_sets_steps_and_schedule_ends(self, tmp_path: Path) -> None:
         result, log = self._train(tmp_path, ["neus-grid", "--preset", "object"])
         assert result.returncode == 0, result.stderr
@@ -2250,6 +2342,70 @@ class TestRunScript:
             in result.stdout
         )
 
+    def _run_fixed_light(
+        self, tmp_path: Path, train: list[str]
+    ) -> tuple[subprocess.CompletedProcess[str], list[str] | None]:
+        """Run the train stage on a processed masked scene; the trainer's arguments, or None."""
+        scene = tmp_path / "scene"
+        scene.mkdir()
+        (scene / "transforms.json").write_text(
+            json.dumps({"frames": [], "fg_mask_from_alpha": True}), encoding="utf-8"
+        )
+        fork = tmp_path / "fork" / "sdfstudio"
+        (fork / "model_components").mkdir(parents=True)
+        (fork / "__init__.py").write_text("", encoding="utf-8")
+        (fork / "model_components" / "lib_ppisp.py").write_text("", encoding="utf-8")
+        result, log = self._run_train(
+            tmp_path, ["process", "--skip", "train", *train], {"PYTHONPATH": str(fork.parent)}
+        )
+        trains = [line.split() for line in log.splitlines() if "-train " in line]
+        return result, trains[0] if trains else None
+
+    @pytest.mark.parametrize(
+        ("train", "steps"),
+        [
+            (["--fixed-light"], "10000"),
+            (["--fixed-light", "--steps", "200"], "200"),
+            (["--preset", "unmasked", "--fixed-light"], "20000"),
+        ],
+    )
+    def test_run_script_fixed_light_replaces_the_embedding_with_ppisp(
+        self, tmp_path: Path, train: list[str], steps: str
+    ) -> None:
+        result, flags = self._run_fixed_light(tmp_path, train)
+        assert result.returncode == 0, result.stderr
+        assert flags is not None
+
+        def values(option: str) -> list[str]:
+            return [flags[i + 1] for i, flag in enumerate(flags) if flag == option]
+
+        # The last value of an option is the one the trainer takes.
+        assert values("--pipeline.model.use-ppisp")[-1] == "True"
+        assert values("--pipeline.model.sdf-field.use-appearance-embedding")[-1] == "False"
+        assert values("--optimizers.ppisp.scheduler.max-steps") == [steps]
+        assert "--fixed-light" not in flags
+
+    @pytest.mark.parametrize(
+        ("train", "error"),
+        [
+            (["--preset", "splat", "--fixed-light"], "for the surface presets, not splatfacto"),
+            (["--model", "nerfacto", "--fixed-light"], "for the surface presets, not nerfacto"),
+            (["--model", "neus-grid", "--fixed-light"], "needs a preset"),
+            (
+                ["--fixed-light", "--pipeline.model.sdf-field.use-appearance-embedding", "True"],
+                "but it is also set to 'True'",
+            ),
+            (["--pipeline.model.use-ppisp=False", "--fixed-light"], "also set to 'False'"),
+        ],
+    )
+    def test_run_script_fixed_light_refuses_runs_it_cannot_train(
+        self, tmp_path: Path, train: list[str], error: str
+    ) -> None:
+        result, flags = self._run_fixed_light(tmp_path, train)
+        assert result.returncode != 0
+        assert error in result.stdout + result.stderr
+        assert flags is None
+
     def _run_train(
         self, tmp_path: Path, extra: list[str], env: dict[str, str] | None = None
     ) -> tuple[subprocess.CompletedProcess[str], str]:
@@ -2502,7 +2658,18 @@ class TestRunScript:
                 "splatfacto-mcmc",
                 "Preset splat (train --preset)",
                 "30000",
-                [],
+                ["--pipeline.model.use-calibration-warp True"],
+            ),
+            (
+                False,
+                ["--preset", "splat-web", "--steps", "10000"],
+                "splatfacto-mcmc",
+                "Preset splat-web (train --preset)",
+                "10000",
+                [
+                    "--pipeline.model.use-calibration-warp True",
+                    "--optimizers.calibration_warp.scheduler.max-steps 10000",
+                ],
             ),
             (True, ["--model", "neus"], "neus", "Model neus with its own settings", None, []),
             (
@@ -2576,6 +2743,22 @@ class TestRunScript:
         )
         assert ("add process --overwrite" in result.stderr) == refused, result.stderr
 
+    @pytest.mark.parametrize("own_masks", [False, True])
+    def test_run_script_miniature_makes_masks_but_spares_the_users_own(
+        self, tmp_path: Path, own_masks: bool
+    ) -> None:
+        if own_masks:
+            (tmp_path / "scene" / "masks").mkdir(parents=True)
+            (tmp_path / "scene" / "masks" / "0001.png").write_text("mine", encoding="utf-8")
+        (tmp_path / "bin").mkdir()
+        (tmp_path / "bin" / "rembg").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        (tmp_path / "bin" / "rembg").chmod(0o755)
+
+        result, _ = self._run_train(tmp_path, ["train", "--preset", "miniature"])
+
+        assert ("Masking images using rembg" in result.stdout) != own_masks, result.stderr
+        assert ("process --mask true uses them" in result.stderr) == own_masks
+
     def test_run_script_lists_the_presets_as_json(self, tmp_path: Path) -> None:
         repo_root = Path(__file__).resolve().parents[1]
         result = _run_script(repo_root, "scripts/run.sh", ["--list-presets", "--json"], {})
@@ -2585,6 +2768,7 @@ class TestRunScript:
             [
                 "object",
                 "object-best",
+                "miniature",
                 "preview",
                 "asset-pbr",
                 "glossy",
@@ -2602,10 +2786,12 @@ class TestRunScript:
         assert "none" not in object_overrides["process.mask"]["choices"]
         assert "train.normal_prior" in object_overrides
         assert "train.dense_points" in object_overrides
+        assert "train.fixed_light" in object_overrides
         splat_overrides = {f"{o['context']}.{o['name']}" for o in presets["splat"]["overrides"]}
         assert "export.sog" in splat_overrides and "export.resolution" not in splat_overrides
         assert "train.normal_prior" not in splat_overrides
         assert "train.dense_points" not in splat_overrides
+        assert "train.fixed_light" not in splat_overrides
 
     def test_every_option_the_app_offers_has_a_tooltip(self) -> None:
         repo_root = Path(__file__).resolve().parents[1]
@@ -2788,6 +2974,65 @@ class TestRunScript:
         )
         transforms = json.loads((scene_dir / "transforms.json").read_text(encoding="utf-8"))
         assert transforms["fg_mask_from_alpha"] is True
+
+    @pytest.mark.parametrize(
+        ("free", "ram", "run"),
+        [
+            (6999, 16000, "u2net "),
+            (7000, 16000, "birefnet-general-lite gpu"),
+            (8000, 16000, "birefnet-general gpu"),
+            (6999, 1999, None),
+        ],
+    )
+    def test_run_script_rembg_picks_the_model_that_fits_and_refuses_a_missing_mask(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, free: int, ram: int, run: str | None
+    ) -> None:
+        """rembg only prints a failed allocation and exits 0, so a card with too little free memory
+        gets the smaller model or u2net on the CPU, too little RAM for that stops the run before it
+        starts, and so does a photo without a mask."""
+        repo_root = Path(__file__).resolve().parents[1]
+        scene_dir = tmp_path / "scene"
+        self._make_images(scene_dir / "images", 2)
+
+        log_path = tmp_path / "stub_run_rembg.log"
+        bin_dir = tmp_path / "bin"
+        self._make_pipeline_stubs(bin_dir, log_path)
+        (bin_dir / "nvidia-smi").write_text(f"#!/usr/bin/env bash\necho {free}\n", encoding="utf-8")
+        awk = bin_dir / "awk"
+        real_awk = shutil.which("awk")
+        awk.write_text(
+            "#!/usr/bin/env bash\n"
+            f'if [[ "$*" == */proc/meminfo ]]; then echo {ram}; else exec {real_awk} "$@"; fi\n',
+            encoding="utf-8",
+        )
+        awk.chmod(0o755)
+        rembg = bin_dir / "rembg"
+        rembg.write_text(
+            "#!/usr/bin/env bash\n"
+            f'echo "rembg $1 $2 $3 ${{CUDA_VISIBLE_DEVICES-gpu}}" >> "{log_path}"\n',
+            encoding="utf-8",
+        )
+        rembg.chmod(0o755)
+        env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
+        monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+
+        result = _run_script(
+            repo_root,
+            "scripts/run.sh",
+            [str(scene_dir / "images"), "sfm", "--skip", "process", "--mask", "rembg"]
+            + ["train", "--skip", "export", "--skip"],
+            env,
+        )
+
+        log = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
+        assert result.returncode != 0
+        assert "sdf-process-data images" not in log
+        if run is None:
+            assert "rembg p" not in log
+            assert f"6999 MiB and {ram} MiB are free" in result.stderr
+        else:
+            assert f"rembg p -m {run}\n" in log
+            assert "rembg made no mask for 2 photos (0001.jpg first)" in result.stderr
 
     def test_run_script_process_overwrite_keeps_user_masks(self, tmp_path: Path) -> None:
         """--mask true reads the user's masks/, so a process --overwrite must not delete them."""
@@ -3129,6 +3374,82 @@ class TestRunScript:
         assert "--load-step 3000" in log
         assert f"[INFO]: Resuming train stage from {checkpoint_dir}" in result.stdout
 
+    def test_run_script_resume_keeps_the_warp_the_run_was_trained_with(
+        self, tmp_path: Path
+    ) -> None:
+        """A splat started before its preset had the calibration warp resumes without it: the
+        checkpoint holds none."""
+        repo_root = Path(__file__).resolve().parents[1]
+        scene_dir = tmp_path / "scene"
+        exp_path = scene_dir / "train" / "sf" / "splatfacto" / "run"
+        self._make_images(scene_dir / "images", 1)
+        (exp_path / "nerfstudio_models").mkdir(parents=True)
+        (scene_dir / "transforms.json").write_text("{}", encoding="utf-8")
+        (exp_path / "config.yml").write_text("  model:\n    use_ppisp: false\n", encoding="utf-8")
+        (exp_path / "nerfstudio_models" / "step-000003000.ckpt").write_text("ckpt\n")
+        log_path = tmp_path / "stub_run_resume_splat.log"
+        bin_dir = tmp_path / "bin"
+        self._make_pipeline_stubs(bin_dir, log_path)
+
+        result = _run_script(
+            repo_root,
+            "scripts/run.sh",
+            [str(scene_dir / "images"), "sfm", "--skip", "process"]
+            + ["train", "--preset", "splat", "--name", "sf", "--resume", "export", "--skip"],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+
+        assert result.returncode == 0, result.stderr
+        log = log_path.read_text(encoding="utf-8")
+        warp = re.findall(r"--pipeline\.model\.use-calibration-warp (\w+)", log)
+        assert warp[-1] == "False"
+
+    def test_run_script_refuses_an_unknown_option_before_removing_anything(
+        self, tmp_path: Path
+    ) -> None:
+        repo_root = Path(__file__).resolve().parents[1]
+        scene_dir = tmp_path / "scene"
+        self._make_images(scene_dir / "images", 1)
+        video = scene_dir / "capture.mp4"
+        video.write_bytes(b"dummy")
+        env = {"PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}
+        self._make_pipeline_stubs(tmp_path / "bin", tmp_path / "stub.log")
+
+        for args in (
+            ["video", "--overwrite", "--sharpest"],
+            ["--overwrite", "sfm", "--bogus"],
+            ["--overwrite", "--bogus"],
+        ):
+            result = _run_script(repo_root, "scripts/run.sh", [str(video), *args], env)
+            assert result.returncode != 0, args
+            assert "Unknown option" in result.stderr, args
+            assert (scene_dir / "images" / "0001.jpg").exists(), args
+
+    def test_run_script_overwrite_drops_the_generated_masks(self, tmp_path: Path) -> None:
+        """A mask of a frame that is no longer there must not outlive a global --overwrite."""
+        repo_root = Path(__file__).resolve().parents[1]
+        scene_dir = tmp_path / "scene"
+        self._make_images(scene_dir / "images", 1)
+        self._make_images(scene_dir / "masks", 2)
+        stale = scene_dir / "masks" / "0002.png"
+        stale.write_bytes(b"stale")
+        (scene_dir / "transforms.json").write_text("{}", encoding="utf-8")
+        log_path = tmp_path / "stub.log"
+        bin_dir = tmp_path / "bin"
+        self._make_pipeline_stubs(bin_dir, log_path)
+        _make_simple_stub(bin_dir, "rembg", log_path)
+
+        _run_script(
+            repo_root,
+            "scripts/run.sh",
+            [str(scene_dir / "images"), "--overwrite", "sfm", "--skip", "process"]
+            + ["--mask", "rembg", "train", "--skip", "export", "--skip"],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+
+        assert "rembg p" in log_path.read_text(encoding="utf-8")
+        assert not stale.exists()
+
     def test_run_script_resume_fails_without_checkpoint(self, tmp_path: Path) -> None:
         """train --resume should fail before invoking the trainer when checkpoints are absent."""
         repo_root = Path(__file__).resolve().parents[1]
@@ -3346,3 +3667,220 @@ class TestRunScript:
         log = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
         assert "sdf-process-data" not in log
         assert "ns-train" not in log
+
+
+# A trainer that does what run.sh and train.sh rely on: it refuses --bogus before writing anything,
+# then writes config.yml and, unless it fails, a checkpoint. Its first STUB_FOG calls stay fog: with
+# stop-on-fog they exit 86, after an early checkpoint as a short steps-per-save leaves one.
+_STUB_TRAINER = """#!{python}
+import json, os, sys, time
+from pathlib import Path
+
+args = sys.argv[1:]
+calls = Path({calls!r})
+with calls.open("a") as file:
+    file.write(json.dumps(args) + "\\n")
+call = len(calls.read_text().splitlines())
+
+
+def value(option):
+    return args[args.index(option) + 1]
+
+
+def pause(at):
+    if os.environ.get("STUB_PAUSE") == at:
+        calls.with_name("paused").touch()
+        time.sleep(60)
+
+
+if "--bogus" in args:
+    sys.exit(2)
+pause("parsing")
+run = Path(value("--output-dir"), value("--experiment-name"), args[0], value("--timestamp"))
+(run / "sdfstudio_models").mkdir(parents=True, exist_ok=True)
+(run / "config.yml").write_text(f"call: {{call}}\\nmax_num_iterations: 10000\\n")
+checkpoint = run / "sdfstudio_models" / f"step-{{9999 + call:09d}}.ckpt"
+try:
+    pause("training")
+except KeyboardInterrupt:
+    sys.exit(0)  # as sdf-train does
+if call <= int(os.environ.get("STUB_FOG", "0")) and "--pipeline.model.stop-on-fog" in args:
+    checkpoint.touch()
+    sys.exit(86)
+if call > 1 and os.environ.get("STUB_EXIT", "0") != "0":
+    sys.exit(int(os.environ["STUB_EXIT"]))
+checkpoint.touch()
+"""
+
+
+class _StubRun:
+    """run.sh's train stage on a processed dataset, with the stub trainer."""
+
+    def __init__(
+        self, tmp_path: Path, masked: bool = True, model: str = "neus-grid", fork_stops: bool = True
+    ) -> None:
+        self.data = tmp_path / "scene"
+        (self.data / "images").mkdir(parents=True)
+        (self.data / "images" / "0001.jpg").touch()
+        (self.data / "transforms.json").write_text(
+            json.dumps({"fg_mask_from_alpha": masked, "frames": []})
+        )
+        self.run_dir = self.data / "train" / "scene" / model / "run"
+        self.calls_path = tmp_path / "calls.jsonl"
+        bin_dir = tmp_path / "bin"
+        _make_simple_stub(bin_dir, "nvidia-smi", tmp_path / "nvidia-smi.log")
+        trainer = bin_dir / "sdf-train"
+        trainer.write_text(_STUB_TRAINER.format(python=sys.executable, calls=str(self.calls_path)))
+        trainer.chmod(0o755)
+        models = tmp_path / "site" / "sdfstudio" / "models"
+        models.mkdir(parents=True)
+        (models.parent / "__init__.py").touch()
+        (models / "__init__.py").touch()
+        (models / "neus.py").write_text("stop_on_fog: bool = False\n" if fork_stops else "")
+        self.env = {
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "PYTHONPATH": str(tmp_path / "site"),
+        }
+        self.script = Path(__file__).resolve().parents[1] / "scripts" / "run.sh"
+        self.model = model
+
+    def args(self, *train: str) -> list[str]:
+        stages = ["sfm", "--skip", "process", "--skip", "train", "--model", self.model]
+        return [str(self.data / "images"), *stages, *train, "export", "--skip"]
+
+    def run(self, *train: str, **env: str) -> subprocess.CompletedProcess[str]:
+        return _run_script(
+            self.script.parents[1], "scripts/run.sh", self.args(*train), {**self.env, **env}
+        )
+
+    def interrupt(self, at: str, number: int, *train: str) -> int:
+        """Signal the run's process group once the trainer is AT that point; the exit code."""
+        paused = self.calls_path.with_name("paused")
+        process = subprocess.Popen(
+            ["bash", str(self.script), *self.args(*train)],
+            env={**os.environ, **self.env, "STUB_PAUSE": at, "STUB_FOG": "1"},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        deadline = time.monotonic() + 20
+        while not paused.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert paused.exists()
+        os.killpg(process.pid, number)
+        paused.unlink()
+        return process.wait(timeout=20)
+
+    def hull_starts(self) -> list[bool]:
+        """One entry per trainer call: whether it was told to start from the visual hull."""
+        calls = [json.loads(line) for line in self.calls_path.read_text().splitlines()]
+        return ["--pipeline.model.hull-init True" in " ".join(args) for args in calls]
+
+
+class TestFogRestart:
+    """A neus-grid run from a sphere that stays fog trains once more, from the visual hull."""
+
+    @pytest.mark.parametrize(("fogs", "status"), [("1", 0), ("2", 0), ("1", 3)])
+    def test_fog_restarts_once_and_the_second_run_counts(
+        self, tmp_path: Path, fogs: str, status: int
+    ) -> None:
+        stub = _StubRun(tmp_path)
+        result = stub.run(STUB_FOG=fogs, STUB_EXIT=str(status))
+        assert result.returncode == status, result.stderr
+        assert stub.hull_starts() == [False, True]
+        assert "training starts once again" in result.stdout
+        assert (stub.run_dir / "config.yml").read_text().startswith("call: 2\n")
+        saved = [p.name for p in (stub.run_dir / "sdfstudio_models").iterdir()]
+        assert saved == ([] if status else ["step-000010001.ckpt"])
+
+    @pytest.mark.parametrize(
+        ("status", "config", "checkpoint"),
+        [(0, "call: 2\n", "step-000010001.ckpt"), (3, "old\n", "step-000001000.ckpt")],
+    )
+    def test_restart_keeps_a_cut_off_training_until_it_saved_anew(
+        self, tmp_path: Path, status: int, config: str, checkpoint: str
+    ) -> None:
+        stub = _StubRun(tmp_path)
+        (stub.run_dir / "sdfstudio_models").mkdir(parents=True)
+        (stub.run_dir / "sdfstudio_models" / "step-000001000.ckpt").touch()
+        (stub.run_dir / "config.yml").write_text("old\nmax_num_iterations: 10000\n")
+        result = stub.run(STUB_FOG="1", STUB_EXIT=str(status))
+        assert result.returncode == status, result.stderr
+        assert stub.hull_starts() == [False, True]
+        assert (stub.run_dir / "config.yml").read_text().startswith(config)
+        assert [p.name for p in (stub.run_dir / "sdfstudio_models").iterdir()] == [checkpoint]
+        assert not (stub.run_dir / "previous_training").exists()
+
+    @pytest.mark.parametrize(
+        ("fogs", "masked", "model", "train", "fork_stops"),
+        [
+            ("0", True, "neus-grid", [], True),
+            ("1", True, "neus-grid", ["--pipeline.model.hull-init", "False"], True),
+            ("1", False, "neus-grid", [], True),
+            ("1", True, "neus-facto", [], True),
+            ("1", True, "neus-grid", ["--resume"], True),
+            ("1", True, "neus-grid", [], False),
+        ],
+    )
+    def test_trains_once(
+        self,
+        tmp_path: Path,
+        fogs: str,
+        masked: bool,
+        model: str,
+        train: list[str],
+        fork_stops: bool,
+    ) -> None:
+        stub = _StubRun(tmp_path, masked, model, fork_stops)
+        if "--resume" in train:
+            (stub.run_dir / "sdfstudio_models").mkdir(parents=True)
+            (stub.run_dir / "sdfstudio_models" / "step-000001000.ckpt").touch()
+        result = stub.run(*train, STUB_FOG=fogs)
+        assert result.returncode == 0, result.stderr
+        assert len(stub.hull_starts()) == 1
+        assert "once again" not in result.stdout
+
+    def test_ctrl_c_during_the_first_run_starts_nothing_else(self, tmp_path: Path) -> None:
+        stub = _StubRun(tmp_path)
+        stub.interrupt("training", signal.SIGINT)
+        assert stub.hull_starts() == [False]
+
+
+class TestTrainOverwrite:
+    """train --overwrite replaces the old run only once the trainer has accepted its options."""
+
+    @staticmethod
+    def _old_run(tmp_path: Path) -> _StubRun:
+        stub = _StubRun(tmp_path)
+        stub.run_dir.mkdir(parents=True)
+        (stub.run_dir / "config.yml").write_text("old\n")
+        (stub.run_dir / "mesh.glb").write_text("old mesh")
+        return stub
+
+    def test_refused_option_keeps_the_old_run(self, tmp_path: Path) -> None:
+        stub = self._old_run(tmp_path)
+        result = stub.run("--overwrite", "--bogus")
+        assert result.returncode == 2
+        assert (stub.run_dir / "config.yml").read_text() == "old\n"
+        assert (stub.run_dir / "mesh.glb").read_text() == "old mesh"
+        assert [p.name for p in stub.run_dir.parent.iterdir()] == ["run"]
+
+    def test_accepted_options_replace_the_old_run(self, tmp_path: Path) -> None:
+        stub = self._old_run(tmp_path)
+        result = stub.run("--overwrite")
+        assert result.returncode == 0, result.stderr
+        assert (stub.run_dir / "config.yml").read_text().startswith("call: 1\n")
+        assert not (stub.run_dir / "mesh.glb").exists()
+        assert [p.name for p in stub.run_dir.parent.iterdir()] == ["run"]
+
+    @pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGKILL])
+    def test_interrupted_before_the_new_run_starts_loses_nothing(
+        self, tmp_path: Path, number: int
+    ) -> None:
+        """Ctrl-C puts the old run back at once; after a kill the next run does."""
+        stub = self._old_run(tmp_path)
+        assert stub.interrupt("parsing", number, "--overwrite") != 0
+        if number == signal.SIGKILL:
+            stub.run("--overwrite", "--bogus")
+        assert (stub.run_dir / "mesh.glb").read_text() == "old mesh"
+        assert [p.name for p in stub.run_dir.parent.iterdir()] == ["run"]

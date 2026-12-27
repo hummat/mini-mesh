@@ -118,7 +118,9 @@ def _flag(override: Override, value: object, field: str) -> list[str]:
     if override.type == "bool":
         if not isinstance(value, bool):
             raise SpecError(field, "must be true or false")
-        return [override.flag] if value else []
+        if value:
+            return [override.flag]
+        return [override.off_flag] if override.off_flag else []
     if override.type == "choice":
         if value not in (override.choices or []):
             raise SpecError(field, f"must be one of {', '.join(override.choices or [])}")
@@ -162,6 +164,8 @@ def build_argv(
     parts: dict[str, list[str]] = {context: [] for context in CONTEXTS}
     for context, values in spec.overrides.items():
         for name, value in values.items():
+            if (context, name) == ("video", "sharpest"):
+                continue  # saved by v0.9.0; run.sh takes the sharpest frames by default now
             field = f"overrides.{context}.{name}"
             override = allowed.get((context, name))
             if override is None:

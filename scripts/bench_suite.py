@@ -5,14 +5,16 @@
     bench_suite.py summary --runs DIR
 
 Each row of bench_cells.tsv runs into RUNS/<test>/<scene>/<method>-s<seed>/ and ends in cell.json;
-a cell that says "ok" is skipped, so the command is repeated until the table is full. Rows marked
-postponed run only when --only names them. Every GPU step holds --lock.
+a cell that says "ok" is skipped, so the command is repeated until the table is full. Rows of the
+core stage run by default, rows of the extended stage only when --only names them. Every GPU step
+holds --lock.
 
 Methods outside mini-mesh, and the DTU and Tanks and Temples scorers, are executables named after
 them in --hooks. They read BENCH_SCENE, BENCH_RUN, BENCH_SEED, BENCH_STEPS and BENCH_IMAGE and may
 write RUN/hook.json with the "image" and "options" they used. A test A or C method writes
-RUN/mesh.glb; a test B method trains on RUN/work/transforms.json and writes
-RUN/renders/test/{gt-rgb,rgb}/ and RUN/model.*. MINI_MESH_DOCKER_ARGS adds `docker run` options.
+RUN/mesh.glb; a test B method trains on RUN/work/transforms.json (its BENCH_SCENE is RUN/work, whose
+SfM points come from the training photos only) and writes RUN/renders/test/{gt-rgb,rgb}/ and
+RUN/model.*. MINI_MESH_DOCKER_ARGS adds `docker run` options.
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ OBJECT_METHODS = {
     "object": ["--preset", "object"],
     "object-best": ["--preset", "object-best"],
     "object-prior": ["--preset", "object", "--normal-prior", "{prior}"],
+    "object-fixed-light": ["--preset", "object", "--fixed-light"],
     "neus-facto": [
         "--model", "neus-facto",
         "--pipeline.model.fg-mask-loss-mult", "0.1",
@@ -47,7 +50,11 @@ OBJECT_METHODS = {
         "--trainer.max-num-iterations", "20000",
     ],
 }  # fmt: skip
-SCENE_METHODS = {"splat": ["--preset", "splat"], "nerfacto": ["--model", "nerfacto"]}
+SCENE_METHODS = {
+    "splat": ["--preset", "splat"],
+    "splat-web": ["--preset", "splat-web"],
+    "nerfacto": ["--model", "nerfacto"],
+}
 STEP_FLAGS = {"neus-facto": "--trainer.max-num-iterations", "nerfacto": "--max-num-iterations"}
 HELD_OUT_EVERY = 8
 
@@ -115,6 +122,7 @@ class Cell:
         self.run = cell_dir(args.runs, row).resolve()
         self.scene = args.data / row["test"] / row["scene"]
         self.method, self.seed = row["method"], row["seed"]
+        self.hook_scene = self.scene.resolve()
         self.log = self.run / "log.txt"
         self.gpu = self.run / "gpu.json"
         self.env = os.environ | {"MINI_MESH_DOCKER_TTY": "off", "MINI_MESH_DOCKER_PORT": "none"}
@@ -129,7 +137,7 @@ class Cell:
         if not path.exists():
             raise RuntimeError(f"no hook {name!r} in --hooks")
         env = self.env | {
-            "BENCH_SCENE": str(self.scene.resolve()),
+            "BENCH_SCENE": str(self.hook_scene),
             "BENCH_RUN": str(self.run),
             "BENCH_SEED": self.seed,
             "BENCH_STEPS": str(self.args.steps or ""),
@@ -232,35 +240,62 @@ class Cell:
 
     # --- test B: new views of scenes ---
 
+    def training_sparse(self, work: Path) -> None:
+        """WORK/sparse: the scene's poses with SfM points from the training photos only, so that no
+        method starts from anything the held-out photos show."""
+        if (work / "sparse").exists():
+            return
+        names = sorted(p.name for p in (self.scene / "images").iterdir())
+        # `process` renames the photos to frame_00001 ... in name order.
+        frames = {f"frame_{i:05d}{Path(n).suffix}": n for i, n in enumerate(names, 1)}
+        train, _ = split_photos(list(frames), self.scene / "split.json")
+        photos = self.run / "train_photos.json"
+        photos.write_text(json.dumps([frames[f] for f in train]))
+        part = work / "sparse.part"
+        self.bench(
+            "train-points", str(self.scene / "sparse"), str(self.scene / "images"), str(part),
+            "--train", str(photos),
+        )  # fmt: skip
+        part.rename(work / "sparse")
+
     def views(self) -> None:
-        work = self.copy_inputs("images", "sparse")
+        work = self.copy_inputs("images")
+        self.training_sparse(work)
         renders = self.run / "renders"
-        if not (work / "transforms.json").exists():
+        transforms = work / "transforms.json"
+        if not transforms.exists():
             self.pipeline(work, "process", "train", "--skip", "export", "--skip")
-        hold_out(work / "transforms.json", self.scene / "split.json")
-        if self.method not in SCENE_METHODS:
-            if not (renders / "test").is_dir():
-                self.run_hook(self.method, gpu=True)
-        else:
-            if not list(work.glob("train/**/config.yml")):
-                # Splats are exported for their size; a radiance field's export is a point cloud
-                # that nothing here reads.
-                export = ["export", "--skip"] if self.method == "nerfacto" else []
-                self.pipeline(work, "process", *self.train_args(), *export)
-            if not (renders / "test").is_dir():
+        hold_out(transforms, self.scene / "split.json")
+        if self.method in SCENE_METHODS:
+            # The pipeline knows whether training reached its last step, and skips what is done.
+            # Splats are exported for their size; a radiance field's export is a point cloud that
+            # nothing here reads.
+            export = ["export", "--skip"] if self.method == "nerfacto" else []
+            self.pipeline(work, "process", *self.train_args(), *export)
+        # Written after the renderer ended well: without it the renders may be a part.
+        complete = renders / "complete"
+        if not complete.exists():
+            if renders.exists():
+                shutil.rmtree(renders)
+            if self.method in SCENE_METHODS:
                 self.render(work)
+            else:
+                self.hook_scene = work
+                self.run_hook(self.method, gpu=True)
+            complete.touch()
         meta = self.run / "method.json"
         meta.write_text(json.dumps({"name": self.method, "model_bytes": model_bytes(self.run)}))
         self.bench(
             "photos", str(renders / "test/gt-rgb"), str(renders / "test/rgb"),
-            "--scene", self.row["scene"], "--meta", str(meta), "--out", str(self.run / "score"),
+            "--split", str(transforms), "--scene", self.row["scene"], "--meta", str(meta),
+            "--out", str(self.run / "score"),
         )  # fmt: skip
 
     def render(self, work: Path) -> None:
         """Held-out renders and their photos of a nerfstudio run, as the trainer saw the images."""
         config = next(work.glob("train/**/config.yml"))
         renders = self.run / "renders"
-        renders.mkdir(exist_ok=True)
+        renders.mkdir()
         # The pipeline mounts the dataset, work/, at /data, and the run's config says so. torch
         # looks the user up by name, and this uid has none in the image.
         command = [
@@ -295,35 +330,62 @@ class Cell:
         try:
             {"A": self.object, "B": self.views, "C": self.surface}[self.row["test"]]()
             record["status"] = "ok"
+        except Exception as error:
+            record["error"] = str(error)
+            raise
         finally:
             record |= read_json(self.gpu) | read_json(self.run / "hook.json")
             record["scores"] = scores(self.run)
+            record["export_bytes"] = (
+                model_bytes(self.run) if self.row["test"] == "B" else mesh_bytes(self.run)
+            )
             (self.run / "cell.json").write_text(json.dumps(record, indent=1))
 
 
-def hold_out(transforms: Path, split: Path) -> None:
-    """Write the split lists nerfstudio's dataparser reads: the file names of SPLIT's "train" and
-    "test" if the scene has one, else every eighth photo by name from the first on, as the
-    Mip-NeRF 360 and 3DGS papers hold out."""
-    meta = json.loads(transforms.read_text())
-    paths = sorted(f["file_path"] for f in meta["frames"])
-    if split.exists():
-        names = json.loads(split.read_text())
-        train, test = ([p for p in paths if Path(p).name in names[k]] for k in ("train", "test"))
-    else:
+def split_photos(paths: list[str], split: Path) -> tuple[list[str], list[str]]:
+    """PATHS as (train, test): by the file names in SPLIT's "train" and "test" if the scene has
+    one (a photo in neither is used for nothing), else every eighth by name from the first on is
+    held out, as in the Mip-NeRF 360 and 3DGS papers."""
+    paths = sorted(paths)
+    if not split.exists():
         test = paths[::HELD_OUT_EVERY]
-        train = [p for p in paths if p not in set(test)]
+        return [p for p in paths if p not in set(test)], test
+    names = json.loads(split.read_text())
+    lists = {k: [p for p in paths if Path(p).name in set(names[k])] for k in ("train", "test")}
+    for k, found in lists.items():
+        if len(found) != len(names[k]):
+            raise RuntimeError(f"{split} names {k} photos that are not among the scene's")
+    return lists["train"], lists["test"]
+
+
+def hold_out(transforms: Path, split: Path) -> None:
+    """Write the split lists nerfstudio's dataparser reads."""
+    meta = json.loads(transforms.read_text())
+    train, test = split_photos([f["file_path"] for f in meta["frames"]], split)
     meta |= {"train_filenames": train, "val_filenames": test, "test_filenames": test}
     transforms.write_text(json.dumps(meta, indent=1))
 
 
-def model_bytes(run: Path) -> int | None:
-    """Size of the model a view method hands the user: the exported splats, else the checkpoint."""
-    for pattern in ("work/train/**/splat.ply", "work/train/**/*.ckpt", "model.*"):
+def first_bytes(run: Path, *patterns: str) -> int | None:
+    """Summed size of the files of the first of PATTERNS that matches under RUN."""
+    for pattern in patterns:
         files = list(run.glob(pattern))
         if files:
             return sum(f.stat().st_size for f in files)
     return None
+
+
+def model_bytes(run: Path) -> int | None:
+    """Size of the model a view method hands the user: the web splats or the exported splats, else
+    the checkpoint."""
+    return first_bytes(
+        run, "work/train/**/splat.sog", "work/train/**/splat.ply", "work/train/**/*.ckpt", "model.*"
+    )
+
+
+def mesh_bytes(run: Path) -> int | None:
+    """Size of the mesh a surface method hands the user."""
+    return first_bytes(run, "**/train/**/mesh.clean.glb", "**/train/**/mesh.glb", "mesh.*")
 
 
 def commit() -> str:
@@ -343,9 +405,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--data", type=Path, required=True, help="holds A/, B/ and C/<scene>")
     p.add_argument("--hooks", type=Path, required=True)
     p.add_argument("--lock", type=Path, help="flock file held around each GPU step")
-    p.add_argument("--prior", default="moge3", help="normal prior of object-prior")
+    p.add_argument("--prior", default="marigold", help="normal prior of object-prior")
     p.add_argument("--nerfacto-args", default="", help="train arguments of nerfacto")
     p.add_argument("--only", nargs="+", metavar="SPEC", help="test[/scene[/method[/seed]]]")
+    p.add_argument("--dry-run", action="store_true", help="list the cells that would run")
     p.add_argument("--steps", type=int, help="short canary runs; write them to their own --runs")
     p.add_argument("--runs", type=Path, required=True)
     sub.add_parser("summary", help="print the table").add_argument(
@@ -369,12 +432,17 @@ def main(argv: list[str] | None = None) -> int:
             if not selected(row, args.only) or read_json(run / "cell.json").get("status") == "ok":
                 continue
             name = "/".join(row[k] for k in ("test", "scene", "method", "seed"))
+            if args.dry_run:
+                print(name)
+                continue
             print(f"[bench] {name}", flush=True)
             try:
                 Cell(args, row).execute()
             except Exception as error:  # noqa: BLE001  one broken cell must not stop the queue
                 failed += 1
                 print(f"[bench] {name} failed: {error}", flush=True)
+        if args.dry_run:
+            return 0
     sys.stdout.write(summary(cells, args.runs))
     return 1 if failed else 0
 

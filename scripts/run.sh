@@ -25,10 +25,12 @@ logfile=""
 original_command=("$0" "$@")
 pipeline_stage=""  # the stage whose banner came last: video, sfm, process, train, export
 stage_state=""     # its last reported state
+exp_path=""        # the training's run directory, once the train stage has it
 
 finish_script() {
   local exit_code=$?
   local status; status=$([ "$exit_code" -eq 0 ] && echo "SUCCESS" || echo "FAILED")
+  settle_previous_run
   if [ "$exit_code" -ne 0 ] && ! [ -e "${MINI_MESH_ATTEMPT_DIR:-}/stop" ]; then
     local reason="Ended with exit code $exit_code. The log shows why."
     if [ "$stage_state" = running ]; then
@@ -58,6 +60,51 @@ if [ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]; then
   # Without this the EXIT trap of a terminated shell sees the last command's status, often 0.
   trap 'exit 143' TERM
 fi
+
+# train --overwrite keeps the old run aside as <run>.previous until the new one has written its config.yml, which
+# both trainers do once they have accepted their options. Until then the old run goes back to its place, also on
+# the next run after one that was killed.
+settle_previous_run() {
+  [ -n "$exp_path" ] || return 0
+  if [ -d "$exp_path.previous" ]; then
+    if [ -f "$exp_path/config.yml" ]; then
+      rm -rf "$exp_path.previous"
+    else
+      rm -rf "$exp_path"
+      mv "$exp_path.previous" "$exp_path"
+      echo "[INFO]: No new training started; the earlier one stays in $exp_path"
+    fi
+  fi
+  settle_previous_checkpoints
+}
+
+# A training that starts over in the folder of a cut-off one would replace its checkpoints, so they wait in
+# previous_training, with the config they belong to, until the new one has saved a checkpoint of its own.
+set_aside_checkpoints() {
+  local checkpoint_dir="$1" kept="$exp_path/previous_training" file
+  compgen -G "$checkpoint_dir/step-*.ckpt" >/dev/null || return 0
+  mkdir "$kept"
+  for file in config.yml dataparser_transforms.json; do
+    [ ! -f "$exp_path/$file" ] || cp -p "$exp_path/$file" "$kept/"
+  done
+  # Last: the checkpoints in previous_training are what marks it as complete.
+  mv "$checkpoint_dir" "$kept/"
+}
+
+settle_previous_checkpoints() {
+  local kept="$exp_path/previous_training" checkpoint_dir file
+  [ -d "$kept" ] || return 0
+  checkpoint_dir=$(training_checkpoint_dir "$model" "$exp_path")
+  if [ -d "$kept/${checkpoint_dir##*/}" ] && ! compgen -G "$checkpoint_dir/step-*.ckpt" >/dev/null; then
+    for file in config.yml dataparser_transforms.json; do
+      [ ! -f "$kept/$file" ] || mv "$kept/$file" "$exp_path/"
+    done
+    rm -rf "$checkpoint_dir"
+    mv "$kept/${checkpoint_dir##*/}" "$exp_path/"
+    echo "[INFO]: No new checkpoint was saved; the earlier ones stay in $checkpoint_dir"
+  fi
+  rm -rf "$kept"
+}
 
 # stage_event STATE [REASON]: tell the app about the current stage, once per state.
 stage_event() {
@@ -224,6 +271,27 @@ require_resume_checkpoints() {
   fi
 }
 
+# keep_checkpoint_options CONFIG_YML: a resumed run keeps the options that decide what its checkpoint
+# holds as the run was started with them, whatever the preset (CONFIG) says now; the user's own train
+# args win. Read before the trainer starts: it writes the new config.yml over this one, then loads.
+keep_checkpoint_options() {
+  local option kept=()
+  if uses_nerfstudio_trainer "$model"; then
+    for option in use-calibration-warp use-ppisp; do
+      if grep -Eq "^ *${option//-/_}: true$" "$1"; then
+        kept+=("--pipeline.model.$option" True)
+      elif [[ " ${CONFIG[*]} " == *" --pipeline.model.$option True "* ]]; then
+        kept+=("--pipeline.model.$option" False)
+      fi
+    done
+    train_args=("${kept[@]}" "${train_args[@]}")
+  elif grep -Eq '^ *use_ppisp: true$' "$1" && [ "$fixed_light" != true ] \
+    && [[ " ${train_args[*]}" != *" --pipeline.model.use-ppisp"[\ =]* ]]; then
+    echo "[INFO]: This run was started with train --fixed-light; resuming with it"
+    train_args+=("--fixed-light")
+  fi
+}
+
 append_resume_args() {
   local -n target_args="$1"
   local model_name="$2"
@@ -259,22 +327,86 @@ data_is_masked() {
   fi
 }
 
+# The RAM a new process can still take, in MiB: what the machine has available, or less under the
+# memory limit of a container.
+free_ram_mib() {
+  local available limit used
+  available=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
+  if limit=$(cat /sys/fs/cgroup/memory.max 2>/dev/null) && [[ "$limit" =~ ^[0-9]+$ ]]; then
+    used=$(awk '/^anon / { print $2 }' /sys/fs/cgroup/memory.stat)
+    limit=$(((limit - used) / 1048576))
+    ((limit < available)) && available=$limit
+  fi
+  echo "$available"
+}
+
+# The command behind process --mask rembg. BiRefNet's general model takes about 7.6 GB of GPU memory and
+# the lite one 6.6 GB, and rembg only prints a failed allocation and goes on. On the CPU they take 11 to
+# 14 GB of RAM, which gets a 16 GB machine's session killed, so without room on the card the older u2net
+# runs there instead.
+rembg_command() {
+  local free="" gpu=() ram
+  # An empty CUDA_VISIBLE_DEVICES hides every card.
+  if [ "${CUDA_VISIBLE_DEVICES-unset}" != "" ]; then
+    [ -n "${CUDA_VISIBLE_DEVICES:-}" ] && gpu=(-i "${CUDA_VISIBLE_DEVICES%%,*}")
+    free=$(nvidia-smi "${gpu[@]}" --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null) || free=""
+    free=${free%%$'\n'*}
+  fi
+  [[ "$free" =~ ^[0-9]+$ ]] || free=0
+  if ((free >= 8000)); then
+    rembg_cmd=(rembg p -m birefnet-general "$1" "$2")
+  elif ((free >= 7000)); then
+    echo "[WARN]: $free MiB of GPU memory free: masking with the smaller birefnet-general-lite; free" \
+      "8000 MiB for the better birefnet-general" >&2
+    rembg_cmd=(rembg p -m birefnet-general-lite "$1" "$2")
+  else
+    ram=$(free_ram_mib)
+    if ((ram < 2000)); then
+      echo "[ERROR]: Masking needs 7000 MiB of free GPU memory, or 2000 MiB of free RAM on the CPU:" \
+        "$free MiB and $ram MiB are free" >&2
+      exit 1
+    fi
+    echo "[WARN]: $free MiB of GPU memory free, BiRefNet needs 7000: masking with u2net on the CPU instead." \
+      "Its masks are clearly worse (it often drops a figure's base); check them, or free the card" >&2
+    rembg_cmd=(env CUDA_VISIBLE_DEVICES= rembg p -m u2net "$1" "$2")
+  fi
+}
+
 # rembg's masked photos are black off the object. Put the photo back under their alpha, as SAM 3 writes
-# them: presets that train on the photo's background need its colours there.
+# them: presets that train on the photo's background need its colours there. On a clipped white
+# backdrop, the mask also gets back what the model dropped (white_backdrop.py).
 restore_photo_under_masks() {
-  run_cmd python3 - "$1" "$2" <<'EOF'
+  run_cmd python3 - "$1" "$2" "$script_dir" <<'EOF'
 import sys
 from pathlib import Path
 
 from PIL import Image
 
+sys.path.insert(0, sys.argv[3])
+from white_backdrop import dropped_pieces
+
 frames, masks = Path(sys.argv[1]), Path(sys.argv[2])
 photos = {p.stem: p for p in frames.iterdir() if p.is_file()}
+images = {".bmp", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
+missing = sorted(
+    p.name for stem, p in photos.items()
+    if p.suffix.lower() in images and not (masks / f"{stem}.png").is_file()
+)
+if missing:
+    sys.exit(f"[ERROR]: rembg made no mask for {len(missing)} photos ({missing[0]} first); see its messages above")
+repaired = []
 for mask_path in sorted(masks.glob("*.png")):
     with Image.open(mask_path) as masked, Image.open(photos[mask_path.stem]) as photo:
         image = photo.convert("RGB")
-        image.putalpha(masked.getchannel("A"))
+        alpha = masked.getchannel("A")
+    pieces = dropped_pieces(image, alpha)
+    if pieces is not None:
+        alpha.paste(255, mask=Image.fromarray(pieces))
+        repaired.append(mask_path.name)
+    image.putalpha(alpha)
     image.save(mask_path)
+if repaired:
+    print(f"[INFO]: White backdrop: gave {len(repaired)} masks back pieces the model had dropped")
 EOF
 }
 
@@ -415,6 +547,8 @@ function show_help {
   echo "                       --mask <str>                           Mask background: sam3, rembg, true (your own in"
   echo "                                                              masks/), none (default: none)"
   echo "                       --mask-prompt <str>                    Object for --mask sam3 to keep; repeat to add parts it holds (default: 'figurine with base', then 'weapon')"
+  echo "                       --camera-repair <auto|off>             With masks: leave out photos whose outlines do not fit the"
+  echo "                                                              others, at most a third (default: auto)"
   echo "                       --min-match-ratio <float>              Acceptable percentage of estimated camera poses"
   echo "                       --crop-factor <top bot left rgt>       Crop ratio for images, or auto: cut each frame to a window"
   echo "                                                              around its mask, all the size of the largest mask"
@@ -434,6 +568,10 @@ function show_help {
   echo "                       --live-train-share <float>             Runs started from the app: share of GPU time kept for training"
   echo "                       --live-snapshots <str>                 Runs started from the app: coarse meshes (off, on-demand, periodic)"
   echo "                       --live-snapshot-every <int>            Steps between periodic snapshots"
+  echo "                       --fixed-light                          Surface presets: learn each photo's exposure and white"
+  echo "                                                              balance instead of a light per photo; for photos from a"
+  echo "                                                              camera walked round the object in room light or daylight,"
+  echo "                                                              not for a turntable, flash, torch or a light that moved"
   echo "                       --normal-prior <str>                   Monocular normal prior: moge3, metric3d, marigold"
   echo "                                                              (SDF models on masked data; computes the priors for"
   echo "                                                              the processed frames and trains with the measured"
@@ -445,7 +583,11 @@ function show_help {
   echo "                                                              or later)"
   echo "                       --pipeline.model.hull-init <bool>      Start the surface from the masks' visual hull instead"
   echo "                                                              of a sphere (object presets: on for at most 20"
-  echo "                                                              photos; needs the sdfstudio fork at v0.13.0 or later)"
+  echo "                                                              photos, or all photos one low ring;"
+  echo "                                                              needs the sdfstudio fork at v0.13.0 or later)."
+  echo "                                                              Unset, a neus-grid run still fog at step 2000"
+  echo "                                                              starts once again from the hull (needs a fork"
+  echo "                                                              with stop-on-fog)"
   echo "                       --resume                               Resume from existing checkpoint directory"
   echo "                       --resume-step <int>                    Resume from a specific checkpoint step"
   echo "                     Data processing flags (passed to nerfstudio-data):"
@@ -483,7 +625,12 @@ function show_help {
   echo "                       --normal-fd-step <float|None>              SDF normal map from finite differences (default: 0.001 of the diagonal)"
   echo "                       --delight <none|idarb>                     SDF only: bake IDArb albedo and material (masked data, GPU)"
   echo "                       --no-web-copy                              Skip the compressed copy of an SDF mesh for web pages"
+  echo "                       --no-sheet                                 SDF only: skip the picture of photos beside the model"
+  echo "                       --round-base, --no-round-base              SDF only: exact rim and underside for a miniature's round base"
+  echo "                       --base-diameter <mm>                       SDF only: real size of the round base; implies --round-base"
+  echo "                       --matte, --no-matte                        SDF only: plain matt paint instead of the trained metalness"
   echo "                       --no-clean                                 Skip splat cleanup and SDF mesh cleanup after export"
+  echo "                       --no-mask-trim                             SDF only: keep solid pieces the masks rule out"
   echo "                       --clean-opacity <float>                    Drop Gaussians below this opacity (default: 0.05)"
   echo "                       --clean-sor                                Statistical outlier removal on splat centres"
   echo "                       --data <path>                              Override data path (for Docker/local portability)"
@@ -532,12 +679,14 @@ sfm_undistort=false
 mask=none
 mask_given=false
 mask_prompts=()
+camera_repair=auto
 model=""
 preset=""
 steps=""
 run_steps=""
 normal_prior=""
 dense_points=""
+fixed_light=false
 name=$(basename "$input_dir")
 
 video_skip=false
@@ -636,6 +785,18 @@ while [ $# -gt 0 ]; do
         exit 1
       fi
       ;;
+    --camera-repair)
+      if [ "$current_context" != "process" ]; then
+        echo "Error: --camera-repair can only be used with the process context"
+        exit 1
+      fi
+      if [ "$2" != auto ] && [ "$2" != off ]; then
+        echo "Error: --camera-repair needs auto or off, got '$2'"
+        exit 1
+      fi
+      camera_repair="$2"
+      shift 2
+      ;;
     --model)
       if [ "$current_context" = "train" ]; then
         model="$2"
@@ -673,6 +834,16 @@ while [ $# -gt 0 ]; do
         shift 2
       else
         echo "Error: --steps can only be used with the train context"
+        exit 1
+      fi
+      ;;
+    --fixed-light)
+      if [ "$current_context" = "train" ]; then
+        fixed_light=true
+        train_args+=("$1")
+        shift
+      else
+        echo "Error: --fixed-light can only be used with the train context"
         exit 1
       fi
       ;;
@@ -773,6 +944,25 @@ if [ "$train_resume" = true ]; then
   fi
 fi
 
+if [ ${#global_args[@]} -gt 0 ]; then
+  echo "[ERROR]: Unknown option: ${global_args[0]} (see --help)" >&2
+  exit 1
+fi
+# A rerun removes a stage's old outputs before its script reads the options, so both check theirs here.
+if [ -f "$input_path" ] && [ "$video_skip" != true ]; then
+  "$script_dir"/ffmpeg.sh "$input_path" "${video_args[@]}" --check-options
+fi
+if [ "$sfm_skip" != true ]; then
+  case "$sfm_method" in
+    ""|colmap|glomap) "$script_dir"/sfm.sh "$input_dir/images" "${sfm_args[@]}" --check-options ;;
+    hloc|vggsfm) "$script_dir"/dl_sfm.sh "$input_dir/images" "${sfm_args[@]}" --check-options ;;
+    *)
+      echo "Unsupported SfM method: $sfm_method. Supported methods: colmap, glomap, hloc, vggsfm"
+      exit 1
+      ;;
+  esac
+fi
+
 if [ ${#mask_prompts[@]} -gt 0 ] && [ "$mask" != sam3 ]; then
   echo "[ERROR]: process --mask-prompt requires --mask sam3" >&2
   exit 1
@@ -807,6 +997,16 @@ fi
 if [ -n "$preset" ]; then
   preset_file=$(preset_path "$preset") || exit 1
   load_preset "$preset_file" || exit 1
+  # A preset with a masker of its own makes the masks, unless process --mask says otherwise.
+  if [ -n "$MASK" ] && [ "$mask_given" != true ] && [ "$process_skip" != true ] && ! reuses_dataset; then
+    if compgen -G "$input_dir/masks/*" >/dev/null; then
+      echo "[ERROR]: $input_dir/masks already holds files: process --mask true uses them," \
+        "process --mask $MASK replaces them" >&2
+      exit 1
+    fi
+    mask="$MASK"
+    mask_given=true
+  fi
   if [ "$MASKS" = required ] && ! data_is_masked; then
     if [ "$mask_given" = true ] && reuses_dataset; then
       echo "[ERROR]: Preset $preset needs masked data, and the transforms.json in $input_dir was made" \
@@ -833,6 +1033,9 @@ fi
 if [ -n "$dense_points" ] && [ "$train_skip" != true ]; then
   require_dense_points
 fi
+if [ "$fixed_light" = true ] && [ "$train_skip" != true ]; then
+  check_fixed_light "$model" "$preset" "${CONFIG[@]}" "${train_args[@]}" || exit 1
+fi
 
 # Set up logging if --mail is specified
 if [ -n "$mail_addr" ]; then
@@ -852,7 +1055,6 @@ if [ -n "${MINI_MESH_COMMAND_DISPLAY:-}" ]; then
 else
   echo "Command: $(shell_join "${original_command[@]}")"
 fi
-echo "Global args: ${global_args[*]}"
 mini_mesh_event versions
 enter_stage video
 echo "============================="
@@ -923,10 +1125,6 @@ else
       hloc|vggsfm)
         run_cmd "$script_dir"/dl_sfm.sh "$input_dir/images" --method "$sfm_method" "${sfm_args[@]}"
         ;;
-      *)
-        echo "Unsupported SfM method: $sfm_method. Supported methods: colmap, glomap, hloc, vggsfm"
-        exit 1
-        ;;
     esac
     mini_mesh_event offer-model "$input_dir/sparse" --total "$(count_sfm_images "$input_dir/images")"
     # Pinhole frames give every later step one camera model: masks, the object bound, crops,
@@ -961,19 +1159,23 @@ else
     if [[ ${#process_args[@]} -gt 0 ]]; then
       echo "Process args: ${process_args[*]}"
     fi
+    # Only masks the pipeline regenerates are stale; masks/ may hold the user's own masks. A mask
+    # left from a dropped frame has no photo, and an old one would hide a missing new one.
+    if { [ "$overwrite" = true ] || [ "$process_overwrite" = true ]; } \
+      && { [ "$mask" = rembg ] || [ "$mask" = sam3 ]; }; then
+      verbose_echo "Removing: $input_dir/masks"
+      rm -rf "$input_dir/masks"
+    fi
     if [ "$process_overwrite" = true ]; then
       # The maps of train --normal-prior and the points of --dense-points belong to the frames
       # processing replaces.
       stale_dirs=("$input_dir/images_2" "$input_dir/images_4" "$input_dir/images_8" "$input_dir"/normals-*
         "$input_dir"/dense-points-*)
-      # Only masks the pipeline regenerates are stale; masks/ may hold the user's own masks.
-      if [ "$mask" = rembg ] || [ "$mask" = sam3 ]; then
-        stale_dirs+=("$input_dir/masks")
-      fi
       verbose_echo "Removing: ${stale_dirs[*]}"
       rm -rf "${stale_dirs[@]}"
       verbose_echo "Removing: $input_dir/transforms.json $input_dir/sparse_pc.ply"
-      rm -f "$input_dir/transforms.json" "$input_dir/sparse_pc.ply"
+      rm -f "$input_dir/transforms.json" "$input_dir/sparse_pc.ply" "$input_dir/transforms.all.json" \
+        "$input_dir/camera_check.json"
       if [ -d "$input_dir/images_orig" ]; then
         verbose_echo "Removing: $input_dir/images (will be restored from images_orig)"
         rm -rf "$input_dir/images"
@@ -987,7 +1189,7 @@ else
     if [ "$mask" != none ]; then
       echo "Masking images using $mask"
       if [ "$mask" = rembg ]; then
-        rembg_cmd=(rembg p "$input_dir/images_orig" "$input_dir/masks")
+        rembg_command "$input_dir/images_orig" "$input_dir/masks"
         show_cmd "${rembg_cmd[@]}"
         watched files process masks "$input_dir/masks" --progress-only \
           --total "$(count_sfm_images "$input_dir/images_orig")" -- "${rembg_cmd[@]}"
@@ -1036,6 +1238,11 @@ with open(path, "w", encoding="utf-8") as f:
 EOF
       # The object's bound from its mask hull; the fork's dataparser centres and scales the object by it.
       run_cmd python3 "$script_dir/object_bound.py" "$input_dir/transforms.json"
+      # Photos whose outlines do not fit the others have a wrong camera or mask.
+      if ! run_cmd python3 "$script_dir/camera_check.py" "$input_dir/transforms.json" \
+        --repair "$camera_repair"; then
+        echo "[WARN]: camera check failed; processing goes on without it"
+      fi
     fi
     offer transforms "$input_dir/transforms.json"
     # The poses, SfM points, masks and their hull, to check before training: for the viewer that
@@ -1065,6 +1272,7 @@ echo "============================="
 
 exp_model=$(experiment_model_dir_name "$model")
 exp_path="$input_dir/train/$name/$exp_model/run"
+settle_previous_run
 if [ "$train_skip" = true ]; then
   stage_skip "Train" "by --skip"
 else
@@ -1082,13 +1290,12 @@ else
       require_resume_checkpoints "$resume_checkpoint_dir" "$train_resume_step"
       echo "[INFO]: Resuming train stage from $resume_checkpoint_dir"
       append_resume_args train_args "$model" "$resume_checkpoint_dir" "$train_resume_step"
+      if [ -f "$exp_path/config.yml" ]; then
+        keep_checkpoint_options "$exp_path/config.yml"
+      fi
     fi
     if [[ ${#train_args[@]} -gt 0 ]]; then
       echo "Train args: ${train_args[*]}"
-    fi
-    if [ -d "$exp_path" ] && { [ "$overwrite" = true ] || [ "$train_overwrite" = true ]; }; then
-      verbose_echo "Removing: $exp_path"
-      rm -rf "$exp_path"
     fi
     # Masked NeRF and splat runs composite the masked photos on a random colour; SDF models keep their
     # background model and mixed precision on masked data, since the mask loss acts on the
@@ -1122,8 +1329,15 @@ else
     else
       echo "[INFO]: Model $model with its own settings (train --model), no preset"
     fi
+    if [ -d "$exp_path" ] && { [ "$overwrite" = true ] || [ "$train_overwrite" = true ]; }; then
+      verbose_echo "Moving aside: $exp_path"
+      mv "$exp_path" "$exp_path.previous"
+    elif [[ " ${train_args[*]}" != *load-dir* && " ${train_args[*]}" != *load-config* ]]; then
+      set_aside_checkpoints "$(training_checkpoint_dir "$model" "$exp_path")"
+    fi
     run_cmd "$script_dir"/train.sh "$model" "$name" "$input_dir" "${preset_args[@]}" \
       "${train_args[@]}" --timestamp run
+    settle_previous_run
     stage_event "done"
   else
     output_skip "Train" "$exp_path/config.yml"

@@ -8,7 +8,10 @@ STEPS=30000
 SCHEDULE=(
   --pipeline.model.stop-split-at 5/6
   --optimizers.means.scheduler.max-steps 1
+  --optimizers.calibration_warp.scheduler.max-steps 1
 )
 PROCESS=()
-CONFIG=()
+CONFIG=(
+  --pipeline.model.use-calibration-warp True
+)
 EXPORT=()

@@ -32,14 +32,15 @@ Pipeline orchestrated by Bash scripts (`scripts/`). Configuration in `config/*.s
 - `docker/run.sh` — Docker wrapper for run.sh; `docker/common.sh` holds the shared defaults (X11 off unless `--show`, viewer port on 127.0.0.1, only the model caches mounted, tokens forwarded per feature). Keep them least-privilege
 - `scripts/clean_splat.py` — post-export splat filter (opacity, size, anisotropy, outliers)
 - `scripts/mesh_frame.py` — writes `mesh_frame.json` (training cameras, masks, SfM transform in the SDF mesh frame)
-- `scripts/clean_mesh.py` — SDF mesh cleanup: drops small parts the masks don't support, cuts at the table plane, caps the cut (`mesh.clean.glb`)
+- `scripts/clean_mesh.py` — SDF mesh cleanup: drops small parts the masks don't support, trims solid pieces they rule out, cuts at the table plane, caps the cut (`mesh.clean.glb`)
 - `scripts/web_copy.py` — compressed copy of the final mesh for web pages (`*.web.glb`); keeps every triangle, so never call `gltf-transform optimize` for it. Shared with the app's preview export (`viewer/backend/mini_mesh_viewer/web_copy.py`)
 - `scripts/idarb_delight.py` — `export --delight idarb`: IDArb maps per frame (`predict`, GPU, runs under `IDARB_PYTHON`) and bake onto the mesh (`bake`)
 - `scripts/camera_path.py`: writes a run's photo cameras as a Nerfstudio camera path in the export's frame, for Blender (`docs/blender.md`)
 - `scripts/sam3_masks.py` — SAM 3 text-prompted background masks (`process --mask sam3`)
 - `scripts/object_bound.py` — masked `process`: carves the visual hull from the masks and writes `object_bound` into `transforms.json` (the fork scales the object by it; `train --object-radius`)
+- `scripts/one_ring.py` — `train` with an object preset: all photos at one low height, all the way round (elevation, its spread and the widest azimuth gap about the object bound's centre), then the surface starts from the visual hull
 - `scripts/prep_viewer.py` — end of `process`: the data behind the app's Prep view and `prep.html` (poses, SfM points, mask hull, per-frame masks against the hull, flagged frames first). `mini-mesh-viewer export --inputs-only` writes `prep.html` next to `transforms.json`; a failure only warns
-- `scripts/create.py` — models from one or a few pictures (`docs/create.md`, formats in `docs/create_design.md`): project state, review of missing sides, call of the generator, clean-up, label; `create_cameras.py` places the pictures; `generators/<name>/` installs and runs a generator outside mini-mesh's environment, and its weights and code are never bundled
+- `scripts/create.py` — models from one or a few pictures (`docs/create.md`, formats in `docs/create_design.md`): project state, review of missing sides, call of the generator, clean-up, label, and the one-photo recipe (`photo`: drawn sides, then Tripo); `create_cameras.py` places the pictures; `generators/<name>/` installs and runs a generator outside mini-mesh's environment, and its weights and code are never bundled
 - `scripts/benchmark_viewer.py` — lays scored benchmark runs out for the app's Compare view
 
 Key flows:
@@ -109,3 +110,4 @@ See `docs/agent/releases.md` for full details.
    no gain. It defaults off, and the docs next to the flag give the motivation and the measured result
    (scenes, steps, change). Defaults change only through item 5; half-built or unmotivated code does
    not merge.
+7. A finding is done only when it is a default, a preset value or an option in both the command line and the app.

@@ -36,17 +36,24 @@ Lower the rays per batch in the `train` sub-command, for example:
 With COLMAP or GLOMAP, `sfm` reacts by itself when under half of the photos get a pose, and when a studio turntable set
 (ordered file names, one plain backdrop colour around every photo) gets poses that are not a turntable's: a camera off
 its step or under the object, the object several times deeper than wide, or focal lengths across and down that differ by
-more than 5%. It maps the matches again with the focal length fixed at 5 and 8 times the longer image side (studio
-turntable sets are often shot with a field of view of a few degrees), and if no result passes, it fits a turntable
-model. A result counts when at least 90% of the photos have a pose, the mean reprojection error is at most 1.5 px (at
+more than 5% (one camera up to twice the step tolerance is let through for the later camera check). It maps the matches
+again with the focal length fixed at 5 and 8 times the longer image side (studio turntable sets are often shot with a
+field of view of a few degrees), registers the photos the mapper left out against that model, and if no result passes,
+it fits a turntable model and then frees every camera in a bundle adjustment that holds the focal length and lens,
+since no real turntable is exact. A result counts when at least 90% of the photos have a pose, the mean reprojection error is at most 1.5 px (at
 800 px images, more for larger ones), and the cameras turn as a turntable's would. The turntable fit also needs 60% of
-the matches to agree and, where it can tell the two directions of turn apart, a clear winner. The log has a line for
-every attempt.
+the matches to agree. The log has a line for every attempt.
+
+A very long lens fits one level ring almost as well mirrored: turning the other way, with the camera as far under the
+object as it was above. Unless the matches tell the two apart, the turntable fit takes the one with the camera above,
+and no other result counts unless its cameras look down at least 1° on average. So raise the camera a few degrees over
+the object: photos taken dead level leave the direction of turn open, and `sfm` then usually refuses them; a ring fit
+that the matches decide is still accepted, and `--verify` keeps an already registered model when nothing better passes.
 
 The mapping with long focal lengths gives the model one focal length and no lens distortion (`SIMPLE_PINHOLE`,
 whatever `--camera_model` says, except for fisheye models). A single level ring cannot tell the object's height from a
 second, vertical focal length, and such a lens barely distorts, so freeing either can stretch the object at a low
-reprojection error.
+reprojection error. The turntable fit of a single ring has no distortion term for the same reason.
 
 Both need the photo order from the file names: `HH-AA` (ring and step, `02-07.jpg`) or one numbered sequence
 (`01.jpg`, `02.jpg`, ...). If the stage ends with `No usable camera poses`, check for a turntable set that:

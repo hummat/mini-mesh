@@ -333,7 +333,8 @@ def main(argv: list[str] | None = None) -> None:
         more = " ..." if len(low) > 5 else ""
         print(
             f"[WARN]: {len(low)} views keep less than {SILHOUETTE_WARN:.0%} of their mask inside "
-            f"the object bound (those pixels cannot be reconstructed): {', '.join(low[:5])}{more}"
+            f"the object bound (those pixels cannot be reconstructed): {', '.join(low[:5])}{more}. "
+            "Check the masks too: a mask that lacks a base or stand cuts it from the bound."
         )
 
 

@@ -58,10 +58,18 @@ FICLONE = 0x40049409  # linux/fs.h
 
 # Which export to open first.
 RANKING = (
+    "mesh.clean.idarb.round.glb",
+    "mesh.idarb.round.glb",
+    "mesh.clean.round.glb",
+    "mesh.round.glb",
     "mesh.clean.idarb.glb",
     "mesh.idarb.glb",
     "mesh.clean.glb",
     "mesh.glb",
+    "mesh.clean.idarb.round.web.glb",
+    "mesh.idarb.round.web.glb",
+    "mesh.clean.round.web.glb",
+    "mesh.round.web.glb",
     "mesh.clean.idarb.web.glb",
     "mesh.idarb.web.glb",
     "mesh.clean.web.glb",

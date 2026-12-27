@@ -28,9 +28,9 @@ def read_cells(path: Path = CELLS) -> list[dict]:
 
 def selected(cell: dict, only: list[str] | None) -> bool:
     """Whether CELL matches one of ONLY, each `test[/scene[/method[/seed]]]` with `*` for any;
-    without ONLY, whether it belongs to the default run."""
+    without ONLY, whether it belongs to the core stage."""
     if not only:
-        return cell.get("state") != "postponed"
+        return cell["state"] == "core"
     keys = (cell["test"], cell["scene"], cell["method"], cell["seed"])
     return any(
         all(p in ("*", k) for p, k in zip(spec.split("/"), keys, strict=False)) for spec in only
@@ -59,8 +59,8 @@ def scores(run: Path) -> dict:
 
 
 def summary(cells: list[dict], runs: Path) -> str:
-    """The image and options each method's cells used, then a Markdown table of every cell with
-    status, headline scores, GPU minutes and memory."""
+    """The image and options each method's cells used, a Markdown table of every cell with
+    status, headline scores, exported size, GPU minutes and memory, then the failures."""
     records = [read_json(cell_dir(runs, cell) / "cell.json") for cell in cells]
     used: dict[str, set[str]] = {}
     for cell, record in zip(cells, records, strict=True):
@@ -68,16 +68,22 @@ def summary(cells: list[dict], runs: Path) -> str:
             column = f"{record.get('image') or 'this machine'}, `{record.get('options', '')}`"
             used.setdefault(cell["method"], set()).add(column)
     lines = [f"- {method}: {'; '.join(sorted(used[method]))}" for method in used]
-    head = ("test", "scene", "method", "seed", "status", "min", "GiB", "scores")
+    head = ("test", "scene", "method", "seed", "status", "MB", "min", "GiB", "scores")
+    failures = []
     lines += ["", "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for cell, record in zip(cells, records, strict=True):
         values = record.get("scores", {})
         row = [cell["test"], cell["scene"], cell["method"], cell["seed"]]
         row += [
-            record.get("status", cell.get("state") or ""),
+            record.get("status", cell["state"]),
+            f"{record['export_bytes'] / 1e6:.1f}" if record.get("export_bytes") else "",
             f"{record['seconds'] / 60:.1f}" if "seconds" in record else "",
             f"{record['peak_mib'] / 1024:.1f}" if record.get("peak_mib") else "",
             " ".join(f"{SHOWN[k]} {values[k]:.3f}" for k in SHOWN if values.get(k) is not None),
         ]
         lines.append("| " + " | ".join(row) + " |")
+        if record.get("status") == "failed":
+            failures.append(f"- {'/'.join(row[:4])}: {record.get('error', '')}")
+    ran = sum(bool(record) for record in records)
+    lines += ["", f"Failures: {len(failures)} of {ran} cells run.", *failures]
     return "\n".join(lines) + "\n"

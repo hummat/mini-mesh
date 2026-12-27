@@ -30,13 +30,13 @@ trap 'exit 143' TERM  # else the EXIT trap would see the last command's status
 
 scoring=true
 emit stage stage=score state=running
-# The cleaned mesh, unless it is of an earlier export. The comparison loads GLB only.
-mesh="$experiment/mesh.glb"
-if [ -f "$experiment/mesh.clean.glb" ] && ! [ "$mesh" -nt "$experiment/mesh.clean.glb" ]; then
-  mesh="$experiment/mesh.clean.glb"
+# The mesh export.sh names as its result. The comparison loads GLB only.
+mesh=""
+if [ -f "$experiment/final_mesh.txt" ]; then
+  mesh="$experiment/$(<"$experiment/final_mesh.txt")"
 fi
 if ! [ -f "$mesh" ]; then
-  echo "[ERROR]: No GLB mesh to score in $experiment" >&2
+  echo "[ERROR]: No GLB mesh to score in $experiment; run the export stage" >&2
   exit 1
 fi
 out="$MINI_MESH_ATTEMPT_DIR/artifacts/scores"

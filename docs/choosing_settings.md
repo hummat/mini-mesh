@@ -15,16 +15,24 @@ steel thermos among them). Most comparisons ran once per scene and seed; two see
 |----------|-----|
 | A phone video of an object, filmed all round | `sfm --undistort process --mask sam3` (trains `object`) |
 | The same, for the final mesh | add `train --preset object-best` |
+| Photos or a video of a painted miniature on a round base | `train --preset miniature export --base-diameter 25` (the width of the base in mm) |
 | A first look before a long run | `train --preset preview` |
 | An asset for a game engine or renderer, with material maps | `train --preset asset-pbr` |
 | A dark, shiny or metallic object, or a warning about a soft surface | add `train --normal-prior moge3`, or `marigold` for commercial use |
 | A glossy or partly metallic object with blown highlights | `train --preset glossy` |
+| A camera walked round the object under room light or daylight | add `train --fixed-light` |
 | A scene or object you cannot mask | no `process --mask` (trains `unmasked`) |
 | A scene to look at rather than measure | `train --preset splat`, or `splat-web` for a web page |
 
 `scripts/run.sh --list-presets` prints the same presets with one line of evidence each.
 
 ## Capture
+
+**Light.** If you walk round an object under room light or daylight, `train --fixed-light` recovers its colour better:
+it learns each photo's exposure and white balance instead of a light per photo. Do not use it for a turntable, flash,
+torch or a light that moved, where the shape fails. On six lit test scenes the base colour gained 2 to 3 dB (PSNR), but a
+steel thermos and brass goblets took on a stronger colour tint. A vase turning on a turntable came out ruined in both
+runs.
 
 **Frames.** By default `video` keeps the sharpest frame of each 1/fps window. `video --uniform` takes the frame a
 fixed time step lands on instead. Handheld video blurs often: on four of six test videos, 36 to 42% of the frames a
@@ -95,6 +103,18 @@ too small or too large dropped a vase's F@0.25 from 0.80 to 0.49 and 0.62. Check
 training. The object presets train on the photo behind the mask too, so your own masks should keep the photo's
 colours in RGB and mark the object in alpha; SAM 3 and rembg masks are written that way.
 
+`rembg` runs the [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) general model (MIT licence). The first run
+downloads 1 GB to `~/.cache/u2net` (`~/.u2net` for a local install). It needs about 8 GB of free GPU memory and
+takes about a minute for 100 photos. With 7 to 8 GB free, `process` says so and takes the smaller
+`birefnet-general-lite` (224 MB), whose masks are a bit worse. With less free, or without a GPU, it masks on the
+CPU with the older `u2net` (176 MB, 2 GB of RAM, under a second a photo). Its masks are clearly worse and often
+drop a figure's base, so check them in `prep.html`. BiRefNet never runs on the CPU here: it takes 11 to 14 GB
+of RAM.
+
+The models also drop a base or stand now and then, BiRefNet included. Where the photo's backdrop is clipped white
+all round (a light box or a turntable set), `process` adds the dropped pieces back and says how many masks it
+changed. On any other backdrop the masks stay as the model made them.
+
 **Resolution.** The presets train on every pixel, and you should give them the full resolution. On a rendered figure
 about 885 pixels tall in the photos, half the resolution merged small eyelets and a buckle that the full resolution
 kept. How much it costs depends on the length of the run. The table shows the error of the surface direction in
@@ -134,6 +154,13 @@ stay risky: with 12 photos and one of four seeds, part of the figure was missing
 time on more rays per step instead (4,096 at 10k) gained less, +0.011 / +0.020. `train --steps N` sets any
 other length and ends the learning-rate schedule with it. The annealing ends halfway, but never later than
 step 5000: the 10k and 20k runs above all ended it there.
+
+**Painted miniatures.** `miniature` sets `--pipeline.model.fg-mask-loss-mult 0.01`, which `object` leaves at 0. With
+the photo itself as background nothing else penalises white in front of white: on two figures photographed against
+white it formed a block under the base and filled a gap between cloak and saddle, and both were gone with the loss,
+with nothing else lost (one run each, by eye). A loss of 0.1 had gouged two of the DTU test objects. Whether 0.01
+should be the default for every masked object is still being measured. The preset keeps 40,000 triangles: at three
+times the photo's size 12,000 showed angular hair and helmets, and a 4096 texture showed nothing on 800 px photos.
 
 **Fine relief.** F-scores barely move when eyelets, buckles or faces get lost, so we also compare the surface normals
 of the unreduced mesh with the true ones in views kept out of the training. The table shows how well the relief matches
@@ -259,6 +286,12 @@ edges are on average shorter than two steps gets no map, because the mesh shows 
 that starts at about 400,000 to 500,000 triangles. The map also brings back the faults of the full mesh: on the smooth
 thermos, small dimples return that the reduction to 50,000 had removed.
 
+**Levels of detail.** `export --lod 10000` writes a copy of the finished mesh with about 10,000 triangles
+(`mesh.clean.lod10000.glb`); repeat it for more levels. Each copy is simplified from the finished mesh, so it shares its
+textures and lies exactly on it, and costs seconds instead of another texture bake. Give the finest level with
+`--target-num-faces`. On a rider and horse baked at 100,000 triangles, the 40,000 copy could not be told apart from it
+and the 10,000 copy showed only slightly coarser outlines. The flat parts of a round base are kept as they are.
+
 **The web copy.** `mesh.clean.web.glb` is made for web pages: 9.2 MB instead of 60 MB for the full warrior-horseback,
 with every triangle. It moves vertices by less than 0.001 mm and the normal error by 0.01°. On a desktop with an
 RTX 4070 the first picture appears 0.3 to 0.5 s after the download, and a frame takes 3 ms or less. We compared:
@@ -308,33 +341,29 @@ the count at 250k Gaussians, trains antialiased and writes SOG next to the PLY: 
 (Spark, Brush, PlayCanvas with `antiAlias`). [evaluation.md](evaluation.md) explains why image metrics
 undersell splat differences.
 
-**Phone video, views close to the filmed path.** `--pipeline.model.use-calibration-warp True` learns a small smooth
-distortion for each photo. It absorbs what one camera model cannot express: rolling shutter, stabilisation, lens residue.
-Weave and patterns that were smeared come back. On photos kept out of the training, LPIPS / PSNR (the PSNR after a small
-alignment):
+**Warp per photo.** `splat` and `splat-web` learn a small smooth distortion for each photo
+(`--pipeline.model.use-calibration-warp`). It absorbs what one camera model cannot express: rolling shutter,
+stabilisation, lens residue. Weave and patterns that were smeared come back. On phone photos kept out of the training
+(30k steps, one seed each), LPIPS / PSNR after a small alignment and a colour fit:
 
 | Capture | without | with |
 |---|---|---|
-| wall telephone | 0.129 / 28.1 | 0.120 / 28.4 |
-| gramophone and sofa | 0.374 / 16.9 | 0.323 / 18.0 |
-| fire engine | 0.322 / 18.5 | 0.284 / 19.4 |
-| synthetic room, exact cameras | 0.048 / 36.2 | 0.048 / 36.0 |
+| wall telephone | 0.123 / 28.7 | 0.115 / 28.8 |
+| gramophone and sofa | 0.369 / 17.5 | 0.316 / 18.4 |
+| fire engine | 0.312 / 18.8 | 0.270 / 19.6 |
 
-It is off by default. It costs a little when the cameras are exact, and it does not help where nobody filmed: fog away from
-the path varies from seed to seed, and on the gramophone it was more often worse with the correction than without. The PLY
-needs nothing extra; the distortion stays in the training.
+On photos from an interchangeable-lens camera it changed nothing (LPIPS 0.222 and 0.225 against 0.223 and 0.224, two
+seeds), and with exact cameras (a synthetic room) it cost 0.2 dB. It does not help where nobody filmed: fog away from the
+path varies from seed to seed. The PLY needs nothing extra, and evaluation images and the live view leave the distortion out.
+`train --resume` keeps the setting the run was started with, so a splat trained without the warp goes on without it.
 
 **Video whose brightness changes.** `--pipeline.model.use-ppisp True` ([PPISP](https://arxiv.org/abs/2601.18336)) learns each
 photo's exposure and white balance and the camera's vignetting and response curve; the splat shows the average. Near the
 filmed path it changed little on two drifting clips (LPIPS 0.084 to 0.082 and 0.203 to 0.215, two seeds each), and with
 constant light it cost nothing. Away from it, white veils became rarer: 0 and 9 of 168 views on one clip, 13 and 49
-without. It assumes one camera for all photos. nerfstudio's older `use-bilateral-grid` thins veils as well but costs 0.5
-to 1.7 dB, so prefer PPISP; the two cannot be combined.
-
-PPISP and the distortion per photo work together. On the three phone captures above, the pair scored the same or slightly
-better than the distortion alone (LPIPS after a colour fit 0.114 against 0.116, 0.319 against 0.322, 0.289 against 0.289;
-one seed each), and fewer views were hazy (151 against 199 of 630, a difference that comes mostly from the gramophone). For a
-phone video, switch on both.
+without. It stays off by default: it takes about a quarter longer to train and about 0.5 GB of GPU memory per megapixel of
+photo. It assumes one camera for all photos. nerfstudio's older `use-bilateral-grid` thins veils as well but costs 0.5 to
+1.7 dB, so prefer PPISP; the two cannot be combined.
 
 Haze varies a lot from seed to seed, so compare more than one run. We measured `splat` only, not the 250k cap of
 `splat-web`. Starting from a dense PatchMatch cloud instead of the SfM points made an indoor scene worse (-1.3 dB, more

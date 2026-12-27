@@ -270,6 +270,46 @@ class TestExportScriptSdfWorkflow:
         assert "requires --texture-only" in result.stdout
 
 
+def test_a_kept_export_names_the_options_it_was_not_rewritten_for(tmp_path: Path) -> None:
+    """A second export with other options keeps the files and says which options differ."""
+    repo_root = Path(__file__).resolve().parents[1]
+    exp_path = tmp_path / "train" / "scene" / "neus-facto"
+    exp_path.mkdir(parents=True)
+    (exp_path / "config.yml").write_text("dummy: true\n", encoding="utf-8")
+
+    log_path = tmp_path / "stub.log"
+    bin_dir = tmp_path / "bin"
+    _make_stub_binaries(bin_dir, log_path)
+    # The texture bake writes its mesh, with the arguments as content.
+    (bin_dir / "sdf-extract-mesh").write_text(
+        f'#!/usr/bin/env bash\necho ply >"{exp_path}/mesh.ply"\n', encoding="utf-8"
+    )
+    (bin_dir / "sdf-texture-mesh").write_text(
+        f'#!/usr/bin/env bash\necho "$@" | tee "{exp_path}/mesh.obj" >"{exp_path}/mesh.glb"\n',
+        encoding="utf-8",
+    )
+    env = {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "MINI_MESH_STUB_LOG": str(log_path),
+    }
+
+    def export(faces: str) -> str:
+        args = ["--no-clean", "--no-web-copy", "--target-num-faces", faces]
+        result = _run_export_script(repo_root, exp_path, args, env)
+        assert result.returncode == 0, result.stderr
+        return result.stdout
+
+    export("12000")
+    made = (exp_path / "mesh.glb").read_text(encoding="utf-8")
+
+    assert "[WARN]" not in export("12000")
+    last = export("40000").strip().splitlines()[-1]
+    assert last.startswith("[WARN]: Kept the existing export")
+    assert "--target-num-faces 12000 -> 40000" in last
+    assert "--overwrite" in last
+    assert (exp_path / "mesh.glb").read_text(encoding="utf-8") == made
+
+
 class TestExportScriptNerfGuards:
     """Tests that NeRF experiments reject SDF-only flags."""
 
@@ -1413,6 +1453,8 @@ class TestExportScriptSdfPostprocessing:
         (exp_path / "mesh.ply").write_text("ply\n", encoding="utf-8")
         if glb:
             (exp_path / "mesh.glb").write_text("glb\n", encoding="utf-8")
+            # the texturing is stubbed: whatever a test put beside the mesh was made from it
+            os.utime(exp_path / "mesh.glb", (1, 1))
         log_path = tmp_path / "stub.log"
         bin_dir = tmp_path / "bin"
         _make_stub_binaries(bin_dir, log_path)
@@ -1540,6 +1582,113 @@ class TestExportScriptSdfPostprocessing:
             calls = [line.split("web_copy.py ")[1] for line in lines if "web_copy.py" in line]
             source, out = f"{exp_path}/{final}.glb", f"{exp_path}/{final}.web.glb"
             assert calls == ([f"{source} --output {out}"] if final else [])
+
+    def test_round_base_runs_on_the_final_mesh_and_feeds_the_web_copy(self, tmp_path: Path) -> None:
+        exp_path = tmp_path / "train" / "scene" / "neus-facto"
+        exp_path.mkdir(parents=True)
+        clean, rounded = exp_path / "mesh.clean.glb", exp_path / "mesh.clean.round.glb"
+        clean.write_text("glb\n", encoding="utf-8")
+
+        result, lines, _ = self._run(tmp_path, ["--round-base"])
+        assert result.returncode == 0, result.stderr
+        step = next(line for line in lines if "round_base.py" in line)
+        assert f"round_base.py {clean} --output {rounded}" in step
+
+        rounded.write_text("glb\n", encoding="utf-8")
+        os.utime(rounded, (2**31, 2**31))
+        for flags, source in ((["--round-base"], rounded), ([], clean)):
+            (tmp_path / "stub.log").unlink()
+            result, lines, _ = self._run(tmp_path, flags)
+            assert result.returncode == 0, result.stderr
+            web = next(line for line in lines if "web_copy.py" in line)
+            assert f"web_copy.py {source} " in web
+
+    def test_round_base_is_made_again_for_another_diameter_and_removed_on_request(
+        self, tmp_path: Path
+    ) -> None:
+        exp_path = tmp_path / "train" / "scene" / "neus-facto"
+        exp_path.mkdir(parents=True)
+        rounded = exp_path / "mesh.clean.round.glb"
+        for name in ("mesh.clean.glb", rounded.name):
+            (exp_path / name).write_text("glb\n", encoding="utf-8")
+        os.utime(rounded, (2**31, 2**31))
+        (exp_path / "export_options.txt").write_text(
+            f"{rounded.name}\n{rounded.name} --diameter 25\n", encoding="utf-8"
+        )
+
+        for diameter, made in (("25", False), ("40", True)):
+            (tmp_path / "stub.log").unlink(missing_ok=True)
+            result, lines, _ = self._run(tmp_path, ["--base-diameter", diameter])
+            assert result.returncode == 0, result.stderr
+            calls = [line for line in lines if "round_base.py" in line]
+            assert bool(calls) == made, lines
+        assert calls[0].endswith("--diameter 40")
+
+        rounded.write_text("glb\n", encoding="utf-8")
+        result, lines, _ = self._run(tmp_path, ["--round-base", "--no-round-base"])
+        assert result.returncode == 0, result.stderr
+        assert not rounded.exists()
+
+    def test_the_picture_sheet_is_drawn_of_the_final_mesh(self, tmp_path: Path) -> None:
+        exp_path = tmp_path / "train" / "scene" / "neus-facto"
+        exp_path.mkdir(parents=True)
+        rounded = exp_path / "mesh.clean.round.glb"
+        for name in ("mesh.clean.glb", rounded.name, "mesh_frame.json"):
+            (exp_path / name).write_text("glb\n", encoding="utf-8")
+        os.utime(rounded, (2**31, 2**31))
+        for flags, mesh in (([], "mesh.clean"), (["--round-base"], "mesh.clean.round")):
+            (tmp_path / "stub.log").unlink(missing_ok=True)
+            result, lines, _ = self._run(tmp_path, flags)
+            assert result.returncode == 0, result.stderr
+            call = next(line for line in lines if "sheet.py" in line)
+            assert f"sheet.py {exp_path / mesh}.glb " in call
+            assert call.endswith(f"--output {exp_path / mesh}.sheet.jpg")
+
+        (tmp_path / "stub.log").unlink()
+        result, lines, _ = self._run(tmp_path, ["--no-sheet"])
+        assert result.returncode == 0, result.stderr
+        assert not any("sheet.py" in line for line in lines)
+
+    def test_round_base_gets_the_camera_frame_without_the_cleanup(self, tmp_path: Path) -> None:
+        result, lines, exp_path = self._run(tmp_path, ["--no-clean", "--round-base"])
+        assert result.returncode == 0, result.stderr
+        steps = [line for line in lines if "mesh_frame.py" in line or "round_base.py" in line]
+        assert len(steps) == 2
+        assert f"--output {exp_path / 'mesh_frame.json'}" in steps[0]
+        assert not any("clean_mesh.py" in line for line in lines)
+
+    def test_meshes_made_from_a_replaced_mesh_are_removed(self, tmp_path: Path) -> None:
+        exp_path = tmp_path / "train" / "scene" / "neus-facto"
+        exp_path.mkdir(parents=True)
+        old = [
+            exp_path / f"mesh.clean{suffix}"
+            for suffix in (".idarb.glb", ".idarb.round.glb", ".idarb.round.web.glb")
+        ]
+        for path in old:
+            path.write_text("glb\n", encoding="utf-8")
+        (exp_path / "mesh.clean.glb").write_text("glb\n", encoding="utf-8")
+        # a plain export again, after the mesh was textured anew
+        (exp_path / "mesh.glb").write_text("glb\n", encoding="utf-8")
+        os.utime(exp_path / "mesh.clean.glb", (2**31, 2**31))
+
+        result, _, _ = self._run(tmp_path, [], glb=False)
+
+        assert result.returncode == 0, result.stderr
+        assert not any(path.exists() for path in old)
+        assert (exp_path / "mesh.clean.glb").exists()
+
+    def test_the_final_mesh_is_named_for_the_scorer(self, tmp_path: Path) -> None:
+        exp_path = tmp_path / "train" / "scene" / "neus-facto"
+        exp_path.mkdir(parents=True)
+        for name in ("mesh.clean.glb", "mesh.clean.round.glb"):
+            (exp_path / name).write_text("glb\n", encoding="utf-8")
+        for flags, final in (
+            (["--round-base"], "mesh.clean.round.glb"),
+            ([], "mesh.clean.glb"),
+        ):
+            result, _, _ = self._run(tmp_path, flags)
+            assert result.returncode == 0, result.stderr
+            assert (exp_path / "final_mesh.txt").read_text(encoding="utf-8") == f"{final}\n"
 
     def test_retopo_retextures_an_already_exported_run_once(self, tmp_path: Path) -> None:
         """mesh.obj from a plain export is not the retopologised one; a second run reuses both."""

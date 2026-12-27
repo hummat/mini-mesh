@@ -45,7 +45,8 @@ for stage in {" ".join(STAGES)}; do
     run="$dataset/train/scene/$(cat "$dataset/model")/run"
     mkdir -p "$run/sdfstudio_models"
     echo "max_num_iterations: 100" > "$run/config.yml"
-    touch "$run/mesh.glb"
+    touch "$run/mesh.glb" "$run/mesh.round.glb"
+    echo mesh.round.glb > "$run/final_mesh.txt"
     cp "$dataset/checkpoint" "$run/sdfstudio_models/step-000000040.ckpt" 2> /dev/null || true
     cp "$dataset/cut-off" "$run/sdfstudio_models/step-000000080.ckpt" 2> /dev/null || true
   fi
@@ -427,7 +428,7 @@ def test_a_run_bound_to_a_benchmark_scene_is_scored(
     assert (state.status, state.stages[5].state) == ("succeeded", "done")
     assert [a.role for a in state.artifacts] == ["scores"]
     log = read_log(attempt)[0]
-    assert f"score {reference.parent} {fake.experiment}/mesh.glb" in log
+    assert f"score {reference.parent} {fake.experiment}/mesh.round.glb" in log
 
 
 def test_only_one_run_at_a_time(fake: Runs) -> None:

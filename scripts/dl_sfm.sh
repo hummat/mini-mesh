@@ -62,6 +62,7 @@ function show_help {
   echo "  --vggsfm_max_points <int>         Maximum number of points for VGGSfM (default: 32768)"
   echo "  --vggsfm_max_tri_points <int>     Maximum number of triangulation points for VGGSfM (default: 16384)"
   echo "  --overwrite                       Overwrite existing sparse directory without confirmation"
+  echo "  --check-options                   Exit after checking the options; maps and removes nothing"
   echo "  --help                            Show this help message and exit"
   echo
   echo "This script performs Structure-from-Motion (SfM) using Deep Learning methods."
@@ -79,11 +80,8 @@ for arg in "$@"; do
 done
 
 IMAGES="$1"
-if [ ! -d "$IMAGES" ]; then
-  echo "[ERROR]: Image directory does not exist: $IMAGES"
-  exit 1
-fi
 DIR=$(dirname "$IMAGES")
+CHECK_OPTIONS=false
 METHOD="hloc"
 MATCHER="exhaustive"
 HLOC_FEATURE="superpoint_aachen"
@@ -133,15 +131,27 @@ while [[ $# -gt 0 ]]; do
       OVERWRITE=true
       shift
     ;;
+    --check-options)
+      CHECK_OPTIONS=true
+      shift
+    ;;
     --help)
       show_help
     ;;
     *)
-      echo "[ERROR]: Unknown option: $1"
-      show_help
+      echo "[ERROR]: Unknown option: $1 (see --help)" >&2
+      exit 1
     ;;
   esac
 done
+
+if [ "$CHECK_OPTIONS" = true ]; then
+  exit 0
+fi
+if [ ! -d "$IMAGES" ]; then
+  echo "[ERROR]: Image directory does not exist: $IMAGES"
+  exit 1
+fi
 
 if [ -d "$DIR/sparse" ]; then
   if [ "$OVERWRITE" = true ] || { read -r -p "[WARNING]: Directory '$DIR/sparse' already exists. Continue? (y/N): " confirm && [[ "$confirm" =~ ^[Yy]$ ]]; }; then

@@ -457,6 +457,17 @@ def warnings(summary: dict, records: list[dict], has_points: bool) -> list[str]:
     return out
 
 
+def camera_warnings(root: Path, roots: list[Path] | None) -> list[str]:
+    """What camera_check.py found, when it did not simply pass."""
+    path = root / "camera_check.json"
+    if not path.is_file():
+        return []
+    note = json.loads(allowed(path, roots).read_text(encoding="utf-8"))
+    if not note["dropped"] and "[WARN]" not in note["message"]:
+        return []
+    return [note["message"].split("]: ", 1)[1]]
+
+
 def build(path: Path, roots: list[Path] | None = None) -> dict:
     """The view's data for the dataset whose transforms.json is PATH. With ROOTS, a file outside
     them, by its path or through a link, is an error."""
@@ -506,7 +517,7 @@ def build(path: Path, roots: list[Path] | None = None) -> dict:
     }
     return {
         "summary": summary,
-        "warnings": warnings(summary, records, points is not None),
+        "warnings": warnings(summary, records, points is not None) + camera_warnings(root, roots),
         "frames": records,
         "up": up(meta),
         "centre": centre.tolist(),

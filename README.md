@@ -287,7 +287,8 @@ video: on one capture with mild distortion it gained F@0.1 mm 0.005 and F@0.05 m
 0.007, a small win on a single scene, so it stays opt-in.
 
 The final mesh appears next to your input. Steps already completed are skipped
-(use `--overwrite` to re-run).
+(use `--overwrite` to re-run). An export is kept like any other step: asked for with other options, such as another
+`--target-num-faces`, it warns which differ and leaves the files as they are.
 
 Before you train, open `prep.html` in the input directory, which `process` writes.
 It shows the camera poses and SfM points and, on masked data, the hull the masks
@@ -311,9 +312,14 @@ mesh snapshots. It prints what takes the
 space, and `--max-mb` makes it fail instead of writing a larger file. Paths, commands
 and logs stay out of the page; scores and ground truth go in only with `--with-gt`.
 
+`train --overwrite` removes the old run only once the trainer has accepted the new options. Until then it waits
+next to it as `run.previous`, and returns if the trainer refuses them or the run is interrupted (after a kill, on
+the next run).
+
 Training counts as completed once it saved the checkpoint of its last step, so a
-rerun after an interruption trains again from scratch. To resume instead, keeping
-the checkpoints:
+rerun after an interruption trains again from scratch. The cut-off training's
+checkpoints wait in `previous_training` in its folder until the new one has saved
+one, and return if it never does. To resume instead, keeping the checkpoints:
 
 ```bash
 docker/run.sh /path/to/input train --name my-run --resume
@@ -329,25 +335,36 @@ With only one or a few pictures of an object there is nothing to reconstruct fro
 model instead, with an AI model you install separately or a paid one online. The sides no picture shows are invented, so
 scan whenever you have the object.
 
+From one photo of a painted miniature, with your own fal.ai key in `FAL_KEY`, this draws the missing sides and orders
+the model, for about $0.92:
+
+```bash
+uv run scripts/create.py photo minis/rider rider.jpg    # minis/rider/models/001/rider.generated.glb
+```
+
+On your own computer:
+
 ```bash
 uv run scripts/create.py install                        # once: shows the licences and asks
 uv run scripts/create.py new minis/rider rider.jpg      # or front=1.jpg left=2.jpg back=3.jpg right=4.jpg
-uv run scripts/create.py model minis/rider              # minis/rider/models/001/rider.generated.glb
+uv run scripts/create.py model minis/rider
 ```
 
-The default generator is [Pixal3D](https://github.com/TencentARC/Pixal3D). It is not part of mini-mesh, needs 12 GB of
+The local generator is [Pixal3D](https://github.com/TencentARC/Pixal3D). It is not part of mini-mesh, needs 12 GB of
 GPU memory, and its authors marked the weights as not meant for users in the EU. The installed set is for
 non-commercial use because of nvdiffrast. `model --backend tripo` orders from Tripo H3.5 online instead. That costs about
-$0.55 a model, needs your own fal.ai key and no installation, and asks before it spends anything. [Creating a model from
-pictures](docs/create.md) has the details, the limits and how to add pictures of missing sides from an image tool.
+$0.65 a model, needs your own fal.ai key and no installation, and asks before it spends anything. [Creating a model from
+pictures](docs/create.md) has the recipe, what it was tested on and the limits.
 
 ### Batch processing
 
-Use `scripts/batch.sh` to run the same pipeline over every top-level video in a
-directory, or over an explicit list of videos. It creates one work directory per
-video stem and stages the video there, so outputs do not collide.
+Use `scripts/batch.sh` to run the same pipeline over every video and every folder of photos in a directory, or over an
+explicit list of them. A photo folder holds the photos directly or in its `images/` folder. Each video and folder gets
+its own work directory, named after it, so outputs do not collide; a video is linked there and photos are copied to
+`images/` unless the folder has them there already.
 
 ```bash
+scripts/batch.sh /path/to/figures -- train --preset miniature export --base-diameter 25
 scripts/batch.sh /path/to/videos -- \
   video --fps 4 \
   train --preset splat --name splat --vis viewer \
@@ -355,9 +372,9 @@ scripts/batch.sh /path/to/videos -- \
 ```
 
 The default runner is Docker. Use `--runner local` for a local install, or
-`--copy` when hardlinks are not possible across filesystems. For explicit video
-lists from different parent directories, pass `--work-root`. Batch runs are
-sequential and stop on the first failed video.
+`--copy` when hardlinks are not possible across filesystems. For explicit lists from different parent directories, pass
+`--work-root`. Batch runs are sequential; a failed one does not stop the others, and the script reports the failures
+at the end and exits with status 1.
 
 ### Multiple videos of one scene
 
@@ -400,7 +417,9 @@ Environment variables:
 | `MINI_MESH_SDFSTUDIO_SRC` | unset | An sdfstudio checkout whose `sdfstudio/` and `scripts/` replace the image's installed copies (read-only), to try fork changes without rebuilding the image |
 
 The wrappers mount only the model caches the pipeline uses from the host's `~/.cache`: `huggingface`
-(SAM 3, IDArb, a stored `hf auth login`), `torch` (torch.hub weights) and `u2net` (rembg models).
+(SAM 3, IDArb, a stored `hf auth login`), `torch` (torch.hub weights) and `u2net` (rembg models: 1 GB for
+`--mask rembg`, on first use; 224 MB more for the smaller model of a card with 7 to 8 GB free, 176 MB for
+u2net, which masks on the CPU below that).
 The wrappers forward a token only to a command that needs it: `HF_TOKEN` with `--mask sam3` or `scripts/sam3_masks.py`,
 `WANDB_API_KEY` with `--vis wandb` or `--vis viewer+wandb`. The interactive shell of
 `docker/start.sh` gets neither.
@@ -422,6 +441,7 @@ preset with the measurement behind it, and `--list-presets --json` adds the opti
 | Preset | Model, steps | Use it for |
 |--------|--------------|------------|
 | `object` | `neus-grid`, 10k | Mesh and colour of a masked object filmed all round (default on masked data) |
+| `miniature` | `neus-grid`, 10k | A painted figure on a round base: masks made for you, matt paint, 40,000 triangles, exact base |
 | `object-best` | `neus-grid`, 20k | The final mesh of an object, at twice the training time |
 | `preview` | `neus-grid`, 5k, smaller mesh and texture | Checking masks, poses and framing before a full run |
 | `asset-pbr` | `neus-grid`, 10k | A textured asset: base colour, roughness, metallic and ambient occlusion maps |
@@ -429,6 +449,19 @@ preset with the measurement behind it, and `--list-presets --json` adds the opti
 | `unmasked` | `neus-facto`, 20k | A capture without masks, background and all (default without masks) |
 | `splat` | `splatfacto-mcmc`, 30k | Gaussian splats as a PLY any splat viewer renders |
 | `splat-web` | `splatfacto-mcmc`, 30k | Splats for a web page, capped at 250k Gaussians and also written as SOG |
+
+**Painted miniatures.** One command goes from photos or a video to the finished figure:
+
+```bash
+docker/run.sh /path/to/photos train --preset miniature export --base-diameter 25
+```
+
+`miniature` is `object` plus: masks with rembg (`process --mask sam3` or `true` still choose others; files already in
+`masks/` are never replaced unasked), a mask loss of 0.01 (without it a white backdrop can fill gaps and form a block
+under the base), 40,000 triangles (`export --target-num-faces`), matt paint (`export --no-matte` keeps the trained
+metalness) and an exact round base (`export --no-round-base`). `--base-diameter` is the width of the base in
+millimetres and gives the model its real size; without it the shape is right and the size is not. A figure without a
+round base keeps its own, with a warning. `train --steps 20000` trains a finer one.
 
 The `object` family needs masks (`process --mask sam3`, `rembg` or `true`). It trains on the photo crops, with
 the background rendered past the object's box, and shades with base colour, roughness and metallic; the export
@@ -439,6 +472,18 @@ With at most 20 photos, the `object` family starts the surface from the visual h
 since from a sphere it often never finds the whole object. The log says so, and `train --pipeline.model.hull-init False`
 turns it off (`True` turns it on for more photos). With an sdfstudio fork of
 `v0.12.0` or older the run warns and starts from the sphere.
+
+The same happens, with any number of photos, when they are all one low ring: taken from one height (elevation about
+the object spread by at most 0.7 degrees, at most 10 degrees above or below it) with no gap over 90 degrees, as from a
+tripod and a turntable. From such a ring a sphere start often loses the base. A hull start fills what no outline shows,
+such as a well's shaft, and training has to open it again; for a hollow object photographed like this pass
+`train --pipeline.model.hull-init False`.
+
+A `neus-grid` run on masked data that started from a sphere and is still a soft fog at step 2000 (sdfstudio's
+warning) is stopped there and trained once more from the visual hull. The log says so, and the run directory, the
+export and the exit code are those of the second training; it can come out as fog too, and then there is no third.
+Setting `train --pipeline.model.hull-init` yourself (`True` or `False`) or resuming a run rules the restart out.
+The restart needs an sdfstudio fork with `--pipeline.model.stop-on-fog`; an older one only warns.
 
 A preset is a shell file in `config/`. A custom one needs a path with a `/`, such as `./my-preset.sh`, since a
 bare name never loads a file from the working directory; copy a bundled preset to start. `train --model NAME`
@@ -507,6 +552,11 @@ to 3 million, because reducing them to 50,000 (the default up to version 0.7) re
 and facial features. `--target-num-faces 200000` reduces the mesh for programs that cannot take that many;
 [Choosing settings](docs/choosing_settings.md#export) shows what each count loses.
 
+The export also writes a picture sheet (`mesh.clean.sheet.jpg`, `export --no-sheet` leaves it out): two photos beside
+the model seen from the same cameras, the model turned by 90, 180 and 270 degrees, and a view from 60 degrees above.
+It tells at a glance whether the mesh is right, and the viewer app shows it with the exported files. A CPU draws it in a
+few seconds.
+
 The normal map uses finite differences of the SDF with a step of 0.1% of the object's diagonal. Only a reduced mesh, up
 to about 400,000 triangles, gets this map, and it brings back much of the relief the reduction removed. The full mesh
 carries that relief itself, so by default the export leaves the map out. `export --normal-fd-step None` bakes the
@@ -559,7 +609,16 @@ scripts/clean_splat.py splat.ply -o splat_clean.ply --opacity 0.1
 ```
 
 **SDF mesh cleanup:** after the texture bake, `scripts/clean_mesh.py` writes `mesh.clean.glb` next to the untouched
-`mesh.glb`. It keeps the largest part of the mesh plus any small part the training masks cover in enough views, then
+`mesh.glb`. It keeps the largest part of the mesh plus any small part the training masks cover in enough views, unless it is a
+crumb of under 0.2% of the surface. With
+masks it then removes solid pieces the masks and photos rule out, such as a white block that colour alone left under
+a base on a white backdrop. A view speaks against a point that lies outside its mask where the photo shows the plain
+backdrop, by its distance from whatever else the photo shows, so a part that a mask dropped stays, and in front of a
+cluttered background little is removed. A piece goes
+when at least a fifth of the views that have it in their image see it more than 0.5% of the object's bounding-box
+diagonal out that way, somewhere by more than 2.5%. A part that is only somewhat too thick stays, and
+nothing is trimmed if that would take more than half of the surface (`export --no-mask-trim` turns the step off).
+It then
 fits the table plane to the SfM points around the object, cuts the mesh there, and closes the opening with a cap
 textured from the nearest surface. On a thermos scan the cut takes the chamfer distance to the ground truth from
 0.096 to 0.054 mm (F-score at 0.25 mm from 0.917 to 0.952). With masks it then carves off what the cut left of the
@@ -569,7 +628,7 @@ trained that way the carve takes the held-out silhouette IoU from 0.84 to 0.93, 
 masks it removes 4 faces. Without masks only the size rule runs (parts above 5% of the area) and nothing is
 carved, and without SfM points or a plane around the object the cut is skipped; the log says which. The script
 needs `mesh_frame.json`, which `scripts/mesh_frame.py` writes from the run's config: the training cameras, masks
-and SfM transform in the mesh's frame. `export --no-clean` skips both cleanups.
+and SfM transform in the mesh's frame. `export --no-clean` skips all cleanup.
 
 **Materials from IDArb (`export --delight idarb`, SDF only, off by default):** runs
 [IDArb](https://github.com/Lizb6626/IDArb) on the masked training frames (`$exp/idarb/`, one `.npz` per frame) and
@@ -579,6 +638,25 @@ plus a few minutes of baking. On matte and plastic objects the base colour match
 tried (23.3 dB on a vase, 22.7 dB on a thermos). Skip it for dark or mirror-like metal (binoculars, a chrome lighter,
 brass), where its base colour scored below the alternatives; the trained PBR colour did best on brass. The weights
 (`lizb6626/IDArb`) come from the Hugging Face hub on first use.
+
+**Matt paint (`export --matte`, SDF only, off by default):** training takes much of a painted surface for metal
+(median metalness 0.29 to 0.74 on eight figures), which shines like copper under a lamp. `--matte` sets metalness 0
+and roughness 0.72 on the final mesh. The maps stay in the file and `export --no-matte` brings the trained values
+back, without texturing again.
+
+**Round base (`export --round-base`, SDF only, off by default):** for miniatures on a round plastic base. A plain
+rim gives photos nothing to hold on to, so it often comes out with holes, spikes or the wrong size.
+`scripts/round_base.py` measures the base on the mesh and writes a copy (`*.round.glb`) in which the rim and the
+underside are a smooth truncated cone in the median colour of the old rim. The modelled top and what hangs over the
+rim stay as they were, with their textures; where the top has gaps, you look into a dish in the new base. With masked photos, their outlines correct the size where the mesh is
+off, for example when a white backdrop was reconstructed as part of the rim. A model without a round base is left as
+it is. `export --base-diameter 25` also scales the model so that its base is 25 mm wide, and another size on the next
+export takes seconds. The script also works on any textured GLB, with `--diameter 25` and `--color "#8a7458"` to
+choose the rim colour:
+
+```bash
+uv run scripts/round_base.py figure.glb --diameter 25   # writes figure.round.glb
+```
 
 **Quads for editing (`export --retopo instant`, SDF only, off by default):** rebuilds the mesh from quads with
 [Instant Meshes](https://github.com/wjakob/instant-meshes) as `mesh_retopo.ply` and textures that instead of the
@@ -610,6 +688,11 @@ wrongly.
   the object holds, which its own mask often leaves out; a part counts only in frames where it
   touches the object. Without the option, masks keep `figurine with base` plus `weapon`, which
   catches a miniature's staff or sword.
+- `--camera-repair <auto|off>` — With masks, `process` checks every photo's outline against the others: the shape
+  all masks allow, seen from that camera, must reach the outline. With `auto` (default), photos that do not fit are
+  left out, a whole ring taken from one height or single ones, when they are at most a third, at least 24 remain, no
+  gap of more than 90 degrees around the object opens, and the rest then fits. `transforms.all.json` keeps every photo. When too
+  much is wrong, or with `off`, it warns: the mesh will be wrong there. Retake those photos or run `sfm` again.
 - `--min-match-ratio <float>` — Fail if fewer than this fraction of images get poses (default: 0.5)
 - `--crop-factor <top bot left right>` — Crop images before processing, or `auto` with masks: cut each
   frame to a window around its mask, all the size of the largest mask box plus 10% a side. Every frame
@@ -752,6 +835,7 @@ libraries where upstream is stale or we need faster iteration.
 | **SDFStudio** | [autonomousvision/sdfstudio](https://github.com/autonomousvision/sdfstudio) | [hummat/sdfstudio](https://github.com/hummat/sdfstudio) | NeuS/VolSDF surface reconstruction, mesh extraction, texture baking. Fork modernizes PyTorch and adds RTX 40XX support, a foreground mask loss on the object's opacity, a bfloat16 NeRF background so mixed precision trains with or without a background model, a PBR colour model with ray-traced occlusion and PBR texture export (base colour + ORM), finite-difference normal baking (`sdf-texture-mesh --normal-fd-step`), masks from the image alpha channel (`"fg_mask_from_alpha": true` in `transforms.json`) and optional monocular normal priors. |
 | **IDArb** | [Lizb6626/IDArb](https://github.com/Lizb6626/IDArb) | — | Multi-view albedo, roughness and metallic prediction for `export --delight idarb`. Code under MIT; the `lizb6626/IDArb` weights on the Hugging Face hub state no licence. |
 | **nerfstudio** | [nerfstudio-project/nerfstudio](https://github.com/nerfstudio-project/nerfstudio) | [hummat/nerfstudio](https://github.com/hummat/nerfstudio) | NeRF and Gaussian splatting training + export. Fork fixes deprecated PyTorch imports. |
+| **BiRefNet** | [ZhengPeng7/BiRefNet](https://github.com/ZhengPeng7/BiRefNet) | — | Background masking (`--mask rembg`), run by [rembg](https://github.com/danielgatis/rembg). Both are MIT. |
 | **SAM 3** | [facebookresearch/sam3](https://github.com/facebookresearch/sam3) | — | Text-prompted segmentation for background masking (`--mask sam3`), run through Hugging Face transformers. The `facebook/sam3` weights are gated under Meta's SAM License. |
 | **VGGSfM** | [facebookresearch/vggsfm](https://github.com/facebookresearch/vggsfm) | [hummat/vggsfm](https://github.com/hummat/vggsfm) | Deep-learning SfM. Fork makes it pip-installable and fixes CUDA compatibility. |
 | **HLoc CLI** | — | [hummat/hloc-cli](https://github.com/hummat/hloc-cli) | CLI wrapper for [Hierarchical-Localization](https://github.com/cvg/Hierarchical-Localization) deep-learning SfM. |

@@ -6,15 +6,17 @@ ring, all of them with wrong poses. When the finished model holds under half of 
 decides), or when it is wrong for a studio turntable set (`--verify`: file names in turntable order
 and a plain backdrop), this script, using the matches COLMAP already has,
 
-1. maps them again with the focal length fixed at several long values, and
+1. maps them again with the focal length fixed at several long values, registering the photos the
+   mapper left out against its model, and
 2. if no result passes, fits a ring model: one camera per ring that stands still while the object
-   turns in equal steps, with the shared lens, each ring's elevation and aim as the unknowns.
+   turns in equal steps, with the shared lens, each ring's elevation and aim as the unknowns, then
+   frees every camera in a bundle adjustment that holds the focal length and lens.
 
 Both need to know the turntable order, which comes from the file names: `HH-AA` (ring and step) or
 one numbered sequence (a single ring), each ring a full turn. A result must pass the checks in
 `refusals` and `turntable_faults` (the second mapping's `model_faults`). It then replaces the sparse
-model, which needs no further bundle
-adjustment (another round would let the focal length drift, which the photos barely determine).
+model, which needs no further bundle adjustment (another round would let the focal length drift,
+which the photos barely determine).
 Otherwise the sparse directory is removed and the run fails, except after `--verify`: a model that
 placed enough photos stays, with a warning. The names cannot tell a single ring from several rings
 numbered through or from part of a turn, whose correct poses look wrong here.
@@ -58,6 +60,9 @@ MAX_ERROR_PX = 1.5  # mean reprojection error, at 800 px images; grows with larg
 MIN_INLIER_SHARE = 0.6  # of all matched observations, ring fit
 MIN_DIRECTION_MARGIN = 1.2  # the other direction of turn must fit this much worse
 MIN_ELEVATION = -10.0  # degrees: turntable cameras are level with the object or above it
+# Degrees the cameras look down on average, at least, where the matches leave the direction of turn
+# open: a long lens fits the mirrored turn, with the camera as far under the object, about as well.
+LEVEL_ELEVATION = 1.0
 MAX_DEPTH_RATIO = 3.0  # of the points' extent along the view to that across it
 MAX_FOCAL_ASPECT = 1.05  # between the two focal lengths of a camera with square pixels
 BACKDROP_TOLERANCE = 16  # grey levels around the backdrop colour
@@ -153,10 +158,13 @@ def model_faults(model: SparseModel, layout: Layout) -> list[str]:
     return faults
 
 
-def turntable_faults(c2w: dict[str, np.ndarray], layout: Layout) -> list[str]:
+def turntable_faults(
+    c2w: dict[str, np.ndarray], layout: Layout, direction_decided: bool = False
+) -> list[str]:
     """What is wrong with these camera-to-world rotations as poses of the layout's turntable; empty
     when nothing is. It catches a folded orbit, a turn that reverses and rings out of phase, and,
-    because cameras then look up at the object, the mirrored solution of a long lens."""
+    because cameras then look up at the object, the mirrored solution of a long lens. Unless the
+    matches decided the direction of turn, the cameras must be above the object."""
     at = {layout.frames[name]: name for name in c2w}
     turns = []
     for (ring, step), name in at.items():
@@ -180,16 +188,24 @@ def turntable_faults(c2w: dict[str, np.ndarray], layout: Layout) -> list[str]:
         offsets.append(azimuth - sense * 2 * np.pi * layout.frames[name][1] / layout.steps)
     offsets = np.array(offsets)
     centre = np.angle(np.exp(1j * offsets).mean())
-    deviation = np.degrees(np.abs(_wrap(offsets - centre))).max()
+    deviations = np.sort(np.degrees(np.abs(_wrap(offsets - centre))))
+    deviation = deviations[-1]
     limit = min(180.0 / layout.steps, 10.0)
-    elevation = np.degrees(
+    # One camera a little further out is a weak photo, which the outline check can still leave out.
+    stray = deviation > 2 * limit or (len(deviations) > 1 and deviations[-2] > limit)
+    elevations = np.degrees(
         [np.arcsin(np.clip(-rotation[:3, 2] @ axis, -1, 1)) for rotation in c2w.values()]
-    ).min()
+    )
     faults = []
-    if deviation > limit:
+    if stray:
         faults.append(f"a camera is {deviation:.0f} degrees off its turntable step")
-    if elevation < MIN_ELEVATION:
-        faults.append(f"a camera looks up at the object from {-elevation:.0f} degrees below")
+    if elevations.min() < MIN_ELEVATION:
+        faults.append(f"a camera looks up at the object from {-elevations.min():.0f} degrees below")
+    elif not direction_decided and elevations.mean() < LEVEL_ELEVATION:
+        faults.append(
+            f"the cameras look down {elevations.mean():.1f} degrees, "
+            "so the mirrored turn fits as well"
+        )
     return faults
 
 
@@ -198,7 +214,6 @@ def refusals(
     error: float,
     scale: float,
     inlier_share: float | None = None,
-    margin: float | None = None,
 ) -> list[str]:
     """Why a result with these figures is not good enough; empty when it is."""
     found = []
@@ -208,8 +223,6 @@ def refusals(
         found.append(f"reprojection error {error:.2f} px")
     if inlier_share is not None and inlier_share < MIN_INLIER_SHARE:
         found.append(f"only {inlier_share:.0%} of the matches fit")
-    if margin is not None and margin < MIN_DIRECTION_MARGIN:
-        found.append("both directions of turn fit about equally well")
     return found
 
 
@@ -427,8 +440,12 @@ def fit_ring(
     if not best:
         return None
     sign = min(best, key=lambda s: best[s][0])
-    value, p = best[sign]
-    margin = best[-sign][0] / max(value, 1e-9) if -sign in best else np.inf
+    margin = best[-sign][0] / max(best[sign][0], 1e-9) if -sign in best else np.inf
+    if margin < MIN_DIRECTION_MARGIN:
+        # The two are about a mirror pair; the studio camera is the one looking down.
+        down = {s: -ring_cameras(best[s][1], layout, frames, s)[0][:, 2, 2].mean() for s in best}
+        sign = max(down, key=down.__getitem__)
+    p = best[sign][1]
     rig = Rig(layout, frames, sign, np.array([width / 2, height / 2]))
     p = fit(rig, p, obs, ((20, 2, 40, fixed_k1),))
     if p is None:
@@ -609,27 +626,48 @@ def long_focal_mapping(
             print(f"[INFO]: {tried[-1]}", flush=True)
             continue
         model, folder = max(models, key=lambda item: len(item[0].images))
-        adjusted = run / "adjusted"
-        adjusted.mkdir()
-        if colmap(
-            run / "colmap.log",
-            "bundle_adjuster",
-            "--input_path",
-            folder,
-            "--output_path",
-            adjusted,
-        ):
-            raise SystemExit(f"[ERROR]: COLMAP's bundle adjustment failed on the {label}")
-        model, folder = read_model(adjusted), adjusted
-        registered, error = len(model.images), model_error(folder)
-        faults = refusals(registered / total, error, max(1.0, side / 800)) or model_faults(
-            model, layout
-        )
-        outcome = "; ".join(faults) if faults else "accepted"
-        tried.append(f"{label}: {registered}/{total} photos, {error:.2f} px, {outcome}")
-        print(f"[INFO]: {tried[-1]}", flush=True)
-        if not faults:
-            passing.append((-registered, error, folder))
+        candidates = [(label, folder, "adjusted")]
+        if len(model.images) < total:
+            # The mapper gives up on photos that its finished model can still register.
+            more = run / "registered"
+            more.mkdir()
+            if not colmap(
+                run / "colmap.log",
+                "image_registrator",
+                "--database_path",
+                run / "database.db",
+                "--input_path",
+                folder,
+                "--output_path",
+                more,
+                "--Mapper.ba_refine_focal_length",
+                "0",
+                "--Mapper.ba_refine_extra_params",
+                "0",
+            ) and len(read_model(more).images) > len(model.images):
+                candidates.append((f"{label}, missing photos registered", more, "adjusted-more"))
+        for label, folder, name in candidates:
+            adjusted = run / name
+            adjusted.mkdir()
+            if colmap(
+                run / "colmap.log",
+                "bundle_adjuster",
+                "--input_path",
+                folder,
+                "--output_path",
+                adjusted,
+            ):
+                raise SystemExit(f"[ERROR]: COLMAP's bundle adjustment failed on the {label}")
+            model = read_model(adjusted)
+            registered, error = len(model.images), model_error(adjusted)
+            faults = refusals(registered / total, error, max(1.0, side / 800)) or model_faults(
+                model, layout
+            )
+            outcome = "; ".join(faults) if faults else "accepted"
+            tried.append(f"{label}: {registered}/{total} photos, {error:.2f} px, {outcome}")
+            print(f"[INFO]: {tried[-1]}", flush=True)
+            if not faults:
+                passing.append((-registered, error, adjusted))
     return (min(passing)[2] if passing else None), tried
 
 
@@ -721,26 +759,27 @@ def ring_fit_model(
     if obs is None:
         return None, f"{label}: too few matches between neighbouring photos"
     size = (camera.width, camera.height)
-    fit = fit_ring(obs, layout, frames, size, camera.model not in PINHOLE_MODELS)
+    # One ring leaves the radial term free to run away, like a second focal length.
+    radial = layout.rings > 1 and camera.model not in PINHOLE_MODELS
+    fit = fit_ring(obs, layout, frames, size, radial)
     if fit is None:
         return None, f"{label}: no ring explains the matches"
     supported = int(fit.supported.sum())
-    faults = refusals(
-        supported / len(ids),
-        fit.error,
-        max(1.0, max(size) / 800),
-        fit.inlier_share,
-        fit.margin,
-    )
+    faults = refusals(supported / len(ids), fit.error, max(1.0, max(size) / 800), fit.inlier_share)
     rotations, _ = ring_cameras(fit.params, layout, frames, fit.sign)
-    faults += turntable_faults({names[i]: rotations[k] for k, i in enumerate(ids)}, layout)
+    decided = fit.margin >= MIN_DIRECTION_MARGIN
+    faults += turntable_faults({names[i]: rotations[k] for k, i in enumerate(ids)}, layout, decided)
     elevations = np.degrees(fit.params[2 : 2 + layout.rings])
+    direction = (
+        f"other direction of turn {fit.margin:.1f}x worse"
+        if decided
+        else f"directions of turn within {fit.margin:.1f}x, the one seen from above taken"
+    )
     figures = (
         f"{supported}/{len(ids)} photos, {fit.error:.2f} px, "
         f"{fit.inlier_share:.0%} of the matches, "
         f"focal length {np.exp(fit.params[0]):.0f} px, elevations "
-        f"{', '.join(f'{e:.0f}' for e in elevations)} degrees, other direction of turn "
-        f"{fit.margin:.1f}x worse"
+        f"{', '.join(f'{e:.0f}' for e in elevations)} degrees, {direction}"
     )
     if faults:
         return None, f"{label}: {figures}; {'; '.join(faults)}"
@@ -770,7 +809,34 @@ def ring_fit_model(
         binary,
     ):
         raise SystemExit(f"[ERROR]: COLMAP could not write the ring model:\n{log.read_text()}")
-    return binary, f"{label}: {figures}; accepted"
+    adjusted, note = adjust_ring_model(work, binary, layout, decided)
+    return adjusted, f"{label}: {figures}; accepted, {note}"
+
+
+def adjust_ring_model(work: Path, model: Path, layout: Layout, decided: bool) -> tuple[Path, str]:
+    """Free every camera of the ring MODEL in a bundle adjustment, focal length and lens held: a
+    real turntable is not exact. The result replaces the model unless it breaks the turntable."""
+    adjusted = work / "ring-adjusted"
+    adjusted.mkdir()
+    if colmap(
+        work / "ring.log",
+        "bundle_adjuster",
+        "--input_path",
+        model,
+        "--output_path",
+        adjusted,
+        "--BundleAdjustment.refine_focal_length",
+        "0",
+        "--BundleAdjustment.refine_extra_params",
+        "0",
+    ):
+        return model, "bundle adjustment failed, ring model kept"
+    poses = {image.name: image.c2w for image in read_model(adjusted).images}
+    faults = turntable_faults(poses, layout, decided)
+    if faults:
+        why = "; ".join(faults)
+        return model, f"the freed cameras leave the turntable ({why}), ring model kept"
+    return adjusted, f"cameras freed, reprojection error {model_error(adjusted):.2f} px"
 
 
 ADVICE = """What you can do:

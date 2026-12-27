@@ -38,6 +38,7 @@ shift 3
 # dataparser. --live-* configure what a run started from the browser viewer reports while it trains.
 PRESET=""
 STEPS_OVERRIDE=""
+FIXED_LIGHT=false
 LIVE_ARGS=()
 TRAIN_ARGS=()
 while [ $# -gt 0 ]; do
@@ -49,6 +50,10 @@ while [ $# -gt 0 ]; do
     --steps)
       STEPS_OVERRIDE="$2"
       shift 2
+      ;;
+    --fixed-light)
+      FIXED_LIGHT=true
+      shift
       ;;
     --live-train-share|--live-snapshots|--live-snapshot-every)
       LIVE_ARGS+=("--live.${1#--live-}" "$2")
@@ -87,6 +92,11 @@ if [ -n "$PRESET" ]; then
   if uses_nerfstudio_trainer "$MODEL_NAME"; then
     length_option=--max-num-iterations
   fi
+  if [ "$FIXED_LIGHT" = true ]; then
+    check_fixed_light "$MODEL_NAME" "$PRESET" "${CONFIG[@]}" "${TRAIN_ARGS[@]}" || exit 1
+    SCHEDULE+=("${FIXED_LIGHT_SCHEDULE[@]}")
+    CONFIG+=("${FIXED_LIGHT_ARGS[@]}")
+  fi
   mapfile -t schedule < <(scaled_schedule "$steps" "${SCHEDULE[@]}")
   CONFIG=("$length_option" "$steps" "${schedule[@]}" "${CONFIG[@]}")
   echo "[INFO] Preset $PRESET ($preset_file): $MODEL_NAME for $steps steps"
@@ -94,6 +104,9 @@ elif [ -n "$STEPS_OVERRIDE" ]; then
   echo "[ERROR] --steps needs a preset: it scales the preset's schedule ends" >&2
   exit 1
 else
+  if [ "$FIXED_LIGHT" = true ]; then
+    check_fixed_light "$MODEL_NAME" "" || exit 1
+  fi
   echo "[INFO] No preset; $MODEL_NAME trains with its own configuration and defaults.sh"
 fi
 # shellcheck source=config/defaults.sh
@@ -186,24 +199,48 @@ if [[ "$(find_array_option_value --vis "${CONFIG_ARGS[@]}" "${ARGS[@]}")" = view
   ARGS+=("--viewer.quit-on-train-completion" "True")
 fi
 
-# From few photos the surface often never finds the object when it starts from a sphere, so the object
-# presets then start it from the visual hull of the masks. The user's own --pipeline.model.hull-init wins.
+# From few photos the surface often never finds the object when it starts from a sphere, and from photos that are
+# one low ring (one_ring.py) it often loses the base, so the object presets then start it from the visual
+# hull of the masks. The user's own --pipeline.model.hull-init wins.
 if [ -n "${HULL_PHOTOS:-}" ] && [ -f "$DATA_DIR/transforms.json" ] \
   && [[ " ${CONFIG_ARGS[*]} ${ARGS[*]}" != *" --pipeline.model.hull-init"[\ =]* ]]; then
   photos="$(python3 -c 'import json, sys
 data = json.load(open(sys.argv[1]))
 print(len(data.get("frames", [])) if data.get("fg_mask_from_alpha") else 0)' "$DATA_DIR/transforms.json")"
+  hull_reason=""
   if [ "$photos" -gt 0 ] && [ "$photos" -le "$HULL_PHOTOS" ]; then
+    hull_reason="$photos photos (at most $HULL_PHOTOS)"
+  elif [ "$photos" -gt 0 ] && [ "$MODEL_NAME" = neus-grid ]; then
+    ring="$(python3 "$SCRIPT_DIR/one_ring.py" "$DATA_DIR/transforms.json")"
+    [ -z "$ring" ] || hull_reason="All photos from one height ($ring)"
+  fi
+  if [ -n "$hull_reason" ]; then
     if python -c 'import sys, importlib.util as u; sys.exit(not u.find_spec("sdfstudio.model_components.visual_hull"))' \
       2>/dev/null; then
       CONFIG_ARGS+=(--pipeline.model.hull-init True)
-      echo "[INFO] $photos photos (at most $HULL_PHOTOS): the surface starts from the masks' visual hull;" \
+      echo "[INFO] $hull_reason: the surface starts from the masks' visual hull;" \
         "--pipeline.model.hull-init False starts it from a sphere"
     else
-      echo "[WARN] $photos photos: this sdfstudio cannot start from the masks' visual hull (it needs the fork at" \
+      echo "[WARN] $hull_reason: this sdfstudio cannot start from the masks' visual hull (it needs the fork at" \
         "v0.13.0 or later), so parts of the object may go missing" >&2
     fi
   fi
+fi
+
+# neus-grid starts from a sphere and at times never leaves the fog. A run of masked data then ends at step 2000
+# (the fork's stop_on_fog, exit code 86) and trains once more from the masks' visual hull. A hull-init or
+# stop-on-fog of the user or of HULL_PHOTOS, and a loaded checkpoint or config, rule that out.
+restart_on_fog=false
+if [ "$MODEL_NAME" = neus-grid ] \
+  && [[ " ${CONFIG_ARGS[*]} ${ARGS[*]}" != *" --pipeline.model.hull"[-_]"init"[\ =]* ]] \
+  && [[ " ${CONFIG_ARGS[*]} ${ARGS[*]}" != *" --pipeline.model.stop"[-_]"on"[-_]"fog"[\ =]* ]] \
+  && [[ " ${ARGS[*]}" != *" --trainer.load-"* ]] \
+  && grep -Eqs '"fg_mask_from_alpha": *true' "$DATA_DIR/transforms.json" \
+  && python -c 'import sys, importlib.util as u
+spec = u.find_spec("sdfstudio.models.neus")
+sys.exit(not spec or "stop_on_fog:" not in open(spec.origin).read())' 2>/dev/null; then
+  restart_on_fog=true
+  CONFIG_ARGS+=(--pipeline.model.stop-on-fog True)
 fi
 
 # The viewer's supervisor names the attempt; the trainer's live hook then reports metrics and
@@ -268,28 +305,57 @@ if [[ "$(find_command_option_value --vis)" = viewer && -z "${TORCH_COMPILE_DISAB
   echo "[INFO] Disabled torch.compile for viewer mode to avoid Nerfstudio render-thread compile interrupts."
 fi
 
-if [ -z "$SLURM_JOB_NAME" ]; then
-  echo "[INFO] Running LOCALLY with COMMAND:" "${COMMAND[@]}"
-  "${COMMAND[@]}"
-else
-  echo "============================="
-  echo "        SLURM INFO           "
-  echo "============================="
-  echo "Node List:         $SLURM_NODELIST"
-  echo "Job ID:            $SLURM_JOB_ID"
-  echo "Job Name:          $SLURM_JOB_NAME"
-  echo "Partition:         $SLURM_JOB_PARTITION"
-  echo "Submit directory:  $SLURM_SUBMIT_DIR"
-  echo "Submit host:       $SLURM_SUBMIT_HOST"
-  echo "Nodes:             $SLURM_JOB_NUM_NODES"
-  echo "Tasks per node:    $SLURM_NTASKS_PER_NODE"
-  if [ "$SLURM_JOB_NAME" = "interactive" ]; then
-    echo "[INFO] Running INTERACTIVELY with COMMAND:" "${COMMAND[@]}"
+run_trainer() {
+  if [ -z "$SLURM_JOB_NAME" ]; then
+    echo "[INFO] Running LOCALLY with COMMAND:" "${COMMAND[@]}"
     "${COMMAND[@]}"
   else
-    echo "[INFO] Running on SLURM with COMMAND: srun" "${COMMAND[@]}"
-    srun "${COMMAND[@]}"
+    echo "============================="
+    echo "        SLURM INFO           "
+    echo "============================="
+    echo "Node List:         $SLURM_NODELIST"
+    echo "Job ID:            $SLURM_JOB_ID"
+    echo "Job Name:          $SLURM_JOB_NAME"
+    echo "Partition:         $SLURM_JOB_PARTITION"
+    echo "Submit directory:  $SLURM_SUBMIT_DIR"
+    echo "Submit host:       $SLURM_SUBMIT_HOST"
+    echo "Nodes:             $SLURM_JOB_NUM_NODES"
+    echo "Tasks per node:    $SLURM_NTASKS_PER_NODE"
+    if [ "$SLURM_JOB_NAME" = "interactive" ]; then
+      echo "[INFO] Running INTERACTIVELY with COMMAND:" "${COMMAND[@]}"
+      "${COMMAND[@]}"
+    else
+      echo "[INFO] Running on SLURM with COMMAND: srun" "${COMMAND[@]}"
+      srun "${COMMAND[@]}"
+    fi
   fi
+}
+
+status=0
+run_trainer || status=$?
+if [ "$status" = 86 ] && [ "$restart_on_fog" = true ]; then
+  echo
+  echo "[WARN] Started from a sphere, the surface is still a soft fog: training starts once again, from the masks'" \
+    "visual hull (--pipeline.model.hull-init True). train --pipeline.model.hull-init False keeps the sphere" \
+    "and never starts again."
+  # Nothing of the first attempt may be resumed or taken for the second. Exports of earlier runs stay, and
+  # run.sh has set aside the checkpoints of a cut-off training.
+  timestamp="$(find_command_option_value --timestamp)"
+  if [ -n "$timestamp" ]; then
+    run_dir="$(find_command_option_value --output-dir)/$(find_command_option_value --experiment-name)"
+    run_dir+="/$MODEL_NAME/$timestamp"
+    rm -rf "$run_dir/sdfstudio_models"
+    rm -f "$run_dir/config.yml" "$run_dir/dataparser_transforms.json" "$run_dir"/events.out.tfevents.*
+  fi
+  # The second attempt swaps stop-on-fog True for hull-init True.
+  for i in "${!COMMAND[@]}"; do
+    if [ "${COMMAND[i]}" = --pipeline.model.stop-on-fog ]; then
+      COMMAND[i]=--pipeline.model.hull-init
+    fi
+  done
+  run_trainer
+elif [ "$status" != 0 ]; then
+  exit "$status"
 fi
 
 end_time="$(date +%s)"

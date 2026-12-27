@@ -1,81 +1,85 @@
-# The cells of the fixed benchmark (docs/benchmark.md): test, scene, method, seed, state. A second
-# seed on one or two scenes per test. Test C is postponed: nothing there is scored without the laser scans.
+# The cells of the fixed benchmark (docs/benchmark.md): test, scene, method, seed, stage. The core
+# stage is the default run; extended cells run only when --only names them. A second seed on one or two
+# scenes per test.
 test	scene	method	seed	state
-A	tarian	object	42
-A	tarian	object-best	42
-A	tarian	object-prior	42
-A	tarian	neus-facto	42
-A	tarian	object	7
-A	tarian	2dgs-mv-tgam	42
-A	warrior-horseback	object	42
-A	warrior-horseback	object-best	42
-A	warrior-horseback	object-prior	42
-A	warrior-horseback	neus-facto	42
-A	warrior-horseback	2dgs-mv-tgam	42
-A	thermos	object	42
-A	thermos	object-best	42
-A	thermos	object-prior	42
-A	thermos	neus-facto	42
-A	vase	object	42
-A	vase	object-best	42
-A	vase	object-prior	42
-A	vase	neus-facto	42
-A	dtu-63	object	42
-A	dtu-63	object-prior	42
-A	dtu-63	neus-facto	42
-A	dtu-63	2dgs-mv-tgam	42
-A	dtu-69	object	42
-A	dtu-69	object-prior	42
-A	dtu-69	neus-facto	42
-A	dtu-69	2dgs-mv-tgam	42
-A	dtu-69	object	7
-A	dtu-110	object	42
-A	dtu-110	object-prior	42
-A	dtu-110	neus-facto	42
-A	dtu-110	2dgs-mv-tgam	42
-B	counter	splat	42
-B	counter	nerfacto	42
-B	counter	zipnerf	42
-B	counter	splat	7
-B	garden	splat	42
-B	garden	nerfacto	42
-B	bicycle	splat	42
-B	bicycle	nerfacto	42
-B	firebrigade	splat	42
-B	firebrigade	nerfacto	42
-B	gramophone	splat	42
-B	gramophone	nerfacto	42
-B	gramophone	zipnerf	42
-B	gaudi_phone	splat	42
-B	gaudi_phone	nerfacto	42
-B	gaudi_phone	splat	7
-C	barn	2dgs-mv-tgam	42	postponed
-C	barn	come	42	postponed
-C	barn	pgsr	42	postponed
-C	barn	2dgs	42	postponed
-C	barn	sdf-unbounded	42	postponed
-C	barn	nerfacto-mesh	42	postponed
-C	truck	2dgs-mv-tgam	42	postponed
-C	truck	come	42	postponed
-C	truck	pgsr	42	postponed
-C	truck	2dgs	42	postponed
-C	truck	sdf-unbounded	42	postponed
-C	truck	nerfacto-mesh	42	postponed
-C	meetingroom	2dgs-mv-tgam	42	postponed
-C	meetingroom	come	42	postponed
-C	meetingroom	pgsr	42	postponed
-C	meetingroom	2dgs	42	postponed
-C	meetingroom	sdf-unbounded	42	postponed
-C	meetingroom	nerfacto-mesh	42	postponed
-C	barn	2dgs-mv-tgam	7	postponed
-C	barn	come	7	postponed
-C	barn	pgsr	7	postponed
-C	barn	2dgs	7	postponed
-C	barn	sdf-unbounded	7	postponed
-C	barn	nerfacto-mesh	7	postponed
-C	truck	2dgs-mv-tgam	7	postponed
-C	truck	come	7	postponed
-C	truck	pgsr	7	postponed
-C	truck	2dgs	7	postponed
-C	truck	sdf-unbounded	7	postponed
-C	truck	nerfacto-mesh	7	postponed
+A	tarian	object	42	core
+A	tarian	object-best	42	core
+A	tarian	object-prior	42	extended
+A	tarian	neus-facto	42	extended
+A	tarian	object	7	extended
+A	tarian	2dgs-mv-tgam	42	extended
+A	warrior-horseback	object	42	core
+A	warrior-horseback	object-best	42	core
+A	warrior-horseback	object-prior	42	extended
+A	warrior-horseback	neus-facto	42	extended
+A	warrior-horseback	2dgs-mv-tgam	42	extended
+A	thermos	object	42	extended
+A	thermos	object-best	42	extended
+A	thermos	object-prior	42	extended
+A	thermos	neus-facto	42	extended
+A	vase	object	42	core
+A	vase	object-fixed-light	42	core
+A	vase	object-best	42	extended
+A	vase	object-prior	42	extended
+A	vase	neus-facto	42	extended
+A	aragorn	object	42	core
+A	dtu-63	object	42	extended
+A	dtu-63	object-prior	42	extended
+A	dtu-63	neus-facto	42	extended
+A	dtu-63	2dgs-mv-tgam	42	extended
+A	dtu-69	object	42	extended
+A	dtu-69	object-prior	42	extended
+A	dtu-69	neus-facto	42	extended
+A	dtu-69	2dgs-mv-tgam	42	extended
+A	dtu-69	object	7	extended
+A	dtu-110	object	42	core
+A	dtu-110	object-prior	42	core
+A	dtu-110	neus-facto	42	extended
+A	dtu-110	2dgs-mv-tgam	42	extended
+B	counter	splat	42	core
+B	counter	nerfacto	42	core
+B	counter	zipnerf	42	extended
+B	counter	splat	7	extended
+B	garden	splat	42	core
+B	garden	nerfacto	42	core
+B	bicycle	splat	42	extended
+B	bicycle	nerfacto	42	extended
+B	firebrigade	splat	42	extended
+B	firebrigade	nerfacto	42	extended
+B	gramophone	splat	42	extended
+B	gramophone	nerfacto	42	extended
+B	gramophone	zipnerf	42	extended
+B	gaudi_phone	splat	42	core
+B	gaudi_phone	splat-web	42	core
+B	gaudi_phone	nerfacto	42	core
+B	gaudi_phone	splat	7	extended
+C	barn	2dgs-mv-tgam	42	extended
+C	barn	come	42	extended
+C	barn	pgsr	42	extended
+C	barn	2dgs	42	extended
+C	barn	sdf-unbounded	42	extended
+C	barn	nerfacto-mesh	42	extended
+C	truck	2dgs-mv-tgam	42	extended
+C	truck	come	42	extended
+C	truck	pgsr	42	extended
+C	truck	2dgs	42	extended
+C	truck	sdf-unbounded	42	extended
+C	truck	nerfacto-mesh	42	extended
+C	meetingroom	2dgs-mv-tgam	42	extended
+C	meetingroom	come	42	extended
+C	meetingroom	pgsr	42	extended
+C	meetingroom	2dgs	42	extended
+C	meetingroom	sdf-unbounded	42	extended
+C	meetingroom	nerfacto-mesh	42	extended
+C	barn	2dgs-mv-tgam	7	extended
+C	barn	come	7	extended
+C	barn	pgsr	7	extended
+C	barn	2dgs	7	extended
+C	barn	sdf-unbounded	7	extended
+C	barn	nerfacto-mesh	7	extended
+C	truck	2dgs-mv-tgam	7	extended
+C	truck	come	7	extended
+C	truck	pgsr	7	extended
+C	truck	2dgs	7	extended
+C	truck	sdf-unbounded	7	extended
+C	truck	nerfacto-mesh	7	extended
