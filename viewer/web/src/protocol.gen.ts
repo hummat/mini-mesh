@@ -40,6 +40,12 @@ export interface Viewer {
   live_command: LiveCommand;
   live_message: LiveMessage;
   log: LogDelta;
+  photo_draw: PhotoDraw;
+  photo_index: PhotoIndex;
+  photo_order: PhotoOrder;
+  photo_project: PhotoProject;
+  photo_ref: PhotoRef;
+  photo_review: PhotoReview;
   prep: PrepScene;
   presets: Preset[];
   removal: Removal;
@@ -623,6 +629,67 @@ export interface LogDelta {
   from: number;
   text: string;
   to: number;
+}
+export interface PhotoDraw {
+  max_usd: number;
+}
+export interface PhotoIndex {
+  prices: PhotoPrices;
+  projects: PhotoRef[];
+}
+export interface PhotoPrices {
+  drawing: PhotoPrice;
+  key: string;
+  key_page: string;
+  key_set: boolean;
+  model: PhotoPrice;
+}
+export interface PhotoPrice {
+  notice: string;
+  title: string;
+  unit: string;
+  usd: number;
+}
+export interface PhotoRef {
+  name: string;
+  root: string;
+}
+export interface PhotoOrder {
+  base_diameter: number | null;
+  max_usd: number;
+}
+export interface PhotoProject {
+  job: PhotoJob | null;
+  models: PhotoModel[];
+  name: string;
+  root: string;
+  to_draw: number;
+  views: PhotoView[];
+}
+export interface PhotoJob {
+  error: string | null;
+  log: string;
+  running: boolean;
+  step: string;
+}
+export interface PhotoModel {
+  file: string;
+  sheet: string | null;
+  size: number;
+  view: string;
+  web: string | null;
+}
+export interface PhotoView {
+  masked: string | null;
+  origin: "given" | "generated";
+  picture: string | null;
+  side: string;
+  state: "accepted" | "proposed" | "requested";
+}
+export interface PhotoReview {
+  decision: "accept" | "redo";
+  note: string | null;
+  side: string;
 }
 /**
  * prep.json, the primary file of a `prep` artifact, in the `data` frame.

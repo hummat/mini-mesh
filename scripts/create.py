@@ -48,6 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import create_cameras as cameras  # noqa: E402
 from matte import edit_glb  # noqa: E402
 from matte import matte as matte_paint  # noqa: E402
+from matte import opaque  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
@@ -1105,6 +1106,8 @@ def make_model(args: argparse.Namespace) -> None:
     final = out / final_name(project)
     if args.round_base or (args.round_base is None and args.base_diameter):
         result["settings"]["round_base"] = round_the_base(args, final)
+    if args.backend in SERVICES:
+        edit_glb(final, opaque)
     matte = args.backend in SERVICES if args.matte is None else args.matte
     if matte:
         edit_glb(final, matte_paint)
@@ -1161,12 +1164,22 @@ def extras(args: argparse.Namespace, out: Path, final: Path) -> None:
             run([sys.executable, SCRIPTS / "web_copy.py", final], None)
         except Problem as problem:
             print(f"[WARN]: no web copy: {problem}", file=sys.stderr)
+    if args.no_sheet:
+        return
     frame = out / "mesh_frame.json"  # the pictures' cameras, which only a local generator leaves
-    if not args.no_sheet and frame.is_file():
-        try:
-            run(["uv", "run", "--script", SCRIPTS / "sheet.py", final, "--frame", frame], None)
-        except Problem as problem:
-            print(f"[WARN]: no picture sheet: {problem}", file=sys.stderr)
+    if frame.is_file():
+        compared = ["--frame", frame]
+    else:  # a model that looks along +z, as glTF asks, beside the pictures of its sides
+        views = json.loads((out / "create.json").read_text(encoding="utf-8"))["views"]
+        compared = ["--pictures"] + [
+            f"{v['side']}={(args.project / v['masked']).resolve()}"
+            for v in views
+            if v["state"] == "accepted" and v["side"] in MAIN_SIDES
+        ]
+    try:
+        run(["uv", "run", "--script", SCRIPTS / "sheet.py", final, *compared], None)
+    except Problem as problem:
+        print(f"[WARN]: no picture sheet: {problem}", file=sys.stderr)
 
 
 def finished_model(project: Path) -> Path | None:
@@ -1287,6 +1300,24 @@ def summary(project: Path) -> dict:
         record = json.loads(path.read_text(encoding="utf-8"))
         results.append(record | {"file": str(path.with_name(record["file"]).relative_to(project))})
     return state | {"models": results}
+
+
+def prices(args: argparse.Namespace) -> None:
+    """What the paid steps cost and whether the key is there, for a person or the viewer."""
+    found = {
+        "key": DRAWING.key,
+        "key_set": bool(os.environ.get(DRAWING.key)),
+        "key_page": DRAWING.key_page,
+    }
+    for name, service in (("drawing", DRAWING), ("model", SERVICES["tripo"])):
+        found[name] = {k: getattr(service, k) for k in ("title", "unit", "usd", "notice")}
+    if args.json:
+        print(json.dumps(found))
+        return
+    for name in ("drawing", "model"):
+        service = found[name]
+        print(f"{name:8} ${service['usd']:.2f}  {service['title']}")
+    print(f"{found['key']} is {'set' if found['key_set'] else 'not set'}: {found['key_page']}")
 
 
 def show(state: dict, project: Path) -> None:
@@ -1485,6 +1516,7 @@ def parser() -> argparse.ArgumentParser:
 
     sub = command("status", lambda _: None, "Show the project")
     sub.add_argument("project", type=Path)
+    command("prices", prices, "Show what the paid steps cost and whether your key is set")
     for name, sub in commands.choices.items():
         if name != "install":
             sub.add_argument("--json", action="store_true", help="Print the state for a program")
@@ -1495,7 +1527,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         args.run(args)
-        if args.command != "install":
+        if args.command not in ("install", "prices"):
             state = summary(args.project)
             print(json.dumps(state)) if args.json else show(state, args.project)
     except Problem as problem:

@@ -552,6 +552,17 @@ OVERRIDES: list[dict[str, Any]] = [
     },
     {
         "context": "export",
+        "name": "photo_detail",
+        "label": "Detail from photos",
+        "flag": "--photo-detail",
+        "type": "bool",
+        "trainers": ["sdf"],
+        "default": False,
+        "help": "Puts the photos' fine detail, such as eyes and mail, on the trained colour; it "
+        "shows close up only. Needs sharp photos; a glint can stay in the paint. A few minutes.",
+    },
+    {
+        "context": "export",
         "name": "lod",
         "label": "Coarser copies (triangles)",
         "flag": "--lod",

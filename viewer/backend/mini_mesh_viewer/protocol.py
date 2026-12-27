@@ -989,6 +989,78 @@ class BrowseListing(Model):
     entries: list[BrowseEntry]
 
 
+class PhotoPrice(Model):
+    title: str
+    unit: str
+    usd: float
+    notice: str  # what is uploaded where
+
+
+class PhotoPrices(Model):
+    key: str  # the environment variable the server needs for paid steps
+    key_set: bool
+    key_page: str
+    drawing: PhotoPrice
+    model: PhotoPrice
+
+
+class PhotoRef(Model):
+    root: str
+    name: str
+
+
+class PhotoIndex(Model):
+    prices: PhotoPrices
+    projects: list[PhotoRef]
+
+
+class PhotoView(Model):
+    side: str
+    state: Literal["accepted", "proposed", "requested"]
+    origin: Literal["given", "generated"]
+    picture: str | None = None  # relative to the project
+    masked: str | None = None
+
+
+class PhotoJob(Model):
+    step: str
+    running: bool
+    error: str | None = None
+    log: str
+
+
+class PhotoModel(Model):
+    file: str
+    sheet: str | None = None
+    web: str | None = None  # the compressed copy
+    view: str  # what the 3D view loads: the compressed copy where one was written
+    size: int  # its bytes
+
+
+class PhotoProject(Model):
+    root: str
+    name: str
+    views: list[PhotoView]
+    to_draw: int  # drawings the next draw orders
+    job: PhotoJob | None = None
+    models: list[PhotoModel]
+
+
+class PhotoDraw(Model):
+    max_usd: float = Field(gt=0)  # the price the page showed
+
+
+class PhotoReview(Model):
+    side: str
+    decision: Literal["accept", "redo"]
+    note: str | None = Field(None, max_length=500)
+
+
+class PhotoOrder(Model):
+    max_usd: float = Field(gt=0)
+    base_diameter: float | None = Field(None, gt=0, le=1000)
+
+
 class UploadResult(Model):
     root: str
     input: str  # as RunSpec.input
@@ -1156,6 +1228,12 @@ class Viewer(Model):
     stop: StopRequest
     browse: BrowseListing
     upload: UploadResult
+    photo_index: PhotoIndex
+    photo_project: PhotoProject
+    photo_ref: PhotoRef
+    photo_draw: PhotoDraw
+    photo_review: PhotoReview
+    photo_order: PhotoOrder
     log: LogDelta
     export_request: ExportRequest
     export_result: ExportResult

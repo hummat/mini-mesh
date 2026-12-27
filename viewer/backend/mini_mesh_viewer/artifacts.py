@@ -56,24 +56,15 @@ IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp")
 EXPERIMENT = re.compile(r"^train/(?P<name>[^/]+)/(?P<model>[^/]+)/")
 FICLONE = 0x40049409  # linux/fs.h
 
-# Which export to open first.
+# Which export to open first: a round base before none, the full mesh before its web copy, and
+# among those the photos' detail (--photo-detail) before the trained colour alone.
+MESHES = tuple(
+    stem + photo
+    for stem in ("mesh.clean.idarb", "mesh.idarb", "mesh.clean", "mesh")
+    for photo in (".photo", "")
+)
 RANKING = (
-    "mesh.clean.idarb.round.glb",
-    "mesh.idarb.round.glb",
-    "mesh.clean.round.glb",
-    "mesh.round.glb",
-    "mesh.clean.idarb.glb",
-    "mesh.idarb.glb",
-    "mesh.clean.glb",
-    "mesh.glb",
-    "mesh.clean.idarb.round.web.glb",
-    "mesh.idarb.round.web.glb",
-    "mesh.clean.round.web.glb",
-    "mesh.round.web.glb",
-    "mesh.clean.idarb.web.glb",
-    "mesh.idarb.web.glb",
-    "mesh.clean.web.glb",
-    "mesh.web.glb",
+    *(f"{mesh}{kind}.glb" for kind in (".round", "", ".round.web", ".web") for mesh in MESHES),
     "mesh.obj",
     "mesh.ply",
     "poisson_mesh.ply",

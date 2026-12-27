@@ -245,6 +245,7 @@ shipped, so old run directories stay readable, and rejects live peers with anoth
    | `POST /api/datasets/{id}/remove` | Moves the scan's folder to `.removed` in its root (below). |
    | `POST /api/removals/{removal}/undo` | Moves it back. |
    | `POST /api/exports` | One-file export (section 3); returns an artifact. |
+   | `GET`, `POST /api/photo`; `GET /api/photo/{root}/{name}`, `POST …/draw`, `…/review`, `…/order` | The one-photo page: runs `scripts/create.py` in a folder of a root, in the background. Both paid steps take the price the page showed, which `create.py` refuses to exceed. |
    | `GET /artifacts/<id>/<rev>/<name>` | 1.4. |
    | `POST /api/native/…` | P4 start/stop/signaling. |
 

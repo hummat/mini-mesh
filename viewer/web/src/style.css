@@ -2293,3 +2293,99 @@ dialog .buttons {
     transition: none !important;
   }
 }
+
+/* A model from one photo: steps below each other. */
+.fresh.one {
+  place-items: start center;
+  align-content: start;
+  gap: 20px;
+}
+.fresh.one > *,
+.one .step {
+  width: min(1600px, 100%);
+}
+.one p {
+  max-width: 76ch;
+}
+.one form.step,
+.one .field {
+  max-width: 560px;
+}
+.one > div:empty {
+  display: none;
+}
+.one .step,
+.one .order {
+  display: grid;
+  gap: 10px;
+}
+.one .step {
+  margin-bottom: 24px;
+}
+.one button {
+  justify-self: start;
+}
+.one .pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr));
+  gap: 12px;
+}
+.one figure {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  margin: 0;
+}
+.side {
+  object-fit: contain;
+  border-radius: 4px;
+  background: repeating-conic-gradient(var(--line) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+}
+.one .side {
+  width: 100%;
+  height: clamp(400px, 60vh, 640px);
+}
+.one .side.empty {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.one button.enlarge {
+  justify-self: stretch;
+  display: block;
+  height: auto;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  cursor: zoom-in;
+}
+dialog.large {
+  width: max-content;
+  max-width: 96vw;
+  max-height: 96vh;
+}
+dialog.large .side {
+  display: block;
+  max-width: 92vw;
+  max-height: 84vh;
+  margin: 0 auto;
+}
+.one .model {
+  position: relative;
+  height: clamp(420px, 70vh, 760px);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--view);
+}
+.one .sheet {
+  width: 100%;
+  border-radius: 4px;
+}
+.one .command {
+  max-height: 160px;
+  overflow: auto;
+}
+.one .command:empty {
+  display: none;
+}

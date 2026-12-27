@@ -28,6 +28,11 @@ uv run scripts/create.py photo minis/rider rider.jpg --detail face.jpg back.jpg 
     --about "a mounted warrior; the sword is in his right hand, the round shield on his left arm"
 ```
 
+The app does the same in the browser (`uv run mini-mesh-viewer --root <dir>`, **Model from one photo**): it shows the
+mask, the drawings to accept or redo, and the finished model in the 3D view with its picture sheet, and every button
+that spends money names the price. Set `FAL_KEY` before you start the app. Each figure gets a folder in the root, the
+same as with `create.py`, so you can go on in either.
+
 The photo should show the front of the figure, whole. A rider and mount photographed from the side of the mount works
 too: say so with `--shows mount-right` or `mount-left` (the mount's side you see), and the drawings ask for the other
 side and for the views in front of and behind the mount. `--detail` is optional: close-ups or a photo of the back of the
@@ -77,6 +82,8 @@ that out, as enlarging did not help.
 
 `photo` and `model` finish the model for you:
 
+- **Solid.** Tripo marks its paint as see-through, which lets the far side of a figure show through in most viewers, so
+  mini-mesh makes it opaque.
 - **Matte.** Tripo's metal map turns light paint into chrome, so mini-mesh gives its models matt paint (metalness 0,
   roughness 0.72) and keeps the maps in the file. For a real metal object, pass `--no-matte`.
 - **Base.** `--base-diameter 25` gives a round base an exact rim and underside and scales the model to that base width
@@ -84,8 +91,8 @@ that out, as enlarging did not help.
 - **Size.** Tripo's model has about 5 million triangles in a file of 165 MB, so a compressed web copy with every
   triangle is written beside it (needs Node and glTF Transform; `--no-web-copy` skips it). For fewer triangles, give
   `--faces 300000` when you order; we haven't compared how that looks.
-- **Picture sheet.** A local model also gets `<model>.sheet.jpg`, your pictures beside the model and the model turned
-  (`--no-sheet` skips it).
+- **Picture sheet.** `<model>.sheet.jpg` shows your pictures beside the model; for a local model also turned and from
+  above (`--no-sheet` skips it).
 
 **Height** is still yours to check: on three of the four figures Tripo's model was 5 to 11 % too short. View it from
 the front next to your photo and compare height over base width in both. If only the height is off, scale the model

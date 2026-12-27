@@ -2371,6 +2371,330 @@
    ],
    "type": "object"
   },
+  "PhotoDraw": {
+   "properties": {
+    "max_usd": {
+     "exclusiveMinimum": 0,
+     "type": "number"
+    }
+   },
+   "required": [
+    "max_usd"
+   ],
+   "type": "object"
+  },
+  "PhotoIndex": {
+   "properties": {
+    "prices": {
+     "$ref": "#/$defs/PhotoPrices"
+    },
+    "projects": {
+     "items": {
+      "$ref": "#/$defs/PhotoRef"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "prices",
+    "projects"
+   ],
+   "type": "object"
+  },
+  "PhotoJob": {
+   "properties": {
+    "error": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "log": {
+     "type": "string"
+    },
+    "running": {
+     "type": "boolean"
+    },
+    "step": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "step",
+    "running",
+    "error",
+    "log"
+   ],
+   "type": "object"
+  },
+  "PhotoModel": {
+   "properties": {
+    "file": {
+     "type": "string"
+    },
+    "sheet": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "size": {
+     "type": "integer"
+    },
+    "view": {
+     "type": "string"
+    },
+    "web": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "file",
+    "sheet",
+    "web",
+    "view",
+    "size"
+   ],
+   "type": "object"
+  },
+  "PhotoOrder": {
+   "properties": {
+    "base_diameter": {
+     "anyOf": [
+      {
+       "exclusiveMinimum": 0,
+       "maximum": 1000,
+       "type": "number"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "max_usd": {
+     "exclusiveMinimum": 0,
+     "type": "number"
+    }
+   },
+   "required": [
+    "max_usd",
+    "base_diameter"
+   ],
+   "type": "object"
+  },
+  "PhotoPrice": {
+   "properties": {
+    "notice": {
+     "type": "string"
+    },
+    "title": {
+     "type": "string"
+    },
+    "unit": {
+     "type": "string"
+    },
+    "usd": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "title",
+    "unit",
+    "usd",
+    "notice"
+   ],
+   "type": "object"
+  },
+  "PhotoPrices": {
+   "properties": {
+    "drawing": {
+     "$ref": "#/$defs/PhotoPrice"
+    },
+    "key": {
+     "type": "string"
+    },
+    "key_page": {
+     "type": "string"
+    },
+    "key_set": {
+     "type": "boolean"
+    },
+    "model": {
+     "$ref": "#/$defs/PhotoPrice"
+    }
+   },
+   "required": [
+    "key",
+    "key_set",
+    "key_page",
+    "drawing",
+    "model"
+   ],
+   "type": "object"
+  },
+  "PhotoProject": {
+   "properties": {
+    "job": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/PhotoJob"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "models": {
+     "items": {
+      "$ref": "#/$defs/PhotoModel"
+     },
+     "type": "array"
+    },
+    "name": {
+     "type": "string"
+    },
+    "root": {
+     "type": "string"
+    },
+    "to_draw": {
+     "type": "integer"
+    },
+    "views": {
+     "items": {
+      "$ref": "#/$defs/PhotoView"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "root",
+    "name",
+    "views",
+    "to_draw",
+    "job",
+    "models"
+   ],
+   "type": "object"
+  },
+  "PhotoRef": {
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "root": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "root",
+    "name"
+   ],
+   "type": "object"
+  },
+  "PhotoReview": {
+   "properties": {
+    "decision": {
+     "enum": [
+      "accept",
+      "redo"
+     ],
+     "type": "string"
+    },
+    "note": {
+     "anyOf": [
+      {
+       "maxLength": 500,
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "side": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "side",
+    "decision",
+    "note"
+   ],
+   "type": "object"
+  },
+  "PhotoView": {
+   "properties": {
+    "masked": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "origin": {
+     "enum": [
+      "given",
+      "generated"
+     ],
+     "type": "string"
+    },
+    "picture": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "side": {
+     "type": "string"
+    },
+    "state": {
+     "enum": [
+      "accepted",
+      "proposed",
+      "requested"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "side",
+    "state",
+    "origin",
+    "picture",
+    "masked"
+   ],
+   "type": "object"
+  },
   "PrepFrame": {
    "properties": {
     "border": {
@@ -4626,6 +4950,24 @@
   "log": {
    "$ref": "#/$defs/LogDelta"
   },
+  "photo_draw": {
+   "$ref": "#/$defs/PhotoDraw"
+  },
+  "photo_index": {
+   "$ref": "#/$defs/PhotoIndex"
+  },
+  "photo_order": {
+   "$ref": "#/$defs/PhotoOrder"
+  },
+  "photo_project": {
+   "$ref": "#/$defs/PhotoProject"
+  },
+  "photo_ref": {
+   "$ref": "#/$defs/PhotoRef"
+  },
+  "photo_review": {
+   "$ref": "#/$defs/PhotoReview"
+  },
   "prep": {
    "$ref": "#/$defs/PrepScene"
   },
@@ -4696,6 +5038,12 @@
   "stop",
   "browse",
   "upload",
+  "photo_index",
+  "photo_project",
+  "photo_ref",
+  "photo_draw",
+  "photo_review",
+  "photo_order",
   "log",
   "export_request",
   "export_result",

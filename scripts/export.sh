@@ -237,15 +237,17 @@ postprocess_sdf_mesh() {
   local clean_path="$exp_path/mesh.clean.glb"
   local delit_path
 
-  if [ "$clean_mesh" != true ] && [ "$delight" = none ] && [ "$round_base" != true ]; then
+  if [ "$clean_mesh" != true ] && [ "$delight" = none ] && [ "$round_base" != true ] &&
+    [ "$photo_detail" != true ]; then
     return 0
   fi
   if [ ! -f "$glb" ]; then
-    echo "[WARN]: $glb not found; skipping mesh cleanup and --delight"
+    echo "[WARN]: $glb not found; skipping mesh cleanup, --delight and --photo-detail"
     return 0
   fi
   if [ -z "$data_path" ] || [ ! -f "$data_path/transforms.json" ]; then
-    echo "[WARN]: no data directory with transforms.json for $exp_path; skipping mesh cleanup and --delight"
+    echo "[WARN]: no data directory with transforms.json for $exp_path;" \
+      "skipping mesh cleanup, --delight and --photo-detail"
     return 0
   fi
   local clean_options=()
@@ -259,8 +261,14 @@ postprocess_sdf_mesh() {
     fi
   fi
   delit_path="${final%.glb}.idarb.glb"
+  local detail_source="$final"
+  if [ "$delight" != none ]; then
+    detail_source="$delit_path"
+  fi
+  local detail_path="${detail_source%.glb}.photo.glb"
   if { [ "$clean_mesh" != true ] || sdf_output_current "$clean_path" "$glb"; } &&
     { [ "$delight" = none ] || sdf_output_current "$delit_path" "$final"; } &&
+    { [ "$photo_detail" != true ] || sdf_output_current "$detail_path" "$detail_source"; } &&
     { [ "$round_base" != true ] || sdf_output_current "$frame" "$glb"; }; then
     echo "[INFO]: Post-processed meshes for $glb are current; skipping (use --overwrite to rerun)"
     return 0
@@ -294,6 +302,11 @@ postprocess_sdf_mesh() {
       --maps "$exp_path/idarb" \
       --output "$delit_path"
   fi
+  if [ "$photo_detail" = true ] && ! sdf_output_current "$detail_path" "$detail_source"; then
+    run_task "Adding detail from the photos" python "$script_dir/photo_detail.py" "$detail_source" \
+      --frame "$frame" \
+      --output "$detail_path"
+  fi
 }
 
 # Remove what was made from a mesh that has been replaced or removed since: it
@@ -304,8 +317,9 @@ remove_stale_meshes() {
   [ -f "$exp_path/mesh.glb" ] || return 0
   # "source:suffix of what is made from it", each source before what is made from it
   for pair in mesh:.clean mesh:.idarb mesh.clean:.idarb \
-    {mesh,mesh.clean,mesh.idarb,mesh.clean.idarb}:{.round,.web} \
-    {mesh,mesh.clean,mesh.idarb,mesh.clean.idarb}.round:.web; do
+    {mesh,mesh.clean,mesh.idarb,mesh.clean.idarb}:.photo \
+    {mesh,mesh.clean,mesh.idarb,mesh.clean.idarb}{,.photo}:{.round,.web} \
+    {mesh,mesh.clean,mesh.idarb,mesh.clean.idarb}{,.photo}.round:.web; do
     source="$exp_path/${pair%:*}.glb"
     derived="$exp_path/${pair%:*}${pair#*:}.glb"
     if [ -f "$derived" ] && { [ ! -f "$source" ] || [ "$source" -nt "$derived" ]; }; then
@@ -329,6 +343,9 @@ sdf_final_mesh() {
   fi
   if [ "$delight" != none ] && [ -f "${final%.glb}.idarb.glb" ]; then
     final="${final%.glb}.idarb.glb"
+  fi
+  if [ "$photo_detail" = true ] && [ -f "${final%.glb}.photo.glb" ]; then
+    final="${final%.glb}.photo.glb"
   fi
   echo "$final"
 }
@@ -710,6 +727,8 @@ function show_help {
   echo "                                                                        None bakes the analytic gradient (default: 0.001)"
   echo "                              --delight <none|idarb>                    SDF only: bake IDArb's albedo, roughness and metallic onto the mesh"
   echo "                                                                        (needs masked data and a GPU; writes mesh[.clean].idarb.glb; default: none)"
+  echo "                              --photo-detail                            SDF only: fine detail of the photos on the trained base colour"
+  echo "                                                                        (needs sharp photos; writes mesh[.clean][.idarb].photo.glb)"
   echo "                              --no-web-copy                             SDF only: skip the compressed copy of the final mesh"
   echo "                                                                        for web pages (mesh[.clean][.idarb].web.glb)"
   echo "                              --no-sheet                                SDF only: skip the picture of photos beside the model"
@@ -772,6 +791,7 @@ round_base=false
 drop_round_base=false
 base_diameter=""
 lod_counts=()
+photo_detail=false
 matte=keep
 target_num_faces=None
 delight=none
@@ -953,6 +973,10 @@ while [ $i -lt ${#export_args[@]} ]; do
       lod_counts+=("${export_args[$((i+1))]}")
       i=$((i+2))
       ;;
+    --photo-detail)
+      photo_detail=true
+      i=$((i+1))
+      ;;
     --no-web-copy)
       web_copy=false
       i=$((i+1))
@@ -1096,6 +1120,10 @@ if [ -f "$exp_path/config.yml" ]; then
     fi
     if [ "$delight" != none ]; then
       echo "[ERROR]: --delight is only supported for SDF experiments."
+      exit 1
+    fi
+    if [ "$photo_detail" = true ]; then
+      echo "[ERROR]: --photo-detail is only supported for SDF experiments."
       exit 1
     fi
     if [ "$retopo" != off ]; then
@@ -1329,6 +1357,10 @@ if [ -f "$exp_path/config.yml" ]; then
           shown_mesh="$exp_path/$final_mesh"
         fi
       done
+      if [ "$photo_detail" = true ] && [ -f "${shown_mesh%.glb}.photo.glb" ]; then
+        shown_mesh="${shown_mesh%.glb}.photo.glb"
+        offer mesh "$shown_mesh"
+      fi
       round_base_output "$exp_path"
       if [ -f "$shown_mesh" ]; then
         basename "$shown_mesh" >"$exp_path/final_mesh.txt"

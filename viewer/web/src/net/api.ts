@@ -8,6 +8,9 @@ import type {
   ExportResult,
   Gallery,
   LogDelta,
+  PhotoIndex,
+  PhotoProject,
+  PhotoRef,
   Preset,
   Removal,
   ResumeRequest,
@@ -23,6 +26,9 @@ import type {
 } from "../protocol.gen";
 
 const RETRY_MS = 2000;
+
+const photoUrl = (root: string, name: string) =>
+  `/api/photo/${encodeURIComponent(root)}/${encodeURIComponent(name)}`;
 
 /** A request the server refused, with its reason and the form field it concerns. */
 export class Refused extends Error {
@@ -111,6 +117,30 @@ export class Api {
         );
       request.send(file);
     });
+  }
+
+  photos = () => this.get<PhotoIndex>("/api/photo");
+  photo = (root: string, name: string) => this.get<PhotoProject>(photoUrl(root, name));
+  drawPhoto = (root: string, name: string, max_usd: number) =>
+    this.post<PhotoRef>(`${photoUrl(root, name)}/draw`, { max_usd });
+  reviewPhoto = (
+    root: string,
+    name: string,
+    side: string,
+    decision: "accept" | "redo",
+    note: string | null,
+  ) => this.post<PhotoRef>(`${photoUrl(root, name)}/review`, { side, decision, note });
+  orderPhoto = (root: string, name: string, max_usd: number, base_diameter: number | null) =>
+    this.post<PhotoRef>(`${photoUrl(root, name)}/order`, { max_usd, base_diameter });
+
+  /** Start a model from one PHOTO: it is stored in a new folder of ROOT and the figure is masked. */
+  async startPhoto(root: string, photo: File, shows: string, about: string): Promise<PhotoRef> {
+    const query = new URLSearchParams({ root, name: photo.name, shows, about });
+    const headers = {
+      "Content-Type": photo.type || "application/octet-stream",
+      "X-CSRF-Token": this.session.csrf,
+    };
+    return this.read<PhotoRef>(await fetch(`/api/photo?${query}`, { method: "POST", headers, body: photo }));
   }
 
   /** Follow a run's events after SINCE(). */
