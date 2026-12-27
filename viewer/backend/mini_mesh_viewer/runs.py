@@ -118,7 +118,9 @@ def _flag(override: Override, value: object, field: str) -> list[str]:
     if override.type == "bool":
         if not isinstance(value, bool):
             raise SpecError(field, "must be true or false")
-        return [override.flag] if value else []
+        if value:
+            return [override.flag]
+        return [override.off_flag] if override.off_flag else []
     if override.type == "choice":
         if value not in (override.choices or []):
             raise SpecError(field, f"must be one of {', '.join(override.choices or [])}")

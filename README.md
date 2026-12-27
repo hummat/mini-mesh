@@ -358,11 +358,13 @@ pictures](docs/create.md) has the recipe, what it was tested on and the limits.
 
 ### Batch processing
 
-Use `scripts/batch.sh` to run the same pipeline over every top-level video in a
-directory, or over an explicit list of videos. It creates one work directory per
-video stem and stages the video there, so outputs do not collide.
+Use `scripts/batch.sh` to run the same pipeline over every video and every folder of photos in a directory, or over an
+explicit list of them. A photo folder holds the photos directly or in its `images/` folder. Each video and folder gets
+its own work directory, named after it, so outputs do not collide; a video is linked there and photos are copied to
+`images/` unless the folder has them there already.
 
 ```bash
+scripts/batch.sh /path/to/figures -- train --preset miniature export --base-diameter 25
 scripts/batch.sh /path/to/videos -- \
   video --fps 4 \
   train --preset splat --name splat --vis viewer \
@@ -370,9 +372,9 @@ scripts/batch.sh /path/to/videos -- \
 ```
 
 The default runner is Docker. Use `--runner local` for a local install, or
-`--copy` when hardlinks are not possible across filesystems. For explicit video
-lists from different parent directories, pass `--work-root`. Batch runs are
-sequential and stop on the first failed video.
+`--copy` when hardlinks are not possible across filesystems. For explicit lists from different parent directories, pass
+`--work-root`. Batch runs are sequential; a failed one does not stop the others, and the script reports the failures
+at the end and exits with status 1.
 
 ### Multiple videos of one scene
 
@@ -439,6 +441,7 @@ preset with the measurement behind it, and `--list-presets --json` adds the opti
 | Preset | Model, steps | Use it for |
 |--------|--------------|------------|
 | `object` | `neus-grid`, 10k | Mesh and colour of a masked object filmed all round (default on masked data) |
+| `miniature` | `neus-grid`, 10k | A painted figure on a round base: masks made for you, matt paint, 40,000 triangles, exact base |
 | `object-best` | `neus-grid`, 20k | The final mesh of an object, at twice the training time |
 | `preview` | `neus-grid`, 5k, smaller mesh and texture | Checking masks, poses and framing before a full run |
 | `asset-pbr` | `neus-grid`, 10k | A textured asset: base colour, roughness, metallic and ambient occlusion maps |
@@ -446,6 +449,19 @@ preset with the measurement behind it, and `--list-presets --json` adds the opti
 | `unmasked` | `neus-facto`, 20k | A capture without masks, background and all (default without masks) |
 | `splat` | `splatfacto-mcmc`, 30k | Gaussian splats as a PLY any splat viewer renders |
 | `splat-web` | `splatfacto-mcmc`, 30k | Splats for a web page, capped at 250k Gaussians and also written as SOG |
+
+**Painted miniatures.** One command goes from photos or a video to the finished figure:
+
+```bash
+docker/run.sh /path/to/photos train --preset miniature export --base-diameter 25
+```
+
+`miniature` is `object` plus: masks with rembg (`process --mask sam3` or `true` still choose others; files already in
+`masks/` are never replaced unasked), a mask loss of 0.01 (without it a white backdrop can fill gaps and form a block
+under the base), 40,000 triangles (`export --target-num-faces`), matt paint (`export --no-matte` keeps the trained
+metalness) and an exact round base (`export --no-round-base`). `--base-diameter` is the width of the base in
+millimetres and gives the model its real size; without it the shape is right and the size is not. A figure without a
+round base keeps its own, with a warning. `train --steps 20000` trains a finer one.
 
 The `object` family needs masks (`process --mask sam3`, `rembg` or `true`). It trains on the photo crops, with
 the background rendered past the object's box, and shades with base colour, roughness and metallic; the export
@@ -536,6 +552,11 @@ to 3 million, because reducing them to 50,000 (the default up to version 0.7) re
 and facial features. `--target-num-faces 200000` reduces the mesh for programs that cannot take that many;
 [Choosing settings](docs/choosing_settings.md#export) shows what each count loses.
 
+The export also writes a picture sheet (`mesh.clean.sheet.jpg`, `export --no-sheet` leaves it out): two photos beside
+the model seen from the same cameras, the model turned by 90, 180 and 270 degrees, and a view from 60 degrees above.
+It tells at a glance whether the mesh is right, and the viewer app shows it with the exported files. A CPU draws it in a
+few seconds.
+
 The normal map uses finite differences of the SDF with a step of 0.1% of the object's diagonal. Only a reduced mesh, up
 to about 400,000 triangles, gets this map, and it brings back much of the relief the reduction removed. The full mesh
 carries that relief itself, so by default the export leaves the map out. `export --normal-fd-step None` bakes the
@@ -618,14 +639,20 @@ tried (23.3 dB on a vase, 22.7 dB on a thermos). Skip it for dark or mirror-like
 brass), where its base colour scored below the alternatives; the trained PBR colour did best on brass. The weights
 (`lizb6626/IDArb`) come from the Hugging Face hub on first use.
 
+**Matt paint (`export --matte`, SDF only, off by default):** training takes much of a painted surface for metal
+(median metalness 0.29 to 0.74 on eight figures), which shines like copper under a lamp. `--matte` sets metalness 0
+and roughness 0.72 on the final mesh. The maps stay in the file and `export --no-matte` brings the trained values
+back, without texturing again.
+
 **Round base (`export --round-base`, SDF only, off by default):** for miniatures on a round plastic base. A plain
 rim gives photos nothing to hold on to, so it often comes out with holes, spikes or the wrong size.
 `scripts/round_base.py` measures the base on the mesh and writes a copy (`*.round.glb`) in which the rim and the
 underside are a smooth truncated cone in the median colour of the old rim. The modelled top and what hangs over the
 rim stay as they were, with their textures; where the top has gaps, you look into a dish in the new base. With masked photos, their outlines correct the size where the mesh is
 off, for example when a white backdrop was reconstructed as part of the rim. A model without a round base is left as
-it is. The script also works on any textured GLB, with `--diameter 25` to scale the model so that its base is 25 mm
-wide, and `--color "#8a7458"` to choose the rim colour:
+it is. `export --base-diameter 25` also scales the model so that its base is 25 mm wide, and another size on the next
+export takes seconds. The script also works on any textured GLB, with `--diameter 25` and `--color "#8a7458"` to
+choose the rim colour:
 
 ```bash
 uv run scripts/round_base.py figure.glb --diameter 25   # writes figure.round.glb
@@ -661,6 +688,11 @@ wrongly.
   the object holds, which its own mask often leaves out; a part counts only in frames where it
   touches the object. Without the option, masks keep `figurine with base` plus `weapon`, which
   catches a miniature's staff or sword.
+- `--camera-repair <auto|off>` — With masks, `process` checks every photo's outline against the others: the shape
+  all masks allow, seen from that camera, must reach the outline. With `auto` (default), photos that do not fit are
+  left out, a whole ring taken from one height or single ones, when they are at most a third, at least 24 remain, no
+  gap of more than 90 degrees around the object opens, and the rest then fits. `transforms.all.json` keeps every photo. When too
+  much is wrong, or with `off`, it warns: the mesh will be wrong there. Retake those photos or run `sfm` again.
 - `--min-match-ratio <float>` — Fail if fewer than this fraction of images get poses (default: 0.5)
 - `--crop-factor <top bot left right>` — Crop images before processing, or `auto` with masks: cut each
   frame to a window around its mask, all the size of the largest mask box plus 10% a side. Every frame

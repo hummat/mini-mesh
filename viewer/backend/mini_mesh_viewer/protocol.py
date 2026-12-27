@@ -93,7 +93,7 @@ class Resource(Model):
 
 class Artifact(Model):
     """A registered result. Roles: frames, sharpness, sfm_model, masks, object_bound, transforms,
-    prep, mesh, point_cloud, splat, orbit_frames, mesh_frame, scores, export, eval_image,
+    prep, mesh, point_cloud, splat, orbit_frames, mesh_frame, sheet, scores, export, eval_image,
     mesh_snapshot, splat_snapshot; readers skip the roles they do not know."""
 
     id: str
@@ -718,6 +718,7 @@ class Override(Model):
     name: str
     label: str
     flag: str
+    off_flag: str | None = None  # turns a bool off that a preset turns on
     type: Literal["bool", "int", "float", "choice", "string_list"]
     help: str  # the tooltip
     default: bool | float | str | None = None

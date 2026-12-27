@@ -312,6 +312,12 @@ remove_stale_meshes() {
       run_cmd rm -f "$derived"
     fi
   done
+  for derived in "$exp_path"/mesh*.lod*.glb; do
+    source="${derived%.lod*.glb}.glb"
+    if [ -f "$derived" ] && { [ ! -f "$source" ] || [ "$source" -nt "$derived" ]; }; then
+      run_cmd rm -f "$derived"
+    fi
+  done
 }
 
 # The mesh that cleanup and --delight leave as the result.
@@ -335,29 +341,65 @@ replace_base() {
   [ "$status" = 3 ] || return "$status"
 }
 
+# Whether OUTPUT was last made with exactly ARGS (nothing recorded is no args).
+made_with() {
+  local file="$exp_path/export_options.txt" output made=""
+  output="$(basename "$1")"
+  shift
+  if [ -f "$file" ]; then
+    made="$(awk -v output="$output" '$1 == output && NF > 1 { print substr($0, length(output) + 2) }' "$file")"
+  fi
+  [ "$made" = "$(option_lines "$@")" ]
+}
+
+# --matte and --no-matte: the paint of the final mesh, changed in place. matte.py leaves a file that is
+# as asked for alone, so what was made from it stays current.
+paint_output() {
+  local final matte_options=()
+  final="$(sdf_final_mesh "$1")"
+  if [ "$matte" = keep ] || [ ! -f "$final" ]; then
+    return 0
+  fi
+  if [ "$matte" = off ]; then
+    matte_options=(--off)
+  fi
+  run_cmd python "$script_dir/matte.py" "$final" "${matte_options[@]}"
+}
+
 # --round-base: the final mesh once more with an exact rim and underside of its
-# round base (*.round.glb).
+# round base (*.round.glb). It takes seconds, so another --base-diameter makes it again.
 round_base_output() {
   local exp_path="$1"
   local final rounded
-  local frame_args=()
+  local frame_args=() size_args=()
   final="$(sdf_final_mesh "$exp_path")"
   rounded="${final%.glb}.round.glb"
+  if [ "$drop_round_base" = true ]; then
+    run_cmd rm -f "$rounded" "${rounded%.glb}.web.glb"
+  fi
   if [ "$round_base" != true ] || [ ! -f "$final" ]; then
     return 0
   fi
-  if sdf_output_current "$rounded" "$final"; then
+  if [ -n "$base_diameter" ]; then
+    size_args=(--diameter "$base_diameter")
+  fi
+  if sdf_output_current "$rounded" "$final" && made_with "$rounded" "${size_args[@]}"; then
     echo "[INFO]: $rounded is current; skipping (use --overwrite to rerun)"
   else
     run_cmd rm -f "$rounded" "${rounded%.glb}.web.glb"
     if [ -f "$exp_path/mesh_frame.json" ]; then
       frame_args=(--frame "$exp_path/mesh_frame.json")
     fi
-    run_task "Replacing the base" replace_base "$final" --output "$rounded" "${frame_args[@]}"
+    run_task "Replacing the base" replace_base "$final" --output "$rounded" "${frame_args[@]}" "${size_args[@]}"
+    if [ -f "$rounded" ]; then
+      record_options "$rounded" "${size_args[@]}"
+    fi
   fi
   if [ -f "$rounded" ]; then
     offer mesh "$rounded"
     shown_mesh="$rounded"
+  else
+    echo "[WARN]: No round base found: the figure keeps its own base${base_diameter:+ and has no real size}."
   fi
 }
 
@@ -375,6 +417,59 @@ log_kept_triangles() {
     echo "[INFO]: Reducing the ${count:-} triangles of $mesh_path to at most $target_num_faces;" \
       "--target-num-faces 0 keeps them all"
   fi
+}
+
+# A mesh without a picture is still a result, so a failure only warns.
+draw_sheet() {
+  python "$script_dir/sheet.py" "$@" || echo "[WARN]: The picture sheet failed; the mesh is complete."
+}
+
+# One picture of the finished mesh beside its photos (sheet.py), unless --no-sheet.
+sheet_output() {
+  local exp_path="$1"
+  local frame="$exp_path/mesh_frame.json"
+  local picture
+  if [ "$sheet" != true ] || [ ! -f "$shown_mesh" ]; then
+    return 0
+  fi
+  if [ ! -f "$frame" ]; then
+    echo "[INFO]: No picture sheet: it needs the cameras in $frame, which the mesh cleanup writes."
+    return 0
+  fi
+  picture="${shown_mesh%.glb}.sheet.jpg"
+  if sdf_output_current "$picture" "$shown_mesh"; then
+    echo "[INFO]: $picture is current; skipping (use --overwrite to rerun)"
+  else
+    run_cmd rm -f "$picture"
+    run_task "Drawing the picture sheet" draw_sheet "$shown_mesh" --frame "$frame" --output "$picture"
+  fi
+  offer sheet "$picture"
+}
+
+make_levels() {
+  python "$script_dir/lod.py" "$@" || echo "[WARN]: The coarser levels failed; the mesh is complete."
+}
+
+# --lod: coarser copies of the finished mesh (lod.py), each simplified from it, with its textures.
+lod_output() {
+  local count level missing=()
+  if [ ${#lod_counts[@]} -eq 0 ] || [ ! -f "$shown_mesh" ]; then
+    return 0
+  fi
+  for count in "${lod_counts[@]}"; do
+    if ! sdf_output_current "${shown_mesh%.glb}.lod$count.glb" "$shown_mesh"; then
+      missing+=("$count")
+    fi
+  done
+  if [ ${#missing[@]} -gt 0 ]; then
+    run_task "Writing coarser levels" make_levels "$shown_mesh" "${missing[@]}"
+  fi
+  for count in "${lod_counts[@]}"; do
+    level="${shown_mesh%.glb}.lod$count.glb"
+    if [ -f "$level" ]; then
+      offer mesh "$level"
+    fi
+  done
 }
 
 # The final mesh once more as a small file for web pages: every triangle, compressed geometry and
@@ -591,6 +686,8 @@ function show_help {
   echo "                              --num-pixels-per-side <int>               Pixels per side (default: 2048)"
   echo "                              --target-num-faces <int>                  Reduce the mesh to this many triangles; 0 keeps all"
   echo "                                                                        (default: 0 for SDF models, 50000 for NeRF exports)"
+  echo "                              --lod <int>                               SDF only: a coarser copy with this many triangles beside the mesh;"
+  echo "                                                                        repeat for more levels (mesh[.clean][.round].lod<int>.glb)"
   echo "                              --retopo <off|instant>                    SDF only: rebuild the mesh from quads with Instant Meshes (mesh_retopo.ply)"
   echo "                                                                        and texture that instead of the simplified mesh (default: off)"
   echo "                              --retopo-target <int>                     Quads for --retopo, about twice as many triangles (default: 50000);"
@@ -615,8 +712,13 @@ function show_help {
   echo "                                                                        (needs masked data and a GPU; writes mesh[.clean].idarb.glb; default: none)"
   echo "                              --no-web-copy                             SDF only: skip the compressed copy of the final mesh"
   echo "                                                                        for web pages (mesh[.clean][.idarb].web.glb)"
-  echo "                              --round-base                              SDF only: give a miniature's round base an exact rim and underside"
+  echo "                              --no-sheet                                SDF only: skip the picture of photos beside the model"
+  echo "                                                                        (mesh[.clean].sheet.jpg)"
+  echo "                              --round-base, --no-round-base             SDF only: give a miniature's round base an exact rim and underside"
   echo "                                                                        (writes mesh[.clean][.idarb].round.glb; default: off)"
+  echo "                              --base-diameter <mm>                      SDF only: scale so the round base is this wide; implies --round-base"
+  echo "                              --matte, --no-matte                       SDF only: metalness 0 and roughness 0.72 on the final mesh, or"
+  echo "                                                                        the trained values back (default: as trained)"
   echo "                              --no-clean                                Skip SDF mesh cleanup (mesh.clean.glb) and any --clean-* splat filter after export"
   echo "                              --no-mask-trim                            SDF only: keep solid pieces that the masks rule out"
   echo "                              --clean-opacity <float>                   Drop Gaussians below this opacity, e.g. 0.05 (default: off)"
@@ -665,7 +767,12 @@ clean_splat=true
 clean_mesh=true
 mask_trim=true
 web_copy=true
+sheet=true
 round_base=false
+drop_round_base=false
+base_diameter=""
+lod_counts=()
+matte=keep
 target_num_faces=None
 delight=none
 retopo=off
@@ -833,12 +940,48 @@ while [ $i -lt ${#export_args[@]} ]; do
       mask_trim=false
       i=$((i+1))
       ;;
+    --no-sheet)
+      sheet=false
+      i=$((i+1))
+      ;;
+    --lod)
+      require_args "${export_args[$i]}" 1 "$remaining"
+      if ! [[ "${export_args[$((i+1))]}" =~ ^[1-9][0-9]*$ ]]; then
+        echo "[ERROR]: --lod must be a number of triangles above 0"
+        exit 1
+      fi
+      lod_counts+=("${export_args[$((i+1))]}")
+      i=$((i+2))
+      ;;
     --no-web-copy)
       web_copy=false
       i=$((i+1))
       ;;
     --round-base)
       round_base=true
+      drop_round_base=false
+      i=$((i+1))
+      ;;
+    --no-round-base)
+      round_base=false
+      drop_round_base=true
+      i=$((i+1))
+      ;;
+    --base-diameter)
+      require_args "${export_args[$i]}" 1 "$remaining"
+      base_diameter="${export_args[$((i+1))]}"
+      if ! [[ "$base_diameter" =~ ^[0-9]+(\.[0-9]+)?$ ]] || [[ "$base_diameter" =~ ^[0.]+$ ]]; then
+        echo "[ERROR]: --base-diameter must be a number of millimetres above 0"
+        exit 1
+      fi
+      i=$((i+2))
+      ;;
+    --matte)
+      matte=on
+      i=$((i+1))
+      ;;
+    --no-matte)
+      matte=off
       i=$((i+1))
       ;;
     --delight)
@@ -916,6 +1059,14 @@ while [ $i -lt ${#export_args[@]} ]; do
   esac
 done
 
+if [ -n "$base_diameter" ]; then
+  if [ "$drop_round_base" = true ]; then
+    echo "[WARN]: --base-diameter has no effect with --no-round-base"
+  else
+    round_base=true
+  fi
+fi
+
 # One box for every exporter. Any single flag turns the box on and the other two
 # keep their values, since nerfstudio ignores a partial triplet entirely.
 nerf_obb_args=()
@@ -952,7 +1103,15 @@ if [ -f "$exp_path/config.yml" ]; then
       exit 1
     fi
     if [ "$round_base" = true ]; then
-      echo "[ERROR]: --round-base is only supported for SDF experiments."
+      echo "[ERROR]: --round-base and --base-diameter are only supported for SDF experiments."
+      exit 1
+    fi
+    if [ ${#lod_counts[@]} -gt 0 ]; then
+      echo "[ERROR]: --lod is only supported for SDF experiments."
+      exit 1
+    fi
+    if [ "$matte" = on ]; then
+      echo "[ERROR]: --matte is only supported for SDF experiments."
       exit 1
     fi
     if [ "$model_name" != splatfacto-w-light ] && [[ ${#splatfactow_args[@]} -gt 0 ]]; then
@@ -1160,6 +1319,7 @@ if [ -f "$exp_path/config.yml" ]; then
     if [ "$mesh_only" != true ]; then
       offer_textured_mesh "$exp_path"
       postprocess_sdf_mesh "$exp_path"
+      paint_output "$exp_path"
       remove_stale_meshes "$exp_path"
       # The mesh the viewer opens first (RANKING in artifacts.py), which score_run.sh scores.
       shown_mesh="$exp_path/mesh.glb"
@@ -1173,7 +1333,9 @@ if [ -f "$exp_path/config.yml" ]; then
       if [ -f "$shown_mesh" ]; then
         basename "$shown_mesh" >"$exp_path/final_mesh.txt"
       fi
+      lod_output
       web_copy_output "$exp_path"
+      sheet_output "$exp_path"
       offer mesh_frame "$exp_path/mesh_frame.json"
     fi
     if [ "$orbit_frames_requested" = true ]; then

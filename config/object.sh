@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034  # A preset is sourced by run.sh and train.sh, which read these variables.
 # Preset variables: PURPOSE and EVIDENCE (one line each, listed by run.sh --list-presets), MODEL (the
-# method), MASKS (required or empty), STEPS (training steps; train --steps overrides), SCHEDULE (option
+# method), MASKS (required or empty), MASK (optional: how process masks the photos when process --mask
+# is not given), STEPS (training steps; train --steps overrides), SCHEDULE (option
 # and fraction pairs: each schedule end at that fraction of the steps, at most CAP when written
 # FRACTION:CAP), HULL_PHOTOS (up to this many masked photos the surface starts from their visual hull
 # instead of a sphere, and so does neus-grid when all photos are one low ring; empty for never), PROCESS, CONFIG and EXPORT (arguments for the process stage,

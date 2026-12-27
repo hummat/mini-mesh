@@ -110,3 +110,4 @@ See `docs/agent/releases.md` for full details.
    no gain. It defaults off, and the docs next to the flag give the motivation and the measured result
    (scenes, steps, change). Defaults change only through item 5; half-built or unmotivated code does
    not merge.
+7. A finding is done only when it is a default, a preset value or an option in both the command line and the app.

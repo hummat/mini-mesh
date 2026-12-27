@@ -141,6 +141,21 @@ def test_turntable_check_accepts_true_poses_and_finds_wrong_turns() -> None:
     assert fallback.turntable_faults(_poses(upper_out_of_phase), layout)
 
 
+@pytest.mark.parametrize(("strays", "refused"), [([(3, 12)], False), ([(3, 25)], True)])
+def test_turntable_check_lets_one_weak_photo_pass(
+    strays: list[tuple[int, float]], refused: bool
+) -> None:
+    """Twelve steps allow 10 degrees; one camera a little further is left to the camera check."""
+    layout, _, _, rotations = _turntable(-1)
+    turned = rotations.copy()
+    for frame, degrees in strays:
+        a = np.radians(degrees)
+        about_up = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
+        turned[frame] = about_up @ turned[frame]
+
+    assert bool(fallback.turntable_faults(_poses(turned), layout)) is refused
+
+
 def test_turntable_check_refuses_cameras_under_the_object() -> None:
     layout, frames, _, _ = _turntable(1)
     params = np.r_[np.log(6000.0), 0.0, np.radians([-20.0, -40.0]), np.zeros(6)]

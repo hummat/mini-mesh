@@ -993,6 +993,9 @@ def round_base(
         result.scale = diameter / 1000 / (2 * base.lower)
         for part in top:
             part.matrix = np.diag([result.scale] * 3 + [1.0]) @ part.matrix
+        # for what has to lay the cameras of the run over the scaled mesh (sheet.py)
+        extras = {**doc["asset"].get("extras", {}), "mini_mesh_scale": result.scale}
+        doc["asset"] = {**doc["asset"], "extras": extras}
     write_glb(output, doc, blob, top, materials)
     return result
 

@@ -28,7 +28,9 @@ uv run scripts/create.py photo minis/rider rider.jpg --detail face.jpg back.jpg 
     --about "a mounted warrior; the sword is in his right hand, the round shield on his left arm"
 ```
 
-The photo should show the front of the figure, whole. `--detail` is optional: close-ups or a photo of the back of the
+The photo should show the front of the figure, whole. A rider and mount photographed from the side of the mount works
+too: say so with `--shows mount-right` or `mount-left` (the mount's side you see), and the drawings ask for the other
+side and for the views in front of and behind the mount. `--detail` is optional: close-ups or a photo of the back of the
 same figure, which help with the hidden parts. Say in `--about` which hand holds what, so that the drawings don't
 mirror the figure. The command then
 
@@ -73,16 +75,26 @@ that out, as enlarging did not help.
 
 ### After the order
 
-- **Matte.** Tripo's metal map turns light paint into chrome, so mini-mesh sets the metalness of its models to 0 and
-  leaves the textures alone. For a real metal object, pass `--no-matte`.
-- **Height.** On three of the four figures Tripo's model was 5 to 11 % too short. To check yours, view it from the
-  front next to your photo and compare height over base width in both. If only the height is off, scale the model
-  upright by the ratio of the two, for example in Blender.
-- **Base.** `uv run scripts/round_base.py rider.generated.glb` gives a round base an exact rim and underside
-  (`--diameter 25` also scales the model to that base width in mm).
-- **Size.** The model has about 5 million triangles in a file of 165 MB. `uv run scripts/web_copy.py
-  rider.generated.glb` writes a smaller, compressed copy with every triangle (needs Node and glTF Transform). For
-  fewer triangles, give `photo` or `model` `--faces 300000` when you order; we haven't compared how that looks.
+`photo` and `model` finish the model for you:
+
+- **Matte.** Tripo's metal map turns light paint into chrome, so mini-mesh gives its models matt paint (metalness 0,
+  roughness 0.72) and keeps the maps in the file. For a real metal object, pass `--no-matte`.
+- **Base.** `--base-diameter 25` gives a round base an exact rim and underside and scales the model to that base width
+  in mm (`--round-base` alone leaves the size). Without a round base it warns and keeps the figure's own.
+- **Size.** Tripo's model has about 5 million triangles in a file of 165 MB, so a compressed web copy with every
+  triangle is written beside it (needs Node and glTF Transform; `--no-web-copy` skips it). For fewer triangles, give
+  `--faces 300000` when you order; we haven't compared how that looks.
+- **Picture sheet.** A local model also gets `<model>.sheet.jpg`, your pictures beside the model and the model turned
+  (`--no-sheet` skips it).
+
+**Height** is still yours to check: on three of the four figures Tripo's model was 5 to 11 % too short. View it from
+the front next to your photo and compare height over base width in both. If only the height is off, scale the model
+upright by the ratio of the two, for example in Blender.
+
+**Another paint job of the same sculpt.** If you have a scan of the figure in other paint, `--pose scan.glb` (on
+`photo` and `views`) renders it from each side to be drawn, and the image model only has to repaint that picture. It
+helps where the model keeps drawing a side half turned. `--pose-up z` for a scan whose z axis is up, `--pose-turn 90`
+when its front does not face the camera.
 
 | what you see in the result | where it comes from |
 |---|---|
@@ -184,9 +196,10 @@ uv run scripts/create.py new minis/rider rider.jpg
 uv run scripts/create.py model minis/rider
 ```
 
-`new` copies the picture and masks the object. Look at `minis/rider/masked/front.png` before you go on, since a
-missing sword stays missing and a table that is still there becomes part of the model. BiRefNet, the default, keeps
-what the object stands on: our moka pot came with the bin under it. `--mask sam3 --mask-prompt teapot` kept the pot
+`new` copies the picture and masks the object. It uses BiRefNet on the graphics card, in the Docker image, when that
+is there and has 7 GB free, and else a smaller model on the CPU (about 6 GB of RAM), with a warning. Look at
+`minis/rider/masked/front.png` before you go on, since a missing sword stays missing and a table that is still there
+becomes part of the model. BiRefNet keeps what the object stands on: our moka pot came with the bin under it. `--mask sam3 --mask-prompt teapot` kept the pot
 alone. That is mini-mesh's SAM 3 step in the Docker image, and it leaves out what you don't name, such as a rider's
 saddle. A picture with a transparent background keeps its own mask.
 

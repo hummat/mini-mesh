@@ -79,7 +79,7 @@ def generator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     monkeypatch.setenv("MINI_MESH_CREATE_HOME", str(home))
     jobs: list[dict] = []
 
-    def run(command: list, log: Path | None) -> None:
+    def run(command: list, log: Path | None, allow: tuple = ()) -> int:
         words = [str(word) for word in command]
         words = words[3:] if words[0] == "uv" else words[1:]
         if words[0].endswith("generate.py"):
@@ -93,10 +93,15 @@ def generator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
             (Path(words[1]).parent / "result.json").write_text(json.dumps(result))
         elif words[0].endswith("clean_mesh.py"):
             Path(words[-1]).write_bytes(Path(words[1]).read_bytes())
-        else:
+        elif words[0].endswith("round_base.py"):
+            _glb(Path(words[3]))
+            jobs.append({"round_base": words[4:]})
+        elif not words[0].endswith(("web_copy.py", "sheet.py")):
             raise AssertionError(f"unexpected command {words}")
+        return 0
 
     monkeypatch.setattr(create, "run", run)
+    monkeypatch.setattr(create, "card_image", lambda: False)
     return jobs
 
 
@@ -104,6 +109,35 @@ def _state(project: Path, capsys: pytest.CaptureFixture[str]) -> dict:
     capsys.readouterr()
     assert create.main(["status", str(project), "--json"]) == 0
     return json.loads(capsys.readouterr().out)
+
+
+def test_a_base_diameter_gives_an_exact_base_of_that_size(
+    tmp_path: Path, generator: list[dict], capsys: pytest.CaptureFixture[str]
+) -> None:
+    project, photo = tmp_path / "block", _photo(tmp_path / "a.png", 0)
+    assert create.main(["new", str(project), str(photo)]) == 0
+
+    assert create.main(["model", str(project), "--base-diameter", "25"]) == 0
+
+    assert generator[-1] == {"round_base": ["--diameter", "25.0"]}
+    result = _state(project, capsys)["models"][0]
+    assert result["settings"]["round_base"] == {"diameter_mm": 25.0}
+
+
+def test_a_mounted_figure_is_asked_for_in_front_of_and_behind_its_mount(
+    tmp_path: Path, generator: list[dict]
+) -> None:
+    project, photo = tmp_path / "block", _photo(tmp_path / "a.png", 270)
+    assert create.main(["new", str(project), f"right={photo}", "--mounted"]) == 0
+
+    assert create.main(["views", str(project)]) == 0
+
+    wanted = json.loads((project / "views" / "requests.json").read_text())
+    assert [w["side"] for w in wanted] == ["left", "front", "back"]
+    assert "in front of the mount" in wanted[1]["prompt"] or (
+        "in front of the mount" in (project / wanted[1]["prompt"]).read_text()
+    )
+    assert wanted[1]["attach"] == ["pictures/right.png", "views/left.png"]
 
 
 def test_one_picture_becomes_a_labelled_model(
@@ -307,7 +341,8 @@ def test_an_online_model_is_ordered_once_and_only_for_the_confirmed_price(
     assert [m["seed"] for m in models] == [0, 1] and models[0]["backend"] == "tripo"
     assert [v["azimuth"] for v in models[0]["views"]] == [0, 90, 180, 270]
     matte, metal = (_document(project / m["file"])["materials"] for m in models)
-    assert matte == [{"pbrMetallicRoughness": METAL | {"metallicFactor": 0.0}}]
+    paint = [m["pbrMetallicRoughness"] for m in matte]
+    assert paint == [{"metallicFactor": 0.0, "roughnessFactor": 0.72}]
     assert metal == [{"pbrMetallicRoughness": METAL}]
     assert (project / models[0]["file"]).read_bytes().endswith(b"BIN\0mesh")
 
@@ -340,12 +375,15 @@ def fal(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         else:
             _photo(Path(target).parent / "drawn.png", 90).replace(target)
 
-    def run(command: list, _log: Path | None) -> None:
+    def run(command: list, _log: Path | None, allow: tuple = ()) -> int:
+        if str(command[0]) != "uv":  # the web copy of the finished model
+            return 0
         monkeypatch.setattr(sys, "argv", [str(word) for word in command[3:]])
         try:
             runpy.run_path(str(command[3]), run_name="__main__")
         except SystemExit as stop:
             raise create.Problem(str(stop)) from None
+        return 0
 
     monkeypatch.setattr(httpx, "post", post)
     monkeypatch.setattr("urllib.request.urlretrieve", download)

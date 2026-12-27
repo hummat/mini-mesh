@@ -31,7 +31,6 @@ import json
 import os
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import time
@@ -47,6 +46,8 @@ from PIL import Image, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import create_cameras as cameras  # noqa: E402
+from matte import edit_glb  # noqa: E402
+from matte import matte as matte_paint  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
@@ -66,6 +67,22 @@ SIDES = {
 MAIN_SIDES = ("front", "left", "back", "right")
 # The order to ask for them: the two sides are drawn as halfway between the front and the back.
 DRAW_ORDER = ("front", "back", "left", "right")
+# What the camera sees of a rider and mount from the front and back of the mount. The rider's front
+# and back say nothing when the photo shows the mount's side.
+MOUNTED = {
+    "front": "from directly in front of the mount: it comes straight towards the camera, strongly "
+    "foreshortened, we see its forehead, both eyes, its chest and both forelegs, and the rider's "
+    "chest and face above its head",
+    "back": "from directly behind the mount: it walks straight away from the camera, strongly "
+    "foreshortened, we see its rump, its tail and both hind legs, and the rider's cloak and the "
+    "back of its head above",
+}
+SAME = (
+    "It is the same rigid model turned on a turntable: same pose, same height, same camera height "
+    "looking slightly down, same paint colours and brushwork, same base. Weapons and shield stay "
+    "in the same hands; never mirror the figure. Only this one figure with its base, whole, "
+    "centred, plain white background, no text."
+)
 
 
 class Problem(Exception):
@@ -372,7 +389,9 @@ def mask_pictures(project: Path, views: list[dict], mask: str, prompts: list[str
                 opaque.append(target)
         view["masked"] = str(target.relative_to(project))
     if opaque and mask == "sam3":
-        with_sam3(project, opaque, prompts)
+        in_image(project, opaque, ["/app/scripts/sam3_masks.py"], prompts)
+    elif opaque and card_image():
+        in_image(project, opaque, ["/app/scripts/generators/mask.py"])
     elif opaque:
         run(["uv", "run", "--script", SCRIPTS / "generators" / "mask.py", *opaque], None)
     for view in views:
@@ -389,23 +408,48 @@ def mask_pictures(project: Path, views: list[dict], mask: str, prompts: list[str
         view["cropped"] = bool(rows[0] or rows[-1] or columns[0] or columns[-1])
 
 
-def with_sam3(project: Path, targets: list[Path], prompts: list[str]) -> None:
-    """Mask TARGETS with mini-mesh's own SAM 3 step, in its Docker image."""
-    work = project / "masked" / "sam3"
+def card_image() -> bool:
+    """Whether the Docker image is there and the graphics card has room for rembg's model."""
+    if not (shutil.which("docker") and shutil.which("nvidia-smi")):
+        return False
+    query = ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"]
+    free = subprocess.run(query, capture_output=True, text=True, check=False).stdout.split()
+    if not (free and free[0].isdigit() and int(free[0]) >= 7000):
+        return False
+    script = 'source "$1/docker/common.sh" && docker image inspect "$(mini_mesh_select_image)"'
+    found = subprocess.run(["bash", "-c", script, "-", str(REPO)], capture_output=True, check=False)
+    return found.returncode == 0
+
+
+def in_image(
+    project: Path, targets: list[Path], script: list[str], prompts: list[str] | None = None
+) -> None:
+    """Mask TARGETS with a script of mini-mesh in its Docker image: SAM 3's writes new pictures
+    for PROMPTS, the others change them in place."""
+    work = project / "masked" / "docker"
     shutil.rmtree(work, ignore_errors=True)
     (work / "in").mkdir(parents=True)
     for target in targets:
         target.rename(work / "in" / target.name)
-    inside = ["/data/sam3/in", "/data/sam3/out"]  # start.sh mounts the parent folder
-    command = ["python3", "/app/scripts/sam3_masks.py", *inside, "--prompt", *prompts]
-    run([REPO / "docker" / "start.sh", work, *command], None)
+    inside = "/data/docker/in"  # start.sh mounts the parent folder
+    if prompts:
+        arguments = [inside, "/data/docker/out", "--prompt", *prompts]
+    else:
+        arguments = [f"{inside}/{target.name}" for target in targets]
+    try:
+        run([REPO / "docker" / "start.sh", work, "python3", *script, *arguments], None)
+    except Problem:
+        for target in targets:  # leave the pictures where a second try finds them
+            (work / "in" / target.name).rename(target)
+        raise
     for target in targets:
-        (work / "out" / target.name).rename(target)
+        (work / ("out" if prompts else "in") / target.name).rename(target)
     shutil.rmtree(work)
 
 
-def run(command: list[Any], log: Path | None) -> None:
-    """Run COMMAND; what it prints goes to stderr, and to LOG when there is one."""
+def run(command: list[Any], log: Path | None, allow: tuple[int, ...] = ()) -> int:
+    """Run COMMAND; what it prints goes to stderr, and to LOG when there is one. Returns its exit
+    code, which raises Problem unless it is 0 or one in ALLOW."""
     environment = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONPATH")}
     words = [str(word) for word in command]
     print("+ " + " ".join(words), file=sys.stderr, flush=True)
@@ -418,9 +462,10 @@ def run(command: list[Any], log: Path | None) -> None:
             file.write(line)
             sys.stderr.buffer.write(line)
             sys.stderr.flush()
-    if child.wait():
+    if child.wait() and child.returncode not in allow:
         where = f"; its output is in {log}" if log else ""
         raise Problem(f"{Path(words[0]).name} failed with exit code {child.returncode}{where}")
+    return child.returncode
 
 
 # ---- commands ----
@@ -491,6 +536,8 @@ def new(args: argparse.Namespace) -> None:
         shutil.copyfile(source, project / target)
     state = {"v": 1, "generated": True, "about": args.about, "created": now(), "views": views}
     state["details"] = kept
+    if args.mounted:
+        state["mounted"] = True
     save(project, state)
     folder = project / "masked"
     print(
@@ -516,31 +563,82 @@ def halfway(state: dict, side: str) -> bool:
     asked for "the left side" often turn only 30 to 45 degrees."""
     views = {v["side"]: v for v in state["views"]}
     front = views.get("front", {}).get("state") == "accepted"
-    return side in ("left", "right") and front and "back" in views
+    return not state.get("mounted") and side in ("left", "right") and front and "back" in views
+
+
+def pose_of(side: str) -> str:
+    return f"pose/{side}.png"
+
+
+def draw_order(state: dict, side: str) -> int:
+    """Which drawing comes first: one needs the ones before it."""
+    order = DRAW_ORDER
+    if state.get("mounted"):  # the flanks first, then the front and back from both
+        order = ("left", "right", "front", "back")
+    return order.index(side) if side in order else len(order)
+
+
+def picture_of(project: Path, views: dict[str, dict], side: str) -> str:
+    """The picture of SIDE to attach: the accepted one, else the proposal."""
+    if views.get(side, {}).get("state") == "accepted":
+        return views[side]["picture"]
+    found = proposed(project, side)
+    return str(found.relative_to(project)) if found else f"views/{side}.png"
 
 
 def attached(project: Path, state: dict, side: str) -> list[str]:
     """The pictures an image tool gets with the prompt for SIDE, as paths in the project."""
+    views = {v["side"]: v for v in state["views"]}
     accepted = [v for v in state["views"] if v["state"] == "accepted"]
+    if (project / pose_of(side)).is_file():  # the picture to repaint comes first
+        return [pose_of(side)] + [v["picture"] for v in accepted] + state.get("details", [])
     if halfway(state, side):
-        views = {v["side"]: v for v in state["views"]}
-        if views["back"]["state"] == "accepted":
-            back = views["back"]["picture"]
-        else:
-            found = proposed(project, "back")
-            back = str(found.relative_to(project)) if found else "views/back.png"
-        return [views["front"]["picture"], back]
+        return [views["front"]["picture"], picture_of(project, views, "back")]
+    if state.get("mounted") and side in MOUNTED:
+        return [picture_of(project, views, "right"), picture_of(project, views, "left")]
     if side == "back":  # the sides are drawn after it
         accepted = [v for v in accepted if v["origin"] == "given"]
     return [v["picture"] for v in accepted] + state.get("details", [])
 
 
-def prompt_for(state: dict, side: str, hint: str | None) -> str:
+def prompt_for(state: dict, side: str, hint: str | None, posed: bool = False) -> str:
     """What to ask an image tool for, together with the pictures `attached` lists. The wording for
-    the back and the two sides is that of the blind comparison behind the recipe."""
+    the back and the two sides is that of the blind comparison behind the recipe. POSED: the first
+    picture is another paint job of the same sculpt from that side."""
     about = state["about"].rstrip(".")
     note = f"In this view: {hint}." if hint else ""
-    if halfway(state, side):
+    described = f": {about}" if about else ""
+    if posed:
+        lines = [
+            "Image 1 is a photo of a tabletop miniature. Repaint it; do not turn it, move it or "
+            "redraw it: camera, outline, turn of the body and head, arms, legs, weapons and gear "
+            "stay exactly where they are in image 1.",
+            f"The other images show the same sculpt in the wanted paint{described}. Give image 1 "
+            "exactly these colours, this fine brushwork, this skin and hair, and this base, lit "
+            "evenly like the other pictures, sharp, on a plain white background. The whole figure "
+            "with its base, centred, no text.",
+            note,
+        ]
+    elif state.get("mounted") and side in MOUNTED:
+        lines = [
+            "Image 1 shows a painted tabletop miniature of a rider and mount from the mount's "
+            f"right side, image 2 shows the same rigid miniature from its left side{described}.",
+            f"Draw a photograph of it taken {MOUNTED[side]}.",
+            note,
+            SAME,
+        ]
+    elif state.get("mounted") and side in ("left", "right"):
+        given = "right" if side == "left" else "left"
+        lines = [
+            "Image 1 shows a painted tabletop miniature of a rider and mount from the mount's "
+            f"{given} side{described}.",
+            f"Draw a photograph of exactly this miniature taken from the mount's {side} side: the "
+            f"mount's head points to the {'right' if side == 'right' else 'left'} edge of the "
+            "picture.",
+            note,
+            SAME,
+        ]
+    elif halfway(state, side):
         near, far = ("LEFT", "RIGHT") if side == "left" else ("RIGHT", "LEFT")
         lines = [
             "Image 1 shows a painted tabletop miniature from the front, image 2 shows the same "
@@ -635,7 +733,7 @@ def draw(project: Path, state: dict, sides: list[str], limit: float | None) -> N
         for v in state["views"]
         if v["side"] in sides and v["state"] == "requested" and not proposed(project, v["side"])
     ]
-    missing.sort(key=lambda v: DRAW_ORDER.index(v["side"]) if v["side"] in DRAW_ORDER else 4)
+    missing.sort(key=lambda v: draw_order(state, v["side"]))
     if not missing:
         return
     need_key(DRAWING)
@@ -658,7 +756,7 @@ def draw(project: Path, state: dict, sides: list[str], limit: float | None) -> N
     for view in missing:
         job = drawing_job(project, state, view)
         if job is None:
-            raise Problem(f"{view['side']} is drawn from the front and the back; draw back first")
+            raise Problem(f"{view['side']} is drawn from other sides; draw and accept those first")
         out = sent(job)
         if out is None:
             book(project, DRAWER, DRAWING)
@@ -679,7 +777,9 @@ def ask_for_views(args: argparse.Namespace) -> None:
     asked = [side_of(text) for text in args.sides]
     if not asked:
         asked = [(s, float(SIDES[s])) for s in DRAW_ORDER if not covered(state, SIDES[s])]
-    asked.sort(key=lambda a: DRAW_ORDER.index(a[0]) if a[0] in DRAW_ORDER else 4)
+    asked.sort(key=lambda a: draw_order(state, a[0]))
+    if args.pose:
+        render_poses(args, asked)
     folder = project / "views"
     folder.mkdir(exist_ok=True)
     for side, azimuth in asked:
@@ -698,8 +798,9 @@ def ask_for_views(args: argparse.Namespace) -> None:
             state["views"].append(view)
         view["state"] = "requested"
         prompt = project / view["prompt"]
-        if args.hint or not prompt.exists():  # an edited prompt stays
-            prompt.write_text(prompt_for(state, side, args.hint), encoding="utf-8")
+        posed = (project / pose_of(side)).is_file()
+        if args.hint or args.pose or not prompt.exists():  # an edited prompt stays
+            prompt.write_text(prompt_for(state, side, args.hint, posed), encoding="utf-8")
     if len(state["views"]) > MAX_VIEWS:
         raise Problem(f"A generator takes at most {MAX_VIEWS} pictures")
     save(project, state)
@@ -707,6 +808,17 @@ def ask_for_views(args: argparse.Namespace) -> None:
         requested = [v["side"] for v in state["views"] if v["state"] == "requested"]
         draw(project, state, [a[0] for a in asked] if args.sides else requested, args.max_usd)
     write_requests(project, state)
+
+
+def render_poses(args: argparse.Namespace, asked: list[tuple[str, float]]) -> None:
+    """Pictures of the scan in --pose from the ASKED sides, into pose/ of the project."""
+    if not args.pose.is_file():
+        raise Problem(f"No scan at {args.pose}")
+    sides = [f"{side}={azimuth:g}" for side, azimuth in asked]
+    if sides:
+        script = ["uv", "run", "--script", SCRIPTS / "pose_picture.py", args.pose.resolve()]
+        out = ["--out", args.project.resolve() / "pose", "--up", args.pose_up]
+        run([*script, *out, "--turn", args.pose_turn, *sides], None)
 
 
 def proposed(project: Path, side: str) -> Path | None:
@@ -825,24 +937,6 @@ def pose(
     return best
 
 
-def edit_glb(glb: Path, change: Callable[[dict], None]) -> None:
-    """Let CHANGE edit the GLB's JSON document; the binary part stays as it is."""
-    data = glb.read_bytes()
-    if data[:4] != b"glTF":
-        raise ValueError(f"{glb} is not a GLB")
-    length = struct.unpack_from("<I", data, 12)[0]
-    document = json.loads(data[20 : 20 + length])
-    change(document)
-    text = json.dumps(document, separators=(",", ":")).encode()
-    text += b" " * (-len(text) % 4)
-    rest = data[20 + length :]
-    part = glb.with_name(glb.name + ".part")
-    with part.open("wb") as file:
-        file.write(struct.pack("<4sII", b"glTF", 2, 20 + len(text) + len(rest)))
-        file.write(struct.pack("<I4s", len(text), b"JSON") + text + rest)
-    part.replace(glb)
-
-
 def label(glb: Path, record: dict) -> None:
     """Write RECORD into the `asset.extras` of the GLB, which every glTF tool keeps readable."""
 
@@ -850,13 +944,6 @@ def label(glb: Path, record: dict) -> None:
         document["asset"].setdefault("extras", {})["mini_mesh"] = record
 
     edit_glb(glb, change)
-
-
-def unmetal(document: dict) -> None:
-    """Metalness 0 for every material. The factor multiplies the metal map, which stays in the file,
-    as do all textures."""
-    for material in document.get("materials", []):
-        material.setdefault("pbrMetallicRoughness", {})["metallicFactor"] = 0.0
 
 
 def to_build_from(project: Path, state: dict, drop: list[str]) -> list[dict]:
@@ -1016,9 +1103,11 @@ def make_model(args: argparse.Namespace) -> None:
     started = time.monotonic()
     out, result = (buy if args.backend in SERVICES else build)(args, project, used)
     final = out / final_name(project)
+    if args.round_base or (args.round_base is None and args.base_diameter):
+        result["settings"]["round_base"] = round_the_base(args, final)
     matte = args.backend in SERVICES if args.matte is None else args.matte
     if matte:
-        edit_glb(final, unmetal)
+        edit_glb(final, matte_paint)
     result["settings"]["matte"] = matte
     record = {
         "generated": True,
@@ -1046,6 +1135,38 @@ def make_model(args: argparse.Namespace) -> None:
     }
     write_json(final.with_suffix(".json"), record)
     shutil.copyfile(project / "create.json", out / "create.json")
+    extras(args, out, final)
+
+
+def round_the_base(args: argparse.Namespace, model: Path) -> dict | None:
+    """Give MODEL an exact round base, scaled to --base-diameter; None if it has none."""
+    rounded = model.with_name(model.stem + ".round.glb")
+    command = ["uv", "run", "--script", SCRIPTS / "round_base.py", model, "--output", rounded]
+    if args.base_diameter:
+        command += ["--diameter", args.base_diameter]
+    if run(command, None, allow=(3,)) == 3:
+        print(
+            "[WARN]: No round base found: the figure keeps its own base and has no real size",
+            file=sys.stderr,
+        )
+        return None
+    rounded.replace(model)
+    return {"diameter_mm": args.base_diameter}
+
+
+def extras(args: argparse.Namespace, out: Path, final: Path) -> None:
+    """The web copy and the picture sheet of FINAL. A model without them is still a result."""
+    if not args.no_web_copy:
+        try:
+            run([sys.executable, SCRIPTS / "web_copy.py", final], None)
+        except Problem as problem:
+            print(f"[WARN]: no web copy: {problem}", file=sys.stderr)
+    frame = out / "mesh_frame.json"  # the pictures' cameras, which only a local generator leaves
+    if not args.no_sheet and frame.is_file():
+        try:
+            run(["uv", "run", "--script", SCRIPTS / "sheet.py", final, "--frame", frame], None)
+        except Problem as problem:
+            print(f"[WARN]: no picture sheet: {problem}", file=sys.stderr)
 
 
 def finished_model(project: Path) -> Path | None:
@@ -1069,9 +1190,10 @@ def photo(args: argparse.Namespace) -> None:
     nothing once the model of these pictures is finished."""
     project, service = args.project, SERVICES["tripo"]
     started = (project / "create.json").exists()
+    side = args.shows.removeprefix("mount-")
     if started:
-        front = entry(load(project), "front")["sha256"]
-        if not args.picture.is_file() or digest(args.picture) != front:
+        given = entry(load(project), side)["sha256"]
+        if not args.picture.is_file() or digest(args.picture) != given:
             raise Problem(f"{project} was started from another picture; choose another folder")
         if done := finished_model(project):
             print(
@@ -1086,7 +1208,11 @@ def photo(args: argparse.Namespace) -> None:
         raise Problem(f"Nothing ordered: about ${total:.2f} is above --max-usd {args.max_usd:g}")
     need_key(service)
     if not started:
-        options = vars(args) | {"pictures": [str(args.picture)], "elevation": 0.0}
+        options = vars(args) | {
+            "pictures": [f"{side}={args.picture}"],
+            "elevation": 0.0,
+            "mounted": args.shows != "front",
+        }
         new(argparse.Namespace(**options))
     extra = [v["side"] for v in load(project)["views"] if v["side"] not in MAIN_SIDES]
     if extra:
@@ -1210,18 +1336,48 @@ def parser() -> argparse.ArgumentParser:
             help="An order that got no number back did not go through: order it again",
         )
 
+    def posing(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument(
+            "--pose",
+            type=Path,
+            metavar="SCAN.glb",
+            help="A scan of the same sculpt in any paint: each side is drawn by repainting a "
+            "picture of it from that side, which stops half turned drawings",
+        )
+        sub.add_argument("--pose-up", choices=("y", "z"), default="y", help="The scan's up axis")
+        sub.add_argument(
+            "--pose-turn",
+            type=float,
+            default=0.0,
+            help="Degrees to turn the scan by when its front does not face the camera",
+        )
+
     def finishing(sub: argparse.ArgumentParser) -> None:
         sub.add_argument(
             "--seed", type=int, default=0, help="Another seed invents other hidden parts"
         )
+        sub.add_argument(
+            "--base-diameter",
+            type=float,
+            metavar="MM",
+            help="Width of a miniature's round base: the model's real size and an exact base",
+        )
+        sub.add_argument(
+            "--round-base",
+            action=argparse.BooleanOptionalAction,
+            help="Replace the rim and underside of a round base by exact ones. Default: with "
+            "--base-diameter",
+        )
+        sub.add_argument("--no-web-copy", action="store_true", help="Skip the compressed web copy")
+        sub.add_argument("--no-sheet", action="store_true", help="Skip the picture sheet")
         sub.add_argument(
             "--faces", type=int, help="Triangles. Default: 300000, or up to 5 million from tripo"
         )
         sub.add_argument(
             "--matte",
             action=argparse.BooleanOptionalAction,
-            help="Set metalness to 0, for painted objects; --no-matte keeps the metal map of a "
-            "real metal object. Default: matte with tripo",
+            help="Matt paint (metalness 0, roughness 0.72), for painted objects; --no-matte keeps "
+            "the maps of a real metal object. Default: matte with tripo",
         )
 
     def describing(sub: argparse.ArgumentParser) -> None:
@@ -1245,9 +1401,17 @@ def parser() -> argparse.ArgumentParser:
         f"Tripo. About ${3 * DRAWING.usd + SERVICES['tripo'].usd:.2f}, with your key in FAL_KEY",
     )
     sub.add_argument("project", type=Path)
-    sub.add_argument("picture", type=Path, help="The photo, taken from the front")
+    sub.add_argument("picture", type=Path, help="The photo, taken as --shows says")
+    sub.add_argument(
+        "--shows",
+        choices=("front", "mount-left", "mount-right"),
+        default="front",
+        help="What the photo shows: the figure's front (default), or a rider and mount from the "
+        "mount's left or right side",
+    )
     describing(sub)
     masking(sub)
+    posing(sub)
     finishing(sub)
     ordering(sub)
 
@@ -1268,6 +1432,12 @@ def parser() -> argparse.ArgumentParser:
     sub.add_argument(
         "--elevation", type=float, default=0.0, help="Degrees the camera looked down (0: level)"
     )
+    sub.add_argument(
+        "--mounted",
+        action="store_true",
+        help="A rider and mount: left and right are the mount's sides, and the front and back are "
+        "asked for in front of and behind the mount",
+    )
     masking(sub)
 
     sub = command("views", views, "Ask for pictures of the sides that are missing")
@@ -1279,6 +1449,7 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help=f"Have {DRAWING.title} draw them, about ${DRAWING.usd:.2f} each",
     )
+    posing(sub)
     ordering(sub)
 
     sub = command("review", review, "Accept, redo or replace a picture of a missing side")

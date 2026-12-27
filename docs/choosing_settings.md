@@ -15,6 +15,7 @@ steel thermos among them). Most comparisons ran once per scene and seed; two see
 |----------|-----|
 | A phone video of an object, filmed all round | `sfm --undistort process --mask sam3` (trains `object`) |
 | The same, for the final mesh | add `train --preset object-best` |
+| Photos or a video of a painted miniature on a round base | `train --preset miniature export --base-diameter 25` (the width of the base in mm) |
 | A first look before a long run | `train --preset preview` |
 | An asset for a game engine or renderer, with material maps | `train --preset asset-pbr` |
 | A dark, shiny or metallic object, or a warning about a soft surface | add `train --normal-prior moge3`, or `marigold` for commercial use |
@@ -154,6 +155,13 @@ time on more rays per step instead (4,096 at 10k) gained less, +0.011 / +0.020. 
 other length and ends the learning-rate schedule with it. The annealing ends halfway, but never later than
 step 5000: the 10k and 20k runs above all ended it there.
 
+**Painted miniatures.** `miniature` sets `--pipeline.model.fg-mask-loss-mult 0.01`, which `object` leaves at 0. With
+the photo itself as background nothing else penalises white in front of white: on two figures photographed against
+white it formed a block under the base and filled a gap between cloak and saddle, and both were gone with the loss,
+with nothing else lost (one run each, by eye). A loss of 0.1 had gouged two of the DTU test objects. Whether 0.01
+should be the default for every masked object is still being measured. The preset keeps 40,000 triangles: at three
+times the photo's size 12,000 showed angular hair and helmets, and a 4096 texture showed nothing on 800 px photos.
+
 **Fine relief.** F-scores barely move when eyelets, buckles or faces get lost, so we also compare the surface normals
 of the unreduced mesh with the true ones in views kept out of the training. The table shows how well the relief matches
 (correlation of the normals less their 4-pixel blur, 1 is perfect). Equal runs differ by up to 0.008 on tarian and
@@ -277,6 +285,12 @@ up to version 0.7, it was blurrier than a mesh of 50,000 triangles and lowered t
 edges are on average shorter than two steps gets no map, because the mesh shows as much by itself; on these figures
 that starts at about 400,000 to 500,000 triangles. The map also brings back the faults of the full mesh: on the smooth
 thermos, small dimples return that the reduction to 50,000 had removed.
+
+**Levels of detail.** `export --lod 10000` writes a copy of the finished mesh with about 10,000 triangles
+(`mesh.clean.lod10000.glb`); repeat it for more levels. Each copy is simplified from the finished mesh, so it shares its
+textures and lies exactly on it, and costs seconds instead of another texture bake. Give the finest level with
+`--target-num-faces`. On a rider and horse baked at 100,000 triangles, the 40,000 copy could not be told apart from it
+and the 10,000 copy showed only slightly coarser outlines. The flat parts of a round base are kept as they are.
 
 **The web copy.** `mesh.clean.web.glb` is made for web pages: 9.2 MB instead of 60 MB for the full warrior-horseback,
 with every triangle. It moves vertices by less than 0.001 mm and the normal error by 0.01°. On a desktop with an

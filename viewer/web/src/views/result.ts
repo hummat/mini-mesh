@@ -116,7 +116,7 @@ export class ResultView implements View {
       this.ctx.ready();
       return fill(this.notice, emptyNotice(this.ctx.work, "export", "This scan has no finished model"));
     }
-    const listed = files.map((a) => id(a) + a.status).join();
+    const listed = [...files, ...this.ctx.work.having("sheet")].map((a) => id(a) + a.status).join();
     if (listed === this.listed) return;
     this.listed = listed;
     this.renderList();
@@ -134,10 +134,31 @@ export class ResultView implements View {
     void this.open(first, swap);
   }
 
+  /** The export's picture of two photos beside the model, which opens full size. */
+  private sheet(): HTMLElement | null {
+    const sheet = this.ctx.work.having("sheet").findLast((a) => a.status === "ok");
+    if (!sheet) return null;
+    const [{ name }] = sheet.resources;
+    return h(
+      "section",
+      null,
+      h("h3", null, "Picture sheet"),
+      h(
+        "a",
+        { href: this.ctx.files.url(sheet, name), target: "_blank", title: "Photos beside the model" },
+        h("img", {
+          src: this.ctx.files.url(sheet, name, 640),
+          alt: "Photos beside the model",
+          style: "width: 100%",
+        }),
+      ),
+    );
+  }
+
   private renderList(): void {
-    fill(
-      this.list,
-      GROUPS.map(({ role, label }) => {
+    fill(this.list, [
+      this.sheet(),
+      ...GROUPS.map(({ role, label }) => {
         const files = this.files.filter((a) => a.role === role);
         if (!files.length) return null;
         return h(
@@ -165,7 +186,7 @@ export class ResultView implements View {
           }),
         );
       }),
-    );
+    ]);
   }
 
   /** Show ARTIFACT; to SWAP it in, what is on show stays until it is loaded, and the camera where it is. */

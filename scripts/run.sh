@@ -547,6 +547,8 @@ function show_help {
   echo "                       --mask <str>                           Mask background: sam3, rembg, true (your own in"
   echo "                                                              masks/), none (default: none)"
   echo "                       --mask-prompt <str>                    Object for --mask sam3 to keep; repeat to add parts it holds (default: 'figurine with base', then 'weapon')"
+  echo "                       --camera-repair <auto|off>             With masks: leave out photos whose outlines do not fit the"
+  echo "                                                              others, at most a third (default: auto)"
   echo "                       --min-match-ratio <float>              Acceptable percentage of estimated camera poses"
   echo "                       --crop-factor <top bot left rgt>       Crop ratio for images, or auto: cut each frame to a window"
   echo "                                                              around its mask, all the size of the largest mask"
@@ -623,7 +625,10 @@ function show_help {
   echo "                       --normal-fd-step <float|None>              SDF normal map from finite differences (default: 0.001 of the diagonal)"
   echo "                       --delight <none|idarb>                     SDF only: bake IDArb albedo and material (masked data, GPU)"
   echo "                       --no-web-copy                              Skip the compressed copy of an SDF mesh for web pages"
-  echo "                       --round-base                               SDF only: exact rim and underside for a miniature's round base"
+  echo "                       --no-sheet                                 SDF only: skip the picture of photos beside the model"
+  echo "                       --round-base, --no-round-base              SDF only: exact rim and underside for a miniature's round base"
+  echo "                       --base-diameter <mm>                       SDF only: real size of the round base; implies --round-base"
+  echo "                       --matte, --no-matte                        SDF only: plain matt paint instead of the trained metalness"
   echo "                       --no-clean                                 Skip splat cleanup and SDF mesh cleanup after export"
   echo "                       --no-mask-trim                             SDF only: keep solid pieces the masks rule out"
   echo "                       --clean-opacity <float>                    Drop Gaussians below this opacity (default: 0.05)"
@@ -674,6 +679,7 @@ sfm_undistort=false
 mask=none
 mask_given=false
 mask_prompts=()
+camera_repair=auto
 model=""
 preset=""
 steps=""
@@ -778,6 +784,18 @@ while [ $# -gt 0 ]; do
         echo "Error: --mask-prompt can only be used with the process context"
         exit 1
       fi
+      ;;
+    --camera-repair)
+      if [ "$current_context" != "process" ]; then
+        echo "Error: --camera-repair can only be used with the process context"
+        exit 1
+      fi
+      if [ "$2" != auto ] && [ "$2" != off ]; then
+        echo "Error: --camera-repair needs auto or off, got '$2'"
+        exit 1
+      fi
+      camera_repair="$2"
+      shift 2
       ;;
     --model)
       if [ "$current_context" = "train" ]; then
@@ -979,6 +997,16 @@ fi
 if [ -n "$preset" ]; then
   preset_file=$(preset_path "$preset") || exit 1
   load_preset "$preset_file" || exit 1
+  # A preset with a masker of its own makes the masks, unless process --mask says otherwise.
+  if [ -n "$MASK" ] && [ "$mask_given" != true ] && [ "$process_skip" != true ] && ! reuses_dataset; then
+    if compgen -G "$input_dir/masks/*" >/dev/null; then
+      echo "[ERROR]: $input_dir/masks already holds files: process --mask true uses them," \
+        "process --mask $MASK replaces them" >&2
+      exit 1
+    fi
+    mask="$MASK"
+    mask_given=true
+  fi
   if [ "$MASKS" = required ] && ! data_is_masked; then
     if [ "$mask_given" = true ] && reuses_dataset; then
       echo "[ERROR]: Preset $preset needs masked data, and the transforms.json in $input_dir was made" \
@@ -1146,7 +1174,8 @@ else
       verbose_echo "Removing: ${stale_dirs[*]}"
       rm -rf "${stale_dirs[@]}"
       verbose_echo "Removing: $input_dir/transforms.json $input_dir/sparse_pc.ply"
-      rm -f "$input_dir/transforms.json" "$input_dir/sparse_pc.ply"
+      rm -f "$input_dir/transforms.json" "$input_dir/sparse_pc.ply" "$input_dir/transforms.all.json" \
+        "$input_dir/camera_check.json"
       if [ -d "$input_dir/images_orig" ]; then
         verbose_echo "Removing: $input_dir/images (will be restored from images_orig)"
         rm -rf "$input_dir/images"
@@ -1209,6 +1238,11 @@ with open(path, "w", encoding="utf-8") as f:
 EOF
       # The object's bound from its mask hull; the fork's dataparser centres and scales the object by it.
       run_cmd python3 "$script_dir/object_bound.py" "$input_dir/transforms.json"
+      # Photos whose outlines do not fit the others have a wrong camera or mask.
+      if ! run_cmd python3 "$script_dir/camera_check.py" "$input_dir/transforms.json" \
+        --repair "$camera_repair"; then
+        echo "[WARN]: camera check failed; processing goes on without it"
+      fi
     fi
     offer transforms "$input_dir/transforms.json"
     # The poses, SfM points, masks and their hull, to check before training: for the viewer that

@@ -51,6 +51,18 @@ def test_a_spec_becomes_the_command_one_would_type(catalogue: list[Preset]) -> N
     assert docker == [str(REPO / "docker" / "run.sh"), *argv[1:]]
 
 
+def test_a_switch_the_preset_turns_on_can_be_turned_off(catalogue: list[Preset]) -> None:
+    overrides = {"process": {"mask": "rembg"}, "export": {"matte": False, "base_diameter": 25}}
+    argv = build_argv(_spec(preset="miniature", overrides=overrides), catalogue, REPO, INPUT)
+    assert argv[argv.index("export") + 1 :] == ["--no-matte", "--base-diameter", "25"]
+    miniature = next(p for p in catalogue if p.name == "miniature")
+    defaults = {f"{o.context}.{o.name}": o.default for o in miniature.overrides}
+    assert defaults["process.mask"] == "rembg"
+    assert defaults["train.mask_loss"] == 0.01
+    assert defaults["export.target_num_faces"] == 40000
+    assert defaults["export.matte"] is True and defaults["export.round_base"] is True
+
+
 def test_a_resumed_run_overwrites_only_the_export(catalogue: list[Preset]) -> None:
     # v0.9.0 saved `video.sharpest`, which run.sh no longer takes.
     spec = _spec(
