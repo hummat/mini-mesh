@@ -122,14 +122,25 @@ was cut off. Over a finished training they stop the same way until you add `trai
 
 Photos with an EXIF orientation are turned upright before SfM; the files as they were go to `images_exif/`.
 
-mini-mesh replaces and removes only what it made, and lists those names in `mini_mesh_made.txt` in the input
-directory. A file or folder of yours under a name it needs, such as `sparse/` or `camera_check.jpg`, stops the run
-before anything changes.
+mini-mesh deletes only what it made. It lists these files with their size and time in `mini_mesh_made.txt`, in the
+input directory and in each run folder, so it also notices when you change one. Files of yours, say a
+`mesh_edited.glb` next to the exports, stay where they are. If a run would replace a file that you made or changed,
+it stops before it starts and names the file: move or rename it, then run the command again. Projects from v0.9.0 and
+earlier have no such list. You can go on with them as usual, and what a new run replaces there moves to
+`mini_mesh_kept/` instead of being deleted.
+
+You can edit `mesh.ply` in place, for example in Blender: `export --texture-only` textures it again. An export that
+extracts the mesh anew stops while your version is there.
 
 A training belongs to the data it was trained on: after the data is processed again, `train --resume` and `export`
-stop and ask for `train --overwrite` or `train --name`. Exports belong to the checkpoint they were made from. After
-more training all of them are made again, also with `--mesh-only`, and the textured files from before move to
-`previous_export/` in the run folder. A resume with no step left trains nothing and changes nothing.
+stop and ask for `train --overwrite` or `train --name`. Each export belongs to the checkpoint it was made from and is
+made again after more training, once you ask for it. The export before it moves to `previous_export/` in the run
+folder. If an export fails or you stop it, the earlier one comes back. A resume with no step left trains nothing and
+changes nothing.
+
+After a kill that gives mini-mesh no time to clean up (`kill -9`, a power cut), the next command puts things in order.
+It cannot tell the files the killed step was writing from yours, so these also move to `mini_mesh_kept/`. You can delete
+that folder once you need nothing from it.
 
 In a batch with `--work-root`, a work folder belongs to the photos or video it was made from; another source with the
 same name fails.
@@ -160,14 +171,13 @@ and logs stay out of the page; scores and ground truth go in only with `--with-g
 
 ## Overwriting and resuming
 
-`train --overwrite` removes the old run only once the new training has finished or saved a checkpoint. Until then it
-waits next to it as `run.previous`, and returns if the trainer refuses the options or the run stops before that
-(after a kill, on the next run).
+`train --overwrite` removes a finished training only once the new one has finished too. Until then it waits next to
+it as `run.previous`, also while you stop and resume the new one. It returns if the new training ends before its first
+checkpoint, because the trainer refuses the options or you stop it (after a kill, on the next run).
 
-Training counts as completed once it saved the checkpoint of its last step, so a
-rerun after an interruption trains again from scratch. The cut-off training's
-checkpoints wait in `previous_training` in its folder until the new one has saved
-one, and return if it never does. To resume instead, keeping the checkpoints:
+Training counts as completed once it saved the checkpoint of its last step, so a rerun after an interruption trains
+again from scratch. The cut-off training waits as `run.previous` until the new one has saved a checkpoint, and returns
+if it never does. To resume instead, keeping the checkpoints:
 
 ```bash
 docker/run.sh /path/to/input train --name my-run --resume
