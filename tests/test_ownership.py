@@ -528,6 +528,22 @@ def test_a_refusal_names_the_folder_of_the_user_and_no_photos(tmp_path: Path) ->
     assert status == 1 and "holds images_distorted, which" in output
 
 
+def test_a_failed_export_names_the_folder_of_the_earlier_one(tmp_path: Path) -> None:
+    data = Dataset(tmp_path)
+    data.env["STUB_FAIL"] = "baking"
+    status, output, _ = data.run(f"{TRAIN} {EXPORT}")
+    assert status != 0 and "The earlier export" not in output, "there is none"
+    del data.env["STUB_FAIL"]
+    data.done(f"{TRAIN} {EXPORT}")
+    data.env["STUB_FAIL"] = "baking"
+
+    status, output, _ = data.run(f"train --skip {EXPORT} --overwrite")
+
+    folder = data.run_dir() / "previous_export"
+    assert status != 0 and f"The earlier export is in {folder}\n" in output
+    assert (folder / "mesh.glb").is_file()
+
+
 def test_the_final_mesh_is_the_one_the_options_ask_for(tmp_path: Path) -> None:
     data = Dataset(tmp_path)
     add_mesh_tools(data)

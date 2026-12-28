@@ -72,6 +72,15 @@ print(*json.load(open(sys.argv[1])).get("notices", []), sep="\n")' "$input_dir/c
     model_file=$(run_record export-result "$exp_path")
     [ -z "$model_file" ] || echo "Model: $model_file"
   fi
+  # An export that ends early leaves the one it was replacing there.
+  if [ "$pipeline_stage" = export ] && [ "$exit_code" -ne 0 ]; then
+    for model_file in "$exp_path"/previous_export/*.{glb,ply}; do
+      if [ -f "$model_file" ] && [ ! -e "$exp_path/${model_file##*/}" ]; then
+        echo "[INFO]: The earlier export is in $exp_path/previous_export"
+        break
+      fi
+    done
+  fi
   if [ -n "$exp_path" ] && [ -f "$exp_path.previous/config.yml" ]; then
     echo "[INFO]: The earlier training waits in $exp_path.previous until the new one is complete"
   fi
