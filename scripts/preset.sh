@@ -66,6 +66,14 @@ scaled_schedule() {
   done
 }
 
+# masked_photos TRANSFORMS: how many photos the data has if they are masked, else 0. Few photos change how the
+# surface trains.
+masked_photos() {
+  python3 -c 'import json, sys
+data = json.load(open(sys.argv[1]))
+print(len(data.get("frames", [])) if data.get("fg_mask_from_alpha") else 0)' "$1"
+}
+
 # The normal prior's decay end: halfway through the run, at most 5000 steps, as in every
 # measured run (10k and 20k steps both decayed by step 5000).
 prior_decay_end() {

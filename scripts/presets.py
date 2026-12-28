@@ -284,8 +284,9 @@ OVERRIDES: list[dict[str, Any]] = [
         "help": "Guides the surface with slopes that a network reads from each photo. Try it on "
         "dark or shiny objects: over 5 scans the mean error fell from 1.20 to 0.67 mm. It can "
         "lose thin parts and downloads about 5 GB; moge3 is for non-commercial use only, and "
-        "metric3d's weights state no licence. Left empty, a training whose surface stays soft "
-        "starts again with marigold; none prevents that.",
+        "metric3d's weights state no licence. Left empty, a training with at most 16 "
+        "photos uses marigold, and one whose surface stays soft starts again with it; none "
+        "prevents both.",
     },
     {
         "context": "train",

@@ -92,6 +92,9 @@ warrior-horseback runs from the hull lost the rider's upper body, and one of thr
 hull does not rescue 8 photos, and at 80 it changes nothing (0.913 against 0.917). The limit of 20 is a guess between
 the 16 and 80 photos we measured.
 
+Normals read from the photos help more, so with at most 16 photos a masked `neus-grid` training uses them from the
+start ([options](options.md#presets)); the tables above are from before that.
+
 **One side only.** If you cannot walk around the figure, say because it stands in a cabinet, spread the photos as wide
 as you can and use only the side they show. With 16 photos over 120 degrees and known poses, the photographed side of
 the two figures reached F@0.1 0.84 to 0.87 from the hull start and the rest 0.25 to 0.37: the far side gets a rough

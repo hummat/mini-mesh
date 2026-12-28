@@ -83,6 +83,7 @@ for photo in source.glob("*.jpg"):
 
 # Like the fork's converter: it deletes the folders of the scaled photos before it fills images/.
 PROCESS = """#!/usr/bin/env python3
+import json
 import os
 import shutil
 import sys
@@ -95,7 +96,8 @@ data, out = (Path(args[args.index(name) + 1]) for name in ("--data", "--output_d
 for name in ("images", "images_1", "images_2", "images_4", "images_8"):
     shutil.rmtree(out / name, ignore_errors=True)
 shutil.copytree(data, out / "images")
-(out / "transforms.json").write_text('{"frames": []}')
+frames = [{}] * int(os.environ.get("STUB_FRAMES", 0))
+(out / "transforms.json").write_text(json.dumps({"frames": frames}))
 """
 
 TOOLS = {

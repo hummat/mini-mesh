@@ -1,4 +1,5 @@
-"""A neus-grid training whose surface stays soft starts again with normals, once. Stub tools."""
+"""When a neus-grid training gets normals by itself: from the start with few photos, or in a second
+start when its surface stays soft. Stub tools."""
 
 import json
 from pathlib import Path
@@ -118,6 +119,67 @@ def test_without_marigold_the_training_goes_on(
     assert "could not be computed (exit code 1): training goes on without them" in output
     assert not recorded_prior(data)
     assert not starts(data.done(f"{TRAIN} export --skip"))
+
+
+@pytest.mark.parametrize(
+    ("photos", "options", "normals"),
+    [
+        (16, "", True),
+        (17, "", False),
+        (16, "--normal-prior none", False),
+        (16, "--pipeline.model.mono-normal-loss-mult 0.1", False),
+        (16, "--model neus-facto", False),
+    ],
+)
+def test_few_photos_train_with_normals_from_the_start(
+    tmp_path: Path, photos: int, options: str, normals: bool
+) -> None:
+    data = soft_dataset(tmp_path, "")
+    data.env |= {"STUB_FRAMES": str(photos), "MINI_MESH_ATTEMPT_DIR": str(tmp_path / "attempt")}
+    train = f"{TRAIN} {options}".replace("--preset object --steps 200 --model", "--model")
+
+    status, output, calls = data.run(f"{train} export --skip")
+
+    assert status == 0, output
+    assert ["normals" in start for start in starts(calls)] == [normals]
+    assert ("train --normal-prior none turns this off" in output) is normals
+    events = "".join(p.read_text() for p in (tmp_path / "attempt").rglob("*.jsonl"))
+    assert ("so the training used normals read from them" in events) is normals
+    assert (data.path / "normals-marigold").exists() is normals
+    if "neus-facto" not in options:
+        record = (data.run_dir() / "mini_mesh_run.json").read_text()
+        assert ('"--normal-prior", "marigold"' in " ".join(record.split())) is normals
+    assert not starts(data.done(f"{train} export --skip"))
+
+
+def test_few_photos_without_marigold_train_once_and_say_so_once(tmp_path: Path) -> None:
+    data = soft_dataset(tmp_path, "soft soft")
+    data.env |= {"STUB_FRAMES": "8", "STUB_REFUSE": "priors=1"}
+
+    status, output, calls = data.run(f"{TRAIN} export --skip")
+
+    assert status == 0, output
+    assert starts(calls) == ["sphere"]
+    assert output.count("could not be computed") == output.count("stub priors refuses") == 1
+    assert "--normal-prior marigold --overwrite" in output
+    assert not recorded_prior(data)
+
+
+def test_a_run_from_before_keeps_its_result_and_resumes_without_a_prior(tmp_path: Path) -> None:
+    data = soft_dataset(tmp_path, "")
+    data.env["STUB_FRAMES"] = "8"
+    data.done(f"{TRAIN} --normal-prior none export --skip")
+    path = data.run_dir() / "mini_mesh_run.json"
+    record = json.loads(path.read_text())
+    at = record["train_args"].index("--normal-prior")
+    del record["train_args"][at : at + 2]
+    path.write_text(json.dumps(record))
+
+    assert not starts(data.done(f"{TRAIN} export --skip"))
+    resumed = data.done("train --preset object --steps 300 --resume export --skip")
+
+    assert starts(resumed) == ["sphere resumed"]
+    assert not recorded_prior(data)
 
 
 @pytest.mark.parametrize("fails", [False, True])
