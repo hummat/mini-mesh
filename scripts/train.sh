@@ -6,6 +6,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/env.sh"
 # shellcheck source=scripts/preset.sh
 source "$SCRIPT_DIR/preset.sh"
+# shellcheck source=scripts/events.sh
+source "$SCRIPT_DIR/events.sh"
 
 if [ $# -lt 3 ]; then
   echo "ERROR: Missing required arguments"
@@ -34,11 +36,13 @@ EXP_NAME="$2"
 DATA_DIR="$3"
 shift 3
 
-# --preset, --steps and --live-* are train.sh's own; every other argument goes to the trainer or
-# dataparser. --live-* configure what a run started from the browser viewer reports while it trains.
+# --preset, --steps, --live-* and --stop-if-soft are train.sh's own; every other argument goes to the trainer or
+# dataparser. --live-* configure what a run started from the browser viewer reports while it trains. With
+# --stop-if-soft a surface that needs normals (see below) ends with exit code 87, and run.sh computes them.
 PRESET=""
 STEPS_OVERRIDE=""
 FIXED_LIGHT=false
+STOP_IF_SOFT=false
 LIVE_ARGS=()
 TRAIN_ARGS=()
 while [ $# -gt 0 ]; do
@@ -53,6 +57,10 @@ while [ $# -gt 0 ]; do
       ;;
     --fixed-light)
       FIXED_LIGHT=true
+      shift
+      ;;
+    --stop-if-soft)
+      STOP_IF_SOFT=true
       shift
       ;;
     --live-train-share|--live-snapshots|--live-snapshot-every)
@@ -205,11 +213,23 @@ if [[ "$(find_array_option_value --vis "${CONFIG_ARGS[@]}" "${ARGS[@]}")" = view
   ARGS+=("--viewer.quit-on-train-completion" "True")
 fi
 
+# given NAMES: whether the preset or the user sets one of these trainer options (a regular expression).
+given() {
+  local all_args=" ${CONFIG_ARGS[*]} ${ARGS[*]} "
+  [[ "${all_args//_/-}" =~ " --"($1)[\ =] ]]
+}
+
+masked=false
+! grep -Eqs '"fg_mask_from_alpha": *true' "$DATA_DIR/transforms.json" || masked=true
+# neus-grid draws most of its rays from the masks.
+if [ "$MODEL_NAME" = neus-grid ] && [ "$masked" = false ] && ! given pipeline.datamanager.train-fg-sample-fraction; then
+  CONFIG_ARGS+=(--pipeline.datamanager.train-fg-sample-fraction 0)
+fi
+
 # From few photos the surface often never finds the object when it starts from a sphere, and from photos that are
 # one low ring (one_ring.py) it often loses the base, so the object presets then start it from the visual
 # hull of the masks. The user's own --pipeline.model.hull-init wins.
-if [ -n "${HULL_PHOTOS:-}" ] && [ -f "$DATA_DIR/transforms.json" ] \
-  && [[ " ${CONFIG_ARGS[*]} ${ARGS[*]}" != *" --pipeline.model.hull-init"[\ =]* ]]; then
+if [ -n "${HULL_PHOTOS:-}" ] && [ -f "$DATA_DIR/transforms.json" ] && ! given pipeline.model.hull-init; then
   photos="$(python3 -c 'import json, sys
 data = json.load(open(sys.argv[1]))
 print(len(data.get("frames", [])) if data.get("fg_mask_from_alpha") else 0)' "$DATA_DIR/transforms.json")"
@@ -233,20 +253,27 @@ print(len(data.get("frames", [])) if data.get("fg_mask_from_alpha") else 0)' "$D
   fi
 fi
 
-# neus-grid starts from a sphere and at times never leaves the fog. A run of masked data then ends at step 2000
-# (the fork's stop_on_fog, exit code 86) and trains once more from the masks' visual hull. A hull-init or
-# stop-on-fog of the user or of HULL_PHOTOS, and a loaded checkpoint or config, rule that out.
-restart_on_fog=false
-if [ "$MODEL_NAME" = neus-grid ] \
-  && [[ " ${CONFIG_ARGS[*]} ${ARGS[*]}" != *" --pipeline.model.hull"[-_]"init"[\ =]* ]] \
-  && [[ " ${CONFIG_ARGS[*]} ${ARGS[*]}" != *" --pipeline.model.stop"[-_]"on"[-_]"fog"[\ =]* ]] \
-  && [[ " ${ARGS[*]}" != *" --trainer.load-"* ]] \
-  && grep -Eqs '"fg_mask_from_alpha": *true' "$DATA_DIR/transforms.json" \
-  && python -c 'import sys, importlib.util as u
+# The surface of neus-grid on masked data may still be soft at step 2000. The fork decides that and ends the training:
+# - Fog after a start from a sphere (stop_on_fog, exit code 86) trains once more from the masks' visual hull, below. A
+#   hull-init of the user or of HULL_PHOTOS rules that out.
+# - Otherwise, fog or not (stop_on_soft, exit code 87), run.sh trains once more with a normal prior. A prior rules that
+#   out, so nothing restarts more than twice.
+# Neither happens with a stop-on-* of the user or a loaded checkpoint or config.
+fork_has() {
+  python -c 'import sys, importlib.util as u
 spec = u.find_spec("sdfstudio.models.neus")
-sys.exit(not spec or "stop_on_fog:" not in open(spec.origin).read())' 2>/dev/null; then
-  restart_on_fog=true
-  CONFIG_ARGS+=(--pipeline.model.stop-on-fog True)
+sys.exit(not spec or sys.argv[1] + ":" not in open(spec.origin).read())' "$1" 2>/dev/null
+}
+restart_on_fog=false
+if [ "$MODEL_NAME" = neus-grid ] && [ "$masked" = true ] \
+  && ! given 'pipeline.model.stop-on-(fog|soft)|trainer.load-[a-z]+'; then
+  if ! given pipeline.model.hull-init && fork_has stop_on_fog; then
+    restart_on_fog=true
+    CONFIG_ARGS+=(--pipeline.model.stop-on-fog True)
+  fi
+  if [ "$STOP_IF_SOFT" = true ] && ! given pipeline.model.mono-normal-loss-mult && fork_has stop_on_soft; then
+    CONFIG_ARGS+=(--pipeline.model.stop-on-soft True)
+  fi
 fi
 
 # The viewer's supervisor names the attempt; the trainer's live hook then reports metrics and
@@ -342,8 +369,8 @@ run_trainer || status=$?
 if [ "$status" = 86 ] && [ "$restart_on_fog" = true ]; then
   echo
   echo "[WARN] Started from a sphere, the surface is still a soft fog: training starts once again, from the masks'" \
-    "visual hull (--pipeline.model.hull-init True). train --pipeline.model.hull-init False keeps the sphere" \
-    "and never starts again."
+    "visual hull (--pipeline.model.hull-init True). train --pipeline.model.hull-init False keeps the sphere."
+  emit notice "text=The surface was still a soft fog after 2,000 steps, so the training started again from the outlines in the masks."
   # Nothing of the first attempt may be resumed or taken for the second. Exports of earlier runs stay, and
   # run.sh has set aside the checkpoints of a cut-off training.
   timestamp="$(find_command_option_value --timestamp)"

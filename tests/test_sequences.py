@@ -113,8 +113,19 @@ def train():
     models.mkdir(parents=True, exist_ok=True)
     warp = arg("--pipeline.model.use-calibration-warp") == "True"
     smooth = arg("--pipeline.model.smooth-loss-multi")
+    normals = bool(arg("--pipeline.model.mono-normal-loss-mult"))
     config = f"max_num_iterations: {steps}\\n  use_calibration_warp: {str(warp).lower()}\\n"
+    if arg("--pipeline.model.hull-init") == "True":  # which acts only at step 0
+        config += "  hull_init: true\\n"
     put(run / "config.yml", f"{config}  smooth: {smooth}\\n")
+    trainings = Path(os.environ["STUB_COUNT"]).with_name("trainings")
+    with trainings.open("a") as calls:
+        calls.write("x")
+    states = os.environ.get("STUB_STATES", "").split()[len(trainings.read_text()) - 1 :]
+    state = states[0] if states else ""
+    if state == "fog" and arg("--pipeline.model.stop-on-fog") == "True":
+        sys.exit(86)
+    soft = state and arg("--pipeline.model.stop-on-soft") == "True"
     if load:
         refuse("train")
         if checkpoint(run)["warp"] != warp:
@@ -129,7 +140,7 @@ def train():
         part.write_text("PK half")
         point()
         made = {"data": data, "token": uuid.uuid4().hex, "steps": steps, "step": step}
-        made |= {"warp": warp, "smooth": smooth}
+        made |= {"warp": warp, "smooth": smooth, "normals": normals}
         with zipfile.ZipFile(part, "w") as archive:
             archive.writestr("made", json.dumps(made))
         part.replace(path)
@@ -137,6 +148,8 @@ def train():
             if old != path:
                 old.unlink()
         point()
+        if soft:
+            sys.exit(87)
 
 
 def main():
@@ -215,7 +228,7 @@ COMMANDS = {
 # The tools that may write nothing: only a figure without a round base is no failure.
 STEPS = ("clean_mesh.py", "photo_detail.py", "idarb_delight.py", "round_base.py", "web_copy.py")
 MAY_REFUSE = [f"{step}=1" for step in (*STEPS, "lod.py", "matte.py")]
-MAY_REFUSE += ["round_base.py=3", "train=1"] * 4
+MAY_REFUSE += ["round_base.py=3", "train=1", "priors=1"] * 4
 # Why a run may end without being killed: each of these tells the user what to do.
 REFUSALS = (
     "Move or rename it",
@@ -235,6 +248,7 @@ REFUSALS = (
 LOOKALIKES = (
     *("masks.txt", "mini_mesh_notes.json", ".undistort/a.txt", ".mini-mesh-part/a.txt"),
     *("images_distorted/own.jpg", "normals-moge3/0.npz", "normals-mine/0.npz"),
+    "normals-marigold/0.npz",
 )
 RUN_LOOKALIKES = (
     *("mesh_edited.glb", "notes/a.txt", "mini_mesh_notes.json", "mesh.lod1000.glb"),
@@ -270,14 +284,19 @@ class Project(Dataset):
         return [p for p in self.path.rglob("*") if p.is_file()]
 
     def call(
-        self, command: str, kill: tuple[str, float, int] | None = None, refuse: str = ""
+        self,
+        command: str,
+        kill: tuple[str, float, int] | None = None,
+        refuse: str = "",
+        states: str = "",
     ) -> tuple[int, str]:
-        for name in ("count", "mismatch"):
+        for name in ("count", "mismatch", "trainings"):
             (self.root / name).unlink(missing_ok=True)
         (self.root / "count").write_text("0")
         env = os.environ | self.env | {"STUB_COUNT": str(self.root / "count")}
         env |= {"MINI_MESH_LOCAL_PREFIX": "/nonexistent", "MINI_MESH_VENV_BIN": "/nonexistent"}
         env["STUB_REFUSE"] = refuse
+        env["STUB_STATES"] = states
         if kill and kill[0] == "call":
             env |= {"KILL_AT": str(int(kill[1])), "KILL_SIGNAL": str(kill[2])}
         run = subprocess.Popen(
@@ -375,11 +394,13 @@ def check_training(run: Path) -> None:
     if not saved:
         return
     made = read_checkpoint(max(saved))
-    config = (run / "config.yml").read_text().split()
+    config = (run / "config.yml").read_text().replace("  hull_init: true\n", "").split()
     assert config[1::2] == [str(made["steps"]), str(made["warp"]).lower(), *made["smooth"].split()]
     record = run / "mini_mesh_run.json"  # which a training of v0.9.0 does not have
     if record.exists() and (args := json.loads(record.read_text()).get("train_args")) is not None:
-        assert dict(itertools.pairwise(args)).get(SMOOTH, "") == made["smooth"]
+        asked = dict(itertools.pairwise(args))
+        assert asked.get(SMOOTH, "") == made["smooth"]
+        assert ("--normal-prior" in asked) == made["normals"]
 
 
 def check_refusal(project: Project, output: str) -> None:
@@ -434,12 +455,16 @@ def play(root: Path, seed: int, steps: int) -> None:
         if "export --skip" not in command:
             command += " --no-sheet" if steps > 1 else " --no-sheet --no-clean --no-web-copy"
         refuse = choose.choice(MAY_REFUSE) if name != "last" and choose.random() < 0.4 else ""
-        history.append(f"{name}: {command}, killed {kill}, refused {refuse}")
+        states = " ".join(choose.choices(["fog", "soft", "sharp"], k=4))
+        states = "" if choose.random() < 0.5 else states.replace("sharp", "")
+        history.append(f"{name}: {command}, killed {kill}, refused {refuse}, surfaces {states}")
         before = project.usable()
-        status, output = project.call(command, kill, refuse)
+        status, output = project.call(command, kill, refuse, states)
         story = "\n".join([f"seed {seed}", *history, output])
         try:
             assert not (root / "mismatch").exists(), "a tool read other data than the training's"
+            trainings = root / "trainings"
+            assert not trainings.exists() or len(trainings.read_text()) <= 3, "a loop"
             contents = {p.read_bytes() for p in project.files()}
             assert contents.issuperset(project.photos), "a photo is gone"
             lost = [str(p) for p, content in project.mine.items() if content not in contents]

@@ -3920,6 +3920,24 @@ class TestFogRestart:
         assert stub.hull_starts() == [False]
 
 
+@pytest.mark.parametrize(
+    ("masked", "model", "options", "added"),
+    [
+        (False, "neus-grid", [], True),
+        (False, "neus-grid", ["--pipeline.datamanager.train_fg_sample_fraction", "0.5"], False),
+        (True, "neus-grid", [], False),
+        (False, "neus-facto", [], False),
+    ],
+)
+def test_neus_grid_without_masks_draws_no_foreground_rays(
+    tmp_path: Path, masked: bool, model: str, options: list[str], added: bool
+) -> None:
+    stub = _StubRun(tmp_path, masked, model)
+    result = stub.run(*options)
+    assert result.returncode == 0, result.stderr
+    assert ("train-fg-sample-fraction" in stub.calls_path.read_text()) == added
+
+
 class TestTrainOverwrite:
     """train --overwrite replaces the old run only once the trainer has accepted its options."""
 

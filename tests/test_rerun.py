@@ -18,9 +18,12 @@ BASE = "process --mask rembg train --preset object --steps 200 export --skip"
 
 # Trainers that leave a finished run behind: config.yml and the checkpoint of the last step, a zip
 # archive as torch.save writes it. STUB_FAIL stops them before the config, after it, or while the
-# checkpoint is half written.
+# checkpoint is half written. STUB_STATES says for each training of the command whether its surface
+# is "fog" or "soft" at the step where the fork may stop it.
 TRAINER = r"""#!/usr/bin/env bash
 echo "$0 $*" >>"$STUB_LOG"
+all=" $* " states=(${STUB_STATES:-})
+state=${states[$(grep -c "^[^ ]*-train " "$STUB_LOG") - 1]:-}
 model=$1 steps=100 method="" load="" warp=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -42,8 +45,14 @@ mkdir -p "$models"
 {
   echo "max_num_iterations: $steps"
   [ -z "$warp" ] || echo "    use_calibration_warp: true"
+  [[ $all != *"hull-init True "* ]] || echo "    hull_init: true"
 } >"$run/config.yml"
 [ "${STUB_FAIL:-}" != after_config ] || exit 1
+[[ $state != fog || $all != *"stop-on-fog True "* ]] || exit 86
+if [ -n "$state" ] && [[ $all == *"stop-on-soft True "* ]]; then
+  printf 'PK\5\6\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0' >"$models/step-000000050.ckpt"
+  exit 87
+fi
 last=$models/$(printf 'step-%09d.ckpt' $((steps - 1)))
 if [ "${STUB_FAIL:-}" = in_checkpoint ]; then
   printf 'PK half' >"$last"
@@ -199,10 +208,13 @@ elif "--maps" in args:
 # transforms.json, which is replaced.
 PRIOR_TOOL = """#!/usr/bin/env python3
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
 
+if os.environ.get("STUB_REFUSE") == "priors=1":
+    sys.exit("stub priors refuses")
 data = next(Path(a) for a in sys.argv[2:] if Path(a, "transforms.json").is_file())
 model = sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else ""
 folders = [f"normals-{model}"] if model else ["dense-points-roma"]
@@ -235,6 +247,11 @@ def add_fork(data: Dataset) -> None:
     for module in (root / "sdfstudio" / "__init__.py", components / "__init__.py"):
         module.touch()
     (components / "lib_ppisp.py").touch()
+    (root / "sdfstudio" / "models").mkdir()
+    (root / "sdfstudio" / "models" / "neus.py").write_text(
+        "SHARPNESS_STEP = 2000\nFOG = 100.0\nWEAK = 200.0\n"
+        "stop_on_fog: bool = False\nstop_on_soft: bool = False\n"
+    )
     (scripts / "mono_priors.py").touch()
     # Called as `python dense_points.py DATA`; the priors' python gets the script's name first.
     (scripts / "dense_points.py").write_text(

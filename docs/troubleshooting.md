@@ -174,7 +174,11 @@ not, adjust `--scale-factor` (default 2.5) in the `train` sub-command.
 
 ## Training diverges or stays empty
 
-Check the near and far planes the dataparser logs; SDF runs derive them from the cameras, and explicit
+When the surface of a masked `neus-grid` run comes apart after step 2000, or never forms, the last line of the run
+says so (the app shows it with the result), and the export may find no surface at all. We saw this with 8 photos.
+Take more photos from all sides, or add `train --normal-prior marigold --overwrite`.
+
+Otherwise check the near and far planes the dataparser logs; SDF runs derive them from the cameras, and explicit
 `--pipeline.model.near-plane` and `--pipeline.model.far-plane` override that. For comparison runs,
 `MINI_MESH_FLOAT32_MATMUL_PRECISION=highest` turns off TF32 matmul (mini-mesh sets `high`, which on Ampere and newer
 GPUs is faster but not bit-identical to FP32); `default` leaves PyTorch's own setting.

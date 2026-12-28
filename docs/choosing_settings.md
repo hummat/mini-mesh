@@ -19,7 +19,7 @@ knight.
 | Photos or a video of a painted miniature on a round base | `train --preset miniature export --base-diameter 25` (the width of the base in mm) |
 | A first look before a long run | `train --preset preview` |
 | An asset for a game engine or renderer, with material maps | `train --preset asset-pbr` |
-| A dark, shiny or metallic object, or a warning about a soft surface | add `train --normal-prior moge3`, or `marigold` for commercial use |
+| A dark, shiny or metallic object, or a warning about a soft surface | add `train --normal-prior moge3`, or `marigold` for commercial use; a masked `neus-grid` training that stays soft starts again with `marigold` by itself (`none` turns that off) |
 | A glossy or partly metallic object with blown highlights | `train --preset glossy` |
 | A camera walked round the object under room light or daylight | add `train --fixed-light` |
 | A scene or object you cannot mask | no `process --mask` (trains `unmasked`) |
@@ -248,7 +248,8 @@ until step 5000 (halfway through shorter runs). Of all options this one helps mo
 
 Without it the gold figure comes out torn, with either seed, and the training warns at step 2000 that the surface forms
 too slowly. The snowmen are still a fog at that step, so the training starts once more from the masks' visual hull, which
-gave 0.81 mm (one run; 5.99 before mini-mesh did this). `--pipeline.model.sdf-field.appearance radiance` improves the gold
+gave 0.81 mm (one run; 5.99 before mini-mesh did this). These runs are from before a soft surface restarted with
+Marigold's normals by itself. `--pipeline.model.sdf-field.appearance radiance` improves the gold
 figure (1.89 and 1.82), at the price of the material maps. NeuS reaches 0.81 on the same five scans, 2DGS 0.86 and
 Neuralangelo 0.59.
 
