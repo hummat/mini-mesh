@@ -114,7 +114,7 @@ def test_without_marigold_the_training_goes_on(
 
     assert status == 0, output
     assert starts(calls) == expected
-    assert "training goes on without them" in output
+    assert "could not be computed (exit code 1): training goes on without them" in output
     assert not recorded_prior(data)
     assert not starts(data.done(f"{TRAIN} export --skip"))
 

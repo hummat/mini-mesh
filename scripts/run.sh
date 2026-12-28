@@ -493,8 +493,9 @@ restart_with_normals() {
     start_training
   else
     run_record settle "$input_dir"
-    echo "[WARN]: $why, and the normals that would help could not be computed (see above): training goes on without them." >&2
+    echo "[WARN]: $why, and the normals that would help could not be computed (exit code $failed): training goes on without them." >&2
     emit notice "text=$why. Normals read from the photos would help, but could not be computed, so the training went on without them."
+    local failed=$?
     append_resume_args train_args "$model" "$(training_checkpoint_dir "$model" "$exp_path")" ""
   fi
 }
