@@ -5,11 +5,220 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0](https://github.com/hummat/mini-mesh/compare/v0.9.0..v0.10.0) - 2026-12-28
+
+### Bug Fixes
+
+- *(batch)* Copy photos into a scratch folder of its own
+- *(batch)* Copy photos anew after a batch that was killed
+- *(benchmark)* Keep held-out photos out of test B and split the suite into stages
+- *(clean)* Refuse a table plane that has the object under it
+- *(clean_mesh)* Keep caps coarse and trim without opening holes
+- *(clean_mesh)* Trim solid pieces the masks and photos rule out
+- *(create)* Keep an accepted picture until its replacement has a mask
+- *(create)* Do not buy a finished one-photo model again
+- *(create)* Do not pay twice for an interrupted or doubled order
+- *(export)* Say where the earlier export is when one ends early
+- *(export)* Keep a mesh of an earlier release that has no GLB
+- *(export)* Show the mesh that the options ask for
+- *(export)* Render an orbit without held-out photos
+- *(export)* Let --photo-detail work on a figure cut at its table
+- *(export)* Take the sdfstudio fix that closes cracks between mesh blocks
+- *(export)* Warn when a kept export was made with other options
+- *(export)* Say which options a kept export was not rewritten for
+- *(export)* [**breaking**] Fail on an unknown option
+- *(export)* Correct five defects of the round base
+- *(masks)* Blame the masks only when every off photo shows a part
+- *(masks)* Don't blame cameras for a part that some masks miss
+- *(masks)* Give masks on a white backdrop their dropped base back
+- *(masks)* Restore dropped pieces on a clipped white backdrop
+- *(mesh)* Count loose parts up to 0.2% of the surface as crumbs
+- *(mesh)* Drop loose crumbs the masks happen to cover
+- *(mesh)* Remove backdrop film left in gaps the object encloses
+- *(pipeline)* Settle what a rerun may delete, drop or reuse
+- *(prep)* Draw each mask over the processed frame, not the uncropped photo
+- *(process)* Say that cameras may be wrong when no mask misses a part
+- *(process)* Refuse a new camera that the photo's matches contradict
+- *(process)* Take the white backdrop's fringe out of masks, place photos SfM left out
+- *(round_base)* Keep the new top under ground that dips inside the rim
+- *(run)* Act only on files that a record names
+- *(run)* Say that a stopped run was stopped, never that it succeeded
+- *(run)* Delete only recorded files and check each result's origin
+- *(run)* Reruns, photo folders, EXIF and early checks without hand work
+- *(run)* [**breaking**] Keep a resumed run's options, refuse unknown ones, drop stale masks
+- *(sfm)* Map again without lens distortion when COLMAP places few photos
+- *(sfm)* Take the level ring seen from above, not its mirror image
+- *(sfm)* Give long lens mappings one focal length and no distortion
+- *(train)* Name the exit code when normals could not be computed
+- *(train)* Draw no foreground rays in neus-grid without masks
+- *(train)* Keep high rings on the sphere start
+- *(train)* Stop a foggy run through sdfstudio and keep cut-off checkpoints
+- *(train)* Keep the old run until train --overwrite's options are accepted
+- *(viewer)* Never offer an outdated mesh as the current result
+- *(viewer)* Ask run_record.py what the pipeline made
+- *(viewer)* Leave the empty start page with its two ways to begin
+- *(viewer)* Keep the photo on the model behind a long lens
+- *(viewer)* Place a model scaled to real size among the cameras
+- *(viewer)* Name a found result on every path
+- *(viewer)* Show what a newcomer needs where it is used
+- *(viewer)* Call found results by their scan in the gallery
+- *(viewer)* Check SAM 3's needs before a run starts
+- *(viewer)* Show the photo beside its mask for video runs
+- *(viewer)* Refuse a start that run.sh would stop for a finished training
+- *(viewer)* Keep the user's own masks unless another source is chosen
+- *(viewer)* Keep the One photo page's input and retry failed polls
+- *(viewer)* Give a drawing made again a new address
+- *(viewer)* Show the preset's own export numbers as defaults
+- *(viewer)* Highlight the chosen photo's sharpness window
+- Save surface checkpoints every 2,000 steps, default to rembg masks in the app
+- No false camera warning when the object runs out of photos, and plain warnings in the app
+- A slightly tilted round base is no longer read as a smaller one
+- Repair masks only when leaving photos out does not help, and test the repair
+- Leave out a bad ring together with the photos still off without it
+- Take the picture sheet's photos from the lowest ring
+- Let the camera check leave out up to a third of the photos
+- Keep a resumed run's options, refuse unknown ones
+
+
+### Documentation
+
+- *(create)* Name the views Tripo was tried with
+- *(readme)* Say SiftGPU is bundled in COLMAP and how to run without it
+- *(settings)* Splat warp ties on interchangeable-lens photos
+- Add the thermos, vase and bicycle results, and radiance against PBR with two seeds
+- State the delivered splats' scores and what 40,000 triangles cost
+- Describe what a rerun keeps, moves and replaces
+- List the Draco decoder's licence
+- Let the web server compress web copies
+- Show the app with the plush dog's finished model
+- Point the scripts to the pages that moved out of the README
+- Point new flags to the reference pages
+- Wrap a long line in the examples
+- Start the README with one way to a result
+- Ten presets, one Python range, where own masks go
+- Wrap long lines and label a code fence
+- State the photo score protocols and the benchmark code
+- 80 training photos, not 84
+- Give the fixed-light gain as a range, with its cost
+- State the preview gap from runs with its own schedule
+- Correct the gain from keeping the photo background
+- DTU 69 no longer fails without a normal prior
+- Show that the radiance colour head is often as good in shape
+- Reruns, photo folders, EXIF and SAM 3 as run.sh now treats them
+- Publish the first results of the fixed benchmark
+- Compare splat-web with splat on phone videos
+- Say what larger NeRFs bring over the nerf preset
+- Add the teapot to the splat and NeRF comparison
+- Say why Marigold's normals aren't on by default
+- Say what NeRF loses against splats, and to keep COLMAP's poses
+- Say why the mask loss stays in the miniature preset
+- Say which level turntable sets sfm still accepts
+- Call the browser viewer the app
+
+
+### Features
+
+- *(benchmark)* Add a fixed benchmark suite
+- *(benchmark)* Add scores for fine detail and held-out photos
+- *(clean_mesh)* Trim solid pieces that masks and photos rule out
+- *(create)* Leave a wrong side out and build from the rest
+- *(create)* Figure from one photo
+- *(create)* Make a model from one photo with drawn sides
+- *(docker)* Ship no non-commercial model or rasteriser; fetch a chosen one
+- *(export)* Add --round-base to give a miniature's base an exact rim
+- *(licences)* Warn when a non-commercial model is chosen
+- *(masks)* Pick the mask model that fits the memory
+- *(process)* Give turntable photos with wrong cameras new ones
+- *(process)* Fit the mask model to the free GPU memory
+- *(process)* [**breaking**] Mask with BiRefNet behind --mask rembg
+- *(train)* Use Marigold's normals from the start with at most 16 photos
+- *(train)* Warn about a surface that came apart in training
+- *(train)* Start a training whose surface stays soft again with normals
+- *(train)* Start one-ring captures from the visual hull
+- *(train)* Start one-ring captures from the visual hull
+- *(train)* Restart a foggy scan from the hull, keep the old run until options are accepted
+- *(train)* Start again from the visual hull when a neus-grid run stays fog
+- *(train)* [**breaking**] Correct each photo's distortion in the splat presets
+- *(train)* Add --fixed-light to learn exposure per photo on surfaces
+- *(video)* [**breaking**] Keep the sharpest frames by default and drop blurred ones
+- *(viewer)* Open Draco-compressed GLB files
+- *(viewer)* Take photos as input
+- *(viewer)* Name the model with a new round base
+- *(viewer)* Add tooltips to every setting and cut the texts
+- Show the warnings of a run on its finished result in the app
+- End a run whose surface stayed soft with the option that helps
+- Add the nerf preset, with a video along the camera path
+- Bake textures without nvdiffrast
+- Train nerfacto with the camera poses left alone
+- Give rembg masks back a thin part that a few photos lost
+- Name the photos whose masks lost a part when the camera check fails
+- Leave out a group of photos that is a little off when the others then fit far better
+- Show the one-photo model in the 3D view and its pictures large
+- Add a page to the app that makes a model from one photo
+- Put the photos' fine detail on the trained colour (export --photo-detail)
+- Detect HDR video, and batch folders of photos past a failure
+- Write coarser levels of detail from the finished mesh
+- Finish generated models like scans, and mask within the memory there is
+- Repair turntable cameras of long lens sets in the SfM fallback
+- Check cameras against the masks and leave out photos that do not fit
+- Picture sheet of the finished mesh beside its photos
+- Painted miniature preset with matt paint and base diameter
+
+
+### Miscellaneous
+
+- *(bench)* Drop the brick-built captures from the public benchmark
+- *(bench)* Drop scans and captures of commercial miniatures
+- *(deps)* Bump sdfstudio for stop-on-fog
+- Compare splat-web on every phone capture of the benchmark
+
+
+### Performance
+
+- *(clean)* Lay out the table cap by projection and label parts with scipy
+
+
+### Refactor
+
+- *(export)* Shorten the round base script
+- *(train)* Read the limits of a soft surface from the trainer
+- *(viewer)* Drop a folder name that run.sh no longer uses
+
+
+### Styling
+
+- Wrap a docstring line
+
+
+### Testing
+
+- *(run)* Keep the paint stub off the repository's own script
+- *(run)* Let the trainer's probes of the environment succeed
+- *(run)* Refuse steps and resumes, and add files that are named like ours
+- *(viewer)* Wait for the sign-in, and add the Draco scan after the other one
+- *(viewer)* A set-aside training counts as one to load
+- *(viewer)* Give the pretended training's repo run_record.py
+- *(viewer)* Cover the One photo retry and the new result names in the browser
+- *(viewer)* Run supervised test runs with rembg
+- *(viewer)* Regenerate the fixture with the video's photo names
+
+
+### Build
+
+- *(deps)* Raise sdfstudio for the restart on a soft surface
+- *(deps)* Pin the forks that read only checkpoint files
+- *(deps)* Pin the forks that train without held-out photos
+- *(deps)* Pin the forks that never leave a half-written checkpoint
+- *(deps)* Pin nerfstudio with the fix for resuming a finished run
+- *(deps)* Pin sdfstudio with surface PPISP and nerfstudio with the resume fix
+- Pin sdfstudio 48d282b and nerfstudio fa3f931
+
 ## [0.9.0](https://github.com/hummat/mini-mesh/compare/v0.8.0..v0.9.0) - 2026-12-23
 
 ### Bug Fixes
 
 - *(deps)* Read photos in nerfstudio on Pillow 13
+- *(docker)* Keep a C compiler for triton
 - *(viewer)* Call the last step extraction instead of saving
 
 
@@ -223,8 +432,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - *(config)* Drop the unused proposal-warmup flag
 - *(deps)* Pin sdfstudio v0.13.0
 - *(deps)* Pin the current sdfstudio and nerfstudio forks
-- Merge feat/viewer-p3 into feat/viewer-p2
-- Merge main into feat/viewer
 - Build and test the viewer's web app and wheel
 
 
