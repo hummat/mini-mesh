@@ -238,7 +238,7 @@ stage_video() {
 
 # run.sh reads the photos from <work dir>/images: copy them there unless the folder holds them already.
 stage_photos() {
-  local folder="$1" work_dir="$2" found=() record="$2/mini_mesh_source.txt" source photo copy
+  local folder="$1" work_dir="$2" found=() record="$2/mini_mesh_source.txt" source photo copy part
   mapfile -d '' found < <(photos_in "$folder/images")
   if [[ ${#found[@]} -eq 0 ]]; then
     mapfile -d '' found < <(photos_in "$folder")
@@ -262,10 +262,11 @@ stage_photos() {
       fi
     done
   else
-    rm -rf "$work_dir/.images.part" # of a batch that was killed
-    mkdir "$work_dir/.images.part"
-    cp -p "${found[@]}" "$work_dir/.images.part/"
-    mv "$work_dir/.images.part" "$work_dir/images"
+    part="$(mktemp -d "$work_dir/.photos.XXXXXX")"
+    mkdir "$part/images" # mktemp's own folder is closed to other users
+    cp -p "${found[@]}" "$part/images/"
+    mv "$part/images" "$work_dir/images"
+    rmdir "$part"
   fi
   echo "$source" >"$record"
 }
