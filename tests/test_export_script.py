@@ -724,6 +724,10 @@ class TestExportScriptNerfWorkflow:
         log_path = tmp_path / "stub.log"
         bin_dir = tmp_path / "bin"
         _make_stub_binaries(bin_dir, log_path)
+        # A renderer that writes nothing leaves the earlier frames in place.
+        for name in ("ns-render", "python"):
+            with (bin_dir / name).open("a", encoding="utf-8") as stub:
+                stub.write(f"\nmkdir -p {frames} && echo new >{frames}/00000.png\n")
 
         env_overrides = {
             "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
@@ -1286,7 +1290,7 @@ class TestExportScriptNerfWorkflow:
     def _run_splat_export_with_cleanup(
         self, tmp_path: Path, extra_args: list[str]
     ) -> tuple[subprocess.CompletedProcess[str], str]:
-        """Export a splat with an output file already in place so cleanup has a target."""
+        """Export a splat again, over the one that is there."""
         repo_root = Path(__file__).resolve().parents[1]
         exp_path = tmp_path / "train" / "scene" / "splatfacto" / "run"
         exp_path.mkdir(parents=True, exist_ok=True)
@@ -1296,6 +1300,9 @@ class TestExportScriptNerfWorkflow:
         log_path = tmp_path / "stub.log"
         bin_dir = tmp_path / "bin"
         _make_stub_binaries(bin_dir, log_path)
+        # An exporter that writes nothing leaves the earlier export in place.
+        with (bin_dir / "ns-export").open("a", encoding="utf-8") as stub:
+            stub.write(f"\necho ply >{exp_path}/splat.ply\n")
 
         env_overrides = {
             "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
@@ -1501,6 +1508,13 @@ class TestExportScriptSdfPostprocessing:
         lines = log_path.read_text(encoding="utf-8").splitlines() if log_path.exists() else []
         return result, lines, exp_path
 
+    @staticmethod
+    def _as_exported(mesh: Path) -> None:
+        """Write MESH, which the stubs do not, as one that the export made."""
+        mesh.write_text("glb\n", encoding="utf-8")
+        with (mesh.parent / "mini_mesh_made.txt").open("a", encoding="utf-8") as record:
+            record.write(f"{mesh.name}\n")
+
     def test_sdf_export_cleans_the_mesh_by_default(self, tmp_path: Path) -> None:
         result, lines, exp_path = self._run(tmp_path, [])
         assert result.returncode == 0, result.stderr
@@ -1629,7 +1643,7 @@ class TestExportScriptSdfPostprocessing:
         step = next(line for line in lines if "round_base.py" in line)
         assert f"round_base.py {clean} --output {rounded}" in step
 
-        rounded.write_text("glb\n", encoding="utf-8")
+        self._as_exported(rounded)
         os.utime(rounded, (2**31, 2**31))
         for flags, source in ((["--round-base"], rounded), ([], clean)):
             (tmp_path / "stub.log").unlink()
@@ -1659,7 +1673,7 @@ class TestExportScriptSdfPostprocessing:
             assert bool(calls) == made, lines
         assert calls[0].endswith("--diameter 40")
 
-        rounded.write_text("glb\n", encoding="utf-8")
+        self._as_exported(rounded)
         result, lines, _ = self._run(tmp_path, ["--round-base", "--no-round-base"])
         assert result.returncode == 0, result.stderr
         assert not rounded.exists()

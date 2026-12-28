@@ -65,13 +65,8 @@ colmap image_undistorter \
 python3 "$script_dir/undistort.py" "$sparse" "$work/out/sparse" "$images" "$work/out/images"
 if compgen -G "$masks/*" > /dev/null; then
   python3 "$script_dir/undistort.py" "$sparse" "$work/out/sparse" "$masks" "$work/out/masks"
-  mv "$masks" "$data_dir/masks_distorted"
-  mv "$work/out/masks" "$masks"
 fi
 
-mv "$images" "$data_dir/images_distorted"
-mv "$sparse" "$data_dir/sparse_distorted"
-mv "$work/out/images" "$images"
-mv "$work/out/sparse" "$sparse"
+python3 -I "$script_dir/run_record.py" undistorted "$data_dir" "$work/out"
 rm -rf "$work"
 echo "[INFO]: images/ and sparse/ hold the undistorted frames; the originals are in images_distorted/ and sparse_distorted/"
