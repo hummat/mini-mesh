@@ -66,7 +66,8 @@ Both need the photo order from the file names: `HH-AA` (ring and step, `02-07.jp
 
 Of two single rings of 48 photos from a level camera, COLMAP alone placed every photo but turned one into a folded orbit
 and tilted the other by some 45°, which is what the check on studio sets is for. If it lets a wrong model through (or
-the backdrop is not plain), rerun with `sfm --overwrite --fallback always`.
+the backdrop is not plain), rerun with `sfm --overwrite --fallback always` (with `train --overwrite` or
+`train --name` if the dataset is trained already).
 
 `Keeping COLMAP's poses, since the fallback found none it can trust` is a warning, not a failure. Several rings numbered
 straight through (`001.jpg` to `144.jpg` for three heights) or part of a turn cause it even when COLMAP's poses are
