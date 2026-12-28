@@ -262,9 +262,10 @@ stage_photos() {
       fi
     done
   else
-    mkdir -p "$work_dir/images.tmp"
-    cp -p "${found[@]}" "$work_dir/images.tmp/"
-    mv "$work_dir/images.tmp" "$work_dir/images"
+    rm -rf "$work_dir/.images.part" # of a batch that was killed
+    mkdir "$work_dir/.images.part"
+    cp -p "${found[@]}" "$work_dir/.images.part/"
+    mv "$work_dir/.images.part" "$work_dir/images"
   fi
   echo "$source" >"$record"
 }

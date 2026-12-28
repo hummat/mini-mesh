@@ -68,7 +68,32 @@ for photo in source.glob("*.jpg"):
     image.save(target / f"{photo.stem}.png")
 """
 
+# Like the fork's converter: it deletes the folders of the scaled photos before it fills images/.
+PROCESS = """#!/usr/bin/env python3
+import os
+import shutil
+import sys
+from pathlib import Path
+
+args = sys.argv
+with open(os.environ["STUB_LOG"], "a") as log:
+    print(*args, file=log)
+data, out = (Path(args[args.index(name) + 1]) for name in ("--data", "--output_dir"))
+for name in ("images", "images_1", "images_2", "images_4", "images_8"):
+    shutil.rmtree(out / name, ignore_errors=True)
+shutil.copytree(data, out / "images")
+(out / "transforms.json").write_text('{"frames": []}')
+"""
+
 TOOLS = {
+    "sdf-process-data": PROCESS,
+    "ns-export": """#!/usr/bin/env bash
+echo "$0 $*" >>"$STUB_LOG"
+method=$1
+while [ "$1" != --output-dir ]; do shift; done
+echo points >"$2/point_cloud.ply"
+[ "$method" != poisson ] || echo mesh >"$2/poisson_mesh.ply"
+""",
     "sdf-train": TRAINER,
     "ns-train": TRAINER,
     "rembg": REMBG,
@@ -86,7 +111,11 @@ done
     "sdf-texture-mesh": """#!/usr/bin/env bash
 echo "$0 $*" >>"$STUB_LOG"
 while [ $# -gt 0 ]; do
-  [ "$1" != --output-dir ] || { echo obj >"$2/mesh.obj"; echo glb >"$2/mesh.glb"; }
+  [ "$1" != --output-dir ] || {
+    echo obj >"$2/mesh.obj"
+    [ "${STUB_FAIL:-}" != baking ] || exit 1
+    echo glb >"$2/mesh.glb"
+  }
   shift
 done
 """,
