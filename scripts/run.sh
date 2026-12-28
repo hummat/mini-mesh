@@ -34,9 +34,15 @@ exported=false     # whether its export went through
 # Where the model of the export is.
 print_result() {
   local file
+  # Exports from before the training went on are not its result.
+  if [ -f "$exp_path/export_step" ] && [ "$(<"$exp_path/export_step")" != "$(run_record made-from "$exp_path")" ]; then
+    echo "[INFO]: $exp_path holds no export of the latest training; run.sh with the export stage makes it"
+    return
+  fi
   [ ! -f "$exp_path/final_mesh.txt" ] || file="$exp_path/$(<"$exp_path/final_mesh.txt")"
   for file in "${file:-}" "$exp_path"/{splat.clean.ply,splat.ply,poisson_mesh.ply,tsdf_mesh.ply,mesh.ply,point_cloud.ply,camera_path.mp4}; do
-    if [ -f "$file" ]; then
+    # A cleaned splat from before the last export is not this one's.
+    if [ -f "$file" ] && ! { [[ "$file" == *.clean.ply ]] && [ "$file" -ot "$exp_path/splat.ply" ]; }; then
       echo "Model: $file"
       return
     fi
@@ -47,6 +53,8 @@ finish_script() {
   local exit_code=$?
   local status; status=$([ "$exit_code" -eq 0 ] && echo "SUCCESS" || echo "FAILED")
   settle_previous_run
+  # Names taken for this run that nothing was made under are the user's again.
+  [ ! -f "${input_dir:-}/mini_mesh_made.txt" ] || run_record prune "$input_dir"
   local soft="" warning
   # Warnings that the log would bury go to the app as notices, which it shows on the finished result.
   # Also for a run that only exports again: the result still comes from that training.
@@ -101,8 +109,10 @@ fi
 # the next run after one that was killed.
 settle_previous_run() {
   [ -n "$exp_path" ] || return 0
-  if [ -d "$exp_path.previous" ]; then
-    if [ -f "$exp_path/config.yml" ]; then
+  if [ -f "$exp_path.previous/config.yml" ]; then
+    # Replaced once the new training ran to its end or has a checkpoint of its own.
+    if [ "$trained" = true ] || { [ -f "$exp_path/config.yml" ] \
+      && [ -n "$(last_checkpoint_step "$(training_checkpoint_dir "$model" "$exp_path")")" ]; }; then
       rm -rf "$exp_path.previous"
     else
       rm -rf "$exp_path"
@@ -117,9 +127,9 @@ settle_previous_run() {
 # previous_training, with the config they belong to, until the new one has saved a checkpoint of its own.
 set_aside_checkpoints() {
   local checkpoint_dir="$1" kept="$exp_path/previous_training" file
-  compgen -G "$checkpoint_dir/step-*.ckpt" >/dev/null || return 0
+  [ -n "$(last_checkpoint_step "$checkpoint_dir")" ] || return 0
   mkdir "$kept"
-  for file in config.yml dataparser_transforms.json; do
+  for file in config.yml dataparser_transforms.json mini_mesh_run.json; do
     [ ! -f "$exp_path/$file" ] || cp -p "$exp_path/$file" "$kept/"
   done
   # Last: the checkpoints in previous_training are what marks it as complete.
@@ -130,8 +140,9 @@ settle_previous_checkpoints() {
   local kept="$exp_path/previous_training" checkpoint_dir file
   [ -d "$kept" ] || return 0
   checkpoint_dir=$(training_checkpoint_dir "$model" "$exp_path")
-  if [ -d "$kept/${checkpoint_dir##*/}" ] && ! compgen -G "$checkpoint_dir/step-*.ckpt" >/dev/null; then
-    for file in config.yml dataparser_transforms.json; do
+  if [ -d "$kept/${checkpoint_dir##*/}" ] && [ "$trained" != true ] \
+    && [ -z "$(last_checkpoint_step "$checkpoint_dir")" ]; then
+    for file in config.yml dataparser_transforms.json mini_mesh_run.json; do
       [ ! -f "$kept/$file" ] || mv "$kept/$file" "$exp_path/"
     done
     rm -rf "$checkpoint_dir"
@@ -160,8 +171,9 @@ pipeline_masks() {
   ! grep -qx "done" "$marker" || [ -z "$(find "$input_dir/masks" -type f -newer "$marker")" ]
 }
 
+# The last step with a complete checkpoint: a stop during a save leaves one that cannot be read.
 last_checkpoint_step() {
-  compgen -G "$1/step-*.ckpt" | sed -E 's/.*step-0*([0-9]+)\.ckpt$/\1/' | sort -n | tail -n 1
+  run_record steps "$1" | tail -n 1
 }
 
 # folder_photos DIR: the photos at the top of DIR, NUL separated; camera_check.jpg is the pipeline's.
@@ -344,7 +356,7 @@ require_resume_checkpoints() {
     fi
     return
   fi
-  if ! compgen -G "$checkpoint_dir/step-*.ckpt" >/dev/null; then
+  if [ -z "$(last_checkpoint_step "$checkpoint_dir")" ]; then
     echo "[ERROR]: No checkpoint files found for --resume in $checkpoint_dir" >&2
     exit 1
   fi
@@ -808,7 +820,9 @@ mask=none
 mask_given=false
 mask_prompts=()
 camera_repair=auto
+camera_repair_given=false
 mask_repair=auto
+mask_repair_given=false
 model=""
 preset=""
 steps=""
@@ -924,9 +938,11 @@ while [ $# -gt 0 ]; do
         exit 1
       fi
       mask_repair="$2"
+      mask_repair_given=true
       shift 2
       ;;
     --camera-repair)
+      camera_repair_given=true
       if [ "$current_context" != "process" ]; then
         echo "Error: --camera-repair can only be used with the process context"
         exit 1
@@ -1129,6 +1145,8 @@ if [ "$video_redo" = true ] \
   data_stale=true
 fi
 mask_restored=false
+process_args_restored=false
+recorded_user_args=()
 if [ "$data_stale" = true ] && [ "$process_skip" != true ]; then
   if [ "$mask_given" != true ]; then
     recorded_mask=""
@@ -1146,12 +1164,46 @@ if [ "$data_stale" = true ] && [ "$process_skip" != true ]; then
       exit 1
     fi
   fi
-  if [ ${#process_args[@]} -eq 0 ] && [ -f "$process_record" ]; then
-    mapfile -t process_args < <(run_record show "$process_record" process_args)
+  if [ -f "$process_record" ]; then
+    recorded=$(run_record show "$process_record" camera_repair)
+    [ "$camera_repair_given" = true ] || camera_repair=${recorded:-$camera_repair}
+    recorded=$(run_record show "$process_record" mask_repair)
+    [ "$mask_repair_given" = true ] || mask_repair=${recorded:-$mask_repair}
+    if [ ${#process_args[@]} -eq 0 ]; then
+      mapfile -t recorded_user_args < <(run_record show "$process_record" user_process_args)
+      # With no preset or model asked, processing gets exactly what it got, the preset's included.
+      if [ -z "$preset$model" ]; then
+        mapfile -t process_args < <(run_record show "$process_record" process_args)
+        process_args_restored=true
+      else
+        process_args=("${recorded_user_args[@]}")
+      fi
+    fi
   fi
   if [ -f "$input_dir/transforms.json" ] || [ -f "$process_record" ]; then
     process_overwrite=true
   fi
+fi
+# A model that is solved again for the same data is solved as before.
+if [ "$data_stale" = true ] && [ "$sfm_runs" = true ] && [ "$sfm_overwrite" != true ] && [ -f "$process_record" ] \
+  && [ -z "$sfm_method" ] && [ ${#sfm_args[@]} -eq 0 ] && [ "$sfm_undistort" != true ]; then
+  mapfile -t recorded < <(run_record show "$process_record" sfm)
+  for ((i = 0; i < ${#recorded[@]}; i++)); do
+    case "${recorded[$i]}" in
+      --undistort) sfm_undistort=true ;;
+      --method) i=$((i + 1)) && sfm_method=${recorded[$i]} ;;
+      *) sfm_args+=("${recorded[$i]}") ;;
+    esac
+  done
+fi
+sfm_record=()
+if [ "$sfm_runs" = true ]; then
+  sfm_record=(--sfm-ran)
+  [ "$sfm_undistort" != true ] || sfm_record+=(--sfm=--undistort)
+  [ -z "$sfm_method" ] || sfm_record+=(--sfm=--method "--sfm=$sfm_method")
+  for arg in "${sfm_args[@]}"; do
+    sfm_record+=("--sfm=$arg")
+  done
 fi
 process_runs=false
 if [ "$process_skip" != true ] && { ! [ -f "$input_dir/transforms.json" ] || [ "$overwrite" = true ] \
@@ -1171,11 +1223,6 @@ if [ "$mask" = true ] && [ "$process_runs" = true ] && ! compgen -G "$input_dir/
   exit 1
 fi
 
-# Linked once every option has been read; SfM, when it runs again, starts from the folder's photos.
-if [ "$linked_photos" = true ] && [ ! -d "$input_dir/images" ] && [ ! -d "$input_dir/images_orig" ]; then
-  link_photos
-fi
-
 # A preset declares its model, steps, schedule and the arguments of the process, train and export
 # stages; train --model alone trains that method with its own settings.
 if [ -n "$preset" ] && [ -n "$model" ]; then
@@ -1185,6 +1232,7 @@ fi
 asked_preset="$preset"
 asked_model="$model"
 user_process_args=("${process_args[@]}")
+[ "$process_args_restored" != true ] || user_process_args=("${recorded_user_args[@]}")
 if [ -z "$preset" ] && [ -z "$model" ]; then
   if data_is_masked; then
     preset=$default_masked_preset
@@ -1220,7 +1268,7 @@ if [ -n "$preset" ]; then
   fi
   model="$MODEL"
   run_steps="${steps:-$STEPS}"
-  process_args=("${PROCESS[@]}" "${process_args[@]}")
+  [ "$process_args_restored" = true ] || process_args=("${PROCESS[@]}" "${process_args[@]}")
   export_args=("${EXPORT[@]}" "${export_args[@]}")
 elif [ -n "$steps" ]; then
   echo "[ERROR]: train --steps needs a preset: it scales the preset's schedule ends" >&2
@@ -1268,21 +1316,83 @@ for ((i = 0; i < ${#train_args[@]}; i++)); do
 done
 [ -z "$normal_prior" ] || asked_train_args+=(--normal-prior "$normal_prior")
 [ -z "$dense_points" ] || asked_train_args+=(--dense-points "$dense_points")
+if [ -e "$exp_path.previous" ] && [ ! -f "$exp_path.previous/config.yml" ]; then
+  echo "[ERROR]: $exp_path.previous holds no training of mini-mesh; move it away" >&2
+  exit 1
+fi
 settle_previous_run
-if [ "$train_skip" != true ] && [ "$overwrite" != true ] && [ "$train_overwrite" != true ] && [ -f "$exp_path/config.yml" ] \
+if [ "$overwrite" != true ] && [ "$train_overwrite" != true ] && [ -f "$exp_path/config.yml" ] \
   && { [ "$train_resume" = true ] || train_finished "$exp_path" "$(training_checkpoint_dir "$model" "$exp_path")"; }; then
-  if [ "$process_runs" = true ] || [ "$data_stale" = true ]; then
+  if [ "$train_skip" != true ] && { [ "$process_runs" = true ] || [ "$data_stale" = true ]; }; then
     echo "[ERROR]: $exp_path was trained on data that this command makes again. Add train --overwrite to replace" \
       "it (without --resume), or train --name <new name> to train next to it." >&2
     exit 1
   fi
-  if [ "$train_resume" != true ] && ! differences=$(run_record compare "$exp_path" --preset "$asked_preset" \
-    --model "$asked_model" --steps "$steps" -- "${asked_train_args[@]}"); then
+  # A training belongs to the data it was trained on: neither a resume nor an export reads it with other.
+  trained_on=$(run_record show "$exp_path/mini_mesh_run.json" data)
+  if [ -n "$trained_on" ] && [ -f "$process_record" ] \
+    && [ "$trained_on" != "$(run_record show "$process_record" id)" ] \
+    && { [ "$train_resume" = true ] || [ "$export_skip" != true ]; }; then
+    echo "[ERROR]: The data in $input_dir was processed again since $exp_path was trained. Add train --overwrite" \
+      "to train it anew, or train --name <new name> to train next to it." >&2
+    exit 1
+  fi
+  if [ "$train_skip" != true ] && [ "$train_resume" != true ] && ! differences=$(run_record compare "$exp_path" \
+    --preset "$asked_preset" --model "$asked_model" --steps "$steps" -- "${asked_train_args[@]}"); then
     echo "[ERROR]: $exp_path holds a finished training with other settings ($differences)." \
       "train --name <new name> trains next to it, train --overwrite replaces it." >&2
     exit 1
   fi
 fi
+
+# mini-mesh removes or moves only what it made: every such name this run is about to touch has to be
+# in the record, before anything changes.
+link=false
+if [ "$linked_photos" = true ] && { { [ ! -d "$input_dir/images" ] && [ ! -d "$input_dir/images_orig" ]; } \
+  || { [ "$sfm_runs" = true ] && { [ "$data_stale" = true ] || [ ! -f "$input_dir/transforms.json" ]; }; }; }; then
+  link=true
+fi
+touched=()
+makes=()
+[ "$link" != true ] || touched+=(images images_orig images_distorted)
+[ "$link" != true ] || makes+=(images)
+[ "$video_redo" != true ] || touched+=(images images_orig images_distorted sparse_distorted masks_distorted)
+if [ -f "$input_path" ] && [ "$video_skip" != true ]; then
+  makes+=(images)
+fi
+if [ "$sfm_runs" = true ]; then
+  if [ "$data_stale" = true ] || [ ! -f "$input_dir/transforms.json" ]; then
+    if [ -d "$input_dir/images_distorted" ]; then
+      touched+=(images images_orig images_distorted sparse_distorted masks_distorted)
+    elif [ -d "$input_dir/images_orig" ]; then
+      touched+=(images images_orig)
+    fi
+  fi
+  touched+=(images_exif sparse sparse.unfinished)
+  if [ "$overwrite" = true ] || [ "$sfm_overwrite" = true ] || [ "$video_redo" = true ]; then
+    touched+=(database.db colmap hloc)
+  fi
+  makes+=(images_exif sparse sparse.unfinished database.db colmap hloc)
+  [ "$sfm_undistort" != true ] || makes+=(images_distorted sparse_distorted masks_distorted)
+fi
+if [ "$process_runs" = true ]; then
+  processed=(images_exif images_unrepaired transforms.json transforms.all.json sparse_pc.ply camera_check.json
+    camera_check.jpg)
+  [ -n "${MINI_MESH_ATTEMPT_DIR:-}" ] || processed+=(prep.html)
+  touched+=(images_orig "${processed[@]}")
+  makes+=(images_orig "${processed[@]}")
+  [ ! -d "$input_dir/images_orig" ] || touched+=(images)
+  if [ "$overwrite" = true ] || [ "$process_overwrite" = true ]; then
+    touched+=(images_2 images_4 images_8 "normals-*" "dense-points-*")
+  fi
+  makes+=(images_2 images_4 images_8)
+fi
+if [ "$train_skip" != true ]; then
+  [ -z "$normal_prior" ] || makes+=("normals-*")
+  [ -z "$dense_points" ] || makes+=("dense-points-*")
+fi
+run_record guard "$input_dir" "${touched[@]/#/--touch=}" "${makes[@]/#/--make=}" || exit 1
+[ "$link" != true ] || link_photos
 
 # Set up logging if --mail is specified
 if [ -n "$mail_addr" ]; then
@@ -1370,9 +1480,7 @@ else
       fi
     fi
     # The folder's own photos, also the ones added since the last time.
-    if [ "$linked_photos" = true ] && { [ "$data_stale" = true ] || ! [ -f "$input_dir/transforms.json" ]; }; then
-      link_photos
-    fi
+    [ "$link" != true ] || link_photos
     run_cmd python3 "$script_dir/upright.py" "$input_dir/images"
     apply_sfm_auto_defaults
     echo "SFM args: ${sfm_args[*]}"
@@ -1428,7 +1536,9 @@ else
     if [[ ${#process_args[@]} -gt 0 ]]; then
       echo "Process args: ${process_args[*]}"
     fi
-    run_record process "$process_record" "$mask" "${mask_prompts[@]}" -- "${user_process_args[@]}"
+    run_record process "$process_record" "$mask" "${mask_prompts[@]}" --camera-repair="$camera_repair" \
+      --mask-repair="$mask_repair" --preset="$preset" "${user_process_args[@]/#/--user=}" "${sfm_record[@]}" \
+      -- "${process_args[@]}"
     # Only masks the pipeline regenerates are stale; masks/ may hold the user's own masks. A mask
     # left from a dropped frame has no photo, and an old one would hide a missing new one.
     if { [ "$overwrite" = true ] || [ "$process_overwrite" = true ] || pipeline_masks; } \
@@ -1553,8 +1663,27 @@ echo "============================="
 echo "          4. TRAIN           "
 echo "============================="
 
+# A resume with no step left starts no trainer: it would only write its settings over the run's.
+steps_left=true
+resume_checkpoint_dir=""
+[ "$train_resume" != true ] || resume_checkpoint_dir="$(training_checkpoint_dir "$model" "$exp_path")"
+if [ "$train_skip" != true ] && [ "$train_resume" = true ] \
+  && [ -n "$(last_checkpoint_step "$resume_checkpoint_dir")" ]; then
+  end_step=$run_steps
+  for ((i = 0; i < ${#train_args[@]} - 1; i++)); do
+    case "${train_args[$i]}" in
+      --trainer.max-num-iterations | --max-num-iterations) end_step=${train_args[$((i + 1))]} ;;
+    esac
+  done
+  start_step=${train_resume_step:-$(last_checkpoint_step "$resume_checkpoint_dir")}
+  if [ -n "$end_step" ] && [ "$start_step" -ge $((end_step - 1)) ]; then
+    steps_left=false
+  fi
+fi
 if [ "$train_skip" = true ]; then
   stage_skip "Train" "by --skip"
+elif [ "$steps_left" != true ]; then
+  stage_skip "Train" "nothing left to train: step $start_step is the last of $end_step"
 else
   train_cut_off=false
   if [ -f "$exp_path/config.yml" ] && ! train_finished "$exp_path" "$(training_checkpoint_dir "$model" "$exp_path")"; then
@@ -1566,10 +1695,16 @@ else
       echo "[WARN]: Training in $exp_path stopped before its last step; training again (train --resume continues from its last checkpoint instead)"
     fi
     if [ "$train_resume" = true ]; then
-      resume_checkpoint_dir="$(training_checkpoint_dir "$model" "$exp_path")"
       require_resume_checkpoints "$resume_checkpoint_dir" "$train_resume_step"
+      start_step=${start_step:-$train_resume_step}
       echo "[INFO]: Resuming train stage from $resume_checkpoint_dir"
-      append_resume_args train_args "$model" "$resume_checkpoint_dir" "$train_resume_step"
+      load_step=$train_resume_step
+      # The trainers take the newest file, which a stop during a save may have left half written.
+      newest=$(compgen -G "$resume_checkpoint_dir/step-*.ckpt" | sort | tail -n 1)
+      if [ -z "$load_step" ] && [[ "$newest" != *"$(printf 'step-%09d.ckpt' "$start_step")" ]]; then
+        load_step=$start_step
+      fi
+      append_resume_args train_args "$model" "$resume_checkpoint_dir" "$load_step"
       if [ -f "$exp_path/config.yml" ]; then
         keep_checkpoint_options "$exp_path/config.yml"
       fi
@@ -1615,17 +1750,16 @@ else
     elif [[ " ${train_args[*]}" != *load-dir* && " ${train_args[*]}" != *load-config* ]]; then
       set_aside_checkpoints "$(training_checkpoint_dir "$model" "$exp_path")"
     fi
-    # An export of this run folder from before is out of date once the training goes on.
-    checkpoint_before=$(last_checkpoint_step "$(training_checkpoint_dir "$model" "$exp_path")")
-    [ ! -f "$exp_path/config.yml" ] || touch "$exp_path/export_outdated"
+    # Exports of this run folder from before are out of date once the training goes on: export.sh
+    # tells by the checkpoint they were made from. Noted here for exports of before that record.
+    if [ -f "$exp_path/config.yml" ] && [ ! -f "$exp_path/export_step" ]; then
+      run_record made-from "$exp_path" >"$exp_path/export_step"
+    fi
+    run_record start "$exp_path" --data "$process_record"
     run_cmd "$script_dir"/train.sh "$model" "$name" "$input_dir" "${preset_args[@]}" \
       "${train_args[@]}" --timestamp run
     trained=true
     settle_previous_run
-    if [ -n "$checkpoint_before" ] \
-      && [ "$(last_checkpoint_step "$(training_checkpoint_dir "$model" "$exp_path")")" = "$checkpoint_before" ]; then
-      rm -f "$exp_path/export_outdated"
-    fi
     if [ -f "$exp_path/config.yml" ]; then
       resumed=()
       [ "$train_resume" != true ] || resumed=(--resume)
@@ -1634,12 +1768,6 @@ else
     fi
     stage_event "done"
   else
-    if [ -f "$process_record" ] && [ -f "$exp_path/mini_mesh_run.json" ]; then
-      trained_on=$(run_record show "$exp_path/mini_mesh_run.json" data)
-      if [ -n "$trained_on" ] && [ "$trained_on" != "$(run_record show "$process_record" id)" ]; then
-        echo "[WARN]: The data was processed again after this training; train --overwrite trains on it"
-      fi
-    fi
     output_skip "Train" "$exp_path/config.yml"
   fi
 fi
@@ -1666,12 +1794,8 @@ else
   fi
   if [ "$overwrite" = true ] || [ "$export_overwrite" = true ]; then
     export_cmd_args+=("--overwrite")
-  elif [ -f "$exp_path/export_outdated" ]; then
-    echo "[INFO]: The training went on since the last export; exporting again"
-    export_cmd_args+=("--overwrite")
   fi
   run_cmd "$script_dir"/export.sh "$exp_path" "${export_cmd_args[@]}"
-  rm -f "$exp_path/export_outdated"
   exported=true
   stage_event "done"
 fi

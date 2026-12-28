@@ -7,6 +7,8 @@ MASKS=
 STEPS=30000
 SCHEDULE=()
 PROCESS=()
-CONFIG=()
+# The poses stay as SfM solved them, as in the measurement above: nerfstudio releases up to 0.9.0's
+# pin would refine them.
+CONFIG=(--pipeline.model.camera-optimizer.mode off)
 # A video along the photos' path. A mesh only if asked (--method poisson): it came out as shards on a room.
 EXPORT=(--method video)

@@ -116,9 +116,16 @@ def find(attempt_dir: Path) -> Launch | None:
 
 def training_files(dataset: Path, experiment: str) -> list[str]:
     """What loading EXPERIMENT may read that can run code: its configuration, and whatever lies
-    among its checkpoints. Relative to DATASET."""
-    folder = dataset / experiment
-    found = [path for pattern in ("config.yml", "*_models/*") for path in folder.glob(pattern)]
+    among its checkpoints, also those run.sh may put back from <run>.previous and
+    previous_training. Relative to DATASET."""
+    runs = (dataset / experiment, dataset / f"{experiment}.previous")
+    found = [
+        path
+        for run in runs
+        for folder in (run, run / "previous_training")
+        for pattern in ("config.yml", "*_models/*")
+        for path in folder.glob(pattern)
+    ]
     return sorted(str(path.relative_to(dataset)) for path in found)
 
 

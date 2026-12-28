@@ -122,6 +122,18 @@ was cut off. Over a finished training they stop the same way until you add `trai
 
 Photos with an EXIF orientation are turned upright before SfM; the files as they were go to `images_exif/`.
 
+mini-mesh replaces and removes only what it made, and lists those names in `mini_mesh_made.txt` in the input
+directory. A file or folder of yours under a name it needs, such as `sparse/` or `camera_check.jpg`, stops the run
+before anything changes.
+
+A training belongs to the data it was trained on: after the data is processed again, `train --resume` and `export`
+stop and ask for `train --overwrite` or `train --name`. Exports belong to the checkpoint they were made from. After
+more training all of them are made again, also with `--mesh-only`, and the textured files from before move to
+`previous_export/` in the run folder. A resume with no step left trains nothing and changes nothing.
+
+In a batch with `--work-root`, a work folder belongs to the photos or video it was made from; another source with the
+same name fails.
+
 ## Checking before training, sharing after
 
 Before you train, open `prep.html` in the input directory, which `process` writes.
@@ -148,9 +160,9 @@ and logs stay out of the page; scores and ground truth go in only with `--with-g
 
 ## Overwriting and resuming
 
-`train --overwrite` removes the old run only once the trainer has accepted the new options. Until then it waits
-next to it as `run.previous`, and returns if the trainer refuses them or the run is interrupted (after a kill, on
-the next run).
+`train --overwrite` removes the old run only once the new training has finished or saved a checkpoint. Until then it
+waits next to it as `run.previous`, and returns if the trainer refuses the options or the run stops before that
+(after a kill, on the next run).
 
 Training counts as completed once it saved the checkpoint of its last step, so a
 rerun after an interruption trains again from scratch. The cut-off training's
