@@ -334,7 +334,7 @@ OVERRIDES: list[dict[str, Any]] = [
         "masked": True,
         "choices": ["roma"],
         "help": "Guides the surface with many points matched between photos. Try it when recesses "
-        "have the wrong depth and the normal prior did not help. For 84 photos it took 4 min and "
+        "have the wrong depth and the normal prior did not help. For 80 photos it took 4 min and "
         "7.6 GB of GPU memory, after a 1.1 GB download.",
     },
     {

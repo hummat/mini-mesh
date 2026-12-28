@@ -69,7 +69,7 @@ heights. On two rendered figures with known camera poses, one run each, `object`
 
 | Photos | F@0.1, tarian | F@0.1, warrior-horseback |
 |--------|---------------|--------------------------|
-| 84 | 0.889 | 0.917 |
+| 80 | 0.889 | 0.917 |
 | 32 | 0.886 | 0.913 |
 | 16 | 0.638 | 0.871 |
 | 8 | 0.011 | 0.012 |
@@ -264,7 +264,7 @@ gain at 0.1 mm on warrior-horseback is certain. There the share of recessed surf
 25% to 21%. Plain, evenly painted areas are no reason to turn it on: the default surface was already more accurate
 there than the points. `--normal-prior moge3` gained about the same on warrior-horseback (+0.015 / +0.026) and more
 on tarian (+0.011 / +0.014), so try that first unless its non-commercial licence rules it out. The two have not been
-tested together. The points take about 4 minutes for 84 frames and come
+tested together. The points take about 4 minutes for 80 frames and come
 from weights under the DINOv3 License, which allows commercial use but bars military, nuclear, espionage and weapons
 uses (see the [README](../README.md)).
 
