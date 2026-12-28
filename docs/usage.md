@@ -302,6 +302,9 @@ docker/run.sh video.mp4 train --vis wandb
    `GLTFLoader.setMeshoptDecoder`. Avoid `gltf-transform optimize` without `--simplify false`: it also removes triangles,
    from 1.73 to 0.56 million on one figure. Blender does not read the compressed copy, so open `mesh.clean.glb` there.
 
+   Let your web server compress the file as well (gzip): Meshopt is made for it. On a finished mesh with 1.17 million
+   triangles the geometry went from 6.5 MB to 4.7 MB.
+
 ### Without Docker
 
 ```bash
