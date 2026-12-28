@@ -85,7 +85,7 @@ def checkpoint(run):
 def postprocess(tool):
     refuse(tool)
     if tool == "matte.py":
-        for mesh in (Path(a) for a in args if a != "--off"):
+        for mesh in (Path(a) for a in args[1:] if a != "--off"):
             before = mesh.stat()
             put(mesh, json.dumps(read(mesh) | {"matt": "--off" not in args}))
             os.utime(mesh, ns=(before.st_atime_ns, before.st_mtime_ns))
