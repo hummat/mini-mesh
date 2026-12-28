@@ -685,7 +685,7 @@ def lacking_hint(meta: dict, found: list[tuple[int, np.ndarray]]) -> str:
     return (
         f"[WARN]: Masks: the masks of {listed or 'some photos'} miss a part that other photos "
         f"show{seen}. Mask again with --mask sam3 and --mask-prompt naming the part, or use your "
-        "own masks (--mask true)."
+        "own masks (--mask true). If they miss nothing, some cameras are wrong instead."
     )
 
 
