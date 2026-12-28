@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 
@@ -22,6 +23,34 @@ from tests.test_object_bound import (
 )
 
 prep_viewer = _load("prep_viewer")
+
+
+def test_thumbnails_of_cropped_frames_show_the_frames_own_pixels(tmp_path: Path) -> None:
+    """A frame cut out off centre of its photo, the object red on blue: the photo is green there."""
+    (tmp_path / "images").mkdir()
+    (tmp_path / "images_orig").mkdir()
+    frame = Image.new("RGBA", (40, 40), (0, 0, 255, 0))
+    frame.paste((255, 0, 0, 255), (10, 10, 30, 30))
+    frame.save(tmp_path / "images" / "frame_00001.png")
+    Image.new("RGB", (200, 120), (0, 255, 0)).save(tmp_path / "images_orig" / "a.png")
+    meta = {
+        "w": 40,
+        "h": 40,
+        "fl_x": 40,
+        "fl_y": 40,
+        "cx": 20,
+        "cy": 20,
+        "fg_mask_from_alpha": True,
+        "frames": [{"file_path": "images/frame_00001.png", "transform_matrix": np.eye(4).tolist()}],
+    }
+    (tmp_path / "transforms.json").write_text(json.dumps(meta))
+
+    thumb = prep_viewer.build(tmp_path / "transforms.json")["frames"][0]["thumb"]
+
+    pixels = np.asarray(Image.open(io.BytesIO(thumb)).convert("RGB"))
+    middle = pixels[pixels.shape[0] // 2, pixels.shape[1] // 2].astype(int)
+    assert middle[0] > 200 and middle[1] < 60
+
 
 # Input image numbers; the 4th camera looks along -y, so it sees the box's +x half drop away.
 DROPS_PART, UNPOSED, EMPTY = 4, 7, 12
