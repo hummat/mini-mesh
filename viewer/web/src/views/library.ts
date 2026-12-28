@@ -4,6 +4,7 @@ import type { Page } from "../shell";
 import type { Item, Scans } from "../state/scans";
 import { dialog } from "../ui/dialog";
 import { fill, h, redraw, segmented } from "../ui/dom";
+import { type Chosen, dropped } from "../ui/drop";
 import { bytes, date, duration, score } from "../ui/format";
 import { icon, iconButton } from "../ui/icons";
 import type { Command } from "../ui/palette";
@@ -456,8 +457,8 @@ export class LibraryPage implements Page {
   private readonly unwatch: () => void;
   private readonly abort = new AbortController();
 
-  /** CHOSEN gets a video that someone dropped here to scan it; SHOW_DETAILS opens the panel that has them. */
-  constructor(api: Api, scans: Scans, chosen: (file: File) => void, showDetails: () => void) {
+  /** CHOSEN gets what someone dropped here to scan it; SHOW_DETAILS opens the panel that has them. */
+  constructor(api: Api, scans: Scans, chosen: (what: Chosen) => void, showDetails: () => void) {
     this.api = api;
     this.source = scans;
     this.showDetails = showDetails;
@@ -493,7 +494,7 @@ export class LibraryPage implements Page {
       { class: "tile new", href: "#/new", "data-tip": `A video of up to ${bytes(upload_limit)}` },
       icon("plus"),
       h("span", null, "New scan"),
-      h("small", null, "or drop a video here"),
+      h("small", null, "or drop a video or photos here"),
     );
     if (launcher) {
       // On the whole window: beside the pictures the browser would open the video in place of this page.
@@ -502,10 +503,9 @@ export class LibraryPage implements Page {
       document.addEventListener(
         "drop",
         (e) => {
-          const file = e.dataTransfer?.files[0];
-          if (!file) return;
+          if (!e.dataTransfer?.types.includes("Files")) return;
           e.preventDefault();
-          chosen(file);
+          void dropped(e.dataTransfer).then(chosen);
         },
         { signal },
       );

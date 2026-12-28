@@ -1,5 +1,5 @@
 import { type Api, Refused } from "../net/api";
-import type { Override, Preset, RunSpec } from "../protocol.gen";
+import type { Override, Preset, RunSpec, UploadResult } from "../protocol.gen";
 import type { Page } from "../shell";
 import { STAGES, type Stage } from "../state/reduce";
 import type { Scans } from "../state/scans";
@@ -15,6 +15,7 @@ import {
   type Value,
 } from "../state/spec";
 import { type Child, fill, h, segmented } from "../ui/dom";
+import { type Chosen, dropped } from "../ui/drop";
 import { bytes, count, duration } from "../ui/format";
 import { icon, textButton } from "../ui/icons";
 import type { Command } from "../ui/palette";
@@ -51,6 +52,7 @@ const WHEN: Record<string, string> = {
   skip: "never",
 };
 const FORM = "new-scan";
+const PHOTO = /\.(png|jpe?g|webp|tiff?|bmp)$/i;
 
 /** Called when RUN began, with a picture of its video if there is one. */
 type Started = (run: string, picture: HTMLCanvasElement | null) => void;
@@ -118,8 +120,8 @@ export class LauncherView implements Page {
   /** Counts the choices of an input: an upload that was overtaken by another choice does not become the input. */
   private choice = 0;
 
-  /** AGAIN is the run to take the settings from, FILM a video to begin with. */
-  constructor(api: Api, scans: Scans, again: string | null, film: File | null, started: Started) {
+  /** AGAIN is the run to take the settings from, FILM a video or photos to begin with. */
+  constructor(api: Api, scans: Scans, again: string | null, film: Chosen | null, started: Started) {
     this.api = api;
     this.library = scans;
     this.started = started;
@@ -179,7 +181,7 @@ export class LauncherView implements Page {
     if (this.playing) URL.revokeObjectURL(this.playing);
   }
 
-  /** A video may be dropped anywhere; Ctrl Enter starts from any field. */
+  /** A video, photos or a folder of them may be dropped anywhere; Ctrl Enter starts from any field. */
   private listen(): void {
     const { signal } = this.gone;
     const over = (on: boolean) => this.stage.querySelector(".drop")?.classList.toggle("over-it", on);
@@ -197,8 +199,7 @@ export class LauncherView implements Page {
       (e) => {
         e.preventDefault();
         over(false);
-        const file = e.dataTransfer?.files[0];
-        if (file) void this.upload(file);
+        if (e.dataTransfer?.types.includes("Files")) void dropped(e.dataTransfer).then((c) => this.upload(c));
       },
       { signal },
     );
@@ -324,9 +325,10 @@ export class LauncherView implements Page {
     const file = h("input", {
       type: "file",
       id: "upload",
-      accept: "video/*",
+      accept: "video/*,image/*",
+      multiple: true,
       class: "unseen",
-      onchange: () => file.files?.[0] && void this.upload(file.files[0]),
+      onchange: () => file.files?.length && void this.upload({ files: [...file.files], name: "" }),
     });
     const browse = textButton(
       "folder-open",
@@ -370,12 +372,12 @@ export class LauncherView implements Page {
           "div",
           { class: "drop" },
           icon("video"),
-          h("h2", null, "Drop a video here"),
+          h("h2", null, "Drop a video, or photos, here"),
           h("p", { class: "hint", role: "status" }, `Up to ${bytes(upload_limit)}`),
           h(
             "div",
             { class: "buttons" },
-            h("label", { class: "button primary" }, file, "Choose a file"),
+            h("label", { class: "button primary" }, file, "Choose files"),
             browse,
           ),
         ),
@@ -466,27 +468,42 @@ export class LauncherView implements Page {
     }
   }
 
-  private async upload(file: File): Promise<void> {
-    if (!this.draft) return;
+  /** A video, else all the photos, into one new scan. */
+  private async upload({ files, name }: Chosen): Promise<void> {
+    if (!this.draft || !files.length) return;
+    const video = files.find((f) => f.type.startsWith("video/"));
+    const photos = video ? [] : files.filter((f) => PHOTO.test(f.name));
+    const sent = photos.length ? photos : [video ?? files[0]];
     this.pickInput("");
     const { choice } = this;
     const drop = this.stage.querySelector(".drop")!;
     const state = drop.querySelector("[role=status]")!;
     const limit = this.api.session.upload_limit;
-    if (file.size > limit) {
-      state.textContent = `${file.name} is ${bytes(file.size)}; the limit is ${bytes(limit)}.`;
+    const large = sent.find((f) => f.size > limit);
+    if (large) {
+      state.textContent = `${large.name} is ${bytes(large.size)}; the limit is ${bytes(limit)}.`;
       return;
     }
-    const bar = h("progress", { max: 1, value: 0, "aria-label": `Uploading ${file.name}` });
+    const what = photos.length ? `${count(sent.length)} photos` : sent[0].name;
+    const total = sent.reduce((sum, f) => sum + f.size, 0);
+    const bar = h("progress", { max: 1, value: 0, "aria-label": `Uploading ${what}` });
     state.after(bar);
     try {
-      const done = await this.api.upload(this.draft.root, file, (share) => {
-        bar.value = share;
-        state.textContent = `Uploading ${file.name}, ${Math.round(100 * share)}%`;
-      });
-      if (choice !== this.choice || this.gone.signal.aborted) return;
-      this.draft.root = done.root;
-      this.pickInput(done.input, bytes(file.size), file);
+      let folder = "";
+      let before = 0;
+      let done: UploadResult | null = null;
+      for (const file of sent) {
+        const progress = (share: number) => {
+          bar.value = (before + share * file.size) / total;
+          state.textContent = `Uploading ${what}, ${Math.round(100 * bar.value)}%`;
+        };
+        done = await this.api.upload(this.draft.root, file, progress, { folder, scan: name });
+        if (choice !== this.choice || this.gone.signal.aborted) return;
+        folder = done.input.split("/")[0];
+        before += file.size;
+      }
+      this.draft.root = done!.root;
+      this.pickInput(done!.input, photos.length ? what : bytes(total), photos.length ? null : sent[0]);
     } catch (error) {
       bar.remove();
       state.textContent = (error as Error).message;

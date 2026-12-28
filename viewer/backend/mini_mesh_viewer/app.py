@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import itertools
 import json
 import logging
 import re
@@ -378,15 +379,51 @@ async def browse(request: Request) -> Response:
     return reply(listing)
 
 
+def _safe(name: str, fallback: str) -> str:
+    """NAME with nothing in it that a path or a shell could stumble over."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", name).lstrip("._-")[:60] or fallback
+
+
+def _new_folder(root: Path, stem: str) -> Path:
+    for i in range(1, 1000):
+        folder = root / (stem if i == 1 else f"{stem}-{i}")
+        try:
+            folder.mkdir()
+            return folder
+        except FileExistsError:
+            continue
+    raise Problem(409, "exists", f"There are too many scans called {stem}. Rename the file.")
+
+
+def _uploaded_photos(root: Path, name: str) -> Path:
+    """The folder of an earlier photo upload: it holds nothing but its photos."""
+    folder = root / name
+    if (
+        _safe(name, "") != name
+        or folder.resolve() != folder
+        or not folder.is_dir()
+        or [(entry.name, entry.is_symlink()) for entry in folder.iterdir()] != [("images", False)]
+    ):
+        raise Problem(409, "exists", "These photos cannot be added to that scan.", "folder")
+    return folder
+
+
 async def upload(request: Request) -> Response:
-    """Stream the request's body into a new dataset directory; it appears there only complete."""
+    """Stream the request's body into a new dataset directory; it appears there only complete. A
+    video is one upload; photos are one upload each, the later ones with the `folder` that the
+    first one's `input` names."""
     service: Service = request.app.state.service
-    label, name = request.query_params.get("root", ""), request.query_params.get("name", "")
+    query = request.query_params
+    label, name = query.get("root", ""), query.get("name", "")
     root = service.inside_root(label, "")
     suffix = Path(name).suffix.lower()
-    if suffix not in VIDEOS:
-        raise Problem(400, "invalid", f"The app takes videos in {', '.join(VIDEOS)}.", "name")
-    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(name).stem).lstrip("._-")[:60] or "video"
+    if suffix not in (*VIDEOS, *IMAGES):
+        takes = ", ".join((*VIDEOS, *IMAGES))
+        raise Problem(400, "invalid", f"The app takes videos and photos in {takes}.", "name")
+    photo = suffix in IMAGES
+    added = query.get("folder") if photo else None
+    into = _uploaded_photos(root, added) if added else None
+    stem = _safe(Path(name).stem, "photo" if photo else "video")
     room = shutil.disk_usage(root).free
     size = int(request.headers.get("content-length") or 0)
     if size > min(UPLOAD_LIMIT, room):
@@ -402,21 +439,20 @@ async def upload(request: Request) -> Response:
                 await run_in_threadpool(f.write, chunk)
             if f.tell() == 0 or f.tell() != size:
                 raise Problem(400, "incomplete", "The upload ended early. Try again.")
-        for i in range(1, 1000):
-            folder = root / (stem if i == 1 else f"{stem}-{i}")
-            try:
-                folder.mkdir()
-                break
-            except FileExistsError:
-                continue
+        if not photo:
+            folder = _new_folder(root, stem)
+            temporary.rename(folder / f"{folder.name}{suffix}")
+            input = f"{folder.name}/{folder.name}{suffix}"
         else:
-            raise Problem(
-                409, "exists", f"There are too many scans called {stem}. Rename the file."
-            )
-        temporary.rename(folder / f"{folder.name}{suffix}")
+            folder = into or _new_folder(root, _safe(query.get("scan", ""), "photos"))
+            (folder / "images").mkdir(exist_ok=True)
+            taken = {entry.stem.lower() for entry in (folder / "images").iterdir()}
+            names = (stem if i == 1 else f"{stem}-{i}" for i in itertools.count(1))
+            free = next(n for n in names if n.lower() not in taken)
+            temporary.rename(folder / "images" / f"{free}{suffix}")
+            input = f"{folder.name}/images"
     finally:
         temporary.unlink(missing_ok=True)
-    input = f"{folder.name}/{folder.name}{suffix}"
     return reply(UploadResult(root=label, input=input), 201)
 
 

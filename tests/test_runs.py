@@ -195,6 +195,20 @@ def test_a_finished_training_is_not_started_again_with_other_settings(
     assert unfinished.value.suggestion is None  # only the refusal of a training not started here
 
 
+def test_any_folder_of_photos_is_a_project_of_its_own(
+    tmp_path: Path, catalogue: list[Preset]
+) -> None:
+    (tmp_path / "vase").mkdir()
+    (tmp_path / "vase" / "a.jpg").touch()
+    roots = {"minis": tmp_path}
+    argv = preview(_spec(input="vase"), roots, REPO, catalogue)
+    assert argv[1] == str(tmp_path / "vase")
+    assert argv[argv.index("--name") + 1] == "vase"
+    (tmp_path / "vase" / "images").mkdir()  # run.sh refuses to guess which photos are meant
+    with pytest.raises(SpecError, match="photos and an images folder"):
+        preview(_spec(input="vase"), roots, REPO, catalogue)
+
+
 def test_a_preset_that_needs_masks_asks_for_them(tmp_path: Path, catalogue: list[Preset]) -> None:
     (tmp_path / "scene").mkdir()
     (tmp_path / "scene" / "a.mp4").touch()

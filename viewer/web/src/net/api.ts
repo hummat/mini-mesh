@@ -106,11 +106,18 @@ export class Api {
     if (!response.ok) await this.read(response);
   }
 
-  /** Send FILE as a new dataset's input; a plain request, since fetch reports no upload progress. */
-  upload(root: string, file: File, onProgress: (share: number) => void): Promise<UploadResult> {
+  /** Send FILE as a new dataset's input: a video, or one photo of several, where the later ones name
+   * the FOLDER that the first one made and the first one the SCAN it would like. A plain request,
+   * since fetch reports no upload progress. */
+  upload(
+    root: string,
+    file: File,
+    onProgress: (share: number) => void,
+    { folder = "", scan = "" } = {},
+  ): Promise<UploadResult> {
     return new Promise((resolve, reject) => {
       const request = new XMLHttpRequest();
-      request.open("POST", `/api/uploads?${new URLSearchParams({ root, name: file.name })}`);
+      request.open("POST", `/api/uploads?${new URLSearchParams({ root, name: file.name, folder, scan })}`);
       request.setRequestHeader("Content-Type", "application/octet-stream");
       request.setRequestHeader("X-CSRF-Token", this.session.csrf);
       request.upload.onprogress = (e) => onProgress(e.loaded / e.total);

@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import cast, get_args
 
 from . import registry
+from .artifacts import IMAGES
 from .journal import now, open_plain, write_atomic
 from .paths import REMOVED, inside
 from .protocol import (
@@ -49,7 +50,6 @@ from .protocol import (
 from .registry import RUNS, Launch
 
 CONTEXTS = ("video", "sfm", "process", "train", "export")  # run.sh's, in its order
-IMAGES = {".jpg", ".jpeg", ".png"}
 CHECKPOINT = re.compile(r"step-(\d+)\.ckpt")
 RUN = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{8}")
 ATTEMPT = re.compile(r"[1-9]\d{0,5}")
@@ -182,7 +182,7 @@ def build_argv(
                     raise SpecError(field, f"needs “{label}” set to {needed}")
             parts[context] += _flag(override, value, field)
 
-    name = spec.name or input_path.parent.name
+    name = spec.name or project_dir(input_path).name
     if not NAME.fullmatch(name):
         raise SpecError("name", f"{name!r} cannot name an experiment: use letters, digits, . _ -")
     train = ["--preset", preset.name]
@@ -212,30 +212,52 @@ def build_argv(
     return argv
 
 
+def project_dir(path: Path) -> Path:
+    """Where run.sh puts what it makes of the input at PATH: a folder of photos under any other
+    name than images is a project of its own."""
+    return path if path.is_dir() and path.name != "images" else path.parent
+
+
+def _photos(folder: Path) -> bool:
+    """Whether FOLDER holds photos; camera_check.jpg is the pipeline's."""
+    return any(
+        f.suffix.lower() in IMAGES and f.name != "camera_check.jpg" and f.is_file()
+        for f in folder.iterdir()
+    )
+
+
 def _resolve_input(spec: RunSpec, roots: Mapping[str, Path]) -> Path:
-    """The input with its symlinks resolved; its directory, which run.sh writes into, must lie
-    inside the root."""
+    """The input with its symlinks resolved; its project folder, which run.sh writes into, must
+    lie inside the root."""
     if spec.root not in roots:
         raise SpecError("root", f"The app was not opened on a folder {spec.root}.")
     root = roots[spec.root].resolve()
     path = (root / spec.input).resolve()
     outside = f"{spec.input} lies outside the folder that the app was opened on."
-    if not path.is_relative_to(root) or not path.parent.is_relative_to(root):
+    if not path.is_relative_to(root) or not project_dir(path).is_relative_to(root):
         raise SpecError("input", outside)
     if REMOVED in path.relative_to(root).parts:
         raise SpecError("input", f"{spec.input} is among the removed scans.")
     if not path.exists():
         raise SpecError("input", f"{spec.input} does not exist.")
-    if path.name != "images" and (path / "images").is_dir():  # a dataset stands for its photos
-        path = (path / "images").resolve()
-        if not path.parent.is_relative_to(root):
-            raise SpecError("input", outside)
-    if path.is_dir():
-        if path.name != "images":
-            raise SpecError("input", "The folder with the photos must be called images.")
-        if not any(f.suffix.lower() in IMAGES for f in path.iterdir()):
-            raise SpecError("input", f"{spec.input} holds no photos.")
-    if not os.access(path.parent, os.W_OK):
+    if path.is_dir() and path.name != "images":
+        if not _photos(path):
+            if not (path / "images").is_dir():
+                raise SpecError("input", f"{spec.input} holds no photos.")
+            path = (path / "images").resolve()  # a dataset stands for its photos
+            if not path.parent.is_relative_to(root):
+                raise SpecError("input", outside)
+        elif not (path / ".mini-mesh-photos").is_file() and (
+            (path / "images").is_dir() or (path / "images_orig").is_dir()
+        ):
+            raise SpecError(
+                "input",
+                f"{spec.input} holds photos and an images folder. Choose its images folder, or "
+                "move the photos to a folder of their own.",
+            )
+    if path.is_dir() and path.name == "images" and not _photos(path):
+        raise SpecError("input", f"{spec.input} holds no photos.")
+    if not os.access(project_dir(path), os.W_OK):
         raise SpecError("input", f"The app may not write into the folder of {spec.input}.")
     return path
 
@@ -273,7 +295,7 @@ def _check(
     if (
         preset.needs_masks
         and "mask" not in spec.overrides.get("process", {})
-        and not (path.parent / "transforms.json").is_file()
+        and not (project_dir(path) / "transforms.json").is_file()
     ):
         raise SpecError("overrides.process.mask", f"preset “{preset.label}” needs masks")
     if spec.mode == "docker" and shutil.which("docker") is None:
@@ -329,7 +351,7 @@ def _foreign(dataset: Path, experiment: str) -> list[str]:
 def own_masks(spec: RunSpec, roots: Mapping[str, Path]) -> bool:
     """Whether masks/ of SPEC's input holds masks the pipeline did not make, as run.sh's
     pipeline_masks has it: masks/.mini-mesh marks its own, with "done" once all are there."""
-    masks = _resolve_input(spec, roots).parent / "masks"
+    masks = project_dir(_resolve_input(spec, roots)) / "masks"
     if not any(not path.name.startswith(".") for path in masks.glob("*")):
         return False
     marker = masks / ".mini-mesh"
@@ -404,13 +426,14 @@ def _check_new(
 ) -> tuple[Path, list[str], Path | None]:
     """What `_check` gives, if a new run may also use what already lies in the dataset."""
     path, argv, scene = _check(spec, roots, repo, catalogue)
-    _refuse_other_settings(spec, repo, find_preset(catalogue, spec.preset), argv, path.parent)
-    _refuse_links_out("input", path.parent, roots)
+    project = project_dir(path)
+    _refuse_other_settings(spec, repo, find_preset(catalogue, spec.preset), argv, project)
+    _refuse_links_out("input", project, roots)
     if scene is not None:
         _refuse_links_out("benchmark.scene", scene, roots)
     experiment = _experiment(argv, find_preset(catalogue, spec.preset))
     loads = not {"train", "export"} <= set(spec.skip)
-    if loads and "train" not in spec.overwrite and _foreign(path.parent, experiment):
+    if loads and "train" not in spec.overwrite and _foreign(project, experiment):
         raise SpecError(
             "name",
             f"{experiment} holds a training that the app did not start. Loading it could run "
@@ -579,7 +602,7 @@ def _launch(
         created=now(),
         argv=argv,
         mode=spec.mode,
-        dataset=str(Path(argv[1]).parent),
+        dataset=str(project_dir(Path(argv[1]))),
         repo=str(repo),
         mini_mesh=_describe(repo),
         image=image if spec.mode == "docker" else None,
@@ -600,7 +623,7 @@ def create_run(
     """Check SPEC and start it as a new run; its directory and the attempt's number."""
     path, argv, scene = _check_new(spec, roots, repo, catalogue)
     preset = find_preset(catalogue, spec.preset)
-    runs_dir = path.parent / RUNS
+    runs_dir = project_dir(path) / RUNS
     if runs_dir.resolve() != runs_dir:
         raise SpecError(
             "input", f"{RUNS} next to {spec.input} is a link. Replace it with a folder."
