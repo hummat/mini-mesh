@@ -39,6 +39,13 @@ tripod and a turntable. From such a ring a sphere start often loses the base. A 
 such as a well's shaft, and training has to open it again; for a hollow object photographed like this pass
 `train --pipeline.model.hull-init False`.
 
+With at most 16 photos, a `neus-grid` run on masked data also uses `marigold`'s normals from the start, as if you had
+asked for them. From 8 photos of two figures this raised F@0.05 mm from 0.00 to 0.61 and from 0.02 to 0.21, from 16
+photos from 0.44 to 0.76 and from 0.80 to 0.81. If the normals cannot be computed (no network, the slim image, too
+little memory), the run warns and trains without them. `train --normal-prior none` turns this off; another normal prior
+or a normal loss of your own is used instead. A resumed run goes on with what it had, and a `transforms.json` that
+mini-mesh did not write gets no normals, since they would change it.
+
 A `neus-grid` run on masked data that started from a sphere and is still a soft fog at step 2000 (sdfstudio's
 warning) is stopped there and trained once more from the visual hull. The log says so, and the run directory, the
 export and the exit code are those of the second training.
@@ -53,9 +60,10 @@ computed (no network for the 5 GB of weights, too little memory), the training g
 the last line of the run says how to add them later. `train --normal-prior none` turns this restart off; so do a normal
 prior, a `--pipeline.model.stop-on-fog` or `--pipeline.model.stop-on-soft` of your own, a resume, and a
 `transforms.json` that mini-mesh did not write. It needs an sdfstudio fork with `--pipeline.model.stop-on-soft`; with an
-older one the run only ends with the warning. A surface that comes apart later, seen with 8 photos, starts nothing
-again: the run ends with a warning that the model is probably unusable, with a normal prior too. The app lists the
-restarts, and the warnings about cameras and masks, beside the finished result.
+older one the run only ends with the warning. It is also left out when the normals for few photos have already failed
+in this run. A surface that comes apart later, seen with 8 photos, starts nothing again: the run ends with a warning
+that the model is probably unusable, with a normal prior too. The app lists the normals for few photos, the restarts
+and the warnings about cameras and masks beside the finished result.
 
 A preset is a shell file in `config/`. A custom one needs a path with a `/`, such as `./my-preset.sh`, since a
 bare name never loads a file from the working directory; copy a bundled preset to start. `train --model NAME`
@@ -80,7 +88,8 @@ only, and Marigold at a constant weight cost up to 0.09 at 0.1 mm
 than these scores show, and on dark or shiny objects `marigold` helps as much as `moge3`
 ([choosing_settings.md](choosing_settings.md#objects)). MoGe-3's weights are for
 non-commercial use only and each model downloads about 5 GB on first use, so the prior stays off by default. Only a
-`neus-grid` training whose surface stays soft adds `marigold` by itself ([above](#presets)), unless you set `none`.
+`neus-grid` training with at most 16 photos or a surface that stays soft adds `marigold` by itself
+([above](#presets)), unless you set `none`.
 
 The weights come with their own licences ([licences.md](licences.md)); use `marigold` for commercial work.
 

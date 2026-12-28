@@ -461,6 +461,42 @@ add_normal_args() {
   echo "[INFO]: Normal prior $1; train args set its weight and decay with --pipeline.model.mono-normal-loss-mult and --pipeline.model.mono-normal-decay-end"
 }
 
+# Up to this many photos neus-grid trains with normals from the start (F@0.05 of two figures: .00 and .02 without and
+# .61 and .21 with them from 8 photos, .44 and .80 against .76 and .81 from 16).
+normals_photos=16
+
+# Whether this training may get normals that nobody asked for. They change transforms.json: not one of the user.
+may_add_normals() {
+  [ "$model" = neus-grid ] && [ -z "$normal_prior" ] && [ "$train_resume" != true ] &&
+    run_record mine "$input_dir" transforms.json
+}
+
+# Marigold's normals if there are few photos. They must not cost the run: without them it trains as it did before.
+add_normals_for_few_photos() {
+  local photos asked=" ${CONFIG[*]} ${train_args[*]} "
+  photos=$(masked_photos "$input_dir/transforms.json")
+  if [ "$photos" -eq 0 ] || [ "$photos" -gt "$normals_photos" ] \
+    || [[ "${asked//_/-}" =~ " --"(pipeline.model.mono-normal-loss-mult|trainer.load-[a-z]+)[\ =] ]]; then
+    return
+  fi
+  local why="Only $photos photos (at most $normals_photos)"
+  if (prepare_normals marigold); then
+    echo "[INFO]: $why: the training uses normals read from them (--normal-prior marigold);" \
+      "train --normal-prior none turns this off"
+    emit notice "text=$why, so the training used normals read from them (marigold). Normal prior set to none turns this off."
+    normal_prior=marigold
+    note_asked_train_args
+    add_normal_args marigold
+  else
+    local failed=$?
+    normals_failed=true
+    echo "[WARN]: $why, and the normals that would help could not be computed (exit code $failed): training goes on" \
+      "without them. They need the full Docker image, a download of about 5 GB and free GPU memory; train" \
+      "--normal-prior marigold --overwrite then trains again with them, --normal-prior none does not try." >&2
+    emit notice "text=$why. Normals read from them would help, but could not be computed, so the training went on without them. Run again with Normal prior set to marigold to try again."
+  fi
+}
+
 start_training() {
   local resumed=()
   [ "$train_resume" != true ] || resumed=(--resume)
@@ -690,9 +726,10 @@ function help_text {
   echo "                                                              (SDF models on masked data; computes the priors for"
   echo "                                                              the processed frames and trains with the measured"
   echo "                                                              weight, decayed to 0 by step 5000 or halfway)."
-  echo "                                                              Unset, a neus-grid run on masked data whose surface"
-  echo "                                                              is still soft at step 2000 starts again with"
-  echo "                                                              marigold; none prevents that"
+  echo "                                                              Unset, a neus-grid run on masked data uses marigold"
+  echo "                                                              from the start with at most $normals_photos photos, and starts"
+  echo "                                                              again with it when its surface is still soft at"
+  echo "                                                              step 2000; none prevents both"
   echo "                       --dense-points <str>                   3D points from dense image matches: roma"
   echo "                                                              (SDF models on masked data; matches the training"
   echo "                                                              frames and pulls the surface to the points with"
@@ -1665,9 +1702,12 @@ else
     if uses_nerfstudio_trainer "$model" && data_is_masked; then
       train_args+=("--pipeline.model.background-color" "random")
     fi
+    normals_failed=false
     if [ "${normal_prior:-none}" != none ]; then
       prepare_normals "$normal_prior"
       add_normal_args "$normal_prior"
+    elif may_add_normals; then
+      add_normals_for_few_photos
     fi
     if [ -n "$dense_points" ]; then
       run_record amend "$input_dir" dense-points-roma transforms.json
@@ -1692,9 +1732,9 @@ else
     fi
     run_record same-data "$exp_path" "$input_dir"
     start_training
-    # train.sh knows when a soft surface ends the training. The normals change transforms.json: not one of the user.
+    # train.sh knows when a soft surface ends the training.
     stop_if_soft=()
-    if [ -z "$normal_prior" ] && [ "$train_resume" != true ] && run_record mine "$input_dir" transforms.json; then
+    if [ "$normals_failed" = false ] && may_add_normals; then
       stop_if_soft=(--stop-if-soft)
     fi
     status=0

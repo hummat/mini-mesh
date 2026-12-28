@@ -230,9 +230,7 @@ fi
 # one low ring (one_ring.py) it often loses the base, so the object presets then start it from the visual
 # hull of the masks. The user's own --pipeline.model.hull-init wins.
 if [ -n "${HULL_PHOTOS:-}" ] && [ -f "$DATA_DIR/transforms.json" ] && ! given pipeline.model.hull-init; then
-  photos="$(python3 -c 'import json, sys
-data = json.load(open(sys.argv[1]))
-print(len(data.get("frames", [])) if data.get("fg_mask_from_alpha") else 0)' "$DATA_DIR/transforms.json")"
+  photos="$(masked_photos "$DATA_DIR/transforms.json")"
   hull_reason=""
   if [ "$photos" -gt 0 ] && [ "$photos" -le "$HULL_PHOTOS" ]; then
     hull_reason="$photos photos (at most $HULL_PHOTOS)"
