@@ -358,6 +358,18 @@ the count at 250k Gaussians, trains antialiased and writes SOG next to the PLY: 
 (Spark, Brush, PlayCanvas with `antiAlias`). [evaluation.md](evaluation.md) explains why image metrics
 undersell splat differences.
 
+`splat-web` gives up little on phone videos. Photos kept out of the training, 30k steps on an RTX 3090, PSNR / LPIPS
+after a small alignment and a colour fit; the files are about 240 MB against 5 to 6 MB:
+
+| Capture | `splat` | `splat-web` |
+|---|---|---|
+| wall telephone, seed 42 | 27.9 / 0.118 | 29.2 / 0.117 |
+| wall telephone, seed 7 | 27.0 / 0.120 | 29.5 / 0.116 |
+| gramophone and sofa | 17.4 / 0.335 | 18.0 / 0.336 |
+| fire engine | 19.2 / 0.274 | 19.1 / 0.321 |
+
+Take `splat` for the sharpest picture of a large scene, and `splat-web` when size or training time matters.
+
 **Warp per photo.** `splat` and `splat-web` learn a small smooth distortion for each photo
 (`--pipeline.model.use-calibration-warp`). It absorbs what one camera model cannot express: rolling shutter,
 stabilisation, lens residue. Weave and patterns that were smeared come back. On phone photos kept out of the training
