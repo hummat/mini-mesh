@@ -424,11 +424,12 @@ DTU, mean distance in mm by the official protocol (lower is better):
 | Scan | `object` | `object-prior` |
 |---|---|---|
 | 63, fruit | 0.93 | 0.88 |
-| 69, dark metal | 0.81 | 0.67 |
+| 69, glazed snowmen | 0.81 | 0.67 |
 | 110, dark gold | 2.98 | 0.94 |
 
 The normal prior changes little on the figures and rescues scan 110, whose training ends with the
-warning about a soft surface.
+warning about a soft surface. Scan 69 without the prior was still a fog at step 2000, so its training
+started once more from the masks' visual hull; its 0.81 and its run time include that restart.
 
 New views, after the small alignment (`psnr_aligned` / `lpips_aligned`). `splat-web` exports about
 5 MB, `splat` about 240 MB:

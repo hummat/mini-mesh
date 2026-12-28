@@ -213,21 +213,22 @@ highlights you can see burn out, not a measured improvement.
 
 **Normal prior.** `train --normal-prior moge3` predicts a normal map per frame and pulls the surface towards it
 until step 5000 (halfway through shorter runs). Of all options this one helps most. On five scans of the DTU benchmark
-(49 or 64 photos from the front, 10k steps) the mean distance to the laser scan, in mm, fell from 2.24 to 0.67.
-`marigold`, whose licence allows commercial use, rescues the same two scans:
+(49 or 64 photos from the front, 10k steps) it lowered the mean distance to the laser scan from 1.20 to 0.67 mm.
+`marigold`, whose licence allows commercial use, comes close on the two hardest scans:
 
 | Scan | without | with `moge3` | with `marigold` |
 |---|---|---|---|
 | gold figure in the dark (110) | 3.03 | 0.93 and 1.00 | 0.96 and 0.97 |
-| glazed snowmen (69) | 5.99 | 0.61 and 0.62 | 0.65 and 0.71 |
+| glazed snowmen (69) | 0.81, after a restart | 0.61 and 0.62 | 0.65 and 0.71 |
 | shiny fruit (63) | 1.05 | 0.92 | 0.86 |
 | pale Buddha (114) | 0.49 | 0.35 | not run |
 | plaster birds (106) | 0.62 | 0.48 | not run |
 
-The first two fail without it, with either seed: the snowmen become a wall and the figure is torn. The training warns at
-step 2000 when a surface forms too slowly. Without the prior, `--pipeline.model.sdf-field.appearance radiance` saves the
-snowmen (0.82 and 0.73) and improves the gold figure (1.89 and 1.82), at the price of the material maps. NeuS reaches 0.81
-on the same five scans, 2DGS 0.86 and Neuralangelo 0.59.
+Without it the gold figure comes out torn, with either seed, and the training warns at step 2000 that the surface forms
+too slowly. The snowmen are still a fog at that step, so the training starts once more from the masks' visual hull, which
+gave 0.81 mm (one run; 5.99 before mini-mesh did this). `--pipeline.model.sdf-field.appearance radiance` improves the gold
+figure (1.89 and 1.82), at the price of the material maps. NeuS reaches 0.81 on the same five scans, 2DGS 0.86 and
+Neuralangelo 0.59.
 
 On figures photographed all round, which work without it, it gained +0.011 / +0.014 on tarian, +0.015 / +0.026 on
 warrior-horseback and +0.003 on the glossy plastic figure. Relief gained more than these scores suggest: it matched the
