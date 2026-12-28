@@ -18,7 +18,14 @@ const STEPS: Record<string, string> = {
   draw: "Drawing the sides",
   accept: "Taking the drawing",
   redo: "Dropping the drawing",
+  skip: "Leaving the side out",
   order: "Making the model",
+};
+const CAPTIONS: Record<PhotoView["state"], string> = {
+  accepted: "accepted",
+  proposed: "look at it",
+  requested: "to draw",
+  skipped: "left out",
 };
 const SHOWS = [
   ["front", "the figure's front"],
@@ -239,8 +246,10 @@ export class OnePhotoView implements Page {
       `/api/photo/${encodeURIComponent(root)}/${encodeURIComponent(name)}/files/${path}`;
     const given = state.views.filter((v) => v.origin === "given");
     const drawn = state.views.filter((v) => v.origin === "generated");
-    const accepted =
-      state.views.length > 0 && state.views.every((v) => v.state === "accepted") && state.to_draw === 0;
+    const decided =
+      state.views.length > 0 &&
+      state.views.every((v) => v.state === "accepted" || v.state === "skipped") &&
+      state.to_draw === 0;
     if (given.length === 0) return [];
     const photos = () =>
       given.map((v) =>
@@ -321,7 +330,7 @@ export class OnePhotoView implements Page {
             {
               type: "button",
               class: "primary",
-              disabled: !idle || !prices.key_set || !accepted,
+              disabled: !idle || !prices.key_set || !decided,
               onclick: () =>
                 void this.send(() =>
                   this.api.orderPhoto(root, name, prices.model.usd, base.value ? Number(base.value) : null),
@@ -332,9 +341,9 @@ export class OnePhotoView implements Page {
           h(
             "p",
             { class: "hint" },
-            accepted
+            decided
               ? `${prices.model.title}. ${prices.model.notice}.`
-              : "Look at every side and accept it first.",
+              : "Look at every side first, and accept it or leave it out.",
           ),
           state.models.length > 0 &&
             h("p", { class: "hint" }, "The model below is paid for and stays. Another one costs again."),
@@ -396,7 +405,7 @@ export class OnePhotoView implements Page {
         "aria-label": `What is wrong with the ${view.side}`,
       });
     this.notes.set(view.side, note);
-    const review = (decision: "accept" | "redo") => () =>
+    const review = (decision: "accept" | "redo" | "skip") => () =>
       void this.send(async () => {
         await this.api.reviewPhoto(root, name, view.side, decision, note.value || null);
         note.value = ""; // it was about this drawing
@@ -404,27 +413,30 @@ export class OnePhotoView implements Page {
     return h(
       "figure",
       null,
-      view.picture && view.state !== "requested"
+      view.picture && (view.state === "accepted" || view.state === "proposed")
         ? drawnSide(url(view.picture), `the ${view.side}, drawn`)
-        : h("div", { class: "side empty" }, "not drawn yet"),
-      h(
-        "figcaption",
-        null,
-        `${view.side}: ${view.state === "accepted" ? "accepted" : view.state === "proposed" ? "look at it" : "to draw"}`,
-      ),
+        : h("div", { class: "side empty" }, view.state === "skipped" ? "left out" : "not drawn yet"),
+      h("figcaption", null, `${view.side}: ${CAPTIONS[view.state]}`),
+      view.looks_like_front && h("p", { class: "problem" }, "This looks like the front again."),
+      view.state === "proposed" &&
+        h(
+          "button",
+          { type: "button", class: "button", disabled: !idle, onclick: review("accept") },
+          "Accept",
+        ),
       view.state !== "requested" && [
-        view.state === "proposed" &&
-          h(
-            "button",
-            { type: "button", class: "button", disabled: !idle, onclick: review("accept") },
-            "Accept",
-          ),
-        note,
+        view.state !== "skipped" && note,
         h(
           "button",
           { type: "button", class: "button", disabled: !idle, onclick: review("redo") },
           "Draw again",
         ),
+        view.state !== "skipped" &&
+          h(
+            "button",
+            { type: "button", class: "button", disabled: !idle, onclick: review("skip") },
+            "Leave out",
+          ),
       ],
     );
   }

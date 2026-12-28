@@ -210,6 +210,11 @@ as good or better. F@0.1 on six lit objects (10k steps, one seed):
 | steel thermos, room light | 0.793 | 0.814 | 0.407 |
 | glazed vase | 0.772 | 0.785 | 0.762 |
 
+Repeated with the present presets and two seeds, F@0.05 rose most with radiance on the ship (0.65 to 0.78) and the
+goblets (0.36 to 0.49), whose cups PBR closes with a lid, and a little on the vase and warrior-horseback; tarian, the
+helmet and the thermos stayed within the seeds. The lego digger, run once, came out as a solid block. For an open or
+reflective object that needs no material maps, `--pipeline.model.sdf-field.appearance radiance` is worth a try.
+
 Radiance tied on tarian and the glossy plastic figure and gained +0.007 / +0.012 on warrior-horseback. On an unlit render
 of the thermos F@0.1 tied too (0.981 and 0.980), but radiance built reflections into the surface: normal consistency fell
 from 0.974 to 0.914 and the 90th-percentile accuracy error rose from 0.03 to 2.7 mm. The reflective head (a Ref-NeRF
@@ -224,8 +229,9 @@ glossy plastic figure -0.007 / -0.005, which is why only `asset-pbr` turns it on
 mirror-like metal, where it scored below the trained PBR colour.
 
 **Highlights (`glossy`).** `glossy` ignores pixels clipped at 0.98, which no colour head can match. On the glossy
-plastic figure, the one capture with blown highlights, it tied (-0.001 / +0.001), so it is a choice for objects whose
-highlights you can see burn out, not a measured improvement.
+plastic figure, the one capture with blown highlights, it tied (-0.001 / +0.001), and with two seeds it gained nothing
+certain on the thermos and lost on the ship (F@0.05 0.54 against 0.65). It is a choice for objects whose highlights you
+can see burn out, not a measured improvement.
 
 **Normal prior.** `train --normal-prior moge3` predicts a normal map per frame and pulls the surface towards it
 until step 5000 (halfway through shorter runs). Of all options this one helps most. On five scans of the DTU benchmark

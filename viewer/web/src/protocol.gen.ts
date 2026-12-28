@@ -709,14 +709,15 @@ export interface PhotoModel {
   web: string | null;
 }
 export interface PhotoView {
+  looks_like_front: boolean;
   masked: string | null;
   origin: "given" | "generated";
   picture: string | null;
   side: string;
-  state: "accepted" | "proposed" | "requested";
+  state: "accepted" | "proposed" | "requested" | "skipped";
 }
 export interface PhotoReview {
-  decision: "accept" | "redo";
+  decision: "accept" | "redo" | "skip";
   note: string | null;
   side: string;
 }

@@ -417,7 +417,12 @@ Objects with a known shape:
 | `warrior-horseback` | `object` | 0.826 | 0.923 | 0.698 | 0.076 | 32 |
 | `warrior-horseback` | `object-best` | 0.859 | 0.935 | 0.732 | 0.073 | 51 |
 | `warrior-horseback` | `object-prior` | 0.835 | 0.930 | 0.703 | 0.077 | 36 |
+| steel thermos | `object` | 0.735 | 0.801 | 0.235 | 0.280 | 39 |
+| steel thermos | `object-best` | 0.757 | 0.815 | 0.242 | 0.187 | 38 |
+| steel thermos | `object-prior` | 0.897 | 0.951 | 0.374 | 0.258 | 30 |
 | glazed vase | `object` | 0.753 | 0.774 | 0.785 | 0.286 | 42 |
+| glazed vase | `object-best` | 0.765 | 0.780 | 0.820 | 0.285 | 38 |
+| glazed vase | `object-prior` | 0.776 | 0.792 | 0.792 | 0.272 | 32 |
 | glazed vase | `object-fixed-light` | 0.740 | 0.768 | 0.717 | 0.281 | 35 |
 
 DTU, mean distance in mm by the official protocol (lower is better):
@@ -428,8 +433,8 @@ DTU, mean distance in mm by the official protocol (lower is better):
 | 69, glazed snowmen | 0.81 | 0.67 |
 | 110, dark gold | 2.98 | 0.94 |
 
-The normal prior changes little on the figures and rescues scan 110, whose training ends with the
-warning about a soft surface. Scan 69 without the prior was still a fog at step 2000, so its training
+The normal prior changes little on the figures and rescues the thermos and scan 110, whose trainings
+end with the warning about a soft surface. Scan 69 without the prior was still a fog at step 2000, so its training
 started once more from the masks' visual hull; its 0.81 and its run time include that restart.
 
 New views, after the small alignment (`psnr_aligned` / `lpips_aligned`). `splat-web` exports about
@@ -439,6 +444,7 @@ New views, after the small alignment (`psnr_aligned` / `lpips_aligned`). `splat-
 |---|---|---|---|
 | counter | 29.6 / 0.125 | | 25.9 / 0.232 |
 | garden | 28.2 / 0.105 | | 24.4 / 0.230 |
+| bicycle | 25.8 / 0.203 | | 22.5 / 0.416 |
 | phone capture, wall telephone | 27.9 / 0.118 | 29.2 / 0.117 | 21.1 / 0.243 |
 | phone capture, gramophone | 17.4 / 0.335 | 18.0 / 0.336 | |
 | phone capture, fire engine | 19.2 / 0.274 | 19.1 / 0.321 | |

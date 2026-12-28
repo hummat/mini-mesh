@@ -11,7 +11,7 @@ page is for whoever extends the command or builds its screens in the app.
 | `photo PROJECT PICTURE` | `new`, `views --draw`, a look by the user, `review accept`, `model --backend tripo` | as those |
 | `new PROJECT [SIDE=]PICTURE...` | copies the pictures and masks the object | `pictures/`, `masked/`, `create.json` |
 | `views PROJECT [SIDE...]` | asks for the missing sides; `--draw` has them drawn | `views/<side>.txt` (the prompt), `views/requests.json` |
-| `review PROJECT SIDE accept\|redo\|replace` | takes or drops a picture of a missing side | the decision in `create.json`; dropped pictures in `views/rejected/` |
+| `review PROJECT SIDE accept\|redo\|replace\|skip` | takes or drops a picture of a missing side, or leaves the side out | the decision in `create.json`; dropped pictures in `views/rejected/` |
 | `model PROJECT` | cameras, generation, clean-up | `models/<n>/` |
 | `status PROJECT` | nothing | |
 

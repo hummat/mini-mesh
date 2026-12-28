@@ -55,6 +55,10 @@ uv run scripts/create.py review minis/rider left redo --note "turn him further, 
 uv run scripts/create.py photo minis/rider rider.jpg        # draws that side again, then asks
 ```
 
+If the second try is wrong too, leave that side out: `review minis/rider left skip`, or **Leave out** in the app.
+Tripo builds believable sides from the rest. That was tried with the front and back, alone or with one side, and once
+with the front and both sides, but not with the front and only one side.
+
 Run again, `photo` carries on where it stopped: it draws no side twice unless you `redo` it, fetches an order that was
 cut off and finishes a model that was downloaded. Once the model is finished, it names it and orders nothing. A redrawn
 side is a new drawing and a new model, both paid. For a second try from the same pictures, order with
@@ -182,8 +186,8 @@ a script, `--max-usd 0.65` says yes up to that price. A model took 5 to 10 minut
 run the same command again: it fetches the model you have paid for. Another `--seed`, other pictures, or running
 `model` again once the model is finished are a new order.
 
-- **Pictures.** Tripo takes one picture, or all four sides with their names. We compared it with scans using four real
-  photos; with one picture, [draw the missing sides](#one-photo-of-a-miniature).
+- **Pictures.** Tripo takes one picture, or the front with any of the left, back and right, by their names. We compared
+  it with scans using four real photos; with one picture, [draw the missing sides](#one-photo-of-a-miniature).
 - **Result.** You get up to 5 million triangles and a file of about 165 MB ([smaller ones](#after-the-order)). The mesh
   stays as Tripo made it, without mini-mesh's clean-up, and [matte](#after-the-order).
   `--texture` and `--cameras` don't apply.
