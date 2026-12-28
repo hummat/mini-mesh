@@ -85,8 +85,8 @@ PRESETS: dict[str, dict[str, str]] = {
     "preview": {
         "label": "Preview",
         "help": "Half the training steps of Standard, and a mesh and texture at half the "
-        "resolution. Use it to check photos, masks and cameras before a full run. It scored 0.874 "
-        "where Standard scored 0.894.",
+        "resolution. Use it to check photos, masks and cameras before a full run. It scored 0.869 "
+        "where Standard scored 0.889.",
     },
 }
 

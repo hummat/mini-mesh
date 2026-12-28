@@ -159,7 +159,8 @@ the only thing left that can show the white backdrop. Since version 0.8 the back
 opaque, and none of 11 shorter runs (4,000 steps, walls appear before that) on the same photos built walls. Few photos
 stay risky: with 12 photos and one of four seeds, part of the figure was missing, both before and after the change.
 
-**Steps.** `preview` (5k steps) reached F@0.1 0.874 against 0.894 for `object` (10k) on tarian. `object-best`
+**Steps.** The 5k steps of `preview` reached F@0.1 0.869 against 0.889 for `object` (10k) on tarian and 0.887 against
+0.916 on warrior-horseback (two seeds at 5k, one at 10k). `object-best`
 (20k) gained +0.017 / +0.031 over 10k on average and won in 4 of 4 runs (two figures, two seeds). Spending the
 time on more rays per step instead (4,096 at 10k) gained less, +0.011 / +0.020. `train --steps N` sets any
 other length and ends the learning-rate schedule with it. The annealing ends halfway, but never later than
@@ -179,7 +180,7 @@ of the unreduced mesh with the true ones in views kept out of the training. The 
 
 | Run | tarian | warrior-horseback |
 |-----|--------|-------------------|
-| `preview`, 5k steps | 0.563 | 0.664 |
+| `preview`, 5k steps | 0.551 | 0.631 |
 | `object`, 10k steps | 0.605 | 0.711 |
 | 10k steps, `--normal-prior moge3` | 0.635 | 0.733 |
 | `object-best`, 20k steps | 0.643 | 0.749 |
