@@ -3,7 +3,7 @@ DEFAULTS=(
   --trainer.mixed-precision True
   --trainer.steps-per-eval-batch 5000
   --trainer.steps-per-eval-image 5000
-  --trainer.steps-per-save 20000
+  --trainer.steps-per-save 2000
   --optimizers.fields.optimizer.weight-decay 0.01
   --optimizers.field-background.optimizer.weight-decay 0.01
   --pipeline.model.auto-near-far-plane True

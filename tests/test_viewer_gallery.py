@@ -99,7 +99,7 @@ def test_settings_and_their_differences(client: TestClient) -> None:
 
     splat = by_name["statue/splatfacto"]["result"]
     diff = client.get("/api/settings/diff", params={"a": FIRST, "b": splat}).json()
-    assert {r["flag"] for r in diff["rows"]} == {"--model", "--steps", "--trainer.steps-per-save"}
+    assert {r["flag"] for r in diff["rows"]} == {"--model", "--steps"}
     assert "Preset" in diff["unknown_b"] and diff["unknown_a"] == []
     bust = client.get(f"/api/results/{by_name['mesh.glb']['result']}/settings").json()
     assert bust["values"] == [] and bust["command"] is None
