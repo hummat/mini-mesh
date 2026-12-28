@@ -42,6 +42,16 @@ export class OnePhotoView implements Page {
   private readonly busy = h("div");
   private readonly said = h("pre", { class: "command" });
   private readonly problem = h("p", { class: "problem", role: "alert" });
+  // What is typed outlives the redraws of the steps: an order takes the diameter shown here.
+  private readonly base = h("input", {
+    type: "number",
+    min: "1",
+    max: "1000",
+    step: "0.5",
+    placeholder: "no round base",
+  });
+  private readonly notes = new Map<string, HTMLInputElement>();
+  private lost = false;
   private index: PhotoIndex | null = null;
   private state: PhotoProject | null = null;
   private timer = 0;
@@ -77,17 +87,28 @@ export class OnePhotoView implements Page {
   }
 
   private async load(): Promise<void> {
+    let failed = false;
     try {
       this.index ??= await this.api.photos();
       if (this.project) this.state = await this.api.photo(this.project.root, this.project.name);
     } catch (error) {
       if (this.closed) return;
-      fill(this.stage, notice("failed", "This did not open", h("p", null, (error as Error).message)));
-      return;
+      failed = true;
+      const { message } = error as Error;
+      // A page that is open stays, with what was typed on it.
+      if (this.stage.contains(this.head)) {
+        this.lost = true;
+        fill(this.problem, `${message} Trying again.`);
+      } else fill(this.stage, notice("failed", "This did not open", h("p", null, message)));
     }
     if (this.closed) return;
-    this.draw();
-    if (this.state?.job?.running) this.timer = window.setTimeout(() => void this.load(), POLL_MS);
+    if (!failed) {
+      if (this.lost) fill(this.problem);
+      this.lost = false;
+      this.draw();
+    }
+    clearTimeout(this.timer); // send() may load while a poll is under way
+    if (failed || this.state?.job?.running) this.timer = window.setTimeout(() => void this.load(), POLL_MS);
   }
 
   /** Send a command and follow the job it starts. */
@@ -280,13 +301,7 @@ export class OnePhotoView implements Page {
           ),
       ),
     );
-    const base = h("input", {
-      type: "number",
-      min: "1",
-      max: "1000",
-      step: "0.5",
-      placeholder: "no round base",
-    });
+    const { base } = this;
     sections.push(
       h(
         "section",
@@ -372,14 +387,20 @@ export class OnePhotoView implements Page {
 
   private drawing(view: PhotoView, url: (path: string) => string, idle: boolean): Child {
     const { root, name } = this.project!;
-    const note = h("input", {
-      type: "text",
-      maxLength: 500,
-      placeholder: "what is wrong with it",
-      "aria-label": `What is wrong with the ${view.side}`,
-    });
+    const note =
+      this.notes.get(view.side) ??
+      h("input", {
+        type: "text",
+        maxLength: 500,
+        placeholder: "what is wrong with it",
+        "aria-label": `What is wrong with the ${view.side}`,
+      });
+    this.notes.set(view.side, note);
     const review = (decision: "accept" | "redo") => () =>
-      void this.send(() => this.api.reviewPhoto(root, name, view.side, decision, note.value || null));
+      void this.send(async () => {
+        await this.api.reviewPhoto(root, name, view.side, decision, note.value || null);
+        note.value = ""; // it was about this drawing
+      });
     return h(
       "figure",
       null,
