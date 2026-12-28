@@ -3,11 +3,13 @@
 
 Three rules hold wherever a run is stopped:
 
-1. Only files a record names are deleted. mini_mesh_made.txt, in the dataset and in each run folder,
-   lists them with size and time, so one that the user added or changed stands out. A run that would
-   replace such a file stops before it starts.
+1. Only files a record names are deleted or moved; what a file is called decides nothing.
+   mini_mesh_made.txt, in the dataset and in each run folder, lists them with size and time, so one
+   that the user added or changed stands out. A run that would replace such a file stops before it
+   starts.
 2. What still works stays until its replacement is complete. A training waits in <run>.previous, an
    export in the run folder's .mini-mesh-aside, and goes back if the new one does not get there.
+   A resume that saves no checkpoint leaves the configuration as it was.
 3. A result counts only with a record of what it was made from, written once it is complete:
    mini_mesh_process.json for the data, mini_mesh_run.json for a training (its data and options),
    mini_mesh_exports.json for each export (its checkpoint and options).
@@ -24,12 +26,15 @@ They are used as they are, and move to mini_mesh_kept/ instead of being deleted.
       amend DIR NAME...                 it is about to be changed, or made if it is not there
       release DIR NAME                  it is the user's from now on
       discard | mine DIR NAME           take it away; whether mini-mesh made it
+      fresh DIR NAME                    make room for the scratch folder NAME
       undistorted DIR WORK              put undistort.sh's results in place
       settle DIR                        the run ends: note the files it made
       killed DIR                        the run starts: see Made.killed
     of a training RUN:
       settle-training RUN [--late]      bring an earlier training back, or drop it
       training RUN                      its state, as shell assignments
+      training-check RUN                stop if a file of the user is in the way of a new training
+      resume-args RUN -- [TRAIN_ARG...]   the options it has besides these, as shell assignments
       aside RUN                         make room for a new training
       ended RUN                         the trainer got to its end
       start RUN --data RECORD --preset P --model M --steps N [--resume] -- [TRAIN_ARG...]
@@ -73,19 +78,23 @@ BACKUP = "previous_export"
 NESTED = "previous_training"
 
 SFM = ["sparse", "database.db", "database.db-shm", "database.db-wal", "colmap", "hloc"]
-UNDISTORTED = ["images_distorted", "sparse_distorted", "masks_distorted"]
+UNDISTORTED = ["images_distorted", "sparse_distorted", "masks_distorted", ".undistort"]
 PRIORS = ["normals-moge3", "normals-metric3d", "normals-marigold", "dense-points-roma"]
 PROCESSED = [
     *("images_unrepaired", "transforms.json", "transforms.all.json", "sparse_pc.ply"),
     *("camera_check.json", "camera_check.jpg", "prep.html", *PRIORS),
 ]
 
+CONFIGS = ["config.yml", "dataparser_transforms.json"]
+MODELS = ["sdfstudio_models", "nerfstudio_models"]
+# What the trainers write or delete: with a new checkpoint sdfstudio empties the folder of the old.
 TRAINED = [
-    *("config.yml", "dataparser_transforms.json", "*_models/step-*", "events.out.tfevents.*"),
-    *("step-*.ckpt.part", "wandb/*", "viewer_log_filename.txt"),
-    *("mini_mesh_*.json", "mini_mesh_*.json.part"),
-    *(MADE_FILE, f"{MADE_FILE}.part", "export_options.txt"),
+    *(*CONFIGS, "viewer_log_filename.txt", "events.out.tfevents.*", "step-[0-9]*.ckpt.part"),
+    *(f"{folder}/*" for folder in MODELS),
+    *("wandb/run-*", "wandb/offline-run-*", "wandb/latest-run", "wandb/debug*.log"),
 ]
+# The records of a run folder. The one that says where the training belongs moves and goes last.
+RECORDS = [EXPORT_FILE, "export_options.txt", MADE_FILE, RUN_FILE]
 TEXTURED = [
     *("mesh.obj", "mesh.mtl", "mesh.glb", "material_0.mtl", "material_0.png", "texture.png"),
     *("basecolor.png", "basecolor_linear.npy", "rgb.png", "roughness.png", "metallic.png"),
@@ -168,6 +177,12 @@ def files_in(folder: Path, name: str = ".") -> list[str]:
     return sorted(str(p.relative_to(folder)) for p in every)
 
 
+def present(folder: Path, names: list[str]) -> list[str]:
+    """What is there of NAMES, which may be patterns."""
+    paths = (p for n in names for p in (sorted(folder.glob(n)) if "*" in n else [folder / n]))
+    return [str(p.relative_to(folder)) for p in paths if there(p)]
+
+
 class Made:
     """The files in FOLDER that mini-mesh made, from its mini_mesh_made.txt: one name per line, and
 
@@ -180,6 +195,7 @@ class Made:
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
+        self.kept = folder / KEPT
         self.path = folder / MADE_FILE
         self.names: dict[str, str] = {}
         self.files: dict[str, tuple[int, int]] = {}
@@ -195,6 +211,10 @@ class Made:
             self.names.setdefault("images", "")
         if marked_masks(folder):
             self.names.setdefault("masks", "")
+        # Nor did they name what the trainer wrote.
+        config = self.state("config.yml") is None and (folder / "config.yml").exists()
+        if config and (folder / RUN_FILE).exists():
+            self.names |= dict.fromkeys(trained_files(folder), "")
 
     def _parse(self, lines: list[list[str]]) -> None:
         written = 0
@@ -281,25 +301,38 @@ class Made:
             self.names[name] = "open"
             self.save()
 
-    def discard(self, name: str, kept_as: str = "") -> None:
+    def discard(self, name: str) -> None:
         """Take NAME away: delete it if a record says mini-mesh made it, else move it to KEPT."""
-        path = self.folder / name
-        if there(path):
+        if there(self.folder / name):
             if files_in(self.folder, name) and (
                 self.state(name) not in ("made", "open") or self.theirs(name)
             ):
-                kept = free(self.folder / KEPT / (kept_as or name))
-                move(path, kept)
-                print(f"[INFO]: {name} is now {kept}: no record says that mini-mesh made it")
-            else:
-                remove(path)
+                return self.keep(name)
+            remove(self.folder / name)
         elif name not in self.names:
             return
         self.forget(name)
         self.save()
 
+    def keep(self, name: str, kept_as: str = "") -> None:
+        """Move NAME out of the way, to KEPT."""
+        kept = free(self.kept / (kept_as or name))
+        move(self.folder / name, kept)
+        print(f"[INFO]: {name} is now {kept}")
+        self.forget(name)
+        self.save()
+
+    def keep_copy(self, name: str) -> None:
+        kept = free(self.kept / name)
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(self.folder / name, kept, follow_symlinks=False)
+        # export.sh reads the names that `export-paint` prints.
+        print(f"[INFO]: {kept} is a copy of {name}, which this run may replace", file=sys.stderr)
+
     def move(self, source: str, target: str) -> None:
         """Rename SOURCE, which stays whose it is. The record knows both names in between."""
+        if there(self.folder / target):
+            return self.keep(source, target)
         state = self.state(source)
         self.forget(target)
         self.names[target] = "input" if state is None else state
@@ -313,22 +346,20 @@ class Made:
     def killed(self) -> None:
         """The run that left names open cannot say anymore which files it wrote: the user may have
         added or changed some since."""
-        for name, state in self.names.items():
-            if state == "open":
-                self.names[name] = ""
+        for name in [n for n, state in self.names.items() if state == "open"]:
+            self.forget(name)
+            for file in present(self.folder, [name]):
+                self.names.setdefault(file, "")
         self.save()
 
     def settle(self) -> None:
         """Note the files under the open names, and forget what is not there."""
         for name, state in list(self.names.items()):
-            paths = sorted(self.folder.glob(name)) if "*" in name else [self.folder / name]
-            paths = [p for p in paths if there(p)]
-            if not paths:
+            found = present(self.folder, [name])
+            if state == "open" or not found:
                 self.forget(name)
-            elif state == "open":
-                self.forget(name)
-                for path in paths:
-                    made = str(path.relative_to(self.folder))
+            if state == "open":
+                for made in (n for n in found if n not in self.names):
                     self.names[made] = "made"
                     for file in files_in(self.folder, made):
                         self.files[file] = self.stamp(file) or (0, 0)
@@ -353,7 +384,7 @@ def earlier(folder: Path) -> list[str]:
     """What an earlier release made in FOLDER, which has no record: the names it used, told apart
     from the user's by the layout it left."""
     if (folder / "config.yml").exists() and not (folder / "transforms.json").exists():
-        return [p.name for p in folder.iterdir() if known_export(p.name)]
+        return training_files(folder)
     sfm = ["sparse", "database.db", "colmap", "hloc"]
     images = folder / "images"
     originals = (folder / "images_orig").exists() and (folder / "sparse").exists()
@@ -410,10 +441,10 @@ def mine(folder: Path, name: str) -> bool:
 
 def check(folder: Path, stages: list[str], downscales: int) -> None:
     made = Made(folder)
-    made.require(replaced(folder, stages, downscales))
     # Originals under these names are moved back, whoever took them: but not a folder of the user.
     if {"video", "restore", "process"} & set(stages):
         made.require([n for n in ("images_orig", *UNDISTORTED) if made.state(n) is None])
+    made.require(replaced(folder, stages, downscales))
 
 
 def restore(made: Made) -> None:
@@ -491,10 +522,11 @@ def begin(path: Path, stage: str, stale: bool, fields: dict) -> None:
     old = load(path)
     if stale or stage == "process":
         # A training without a record of its data was made from what is there now.
-        for config in path.parent.glob("train/*/*/run*/config.yml"):
-            run = load(config.with_name(RUN_FILE))
-            if not run.get("data"):
-                write(config.with_name(RUN_FILE), run | {"data": old.get("id") or "earlier"})
+        for run in path.parent.glob("train/*/*/run"):
+            for folder in [run, *(s for s in slots(run) if waits(s, run))]:
+                record = load(folder / RUN_FILE)
+                if (folder / "config.yml").exists() and not record.get("data"):
+                    write(folder / RUN_FILE, record | {"data": old.get("id") or "earlier"})
         old["done"] = False
     if stage != "process":
         old[f"{stage}_done"] = False
@@ -514,6 +546,16 @@ def same_data(run: Path, folder: Path) -> None:
 
 
 # ---- trainings ----
+
+
+def trained_files(run: Path) -> list[str]:
+    return present(run, TRAINED)
+
+
+def training_files(run: Path) -> list[str]:
+    """The files in RUN that have the name of something a training or its export writes."""
+    exports = [p.name for p in run.iterdir() if known_export(p.name)] if run.is_dir() else []
+    return trained_files(run) + exports
 
 
 def steps(run: Path) -> list[int]:
@@ -538,6 +580,8 @@ def record_of(run: Path) -> dict:
     resumed = record.pop("resumed", None)
     if resumed and resumed.pop("from") == made_from(run):
         return record
+    if resumed:
+        resumed.pop("files", None)
     try:
         config = (run / "config.yml").read_text(encoding="utf-8")
     except OSError:
@@ -563,119 +607,170 @@ def finished(run: Path) -> bool:
 
 
 def exported_any(run: Path) -> bool:
-    names = (p.name for p in run.glob("*") if p.suffix in (".glb", ".ply", ".obj"))
-    return any(known_export(name) for name in names)
+    names = present(run, list(Made(run).names))
+    return any(known_export(n) and n.endswith((".glb", ".ply", ".obj")) for n in names)
+
+
+def usable(run: Path) -> bool:
+    return bool(steps(run)) or finished(run) or exported_any(run)
+
+
+# Set-aside trainings wait in <run>.previous, <run>.previous/previous_training and so on, the latest
+# one innermost. The record of each says where it belongs, so a folder that only has the name is the
+# user's. A training moves file by file, and only the files its record names: one that says it
+# belongs elsewhere is still on its way there, and settle_training moves the rest.
 
 
 def slot(run: Path) -> Path:
     return run.with_name(f"{run.name}.previous")
 
 
-def mark_aside(run: Path, aside: bool) -> None:
-    record = load(run / RUN_FILE)
-    if record.get("aside", False) != aside:
-        write(run / RUN_FILE, {k: v for k, v in record.items() if k != "aside"} | {"aside": aside})
+def place(folder: Path, run: Path) -> str:
+    return str(folder.relative_to(run.parent))
 
 
-def hand_over(folder: Path, heir: Path, everything: bool) -> None:
-    """Move the user's files in the training FOLDER to the same place in HEIR; with EVERYTHING also
-    those under the name of an export, to HEIR's mini_mesh_kept/, out of the way of the next one."""
+def slots(run: Path) -> list[Path]:
+    """The folders where trainings of RUN may wait, the latest one last."""
+    found, folder = [], slot(run)
+    while folder.is_dir():
+        found.append(folder)
+        folder /= NESTED
+    return found
+
+
+def waits(folder: Path, run: Path) -> bool:
+    return load(folder / RUN_FILE).get("place") == place(folder, run)
+
+
+def free_slot(run: Path) -> Path:
+    folder = slot(run)
+    while waits(folder, run):
+        folder /= NESTED
+    return folder
+
+
+def tidy(folder: Path) -> None:
+    """Remove the folders that a training or an export left empty, FOLDER included."""
+    for name in RECORDS:
+        (folder / f"{name}.part").unlink(missing_ok=True)
+    for name in (*MODELS, "wandb", BACKUP, ASIDE, "."):
+        with suppress(OSError):
+            os.rmdir(folder / name)
+
+
+def carry(source: Path, target: Path, run: Path) -> None:
+    """Move the training in SOURCE to TARGET, and nothing else that is in SOURCE."""
+    made = Made(source)
+    made.kept = run / KEPT
+    if made.names:
+        made.save()
+    write(source / RUN_FILE, load(source / RUN_FILE) | {"place": place(target, run)})
+    for name in present(source, list(made.names)):
+        if there(target / name):
+            made.keep(name)
+        else:
+            move(source / name, target / name)
+    target.mkdir(parents=True, exist_ok=True)
+    for name in present(source, RECORDS):
+        (source / name).replace(target / name)
+    if target == run:
+        record = load(run / RUN_FILE)
+        del record["place"]
+        write(run / RUN_FILE, record)
+    tidy(source)
+
+
+def drop(folder: Path, run: Path) -> None:
+    """Delete the training in FOLDER, and nothing else that is there. What only its name tells, or
+    was changed since, goes to RUN's mini_mesh_kept/."""
+    if not folder.is_dir():
+        return
     made = Made(folder)
-    for file in files_in(folder):
-        if file.startswith(f"{NESTED}/") or any(fnmatch(file, p) for p in TRAINED):
-            continue
-        names = [file, *map(str, Path(file).parents)]
-        name = next((n for n in names if n != "." and made.state(n) is not None), None)
-        state = made.state(name) if name else None
-        if state == "open" or (state == "made" and file not in made.theirs(name or "")):
-            continue
-        export = state == "" or known_export(Path(file).parts[0])
-        if export and not everything:
-            continue
-        target = heir / (KEPT if export else "") / file
-        move(folder / file, free(heir / KEPT / file) if there(target) else target)
-
-
-def drop(folder: Path, heir: Path) -> None:
-    """Delete the training FOLDER, without the user's files."""
-    hand_over(folder, heir, everything=True)
-    gone = folder.with_name(".run.dropped")
-    folder.rename(gone)
-    shutil.rmtree(gone)
+    made.kept = run / KEPT
+    if made.names:
+        made.save()
+    write(folder / RUN_FILE, load(folder / RUN_FILE) | {"dropping": True})
+    for name in present(folder, list(made.names)):
+        made.discard(name)
+    for name in RECORDS:
+        (folder / name).unlink(missing_ok=True)
+    tidy(folder)
 
 
 def settle_training(run: Path, late: bool) -> None:
-    """Bring back the training that waits in <run>.previous if the new one has saved no checkpoint;
-    delete it once the new one makes up for it: at its end, or, if the waiting one was cut off
-    and has no export, at its first checkpoint."""
-    previous, following = slot(run), run.with_name(f"{run.name}.next")
-    shutil.rmtree(run.with_name(".run.dropped"), ignore_errors=True)
-    if run.is_dir():
-        settle_exports(run, late)
-        if (run / RUN_FILE).exists():
-            mark_aside(run, False)
-        if following.exists():
-            if previous.exists():
-                drop(previous, run)
-            following.rename(previous)
-        if (run / NESTED).is_dir() and not previous.exists():
-            (run / NESTED).rename(previous)
-            mark_aside(previous, True)
-    restored = False
-    while load(previous / RUN_FILE).get("aside"):
-        if not steps(run) and not finished(run):
-            if restored:
-                break
-            if run.is_dir():
-                drop(run, previous)
-            previous.rename(run)
-            mark_aside(run, False)
-            if (run / NESTED).is_dir():
-                (run / NESTED).rename(previous)
+    """Bring back the training that was set aside if the new one has saved no checkpoint; delete it
+    once the new one makes up for it: at its end, or, if the waiting one was cut off and has no
+    export, at its first checkpoint."""
+    for folder in [run, *slots(run)]:
+        record = load(folder / RUN_FILE)
+        if record.get("dropping"):
+            drop(folder, run)
+        elif folder == run and record.get("place", run.name) != run.name:
+            carry(run, run.parent / record["place"], run)
+        elif folder != run and record.get("place") == run.name:
+            carry(folder, run, run)
+    settle_resume(run, late)
+    settle_exports(run, late)
+    for folder in reversed(slots(run)):
+        if not waits(folder, run):
+            tidy(folder)  # killed right after its training had moved
+        elif not usable(run):
+            drop(run, run)
+            carry(folder, run, run)
             print(f"[INFO]: No new checkpoint was saved; the earlier training stays in {run}")
-            restored = True
-            continue
-        if not finished(run) and (finished(previous) or exported_any(previous)):
-            break
-        nested = previous / NESTED
-        if nested.is_dir():
-            nested.rename(following)
-        drop(previous, run)
-        if following.exists():
-            following.rename(previous)
-    if run.is_dir() and not (run / "config.yml").exists():
-        for name in (RUN_FILE, EXPORT_FILE, MADE_FILE):
-            (run / name).unlink(missing_ok=True)
-        if not any(run.iterdir()):
-            run.rmdir()
+        elif finished(run) or (steps(run) and not finished(folder) and not exported_any(folder)):
+            drop(folder, run)
+    if (run / RUN_FILE).exists() and not (run / "config.yml").exists() and not usable(run):
+        drop(run, run)
 
 
-def aside(run: Path) -> None:
-    """Make room for a new training in RUN. The user's files stay where they are."""
-    previous = slot(run)
-    if not (run / "config.yml").exists():
+def settle_resume(run: Path, late: bool) -> None:
+    """A resume counts from its first checkpoint on. Without one, the configuration that the trainer
+    wrote before it loaded the old one goes."""
+    record = load(run / RUN_FILE)
+    if not (resumed := record.pop("resumed", None)):
         return
-    if there(previous):
-        if not load(previous / RUN_FILE).get("aside"):
-            stop(f"{previous} is in the way of the earlier training; mini-mesh did not make it")
-        previous.rename(run / NESTED)
-    Made(run).save()
-    mark_aside(run, True)
-    run.rename(previous)
-    run.mkdir()
-    hand_over(previous, run, everything=False)
+    if resumed["from"] != made_from(run):
+        record = record_of(run)
+        del record["length"]
+    else:
+        for name, text in resumed.get("files", {}).items():
+            # After a kill it may as well be the user's.
+            if late and there(run / name) and (run / name).read_text(encoding="utf-8") != text:
+                Made(run).keep_copy(name)
+            (run / name).write_text(text, encoding="utf-8")
+    write(run / RUN_FILE, record)
 
 
 def start(run: Path, resume: bool, fields: dict, args: list[str]) -> None:
-    """Note what the training that starts now is made from."""
+    """Note what the training that starts now is made from. Its trainer replaces what a training
+    before it wrote in RUN; of the files that the user changed, a copy stays."""
     run.mkdir(parents=True, exist_ok=True)
     adopt_exports(run)
+    record = fields | {"train_args": args}
     if resume:
-        old = record_of(run)
-        fields["train_args"] = flatten(options(old.get("train_args", [])) | options(args))
-        write(run / RUN_FILE, old | {"resumed": {"from": made_from(run), **fields}})
-    else:
-        write(run / RUN_FILE, fields | {"train_args": args})
+        files = {n: (run / n).read_text(encoding="utf-8") for n in present(run, CONFIGS)}
+        record = record_of(run) | {"resumed": {"from": made_from(run), "files": files, **record}}
+    made = Made(run)
+    for name in trained_files(run):
+        if made.state(name) != "":
+            for file in made.theirs(name):
+                made.keep_copy(file)
+            made.forget(name)
+    for name in TRAINED:
+        made.names.setdefault(name, "open")
+    made.save()
+    write(run / RUN_FILE, record)
+
+
+# How long a resume trains, from where, and what it reports is for its own command to say.
+NOT_RESUMED = re.compile(r"--(live-.*|(trainer\.)?(max-num-iterations|load-.*))")
+
+
+def resume_args(run: Path, args: list[str]) -> dict[str, list[str]]:
+    """The options that the training in RUN was given and ARGS does not name."""
+    given, asked = options(record_of(run).get("train_args", [])), options(args)
+    return {n: v for n, v in given.items() if n not in asked and not NOT_RESUMED.fullmatch(n)}
 
 
 def options(args: list[str]) -> dict[str, list[str]]:
@@ -777,51 +872,56 @@ def adopt_exports(run: Path) -> dict:
     return exports
 
 
+def waiting_exports(made: Made) -> list[str]:
+    """The exports that wait until the one that replaces them is complete."""
+    names = [n.removeprefix(f"{ASIDE}/") for n in made.names if n.startswith(f"{ASIDE}/")]
+    return [n for n in names if there(made.folder / ASIDE / n)]
+
+
 def settle_exports(run: Path, late: bool = False) -> None:
     """Undo an export that did not get to its end, else retire what the last one replaced. LATE: its
     run was killed, and this is the next one."""
-    exports = load(run / EXPORT_FILE)
-    if not exports:
+    if not (run / MADE_FILE).exists():
         return
-    made = Made(run)
-    waiting = [p.name for p in (run / ASIDE).glob("*")]
-    written = [n for n, state in made.names.items() if state == "open"]
+    exports, made = load(run / EXPORT_FILE), Made(run)
     if late:
         made.killed()
     if exports.get("making"):
-        if not exports["moving"]:
-            for name in written:
+        # Until all that it replaces waits, the names it writes still hold the earlier export; and
+        # one that is there as "made" came back before this was cut off.
+        for name in exports["writes"]:
+            if made.names.get(name) in ("open", ""):
                 made.discard(name)
-        for name in waiting:
+        for name in waiting_exports(made):
             made.move(f"{ASIDE}/{name}", name)
         exports["making"] = None
         write(run / EXPORT_FILE, exports)
     else:
-        for name in waiting:
+        for name in waiting_exports(made):
             retire(made, f"{ASIDE}/{name}", name)
-    if (run / ASIDE).is_dir():
+    with suppress(OSError):
         (run / ASIDE).rmdir()
     made.settle()
 
 
 def retire(made: Made, name: str, final: str) -> None:
     """Move NAME to previous_export/ in place of the one from before."""
+    backup = f"{BACKUP}/{final}"
     if made.state(name) == "":
-        made.discard(name, kept_as=final)
-    else:
-        made.discard(f"{BACKUP}/{final}")
-        made.move(name, f"{BACKUP}/{final}")
+        return made.keep(name, final)
+    if not made.theirs(backup):
+        made.discard(backup)
+    made.move(name, backup)
 
 
 def begin_export(run: Path, output: str) -> None:
     exports, made, names = load(run / EXPORT_FILE), Made(run), group(run, output)
     made.require(names)
-    write(run / EXPORT_FILE, exports | {"making": output, "moving": True})
-    for name in names:
-        if there(run / name):
-            made.move(name, f"{ASIDE}/{name}")
+    write(run / EXPORT_FILE, exports | {"making": output, "writes": []})
+    for name in present(run, names):
+        made.move(name, f"{ASIDE}/{name}")
     made.claim(names)
-    write(run / EXPORT_FILE, exports | {"making": output, "moving": False})
+    write(run / EXPORT_FILE, exports | {"making": output, "writes": names})
 
 
 def end_export(run: Path, output: str, args: list[str]) -> bool:
@@ -829,7 +929,7 @@ def end_export(run: Path, output: str, args: list[str]) -> bool:
         settle_exports(run)
         return False
     exports = load(run / EXPORT_FILE)
-    for name in group(run, output) + [p.name for p in (run / ASIDE).glob("*")]:
+    for name in group(run, output) + waiting_exports(Made(run)):
         exports["outputs"].pop(name, None)
     now = made_from(run)
     exports["outputs"][output] = {"from": now, "options": args}
@@ -897,7 +997,10 @@ def paintable(run: Path) -> list[str]:
         and not made.theirs(p.name.removesuffix(".glb") + ".sheet.jpg")
     ]
     for name in names:
-        made.amend(name)
+        if made.state(name) == "":
+            made.keep_copy(name)
+        made.names[name] = "open"
+    made.save()
     return names
 
 
@@ -993,6 +1096,11 @@ def main(argv: list[str]) -> int:
                 Made(path).amend(name)
         case "discard":
             Made(path).discard(first)
+        case "fresh":
+            made = Made(path)
+            made.require([first])
+            made.discard(first)
+            made.claim([first])
         case "release":
             made = Made(path)
             made.forget(first)
@@ -1013,11 +1121,22 @@ def main(argv: list[str]) -> int:
             shell(
                 run_exists=(path / "config.yml").exists(),
                 run_finished=finished(path),
-                slot_taken=there(slot(path)) and not load(slot(path) / RUN_FILE).get("aside"),
+                slot_taken=free_slot(path).is_file() or bool(training_files(free_slot(path))),
                 last_step=str(steps(path)[-1]) if steps(path) else "",
             )
+        case "training-check":
+            made = Made(path)
+            made.require([n for n in training_files(path) if made.state(n) is None])
+        case "resume-args":
+            extra = resume_args(path, args)
+            shell(
+                resumed_normal_prior=extra.pop("--normal-prior", [""])[0],
+                resumed_dense_points=extra.pop("--dense-points", [""])[0],
+                resumed_args=flatten(extra),
+            )
         case "aside":
-            aside(path)
+            if Made(path).names:
+                carry(path, free_slot(path), path)
         case "ended":
             if (path / RUN_FILE).exists():
                 write(path / RUN_FILE, load(path / RUN_FILE) | {"ended": made_from(path)})

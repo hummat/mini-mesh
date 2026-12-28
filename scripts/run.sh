@@ -72,7 +72,7 @@ print(*json.load(open(sys.argv[1])).get("notices", []), sep="\n")' "$input_dir/c
     model_file=$(run_record export-result "$exp_path")
     [ -z "$model_file" ] || echo "Model: $model_file"
   fi
-  if [ -n "$exp_path" ] && [ -d "$exp_path.previous" ]; then
+  if [ -n "$exp_path" ] && [ -f "$exp_path.previous/config.yml" ]; then
     echo "[INFO]: The earlier training waits in $exp_path.previous until the new one is complete"
   fi
   # Last, so it is the line a reader ends on.
@@ -123,15 +123,13 @@ folder_photos() {
 # linked (or copied, across file systems) into images/, and the user's files stay as they are.
 # .mini-mesh-photos marks such a project.
 link_photos() {
-  local photo part="$input_dir/.mini-mesh-part"
+  local photo images="$input_dir/images"
   touch "$input_dir/.mini-mesh-photos"
   run_record clear "$input_dir" video
-  rm -rf "$part"
-  mkdir "$part"
+  mkdir "$images"
   while IFS= read -r -d '' photo; do
-    ln "$photo" "$part/" 2>/dev/null || cp -p "$photo" "$part/"
+    ln "$photo" "$images/" 2>/dev/null || cp -p "$photo" "$images/"
   done < <(folder_photos "$input_dir")
-  mv "$part" "$input_dir/images"
 }
 
 # stage_event STATE [REASON]: tell the app about the current stage, once per state.
@@ -1224,9 +1222,12 @@ fi
 # A finished training is never taken for a result it is not, and never deleted unasked.
 exp_path="$input_dir/train/$name/$(experiment_model_dir_name "$model")/run"
 # What this command asks of the training, before the run adds its own train args.
-asked_train_args=("${train_args[@]}")
-[ -z "$normal_prior" ] || asked_train_args+=(--normal-prior "$normal_prior")
-[ -z "$dense_points" ] || asked_train_args+=(--dense-points "$dense_points")
+note_asked_train_args() {
+  asked_train_args=("${train_args[@]}")
+  [ -z "$normal_prior" ] || asked_train_args+=(--normal-prior "$normal_prior")
+  [ -z "$dense_points" ] || asked_train_args+=(--dense-points "$dense_points")
+}
+note_asked_train_args
 run_record settle-training "$exp_path" --late
 run_exists=false run_finished=false slot_taken=false last_step=""
 eval "$(run_record training "$exp_path")"
@@ -1270,6 +1271,17 @@ if [ "$train_anew" != true ] && [ "$run_exists" = true ] \
     exit 1
   fi
 fi
+# A resumed training keeps the options it has, so that its record says what the trainer gets.
+if [ "$train_resume$steps_left$train_skip$run_exists" = truetruefalsetrue ]; then
+  resumed_args=() resumed_normal_prior="" resumed_dense_points=""
+  eval "$(run_record resume-args "$exp_path" -- "${asked_train_args[@]}")"
+  train_args=("${resumed_args[@]}" "${train_args[@]}")
+  normal_prior=${normal_prior:-$resumed_normal_prior}
+  dense_points=${dense_points:-$resumed_dense_points}
+  [ -z "$resumed_dense_points" ] || require_dense_points
+  [[ " ${train_args[*]} " != *" --fixed-light "* ]] || fixed_light=true
+  note_asked_train_args
+fi
 
 # SfM reads the photos as they came: not the frames an earlier SfM undistorted or processing copied,
 # which go with their model.
@@ -1306,6 +1318,8 @@ done
 run_record check "$input_dir" "${stages[@]}" --scales "$scales"
 if [ "$export_skip" != true ] && [ "$train_skip" != true ] && [ "$train_resume$steps_left" = truetrue ]; then
   run_record export-check "$exp_path"
+elif [ "$train_skip$train_resume" = falsefalse ] && [ "$run_finished$train_anew" != truefalse ]; then
+  run_record training-check "$exp_path"
 fi
 # From its first stage on the processed data is out of date, however this run ends.
 stale=()
@@ -1577,7 +1591,9 @@ else
       train_args+=("--pipeline.model.background-color" "random")
     fi
     if [ -n "$normal_prior" ]; then
-      run_record amend "$input_dir" "normals-$normal_prior"
+      priors=("normals-$normal_prior")
+      [ "$normal_prior" != moge3 ] || priors+=(normals-metric3d) # whose confidence it takes
+      run_record amend "$input_dir" "${priors[@]}" transforms.json
       compute_normal_priors "$input_dir" "$normal_prior"
       # Flags appended here would override the train args' own, so theirs stay. The decay ends
       # halfway through the run but by step 5000 at the latest, as measured at 10k and 20k steps.
@@ -1588,7 +1604,7 @@ else
       echo "[INFO]: Normal prior $normal_prior; train args set its weight and decay with --pipeline.model.mono-normal-loss-mult and --pipeline.model.mono-normal-decay-end"
     fi
     if [ -n "$dense_points" ]; then
-      run_record amend "$input_dir" dense-points-roma
+      run_record amend "$input_dir" dense-points-roma transforms.json
       compute_dense_points "$input_dir"
       [[ " ${train_args[*]}" == *" --pipeline.model.sparse-points-sdf-loss-mult"[\ =]* ]] ||
         train_args+=("--pipeline.model.sparse-points-sdf-loss-mult" 0.1)

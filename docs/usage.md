@@ -131,9 +131,13 @@ Photos with an EXIF orientation are turned upright before SfM; the files as they
 mini-mesh deletes only what it made. It lists these files with their size and time in `mini_mesh_made.txt`, in the
 input directory and in each run folder, so it also notices when you change one. Files of yours, say a
 `mesh_edited.glb` next to the exports, stay where they are. If a run would replace a file that you made or changed,
-it stops before it starts and names the file: move or rename it, then run the command again. Projects from v0.9.0 and
-earlier have no such list. You can go on with them as usual, and what a new run replaces there moves to
-`mini_mesh_kept/` instead of being deleted.
+it stops before it starts and names the file: move or rename it, then run the command again. The name of a file makes
+no difference, only the list does. Projects from v0.9.0 and earlier have no such list. You can go on with them as usual,
+and what a new run replaces there, checkpoints included, moves to `mini_mesh_kept/` instead of being deleted.
+
+The trainers keep their checkpoint folder, `sdfstudio_models/` or `nerfstudio_models/`, to themselves and empty it when
+they save. Before a resume, mini-mesh copies files of yours in there to `mini_mesh_kept/`; do not add any while a
+training runs.
 
 You can edit `mesh.ply` in place, for example in Blender: `export --texture-only` textures it again. An export that
 extracts the mesh anew stops while your version is there.
@@ -188,6 +192,10 @@ if it never does. To resume instead, keeping the checkpoints:
 ```bash
 docker/run.sh /path/to/input train --name my-run --resume
 ```
+
+A resumed training keeps the train options it was started with, `--normal-prior` and `--dense-points` included; those
+in the resuming command win. Only the length is not kept: repeat `--steps` or `--max-num-iterations`. If the trainer
+refuses to resume, say because an option does not fit the checkpoint, the training stays as it was.
 
 Use `--resume-step <step>` to load a specific checkpoint. Resume uses
 `sdfstudio_models/` for SDF models and `nerfstudio_models/` for NeRF/splat
