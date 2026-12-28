@@ -182,11 +182,23 @@ For the most detail, train longer: `train --preset object-best --steps 50000`. `
 close in less than half the steps, if its licence allows your use.
 
 **Colour.** The object presets keep the fork's PBR colour head: base colour, roughness and metallic under a learned
-light. Against it, the plain radiance head tied on tarian and gained +0.007 / +0.012 on warrior-horseback, but broke on
-the steel thermos: normal consistency fell from 0.974 to 0.914 and the 90th-percentile accuracy error rose from 0.03 to
-2.7 mm. Radiance is not offered for objects for that reason. The reflective head (a Ref-NeRF split without geometry
-features in the specular part) lost on tarian (-0.011 / -0.026), gained +0.005 / +0.014 on warrior-horseback and tied on
-the glossy plastic figure and the thermos, so it is not offered either.
+light. It is the default because it gives those material maps, not for the shape, where the plain radiance head is often
+as good or better. F@0.1 on six lit objects (10k steps, one seed):
+
+| Object | PBR (default) | Radiance | Reflective |
+|---|---|---|---|
+| lego | 0.823 | 0.800 | 0.800 |
+| ship | 0.775 | 0.916 | 0.799 |
+| flight helmet | 0.778 | 0.780 | 0.539 |
+| brass goblets | 0.559 | 0.614 | 0.384 |
+| steel thermos, room light | 0.793 | 0.814 | 0.407 |
+| glazed vase | 0.772 | 0.785 | 0.762 |
+
+Radiance tied on tarian and the glossy plastic figure and gained +0.007 / +0.012 on warrior-horseback. On an unlit render
+of the thermos F@0.1 tied too (0.981 and 0.980), but radiance built reflections into the surface: normal consistency fell
+from 0.974 to 0.914 and the 90th-percentile accuracy error rose from 0.03 to 2.7 mm. The reflective head (a Ref-NeRF
+split without geometry features in the specular part) lost badly on three of the six objects, and on tarian (-0.011 /
+-0.026); its tie with PBR on the thermos holds for the unlit render only. It is not offered.
 
 **Material maps (`asset-pbr`).** Every object preset exports base colour plus an ORM texture; `asset-pbr` adds the
 ambient occlusion traced through the SDF. The PBR base colour beat the photo texture by 2.7 to 6.0 dB on five of seven
