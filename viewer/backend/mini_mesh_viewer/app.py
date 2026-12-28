@@ -652,7 +652,10 @@ async def refuse(_: Request, error: Exception) -> Response:
         where = ".".join(str(part) for part in first["loc"]) or None
         return reply(ApiError(error="invalid", message=first["msg"], field=where), 400)
     if isinstance(error, runs.SpecError):
-        return reply(ApiError(error="invalid", message=str(error), field=error.field), 400)
+        body = ApiError(
+            error="invalid", message=str(error), field=error.field, suggestion=error.suggestion
+        )
+        return reply(body, 400)
     if isinstance(error, HTTPException):
         return reply(ApiError(error="http", message=error.detail), error.status_code)
     if isinstance(error, runs.Refused):

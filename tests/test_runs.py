@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -164,6 +165,34 @@ def test_masks_are_the_users_unless_the_pipeline_marks_them_as_its_own(tmp_path:
     assert not own_masks(spec, roots)
     os.utime(mask, (3000, 3000))  # edited since
     assert own_masks(spec, roots)
+
+
+def test_a_finished_training_is_not_started_again_with_other_settings(
+    tmp_path: Path, catalogue: list[Preset]
+) -> None:
+    (tmp_path / "scene").mkdir()
+    (tmp_path / "scene" / "a.mp4").touch()
+    run = tmp_path / "scene" / "train" / "scene" / "neus-grid" / "run"
+    (run / "sdfstudio_models").mkdir(parents=True)
+    (run / "config.yml").write_text("max_num_iterations: 10000\n")
+    (run / "sdfstudio_models" / "step-000009999.ckpt").touch()
+    record = {"preset": "object", "model": "neus-grid", "steps": None, "train_args": []}
+    (run / "mini_mesh_run.json").write_text(json.dumps(record))
+    (tmp_path / "scene" / "train" / "scene-2").mkdir()
+    roots = {"minis": tmp_path}
+
+    with pytest.raises(SpecError, match="preset object, not preview") as error:
+        preview(_spec(input="scene/a.mp4", preset="preview"), roots, REPO, catalogue)
+    assert (error.value.field, error.value.suggestion) == ("name", "scene-3")
+
+    replace = _spec(input="scene/a.mp4", preset="preview", overwrite=["train"])
+    preview(replace, roots, REPO, catalogue)
+    (run / "sdfstudio_models" / "step-000009999.ckpt").rename(
+        run / "sdfstudio_models" / "step-000002000.ckpt"
+    )
+    with pytest.raises(SpecError) as unfinished:  # run.sh trains it again, whatever the preset
+        preview(_spec(input="scene/a.mp4", preset="preview"), roots, REPO, catalogue)
+    assert unfinished.value.suggestion is None  # only the refusal of a training not started here
 
 
 def test_a_preset_that_needs_masks_asks_for_them(tmp_path: Path, catalogue: list[Preset]) -> None:

@@ -1140,6 +1140,7 @@ class ApiError(Model):
     error: str
     message: str
     field: str | None = None  # the request's field at fault, dotted
+    suggestion: str | None = None  # a value for that field that would do
 
 
 class Producer(Model):

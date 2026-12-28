@@ -19,12 +19,24 @@
     },
     "message": {
      "type": "string"
+    },
+    "suggestion": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [
     "error",
     "message",
-    "field"
+    "field",
+    "suggestion"
    ],
    "type": "object"
   },

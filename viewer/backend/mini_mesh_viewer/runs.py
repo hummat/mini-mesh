@@ -14,6 +14,7 @@ GPU, is in the private records of registry.py.
 from __future__ import annotations
 
 import fcntl
+import itertools
 import json
 import math
 import os
@@ -57,11 +58,13 @@ TEXT = re.compile(r"[^-\x00-\x1f\x7f][^\x00-\x1f\x7f]{0,199}")
 
 
 class SpecError(ValueError):
-    """A RunSpec that cannot run; `field` names the part at fault, dotted."""
+    """A RunSpec that cannot run; `field` names the part at fault, dotted, and `suggestion` a value
+    that would do."""
 
-    def __init__(self, field: str, message: str) -> None:
+    def __init__(self, field: str, message: str, suggestion: str | None = None) -> None:
         super().__init__(message)
         self.field = field
+        self.suggestion = suggestion
 
 
 class Refused(RuntimeError):
@@ -338,11 +341,70 @@ def own_masks(spec: RunSpec, roots: Mapping[str, Path]) -> bool:
     return any(path.is_file() and path.stat().st_mtime_ns > made for path in masks.rglob("*"))
 
 
+def _finished(run_dir: Path, trainer: str) -> bool:
+    """Whether the training in RUN_DIR ran to its end, as run.sh's train_finished has it."""
+    try:
+        config = (run_dir / "config.yml").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    models = "sdfstudio_models" if trainer == "sdf" else "nerfstudio_models"
+    saved = [
+        int(found[1])
+        for path in (run_dir / models).glob("step-*.ckpt")
+        if (found := CHECKPOINT.fullmatch(path.name))
+    ]
+    if not saved:
+        return any(any(run_dir.glob(pattern)) for pattern in ("*.glb", "*.ply", "*.obj"))
+    steps = re.search(r"^ *max_num_iterations: (\d+)", config, re.MULTILINE)
+    return steps is None or max(saved) >= int(steps[1]) - 1
+
+
+def _refuse_other_settings(
+    spec: RunSpec, repo: Path, preset: Preset, argv: Sequence[str], dataset: Path
+) -> None:
+    """run.sh stops before a finished training is taken for one with other settings, or for one
+    of data that is made again; say so before the start, with a name that is free."""
+    if "train" in spec.skip or "train" in spec.overwrite:
+        return
+    experiment = _experiment(argv, preset)
+    run_dir = dataset / experiment
+    if not _finished(run_dir, preset.trainer):
+        return
+    _, name, model, last = experiment.split("/")
+    reason = None
+    if any(stage in spec.overwrite for stage in ("video", "sfm", "process")):
+        reason = "was trained on data that this start makes again"
+    else:
+        # The train arguments beside preset, steps and name, which build_argv puts first.
+        train = argv[argv.index("train") : argv.index("export") if "export" in argv else None]
+        steps = "" if spec.steps is None else str(spec.steps)
+        compare = [sys.executable, str(repo / "scripts" / "run_record.py"), "compare", str(run_dir)]
+        rest = train[train.index("--name") + 2 :]
+        asked = ["--preset", preset.name, "--steps", steps, "--", *rest]
+        done = subprocess.run([*compare, *asked], capture_output=True, text=True, check=False)
+        if done.returncode == 3:
+            reason = f"is finished with other settings ({done.stdout.strip()})"
+        elif done.returncode:
+            raise SpecError("name", f"{name} could not be compared: {done.stderr.strip()}")
+    if reason is None:
+        return
+    base = re.sub(r"-\d+$", "", name)
+    names = (f"{base}-{n}" for n in itertools.count(2))
+    free = next(n for n in names if not (dataset / "train" / n).exists())
+    raise SpecError(
+        "name",
+        f"{name} {reason}. Choose another name, such as {free}, or set “When to run” under Shape "
+        "to always, which replaces it.",
+        free,
+    )
+
+
 def _check_new(
     spec: RunSpec, roots: Mapping[str, Path], repo: Path, catalogue: Sequence[Preset]
 ) -> tuple[Path, list[str], Path | None]:
     """What `_check` gives, if a new run may also use what already lies in the dataset."""
     path, argv, scene = _check(spec, roots, repo, catalogue)
+    _refuse_other_settings(spec, repo, find_preset(catalogue, spec.preset), argv, path.parent)
     _refuse_links_out("input", path.parent, roots)
     if scene is not None:
         _refuse_links_out("benchmark.scene", scene, roots)

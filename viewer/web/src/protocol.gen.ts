@@ -71,6 +71,7 @@ export interface ApiError {
   error: string;
   field: string | null;
   message: string;
+  suggestion: string | null;
 }
 /**
  * Keys of `Artifact.meta` the viewer reads; all optional, by role.

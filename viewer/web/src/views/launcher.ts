@@ -906,11 +906,19 @@ export class LauncherView implements Page {
     const part = at.closest("details");
     if (part) this.fold(part, true);
     const label = at.querySelector("label")?.textContent;
-    if (field === "name")
+    if (field === "name" && error.message.startsWith("String should match"))
       this.say(
         "A name takes letters, digits, dots, dashes and underscores, and starts with a letter or digit.",
       );
-    else if (field !== "input" && label) this.say(`${label}: ${error.message}`);
+    else if (field !== "input" && field !== "name" && label) this.say(`${label}: ${error.message}`);
+    const { suggestion } = error as Refused;
+    if (field !== "name" || !suggestion) return;
+    const take = () => {
+      this.draft.name = suggestion;
+      this.called.querySelector("input")!.value = suggestion;
+      this.changed();
+    };
+    this.problem.append(" ", textButton(null, `Use ${suggestion}`, take));
   }
 
   /** Say what is wrong, above the viewport and above the settings. */

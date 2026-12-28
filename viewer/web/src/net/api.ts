@@ -36,12 +36,15 @@ export class Refused extends Error {
   readonly code: string;
   readonly field: string | null;
   readonly status: number;
+  /** A value for the field that would do. */
+  readonly suggestion: string | null;
 
   constructor(status: number, body: ApiError) {
     super(body.message);
     this.status = status;
     this.code = body.error;
     this.field = body.field;
+    this.suggestion = body.suggestion;
   }
 }
 
@@ -205,7 +208,8 @@ export class Api {
   async read<T>(response: Response): Promise<T> {
     if (response.ok) return (await response.json()) as T;
     const body = await response.json().catch(() => null);
-    const plain = { error: "http", message: `The server answered ${response.status}.`, field: null };
+    const message = `The server answered ${response.status}.`;
+    const plain = { error: "http", message, field: null, suggestion: null };
     throw new Refused(response.status, body?.message ? body : plain);
   }
 }
