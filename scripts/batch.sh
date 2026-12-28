@@ -263,7 +263,13 @@ for job in "${jobs[@]}"; do
     work_dir="$work_root/$name"
     run_input="$work_dir/images"
     mkdir -p "$work_dir"
-    stage_photos "$job" "$work_dir"
+    # A folder that stays where it is, is its own project: run.sh links its photos itself.
+    if [[ "$job" -ef "$work_dir" ]] &&
+      [[ -f "$job/.mini-mesh-photos" || ! -d "$job/images" && ! -d "$job/images_orig" ]]; then
+      run_input="$work_dir"
+    else
+      stage_photos "$job" "$work_dir"
+    fi
   fi
 
   echo "============================="

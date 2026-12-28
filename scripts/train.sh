@@ -72,6 +72,12 @@ if [ "$MODEL_NAME" = splatfacto-w ]; then
   exit 1
 fi
 
+# ns-train names the run folder after the method, and these variants call themselves like the small
+# one: their runs would replace each other, and export would look elsewhere.
+case "$MODEL_NAME" in
+  nerfacto-big|nerfacto-huge|splatfacto-big) TRAIN_ARGS=(--method-name "$MODEL_NAME" "${TRAIN_ARGS[@]}") ;;
+esac
+
 # The preset's trainer arguments, led by its length and its schedule ends scaled to that length.
 # Without a preset the method trains with its own configuration and defaults.sh.
 CONFIG=()

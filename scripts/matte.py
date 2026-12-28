@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import struct
 from collections.abc import Callable
 from pathlib import Path
@@ -74,12 +75,19 @@ def trained(document: dict) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("mesh", type=Path, help="Textured .glb")
+    parser.add_argument("mesh", type=Path, nargs="+", help="Textured .glb")
     parser.add_argument("--off", action="store_true", help="Bring the trained values back")
     args = parser.parse_args(argv)
-    edit_glb(args.mesh, trained if args.off else matte)
     paint = "as trained" if args.off else f"matt (metalness 0, roughness {ROUGHNESS})"
-    print(f"[INFO]: paint of {args.mesh} is {paint}")
+    for mesh in args.mesh:
+        before = mesh.stat()
+        edit_glb(mesh, trained if args.off else matte)
+        if mesh.stat().st_mtime_ns != before.st_mtime_ns:
+            # New paint is not a new mesh: what was made from it stays current, but its picture
+            # sheet shows the old paint.
+            os.utime(mesh, ns=(before.st_atime_ns, before.st_mtime_ns))
+            mesh.with_suffix(".sheet.jpg").unlink(missing_ok=True)
+        print(f"[INFO]: paint of {mesh} is {paint}")
 
 
 if __name__ == "__main__":
