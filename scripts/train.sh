@@ -205,11 +205,23 @@ if [[ "$(find_array_option_value --vis "${CONFIG_ARGS[@]}" "${ARGS[@]}")" = view
   ARGS+=("--viewer.quit-on-train-completion" "True")
 fi
 
+# given NAMES: whether the preset or the user sets one of these trainer options (a regular expression).
+given() {
+  local all_args=" ${CONFIG_ARGS[*]} ${ARGS[*]} "
+  [[ "${all_args//_/-}" =~ " --"($1)[\ =] ]]
+}
+
+masked=false
+! grep -Eqs '"fg_mask_from_alpha": *true' "$DATA_DIR/transforms.json" || masked=true
+# neus-grid draws most of its rays from the masks.
+if [ "$MODEL_NAME" = neus-grid ] && [ "$masked" = false ] && ! given pipeline.datamanager.train-fg-sample-fraction; then
+  CONFIG_ARGS+=(--pipeline.datamanager.train-fg-sample-fraction 0)
+fi
+
 # From few photos the surface often never finds the object when it starts from a sphere, and from photos that are
 # one low ring (one_ring.py) it often loses the base, so the object presets then start it from the visual
 # hull of the masks. The user's own --pipeline.model.hull-init wins.
-if [ -n "${HULL_PHOTOS:-}" ] && [ -f "$DATA_DIR/transforms.json" ] \
-  && [[ " ${CONFIG_ARGS[*]} ${ARGS[*]}" != *" --pipeline.model.hull-init"[\ =]* ]]; then
+if [ -n "${HULL_PHOTOS:-}" ] && [ -f "$DATA_DIR/transforms.json" ] && ! given pipeline.model.hull-init; then
   photos="$(python3 -c 'import json, sys
 data = json.load(open(sys.argv[1]))
 print(len(data.get("frames", [])) if data.get("fg_mask_from_alpha") else 0)' "$DATA_DIR/transforms.json")"
