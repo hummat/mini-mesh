@@ -1,15 +1,19 @@
 """Random commands on one project, killed at random points, with the user's own files in between.
 
 Whatever happens, no file of the user is gone or altered, what was usable is still there or was
-replaced by something newer that is complete, and a run that says "Model: X" shows one made from the
-data, checkpoint and options of its command. Every stub tool writes down what it read.
+replaced by something newer that is complete, a run that says "Model: X" shows one made from the
+data, checkpoint and options of its command, and the configuration and record of a training are
+those of its checkpoint. Every stub tool writes down what it read, and some of them refuse to work.
 
-SEQUENCES=300 plays seeds 0 to 299 with longer sequences instead of the few short ones of the suite.
+SEQUENCES=300 plays seeds 0 to 299 with longer sequences instead of the few short ones of the suite,
+SEQUENCE_WORKERS=4 of them at a time.
 """
 
+import itertools
 import json
 import os
 import random
+import re
 import shutil
 import signal
 import subprocess
@@ -21,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_rerun import REMBG, REPO, Dataset
+from tests.test_rerun import REMBG, REPO, Dataset, add_fork
 
 TOOL = """import json, os, shutil, sys, time, uuid, zipfile
 from pathlib import Path
@@ -39,7 +43,15 @@ def point():
 
 
 def arg(*names, default=""):
-    return next((args[args.index(n) + 1] for n in names if n in args), default)
+    found = [value for option, value in zip(args, args[1:]) if option in names]
+    return found[-1] if found else default
+
+
+def refuse(tool):
+    refused, _, status = os.environ.get("STUB_REFUSE", "").partition("=")
+    if refused == tool:
+        print(f"stub {tool} refuses", file=sys.stderr)
+        sys.exit(int(status))
 
 
 def put(path, text):
@@ -70,6 +82,27 @@ def checkpoint(run):
     return made
 
 
+def postprocess(tool):
+    refuse(tool)
+    if tool == "matte.py":
+        for mesh in (Path(a) for a in args[1:] if a != "--off"):
+            before = mesh.stat()
+            put(mesh, json.dumps(read(mesh) | {"matt": "--off" not in args}))
+            os.utime(mesh, ns=(before.st_atime_ns, before.st_mtime_ns))
+            mesh.with_suffix(".sheet.jpg").unlink(missing_ok=True)
+        return
+    if "predict" in args:
+        Path(arg("--maps")).mkdir()
+        put(Path(arg("--maps"), "0.png"), "{}")
+        return
+    source = next((Path(a) for a in args if a.endswith(".glb")), None)
+    made = read(source) if source else {}
+    if tool == "lod.py":
+        put(source.with_suffix(f".lod{args[-1]}.glb"), json.dumps(made))
+    else:
+        put(arg("--output"), json.dumps(made | {"by": [*made.get("by", []), tool]}))
+
+
 def train():
     method = arg("--method-name", default=args[0].removesuffix("-big"))
     run = Path(arg("--output-dir"), arg("--experiment-name"), method, "run")
@@ -78,7 +111,14 @@ def train():
     load = arg("--trainer.load-dir", "--load-dir")
     point()
     models.mkdir(parents=True, exist_ok=True)
-    put(run / "config.yml", f"max_num_iterations: {steps}\\n")
+    warp = arg("--pipeline.model.use-calibration-warp") == "True"
+    smooth = arg("--pipeline.model.smooth-loss-multi")
+    config = f"max_num_iterations: {steps}\\n  use_calibration_warp: {str(warp).lower()}\\n"
+    put(run / "config.yml", f"{config}  smooth: {smooth}\\n")
+    if load:
+        refuse("train")
+        if checkpoint(run)["warp"] != warp:
+            sys.exit("stub train refuses: the checkpoint has other parameters")
     data = read(Path(arg("--data")) / "transforms.json")["data"]
     first = max((int(p.stem[5:]) for p in Path(load).glob("step-*")), default=0) if load else 0
     for step in sorted({(first + steps) // 2, steps - 1}):
@@ -89,10 +129,11 @@ def train():
         part.write_text("PK half")
         point()
         made = {"data": data, "token": uuid.uuid4().hex, "steps": steps, "step": step}
+        made |= {"warp": warp, "smooth": smooth}
         with zipfile.ZipFile(part, "w") as archive:
             archive.writestr("made", json.dumps(made))
         part.replace(path)
-        for old in models.glob("step-*"):
+        for old in models.glob("*"):  # as sdfstudio does
             if old != path:
                 old.unlink()
         point()
@@ -123,9 +164,8 @@ def main():
         put(out / "point_cloud.ply", json.dumps(made))
         if args[0] == "poisson":
             put(out / "poisson_mesh.ply", json.dumps(made))
-    elif name == "python" and "--output" in args:
-        source = Path(args[1])
-        put(arg("--output"), source.read_text() if source.is_file() else "{}")
+    elif name == "python" and args[0] != "-c":
+        postprocess(Path(args[0]).name)
 
 
 main()
@@ -136,6 +176,8 @@ TOOLS += ("ns-export", "python")
 SPLIT = "process --mask rembg train --preset object --steps"
 NERF = "process --mask rembg train --model nerfacto --max-num-iterations"
 FIRST = f"{SPLIT} 200 export"
+WARP = "--pipeline.model.use-calibration-warp True"
+SMOOTH = "--pipeline.model.smooth-loss-multi"
 COMMANDS = {
     "first": FIRST,
     "again": "train --preset object --steps 200",
@@ -158,7 +200,22 @@ COMMANDS = {
     "nerf resume": f"{NERF} 200 --resume export --method pointcloud",
     "nerf poisson": f"{NERF} 100 export",
     "nerf overwrite": f"{NERF} 100 --overwrite export --method poisson,pointcloud",
+    "nerf warp": f"{NERF} 300 {WARP} --resume export --method pointcloud",
+    "round base": "train --skip export --matte --round-base",
+    "matte": "train --skip export --matte --no-round-base",
+    "photo detail": "train --skip export --photo-detail --lod 1000",
+    "no light": "train --skip export --delight idarb",
+    "no light, no clean": "train --skip export --delight idarb --photo-detail --no-clean",
+    "miniature": f"{SPLIT} 200 --overwrite export --matte --round-base",
+    "normals": f"{SPLIT} 200 --overwrite --normal-prior moge3",
+    "points": "train --preset object --steps 300 --dense-points roma --resume",
+    "smooth": f"{SPLIT} 200 --overwrite {SMOOTH} 0.5",
+    "smooth resume": f"train --preset object --steps 300 {SMOOTH} 0.7 --resume",
 }
+# The tools that may write nothing: only a figure without a round base is no failure.
+STEPS = ("clean_mesh.py", "photo_detail.py", "idarb_delight.py", "round_base.py", "web_copy.py")
+MAY_REFUSE = [f"{step}=1" for step in (*STEPS, "lod.py", "matte.py")]
+MAY_REFUSE += ["round_base.py=3", "train=1"] * 4
 # Why a run may end without being killed: each of these tells the user what to do.
 REFUSALS = (
     "Move or rename it",
@@ -172,6 +229,19 @@ REFUSALS = (
     "mesh.ply not found",
     "of an earlier checkpoint",
     "no checkpoint",
+    " refuses",
+)
+# Files of the user that are called like ours, in a dataset and in a run folder.
+LOOKALIKES = (
+    *("masks.txt", "mini_mesh_notes.json", ".undistort/a.txt", ".mini-mesh-part/a.txt"),
+    *("images_distorted/own.jpg", "normals-moge3/0.npz", "normals-mine/0.npz"),
+)
+RUN_LOOKALIKES = (
+    *("mesh_edited.glb", "notes/a.txt", "mini_mesh_notes.json", "mesh.lod1000.glb"),
+    *("previous_training/config.yml", "previous_training/sdfstudio_models/step-000000199.ckpt"),
+    *("previous_export/mesh.glb", "previous_export/notes.txt", ".mini-mesh-aside/mesh.glb"),
+    *("mini_mesh_kept/mesh.glb", "wandb/notes.txt", "sdfstudio_models/notes.txt"),
+    *("../run_backup/config.yml", "../run.next/config.yml", "../run.previous/notes.txt"),
 )
 
 
@@ -184,6 +254,7 @@ class Project(Dataset):
             (self.source / tool).write_text(f"#!{sys.executable} -IS\n{TOOL}", encoding="utf-8")
             (self.source / tool).chmod(0o755)
         (self.source / "rembg").write_text(REMBG, encoding="utf-8")
+        add_fork(self)
         python = self.source / "python3"  # undistort.py keeps the frames readable
         text = python.read_text(encoding="utf-8")
         python.write_text(text.replace('echo "bicubic" > "$5/$(basename "$f")"', 'cp "$f" "$5/"'))
@@ -198,12 +269,15 @@ class Project(Dataset):
     def files(self) -> list[Path]:
         return [p for p in self.path.rglob("*") if p.is_file()]
 
-    def call(self, command: str, kill: tuple[str, float, int] | None = None) -> tuple[int, str]:
+    def call(
+        self, command: str, kill: tuple[str, float, int] | None = None, refuse: str = ""
+    ) -> tuple[int, str]:
         for name in ("count", "mismatch"):
             (self.root / name).unlink(missing_ok=True)
         (self.root / "count").write_text("0")
         env = os.environ | self.env | {"STUB_COUNT": str(self.root / "count")}
         env |= {"MINI_MESH_LOCAL_PREFIX": "/nonexistent", "MINI_MESH_VENV_BIN": "/nonexistent"}
+        env["STUB_REFUSE"] = refuse
         if kill and kill[0] == "call":
             env |= {"KILL_AT": str(int(kill[1])), "KILL_SIGNAL": str(kill[2])}
         run = subprocess.Popen(
@@ -227,12 +301,14 @@ class Project(Dataset):
         content = f"mine {self.choose.random()}".encode()
         runs = sorted(self.path.glob("train/*/*/run"))
         new = [self.path / "images_2" / "own.jpg", self.path / "images_unrepaired" / "own.jpg"]
-        new = [p for p in new if not p.parent.exists()] + [self.path / "masks.txt"]
-        new += [run / name for run in runs for name in ("mesh_edited.glb", "notes/a.txt")]
+        new = [p for p in new if not p.parent.exists()]
+        new += [self.path / name for name in LOOKALIKES]
+        new += [run / name for run in runs for name in RUN_LOOKALIKES]
         there = [run / name for run in runs for name in ("mesh.ply", "mesh.glb", "mesh.clean.glb")]
         there += [self.path / "masks" / "0.png"]
-        path = self.choose.choice(new + [p for p in there if p.is_file()] * 2)
-        path.parent.mkdir(exist_ok=True)
+        path = self.choose.choice(new + [p for p in there if p.is_file()] * 6)
+        path = Path(os.path.normpath(path))
+        path.parent.mkdir(exist_ok=True, parents=True)
         now = path.read_bytes() if path.exists() else b""
         self.mine = {p: c for p, c in self.mine.items() if c != now}
         path.write_bytes(content)
@@ -287,8 +363,36 @@ def lineage(path: Path) -> dict:
         return {}
 
 
+def run_of(project: Project, command: str) -> Path:
+    name = "other" if "--name other" in command else project.path.name
+    model = "nerfacto" if "nerfacto" in command else "neus-grid"
+    return project.path / "train" / name / model / "run"
+
+
+def check_training(run: Path) -> None:
+    """The configuration and the record in RUN are of its checkpoint."""
+    saved = [p for p in run.glob("*_models/step-*.ckpt") if read_checkpoint(p)]
+    if not saved:
+        return
+    made = read_checkpoint(max(saved))
+    config = (run / "config.yml").read_text().split()
+    assert config[1::2] == [str(made["steps"]), str(made["warp"]).lower(), *made["smooth"].split()]
+    record = run / "mini_mesh_run.json"  # which a training of v0.9.0 does not have
+    if record.exists() and (args := json.loads(record.read_text()).get("train_args")) is not None:
+        assert dict(itertools.pairwise(args)).get(SMOOTH, "") == made["smooth"]
+
+
+def check_refusal(project: Project, output: str) -> None:
+    """A refusal names files of the user, never one of ours."""
+    for folder, names in re.findall(r"(\S+) holds (.*?)(?: and \d+ more)?, which this", output):
+        for name in names.split(", "):
+            path = Path(folder, name)
+            assert any(path == p or path in p.parents for p in project.mine), f"{path} is ours"
+
+
 def check_model(project: Project, command: str, output: str) -> None:
     """The model that OUTPUT names is of the current data, checkpoint and options."""
+    assert "export --skip" in command or "Model: " in output, "no model"
     for line in output.splitlines():
         if not line.startswith("Model: "):
             continue
@@ -304,6 +408,15 @@ def check_model(project: Project, command: str, output: str) -> None:
         words = command.split()
         asked = next((words[words.index(w) + 1] for w in ("--steps",) if w in words), "")
         assert not asked or newest["steps"] == int(asked) or "has other settings" in output
+        steps = [
+            *(["clean_mesh.py"] if "--no-clean" not in words else []),
+            *(["idarb_delight.py"] if "idarb" in words else []),
+            *(["photo_detail.py"] if "--photo-detail" in words else []),
+        ]
+        steps += ["round_base.py"] if "--round-base" in words else []
+        steps = [s for s in steps if f"stub {s} refuses" not in output]
+        assert model.suffix == ".ply" or made.get("by", []) == steps
+        assert "--matte" not in words or made["matt"]
         resolution = words[words.index("--resolution") + 1] if "--resolution" in words else ""
         told = "Kept the existing export" in output or "no record of its options" in output
         assert made.get("resolution", "") == resolution or told or "--texture-only" in words
@@ -313,15 +426,17 @@ def play(root: Path, seed: int, steps: int) -> None:
     choose = random.Random(seed)
     project = Project(root, choose)
     history: list[str] = []
+    forgotten = False
 
     def step(name: str, command: str, kill: tuple[str, float, int] | None = None) -> None:
         if " export" not in command:
             command += " export"
         if "export --skip" not in command:
             command += " --no-sheet" if steps > 1 else " --no-sheet --no-clean --no-web-copy"
-        history.append(f"{name}: {command}, killed {kill}")
+        refuse = choose.choice(MAY_REFUSE) if name != "last" and choose.random() < 0.4 else ""
+        history.append(f"{name}: {command}, killed {kill}, refused {refuse}")
         before = project.usable()
-        status, output = project.call(command, kill)
+        status, output = project.call(command, kill, refuse)
         story = "\n".join([f"seed {seed}", *history, output])
         try:
             assert not (root / "mismatch").exists(), "a tool read other data than the training's"
@@ -335,20 +450,28 @@ def play(root: Path, seed: int, steps: int) -> None:
                 assert now[0] or not some, f"no training is left in {folder}"
                 assert now[1] or not done or "--resume" in command, f"no finished one in {folder}"
                 assert now[2] or not model or now[1], f"no model in {folder}"
+            if not forgotten:
+                check_refusal(project, output)
+            run = run_of(project, command)
+            if not kill and (status == 0 or " refuses" in output) and "train --skip" not in command:
+                check_training(run)
+            if any(f"stub {step} refuses" in output for step in STEPS):
+                assert (run / "mesh.glb").is_file(), "a refused step took the mesh with it"
             if status == 0:
                 check_model(project, command, output)
             elif not kill:
                 assert name != "last", "nothing gets the project going again"
                 assert any(reason in output for reason in REFUSALS), "failed"
             assert 'run_record.py", line' not in output or "KeyboardInterrupt" in output
-        except AssertionError as error:
-            raise AssertionError(f"{error}\n{story}") from error
+        except (AssertionError, OSError, LookupError) as error:
+            raise AssertionError(f"{error!r}\n{story}") from error
         if status and not kill and ("Move or rename" in output or "holds files you" in output):
             project.tidy()
 
     step("first", COMMANDS["first"], None if choose.random() < 0.7 else pick_kill(choose))
     if choose.random() < 0.2 and not project.loose:  # v0.9.0 took no folder of loose photos
         project.forget_records()
+        forgotten = True
         history.append("records of v0.9.0")
     for _ in range(steps):
         if choose.random() < 0.4:
@@ -383,7 +506,8 @@ def test_no_sequence_loses_a_file_or_shows_an_old_model(tmp_path: Path) -> None:
         shutil.rmtree(root)
         return ""
 
-    with ThreadPoolExecutor(max_workers=min(14, os.cpu_count() or 1)) as pool:
+    workers = int(os.environ.get("SEQUENCE_WORKERS", min(14, os.cpu_count() or 1)))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         failures = [story for story in pool.map(failure, seeds) if story]
 
     assert not failures, f"{len(failures)} of {len(seeds)} failed\n" + "\n\n".join(failures)

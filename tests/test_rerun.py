@@ -21,7 +21,7 @@ BASE = "process --mask rembg train --preset object --steps 200 export --skip"
 # checkpoint is half written.
 TRAINER = r"""#!/usr/bin/env bash
 echo "$0 $*" >>"$STUB_LOG"
-model=$1 steps=100 method="" load=""
+model=$1 steps=100 method="" load="" warp=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --output-dir) out=$2 ;;
@@ -29,6 +29,7 @@ while [ $# -gt 0 ]; do
     --method-name) method=$2 ;;
     --trainer.max-num-iterations|--max-num-iterations) steps=$2 ;;
     --trainer.load-dir|--load-dir) load=$2 ;;
+    --pipeline.model.use-calibration-warp) warp=$([ "$2" != True ] || echo true) ;;
   esac
   shift
 done
@@ -38,7 +39,10 @@ done
 run=$out/$name/$method/run
 models=$run/$([[ $0 == *ns-train ]] && echo nerfstudio_models || echo sdfstudio_models)
 mkdir -p "$models"
-echo "max_num_iterations: $steps" >"$run/config.yml"
+{
+  echo "max_num_iterations: $steps"
+  [ -z "$warp" ] || echo "    use_calibration_warp: true"
+} >"$run/config.yml"
 [ "${STUB_FAIL:-}" != after_config ] || exit 1
 last=$models/$(printf 'step-%09d.ckpt' $((steps - 1)))
 if [ "${STUB_FAIL:-}" = in_checkpoint ]; then
@@ -47,7 +51,7 @@ if [ "${STUB_FAIL:-}" = in_checkpoint ]; then
 fi
 # Nothing left to train.
 [ -z "$load" ] || [ ! -f "$last" ] || exit 0
-rm -f "$models"/step-*
+rm -f "$models"/* # all of it, as sdfstudio does
 printf 'PK\5\6\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0' >"$last"
 """
 
@@ -162,6 +166,88 @@ class Dataset:
 
     def run_dir(self, model: str = "neus-grid", name: str = "scan") -> Path:
         return self.path / "train" / name / model / "run"
+
+
+# The tools that postprocess a mesh. STUB_REFUSE names those that write nothing, with their status.
+MESH_TOOL = """#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
+
+args, tool = sys.argv[2:], Path(sys.argv[1]).name
+refusals = dict(r.split("=") for r in os.environ.get("STUB_REFUSE", "").split())
+if tool in refusals:
+    sys.exit(int(refusals[tool]))
+if tool == "matte.py":
+    for mesh in (Path(a) for a in args if a != "--off"):
+        before = mesh.stat()
+        mesh.write_text(mesh.read_text().replace(" matt", "").replace("\\n", " matt\\n"))
+        os.utime(mesh, ns=(before.st_atime_ns, before.st_mtime_ns))
+elif tool == "lod.py":
+    mesh = Path(args[0])
+    mesh.with_suffix(f".lod{args[1]}.glb").write_text(mesh.read_text())
+elif "--output" in args:
+    source = next((Path(a) for a in args if a.endswith(".glb")), None)
+    Path(args[args.index("--output") + 1]).write_text(source.read_text() if source else "{}")
+elif "--maps" in args:
+    maps = Path(args[args.index("--maps") + 1])
+    maps.mkdir()
+    (maps / "0.png").write_text("albedo")
+"""
+
+# As the fork's mono_priors.py and dense_points.py: a folder beside the data, named in
+# transforms.json, which is replaced.
+PRIOR_TOOL = """#!/usr/bin/env python3
+import json
+import shutil
+import sys
+from pathlib import Path
+
+data = next(Path(a) for a in sys.argv[2:] if Path(a, "transforms.json").is_file())
+model = sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else ""
+folders = [f"normals-{model}"] if model else ["dense-points-roma"]
+folders += ["normals-metric3d"] if model == "moge3" else []
+for folder in folders:
+    if not model:
+        shutil.rmtree(data / folder, ignore_errors=True)
+    (data / folder).mkdir(exist_ok=True)
+    if not (data / folder / "0.npz").exists():
+        (data / folder / "0.npz").write_text("prior")
+meta = json.loads((data / "transforms.json").read_text())
+part = data / "transforms.json.tmp"
+part.write_text(json.dumps(meta | {"prior": folders}))
+part.replace(data / "transforms.json")
+"""
+
+
+def add_mesh_tools(data: Dataset) -> None:
+    tool = data.log.with_name("bin") / "python"
+    tool.write_text(MESH_TOOL, encoding="utf-8")
+    tool.chmod(0o755)
+
+
+def add_fork(data: Dataset) -> None:
+    root = data.log.with_name("fork")
+    scripts = root / "scripts" / "datasets"
+    components = root / "sdfstudio" / "model_components"
+    for folder in (components, scripts, root / "src" / "romav2"):
+        folder.mkdir(parents=True)
+    for module in (root / "sdfstudio" / "__init__.py", components / "__init__.py"):
+        module.touch()
+    (components / "lib_ppisp.py").touch()
+    (scripts / "mono_priors.py").touch()
+    # Called as `python dense_points.py DATA`; the priors' python gets the script's name first.
+    (scripts / "dense_points.py").write_text(
+        PRIOR_TOOL.replace("sys.argv[2:]", "sys.argv[1:]"), encoding="utf-8"
+    )
+    python = root / "python"
+    python.write_text(PRIOR_TOOL, encoding="utf-8")
+    python.chmod(0o755)
+    data.env |= {
+        "PYTHONPATH": str(root),
+        "MONO_PRIORS_PYTHON": str(python),
+        "ROMAV2_ROOT": str(root),
+    }
 
 
 def forget_record(data: Dataset) -> None:

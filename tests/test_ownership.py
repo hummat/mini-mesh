@@ -1,12 +1,15 @@
 """mini-mesh deletes only what it made, keeps what is usable until it is replaced, and knows what
 each result was made from. Stub tools."""
 
+import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 from mini_mesh_viewer import registry
 
-from tests.test_rerun import REPO, Dataset
+from tests.test_rerun import REPO, Dataset, add_fork, add_mesh_tools
 from tests.test_scripts_cli import TestBatchScript as BatchScript
 from tests.test_scripts_cli import _run_script
 
@@ -286,7 +289,7 @@ def test_a_batch_that_was_killed_while_it_copied_does_not_mix_photos(tmp_path: P
     assert [p.name for p in (work / "rider" / "images").iterdir()] == ["1.jpg"]
 
 
-@pytest.mark.parametrize("folder", ["run.previous", "run/previous_training"])
+@pytest.mark.parametrize("folder", ["run.previous", "run.previous/previous_training"])
 def test_the_app_checks_what_recovery_can_promote(tmp_path: Path, folder: str) -> None:
     files = tmp_path / "train" / "a" / "neus-grid" / folder
     (files / "sdfstudio_models").mkdir(parents=True)
@@ -321,3 +324,222 @@ def test_the_texture_of_an_earlier_checkpoint_is_not_made(tmp_path: Path) -> Non
 
     assert status == 1 and "of an earlier checkpoint" in output
     assert "sdf-texture-mesh" not in calls
+
+
+@pytest.mark.parametrize("refusal", ["round_base.py=3", "round_base.py=1", "web_copy.py=1"])
+def test_a_step_that_makes_nothing_leaves_the_meshes_before_it(
+    tmp_path: Path, refusal: str
+) -> None:
+    data = Dataset(tmp_path)
+    add_mesh_tools(data)
+    data.env["STUB_REFUSE"] = refusal
+
+    status, output, _ = data.run(f"{TRAIN} export --matte --round-base --no-sheet")
+
+    assert (status == 0) == refusal.endswith("3"), output
+    for name in ("mesh.glb", "mesh.clean.glb"):
+        assert (data.run_dir() / name).read_text().endswith("matt\n")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "previous_training/config.yml",
+        "mini_mesh_notes.json",
+        "previous_training/sdfstudio_models/step-000000199.ckpt",
+        "wandb/notes.txt",
+        ".mini-mesh-aside/notes.txt",
+        "previous_export/notes.txt",
+        "../run_backup/config.yml",
+        "../run.next/config.yml",
+        "../.run.dropped/config.yml",
+    ],
+)
+def test_a_file_of_the_user_is_not_ours_because_of_its_name(tmp_path: Path, name: str) -> None:
+    data = Dataset(tmp_path)
+    add_mesh_tools(data)
+    train = "train --preset object --steps"
+    data.done(f"{TRAIN} {EXPORT}")
+    theirs = data.run_dir() / name
+    theirs.parent.mkdir(exist_ok=True, parents=True)
+    theirs.write_text("mine")
+
+    data.done(f"{EXPORT} --overwrite")
+    data.done(f"{train} 300 --resume {EXPORT}")
+    data.done(f"{train} 200 --overwrite {EXPORT}")
+    data.done(f"process --mask rembg --overwrite {train} 200 --overwrite {EXPORT}")
+
+    assert theirs.read_text() == "mine"
+    assert not name.startswith("..") or list(theirs.parent.iterdir()) == [theirs]
+
+
+@pytest.mark.parametrize(
+    "name", ["mesh.glb", "sdfstudio_models/step-000000050.ckpt", "sdfstudio_models/notes.txt"]
+)
+def test_a_new_training_stops_at_a_file_of_the_user_in_its_way(tmp_path: Path, name: str) -> None:
+    data = Dataset(tmp_path)
+    data.done(f"{TRAIN} export --skip")
+    (data.run_dir() / name).write_text("mine")
+
+    status, output, calls = data.run(f"{TRAIN} --overwrite export --skip")
+
+    assert status == 1 and name in output
+    assert "sdf-train" not in calls
+    assert (data.run_dir() / name).read_text() == "mine"
+
+    data.done("train --preset object --steps 300 --resume export --skip")
+    copies = [data.run_dir() / name, data.run_dir() / "mini_mesh_kept" / name]
+    assert "mine" in [path.read_text() for path in copies if path.exists()]
+
+
+@pytest.mark.parametrize("name", [".undistort", ".mini-mesh-part"])
+def test_a_folder_of_the_user_is_no_scratch_space(tmp_path: Path, name: str) -> None:
+    data = Dataset(tmp_path)
+    for photo in (data.path / "images").iterdir():
+        photo.rename(data.path / photo.name)
+    (data.path / "images").rmdir()
+    (data.path / name).mkdir()
+    (data.path / name / "notes.txt").write_text("mine")
+
+    data.run("sfm --undistort train --skip export --skip")
+
+    assert (data.path / name / "notes.txt").read_text() == "mine"
+
+
+def test_a_resume_the_trainer_refuses_leaves_the_configuration(tmp_path: Path) -> None:
+    data = Dataset(tmp_path)
+    train = "train --model splatfacto"
+    data.done(f"{train} --max-num-iterations 100 export --skip")
+    config = data.run_dir("splatfacto") / "config.yml"
+    before = config.read_text()
+    data.env["STUB_FAIL"] = "after_config"
+    warp = "--max-num-iterations 200 --pipeline.model.use-calibration-warp True --resume"
+    assert data.run(f"{train} {warp} export --skip")[0] == 1
+    assert config.read_text() == before
+
+    data.env["STUB_FAIL"] = ""
+    calls = data.done(f"{train} --max-num-iterations 200 --resume export --skip")
+
+    assert "use-calibration-warp True" not in calls
+
+
+@pytest.mark.parametrize("prior", ["--normal-prior moge3", "--dense-points roma"])
+def test_what_the_priors_write_is_no_file_of_the_user(tmp_path: Path, prior: str) -> None:
+    data = Dataset(tmp_path)
+    add_fork(data)
+    data.done(f"{TRAIN} {prior} export --skip")
+    assert "prior" in (data.path / "transforms.json").read_text()
+
+    data.done("process --mask rembg --overwrite train --skip export --skip")
+
+    assert "prior" not in (data.path / "transforms.json").read_text()
+    assert not list(data.path.glob("normals-*")) and not list(data.path.glob("dense-*"))
+
+
+def test_a_resume_trains_with_the_options_the_run_has(tmp_path: Path) -> None:
+    data = Dataset(tmp_path)
+    add_fork(data)
+    rays = "--pipeline.datamanager.train-num-rays-per-batch"
+    data.done(f"{TRAIN} {rays} 1024 --fixed-light --normal-prior moge3 export --skip")
+
+    calls = data.done("train --preset object --steps 300 --resume export --skip")
+    trained = next(line for line in calls.splitlines() if "sdf-train" in line)
+    assert f"{rays} 1024" in trained and "mono-normal-loss-mult" in trained
+    assert "max-num-iterations 300" in trained and trained.count("use-ppisp True") == 1
+
+    calls = data.done(f"train --preset object --steps 400 {rays}=512 --resume export --skip")
+    trained = next(line for line in calls.splitlines() if "sdf-train" in line)
+    assert f"{rays}=512" in trained and "1024" not in trained
+    recorded = json.loads((data.run_dir() / "mini_mesh_run.json").read_text())
+    assert "512" in str(recorded) and "1024" not in str(recorded)
+
+
+@pytest.mark.parametrize("command", ["aside", "settle-training"])
+def test_a_training_that_was_moved_halfway_is_whole_again(tmp_path: Path, command: str) -> None:
+    """Killed after every single move, whether it was being set aside or brought back."""
+    record = str(REPO / "scripts" / "run_record.py")
+    code = f"""import os, runpy, sys
+from pathlib import Path
+left, whole = int(sys.argv.pop(1)), Path.rename
+def rename(self, target):
+    global left
+    if not left:
+        os._exit(9)
+    left -= 1
+    return whole(self, target)
+Path.rename = Path.replace = rename
+sys.argv[0] = {record!r}
+runpy.run_path({record!r}, run_name="__main__")
+"""
+    data = Dataset(tmp_path)
+    data.done(f"{TRAIN} {EXPORT}")
+    run = data.run_dir()
+    (run / "notes.txt").write_text("mine")
+    files = {p.relative_to(run): p.read_bytes() for p in run.rglob("*.*") if p.is_file()}
+    files = {p: c for p, c in files.items() if not p.name.startswith("mini_mesh_")}
+
+    left, status = -1, 9
+    while status:
+        left += 1
+        if command == "settle-training":
+            subprocess.run([sys.executable, record, "aside", str(run)], check=True)
+        kill = [sys.executable, "-c", code, str(left), command, str(run)]
+        status = subprocess.run(kill, check=False).returncode
+        assert (run / "notes.txt").read_text() == "mine"
+
+        subprocess.run([sys.executable, record, "settle-training", str(run), "--late"], check=True)
+
+        assert {p: (run / p).read_bytes() for p in files} == files
+        assert [p.name for p in run.parent.iterdir()] == ["run"]
+    assert left > len(files)
+
+
+def test_a_mesh_that_may_be_the_users_is_painted_only_after_a_copy(tmp_path: Path) -> None:
+    data = Dataset(tmp_path)
+    add_mesh_tools(data)
+    data.done(f"{TRAIN} {EXPORT}")
+    (data.run_dir() / "mini_mesh_made.txt").unlink()  # as v0.9.0 left it
+    (data.run_dir() / "mesh.glb").write_text("mine\n")
+
+    data.done(f"{EXPORT} --matte")
+
+    assert (data.run_dir() / "mesh.glb").read_text() == "mine matt\n"
+    assert (data.run_dir() / "mini_mesh_kept" / "mesh.glb").read_text() == "mine\n"
+
+
+def test_a_mesh_that_was_moved_away_is_textured_again(tmp_path: Path) -> None:
+    data = Dataset(tmp_path)
+    data.done(f"{TRAIN} {EXPORT}")
+    (data.run_dir() / "mesh.glb").rename(data.path / "mine.glb")
+
+    data.done(EXPORT)
+
+    assert (data.run_dir() / "mesh.glb").is_file()
+
+
+def test_a_refusal_names_the_folder_of_the_user_and_no_photos(tmp_path: Path) -> None:
+    data = Dataset(tmp_path)
+    data.done("process --mask rembg train --skip export --skip")
+    (data.path / "images_distorted").mkdir()
+    (data.path / "images_distorted" / "own.jpg").write_text("mine")
+
+    status, output, _ = data.run("--overwrite train --skip export --skip")
+
+    assert status == 1 and "holds images_distorted, which" in output
+
+
+def test_the_final_mesh_is_the_one_the_options_ask_for(tmp_path: Path) -> None:
+    data = Dataset(tmp_path)
+    add_mesh_tools(data)
+    data.done(f"{TRAIN} export --delight idarb --no-sheet")
+    final = data.run_dir() / "final_mesh.txt"
+    assert final.read_text() == "mesh.clean.idarb.glb\n"
+
+    data.done("export --delight none --photo-detail --lod 1000 --no-sheet")
+
+    assert final.read_text() == "mesh.clean.photo.glb\n"
+    assert (data.run_dir() / "mesh.clean.photo.lod1000.glb").exists()
+    assert (data.run_dir() / "mesh.clean.photo.web.glb").exists()
+
+    data.done("export --delight idarb --no-sheet")
+    assert final.read_text() == "mesh.clean.idarb.glb\n"
