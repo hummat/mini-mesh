@@ -383,7 +383,8 @@ the count at 250k Gaussians, trains antialiased and writes SOG next to the PLY: 
 undersell splat differences.
 
 `splat-web` gives up little on phone videos. Photos kept out of the training, 30k steps on an RTX 3090, PSNR / LPIPS
-after a small alignment and a colour fit; the files are about 240 MB against 5 to 6 MB:
+after a small alignment, without a colour fit (the [benchmark](benchmark.md)'s scores; the warp and NeRF tables below also
+fit the colour, so compare within one table only). The files are about 240 MB against 5 to 6 MB:
 
 | Capture | `splat` | `splat-web` |
 |---|---|---|
@@ -405,10 +406,11 @@ stabilisation, lens residue. Weave and patterns that were smeared come back. On 
 | gramophone and sofa | 0.369 / 17.5 | 0.316 / 18.4 |
 | fire engine | 0.312 / 18.8 | 0.270 / 19.6 |
 
-On photos from an interchangeable-lens camera it changed nothing (LPIPS 0.222 and 0.225 against 0.223 and 0.224, two
-seeds), and with exact cameras (a synthetic room) it cost 0.2 dB. It does not help where nobody filmed: fog away from the
-path varies from seed to seed. The PLY needs nothing extra, and evaluation images and the live view leave the distortion out.
-`train --resume` keeps the setting the run was started with, so a splat trained without the warp goes on without it.
+On photos from an interchangeable-lens camera it changed nothing (LPIPS after a colour fit 0.222 and 0.225 against 0.223
+and 0.224, two seeds), and with exact cameras (a synthetic room) it cost 0.2 dB. It does not help where nobody filmed:
+fog away from the path varies from seed to seed. The PLY needs nothing extra, and evaluation images and the live view
+leave the distortion out. `train --resume` keeps the setting the run was started with, so a splat trained without the warp
+goes on without it.
 
 **Video whose brightness changes.** `--pipeline.model.use-ppisp True` ([PPISP](https://arxiv.org/abs/2601.18336)) learns each
 photo's exposure and white balance and the camera's vignetting and response curve; the splat shows the average. Near the
@@ -449,10 +451,11 @@ on the longer side. A NeRF has no file to turn in a 3D view. `export --method po
 as shards on a room), `--method pointcloud` coloured points.
 
 The preset runs `nerfacto` as our fork ships it, which leaves the camera poses alone.
-Nerfstudio refines them while it trains, and COLMAP's were better: on the gramophone capture (10k steps, two seeds) LPIPS
-was 0.53 and 0.52 without the refinement against 0.66 and 0.60 with it, with less white fog and a smaller ghost copy of
-the gramophone. On the fire engine and on a teapot filmed all round (30k steps, one seed) the two roughly tie once
-renders are aligned to the photos. `--pipeline.model.camera-optimizer.mode SO3xR3` turns the refinement back on.
+Nerfstudio refines them while it trains, and COLMAP's were better: on the gramophone capture (10k steps, two seeds) LPIPS,
+without alignment or colour fit, was 0.53 and 0.52 without the refinement against 0.66 and 0.60 with it, with less white
+fog and a smaller ghost copy of the gramophone. On the fire engine and on a teapot filmed all round (30k steps, one seed)
+the two roughly tie once renders are aligned to the photos. `--pipeline.model.camera-optimizer.mode SO3xR3` turns the
+refinement back on.
 
 ## Changing a preset
 

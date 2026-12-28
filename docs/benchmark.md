@@ -403,7 +403,8 @@ features belong to one track. A method is scored only if it renders exactly the 
 
 ### Results
 
-Measured in December 2026 on rented RTX 3090 cards with mini-mesh's `main` after 0.9.0, seed 42.
+Measured in December 2026 on rented RTX 3090 cards, seed 42: the `hummat/mini-mesh:0.9.0` image with newer sources
+mounted over it (mini-mesh `19fc75f`, its sdfstudio fork `fc761cb3`, its nerfstudio fork `4e3819ec`).
 Minutes cover the whole run from photos and masks to the exported file.
 
 Objects with a known shape:
