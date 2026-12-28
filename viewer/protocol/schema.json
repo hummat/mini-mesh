@@ -19,12 +19,24 @@
     },
     "message": {
      "type": "string"
+    },
+    "suggestion": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     }
    },
    "required": [
     "error",
     "message",
-    "field"
+    "field",
+    "suggestion"
    ],
    "type": "object"
   },
@@ -2443,6 +2455,18 @@
     "choices",
     "excludes",
     "requires"
+   ],
+   "type": "object"
+  },
+  "OwnMasks": {
+   "description": "POST /api/runs/own-masks, a RunSpec: whether masks/ of its input holds masks that the\npipeline did not make, or that were changed since it made them.",
+   "properties": {
+    "own": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "own"
    ],
    "type": "object"
   },
@@ -5030,6 +5054,9 @@
   "log": {
    "$ref": "#/$defs/LogDelta"
   },
+  "own_masks": {
+   "$ref": "#/$defs/OwnMasks"
+  },
   "photo_draw": {
    "$ref": "#/$defs/PhotoDraw"
   },
@@ -5114,6 +5141,7 @@
   "run_ref",
   "removal",
   "command_preview",
+  "own_masks",
   "resume",
   "stop",
   "browse",

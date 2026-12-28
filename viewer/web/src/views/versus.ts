@@ -435,7 +435,8 @@ export class VersusView implements Page {
     if (!first) return;
     const together = second?.dataset === first.dataset && first.placed && second.placed;
     if (second && !together)
-      this.unplaced.textContent = "The two have no common scale, so both are shown at the same size.";
+      this.unplaced.textContent =
+        "The two have no common scale or heading: both are shown at the same size, maybe at different angles.";
     const { centre, radius } = first.model!;
     for (const side of open) {
       const { model } = side;

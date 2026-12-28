@@ -9,6 +9,7 @@ import { Scans } from "./state/scans";
 import { Work } from "./state/work";
 import { dialog } from "./ui/dialog";
 import { fill, h } from "./ui/dom";
+import type { Chosen } from "./ui/drop";
 import { bytes } from "./ui/format";
 import { initTheme } from "./ui/theme";
 import { checkField, field, initTips, withDefault } from "./ui/tip";
@@ -58,8 +59,8 @@ let running: NowRunning;
 let close: () => void = () => {};
 let current = "";
 let workspace: Workspace | null = null;
-/** A video chosen among the scans, for the new scan that opens next. */
-let film: File | null = null;
+/** What was dropped among the scans, for the new scan that opens next. */
+let film: Chosen | null = null;
 /** The run that was started last here, with a picture of its video. */
 let begun: { run: string; picture: HTMLCanvasElement | null } | null = null;
 
@@ -132,8 +133,8 @@ async function navigate(): Promise<void> {
     const project = id && other ? { root: id, name: other } : null;
     return shell.open(new OnePhotoView(api, gpu, project, (root, name) => go(photoHref(root, name))));
   }
-  const start = (file: File) => {
-    film = file;
+  const start = (chosen: Chosen) => {
+    film = chosen;
     go("#/new");
   };
   shell.open(new LibraryPage(api, scans, start, () => shell.showDetails()));

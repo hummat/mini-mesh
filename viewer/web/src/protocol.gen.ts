@@ -41,6 +41,7 @@ export interface Viewer {
   live_command: LiveCommand;
   live_message: LiveMessage;
   log: LogDelta;
+  own_masks: OwnMasks;
   photo_draw: PhotoDraw;
   photo_index: PhotoIndex;
   photo_order: PhotoOrder;
@@ -70,6 +71,7 @@ export interface ApiError {
   error: string;
   field: string | null;
   message: string;
+  suggestion: string | null;
 }
 /**
  * Keys of `Artifact.meta` the viewer reads; all optional, by role.
@@ -647,6 +649,13 @@ export interface LogDelta {
   from: number;
   text: string;
   to: number;
+}
+/**
+ * POST /api/runs/own-masks, a RunSpec: whether masks/ of its input holds masks that the
+ * pipeline did not make, or that were changed since it made them.
+ */
+export interface OwnMasks {
+  own: boolean;
 }
 export interface PhotoDraw {
   max_usd: number;

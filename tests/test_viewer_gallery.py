@@ -61,6 +61,14 @@ def files(folder: Path) -> set[Path]:
     return set(folder.rglob("*"))
 
 
+def found_splat(client: TestClient) -> dict:
+    """The splat that no run of the app made; like a run, it goes by its scan's name."""
+    runs = captures(client)["statue"]["runs"]
+    (splat,) = [card for card in runs if card["run"] is None and card["kind"] == "splat"]
+    assert splat["name"] == "statue"
+    return splat
+
+
 def test_the_listing_groups_runs_and_results_by_capture(client: TestClient) -> None:
     found = captures(client)
     assert set(found) == {"statue", "bust", "unscanned", "comparison"}
@@ -78,11 +86,10 @@ def test_the_listing_groups_runs_and_results_by_capture(client: TestClient) -> N
         "train",
         "out of memory (made up)",
     )
-    splat = by_name["statue/splatfacto"]
-    assert (splat["run"], splat["kind"], splat["settings"]) == (None, "splat", "partial")
+    assert found_splat(client)["settings"] == "partial"
     assert by_name["mesh.glb"]["settings"] == "unknown"
     # The run's own experiment is not listed a second time as a found result.
-    assert "statue/neus-facto" not in by_name
+    assert [c["run"] for c in found["statue"]["runs"] if c["kind"] == "mesh"].count(None) == 0
 
 
 def test_settings_and_their_differences(client: TestClient) -> None:
@@ -97,7 +104,7 @@ def test_settings_and_their_differences(client: TestClient) -> None:
     ]
     assert diff["unknown_a"] == diff["unknown_b"] == []
 
-    splat = by_name["statue/splatfacto"]["result"]
+    splat = found_splat(client)["result"]
     diff = client.get("/api/settings/diff", params={"a": FIRST, "b": splat}).json()
     assert {r["flag"] for r in diff["rows"]} == {"--model", "--steps"}
     assert "Preset" in diff["unknown_b"] and diff["unknown_a"] == []

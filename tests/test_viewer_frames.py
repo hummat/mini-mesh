@@ -91,11 +91,11 @@ def test_meshes_and_cameras_meet_in_every_frame(tmp_path: Path) -> None:
     sfm = {c.name: c for c in SfmScene.model_validate_json(sfm_json.read_bytes()).cameras}
     prep_json = RUN / "artifacts/prep/prep.json"
     prep = {f.name: f.camera for f in PrepScene.model_validate_json(prep_json.read_bytes()).frames}
-    assert prep["frame_00007"] is None and "frame_00007.png" not in sfm
-    for name in ("frame_00001", "frame_00009", "frame_00020"):
+    assert prep["frame_00007"] is None and "0007.png" not in sfm
+    for name in ("0001", "0009", "0020"):
         mask = STATUE / "masks" / f"{name}.png"
         _assert_covers_mask(in_sfm, sfm[f"{name}.png"], mask)
-        camera = prep[name]
+        camera = prep[f"frame_{int(name):05d}"]
         assert camera is not None
         _assert_covers_mask(in_data, camera, mask)
 

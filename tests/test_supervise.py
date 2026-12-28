@@ -108,6 +108,8 @@ class Runs:
         script = self.repo / "scripts" / "run.sh"
         script.write_text(PIPELINE)
         script.chmod(0o755)
+        # A start over an earlier training asks it whether the settings still match.
+        (self.repo / "scripts" / "run_record.py").symlink_to(REPO / "scripts" / "run_record.py")
         self.catalogue = catalogue
         model = next(p.model for p in catalogue if p.name == "object")
         (self.dataset / "model").write_text(model)
@@ -115,7 +117,7 @@ class Runs:
 
     def spec(self, **fields: Any) -> RunSpec:
         base = {"root": "root", "input": "scene/video.mp4", "mode": "local", "preset": "object"}
-        overrides = {"process": {"mask": "sam3"}}
+        overrides = {"process": {"mask": "rembg"}}
         return RunSpec.model_validate(base | {"overrides": overrides} | fields)
 
     def start(self, **fields: Any) -> Path:
@@ -246,7 +248,7 @@ def test_a_run_executes_its_command_and_reports_a_failure(fake: Runs) -> None:
     state = snapshot("r", attempt)
     assert (state.status, state.exit_code) == ("failed", 9)
     assert [s.state for s in state.stages[:4]] == ["done", "done", "failed", "pending"]
-    command = f"pipeline {fake.dataset}/video.mp4 process --mask sam3 train --preset"
+    command = f"pipeline {fake.dataset}/video.mp4 process --mask rembg train --preset"
     assert command in read_log(attempt)[0]
 
 

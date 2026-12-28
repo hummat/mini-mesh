@@ -49,6 +49,7 @@ const draft = (values: Draft["values"] = new Map()): Draft => ({
   values,
   stages: new Map([["sfm", "skip"]]),
   scene: "",
+  ownMasks: false,
 });
 
 describe("specOf", () => {
@@ -56,6 +57,13 @@ describe("specOf", () => {
     const spec = specOf(draft(new Map([["video.fps", 4]])));
     expect(spec.overrides).toEqual({ video: { fps: 4 }, process: { mask: "alpha" } });
     expect(spec).toMatchObject({ preset: "object", steps: null, name: null, skip: ["sfm"], benchmark: null });
+  });
+
+  it("keeps the user's own masks unless a source is chosen", () => {
+    const own = { ...draft(), ownMasks: true };
+    expect(specOf(own).overrides.process).toEqual({ mask: "true" });
+    own.values.set("process.mask", "alpha");
+    expect(specOf(own).overrides.process).toEqual({ mask: "alpha" });
   });
 
   it("holds back a flag whose condition no longer holds", () => {

@@ -1,5 +1,5 @@
 import { type Api, Refused } from "../net/api";
-import type { Override, Preset, RunSpec } from "../protocol.gen";
+import type { Override, Preset, RunSpec, UploadResult } from "../protocol.gen";
 import type { Page } from "../shell";
 import { STAGES, type Stage } from "../state/reduce";
 import type { Scans } from "../state/scans";
@@ -7,6 +7,7 @@ import {
   blockedBy,
   currentValue,
   type Draft,
+  defaultOf,
   draftOf,
   freeName,
   overrideKey,
@@ -14,6 +15,7 @@ import {
   type Value,
 } from "../state/spec";
 import { type Child, fill, h, segmented } from "../ui/dom";
+import { type Chosen, dropped } from "../ui/drop";
 import { bytes, count, duration } from "../ui/format";
 import { icon, textButton } from "../ui/icons";
 import type { Command } from "../ui/palette";
@@ -50,6 +52,11 @@ const WHEN: Record<string, string> = {
   skip: "never",
 };
 const FORM = "new-scan";
+const MASKS: Record<string, string> = {
+  sam3: "sam3 (needs a Hugging Face login)",
+  true: "My own masks",
+};
+const PHOTO = /\.(png|jpe?g|webp|tiff?|bmp)$/i;
 
 /** Called when RUN began, with a picture of its video if there is one. */
 type Started = (run: string, picture: HTMLCanvasElement | null) => void;
@@ -117,8 +124,8 @@ export class LauncherView implements Page {
   /** Counts the choices of an input: an upload that was overtaken by another choice does not become the input. */
   private choice = 0;
 
-  /** AGAIN is the run to take the settings from, FILM a video to begin with. */
-  constructor(api: Api, scans: Scans, again: string | null, film: File | null, started: Started) {
+  /** AGAIN is the run to take the settings from, FILM a video or photos to begin with. */
+  constructor(api: Api, scans: Scans, again: string | null, film: Chosen | null, started: Started) {
     this.api = api;
     this.library = scans;
     this.started = started;
@@ -178,7 +185,7 @@ export class LauncherView implements Page {
     if (this.playing) URL.revokeObjectURL(this.playing);
   }
 
-  /** A video may be dropped anywhere; Ctrl Enter starts from any field. */
+  /** A video, photos or a folder of them may be dropped anywhere; Ctrl Enter starts from any field. */
   private listen(): void {
     const { signal } = this.gone;
     const over = (on: boolean) => this.stage.querySelector(".drop")?.classList.toggle("over-it", on);
@@ -196,8 +203,7 @@ export class LauncherView implements Page {
       (e) => {
         e.preventDefault();
         over(false);
-        const file = e.dataTransfer?.files[0];
-        if (file) void this.upload(file);
+        if (e.dataTransfer?.types.includes("Files")) void dropped(e.dataTransfer).then((c) => this.upload(c));
       },
       { signal },
     );
@@ -235,6 +241,7 @@ export class LauncherView implements Page {
         values: new Map(),
         stages: new Map(),
         scene: "",
+        ownMasks: false,
       };
       if (earlier) {
         const { spec, title } = earlier.run;
@@ -322,9 +329,10 @@ export class LauncherView implements Page {
     const file = h("input", {
       type: "file",
       id: "upload",
-      accept: "video/*",
+      accept: "video/*,image/*",
+      multiple: true,
       class: "unseen",
-      onchange: () => file.files?.[0] && void this.upload(file.files[0]),
+      onchange: () => file.files?.length && void this.upload({ files: [...file.files], name: "" }),
     });
     const browse = textButton(
       "folder-open",
@@ -368,12 +376,12 @@ export class LauncherView implements Page {
           "div",
           { class: "drop" },
           icon("video"),
-          h("h2", null, "Drop a video here"),
+          h("h2", null, "Drop a video, or photos, here"),
           h("p", { class: "hint", role: "status" }, `Up to ${bytes(upload_limit)}`),
           h(
             "div",
             { class: "buttons" },
-            h("label", { class: "button primary" }, file, "Choose a file"),
+            h("label", { class: "button primary" }, file, "Choose files"),
             browse,
           ),
         ),
@@ -464,27 +472,42 @@ export class LauncherView implements Page {
     }
   }
 
-  private async upload(file: File): Promise<void> {
-    if (!this.draft) return;
+  /** A video, else all the photos, into one new scan. */
+  private async upload({ files, name }: Chosen): Promise<void> {
+    if (!this.draft || !files.length) return;
+    const video = files.find((f) => f.type.startsWith("video/"));
+    const photos = video ? [] : files.filter((f) => PHOTO.test(f.name));
+    const sent = photos.length ? photos : [video ?? files[0]];
     this.pickInput("");
     const { choice } = this;
     const drop = this.stage.querySelector(".drop")!;
     const state = drop.querySelector("[role=status]")!;
     const limit = this.api.session.upload_limit;
-    if (file.size > limit) {
-      state.textContent = `${file.name} is ${bytes(file.size)}; the limit is ${bytes(limit)}.`;
+    const large = sent.find((f) => f.size > limit);
+    if (large) {
+      state.textContent = `${large.name} is ${bytes(large.size)}; the limit is ${bytes(limit)}.`;
       return;
     }
-    const bar = h("progress", { max: 1, value: 0, "aria-label": `Uploading ${file.name}` });
+    const what = photos.length ? `${count(sent.length)} photos` : sent[0].name;
+    const total = sent.reduce((sum, f) => sum + f.size, 0);
+    const bar = h("progress", { max: 1, value: 0, "aria-label": `Uploading ${what}` });
     state.after(bar);
     try {
-      const done = await this.api.upload(this.draft.root, file, (share) => {
-        bar.value = share;
-        state.textContent = `Uploading ${file.name}, ${Math.round(100 * share)}%`;
-      });
-      if (choice !== this.choice || this.gone.signal.aborted) return;
-      this.draft.root = done.root;
-      this.pickInput(done.input, bytes(file.size), file);
+      let folder = "";
+      let before = 0;
+      let done: UploadResult | null = null;
+      for (const file of sent) {
+        const progress = (share: number) => {
+          bar.value = (before + share * file.size) / total;
+          state.textContent = `Uploading ${what}, ${Math.round(100 * bar.value)}%`;
+        };
+        done = await this.api.upload(this.draft.root, file, progress, { folder, scan: name });
+        if (choice !== this.choice || this.gone.signal.aborted) return;
+        folder = done.input.split("/")[0];
+        before += file.size;
+      }
+      this.draft.root = done!.root;
+      this.pickInput(done!.input, photos.length ? what : bytes(total), photos.length ? null : sent[0]);
     } catch (error) {
       bar.remove();
       state.textContent = (error as Error).message;
@@ -528,7 +551,13 @@ export class LauncherView implements Page {
             h(
               "div",
               { class: "option" },
-              radio("goal", first, g === goal, h("b", null, g.label), h("small", null, g.text)),
+              radio(
+                "goal",
+                first,
+                g === goal,
+                h("b", null, g.label, " ", h("code", { class: "cli" }, first.name)),
+                h("small", null, g.text),
+              ),
               !others.length && about(first),
             ),
           ),
@@ -542,13 +571,21 @@ export class LauncherView implements Page {
             h(
               "div",
               { class: "option" },
-              radio("kind", kind, kind === current, h("span", null, kind.label)),
+              radio(
+                "kind",
+                kind,
+                kind === current,
+                h("span", null, kind.label, " ", h("code", { class: "cli" }, kind.name)),
+              ),
               about(kind),
             ),
           ),
         ),
     );
     if (focused) document.getElementById(focused)?.focus();
+    // On a phone the choice is out of sight behind the panel's button.
+    const chosen = goal && kinds[0] === current ? goal.label : current.label;
+    fill(this.main, "Start", h("span", { class: "chosen" }, `· ${chosen}`));
   }
 
   private pickPreset(preset: Preset): void {
@@ -725,13 +762,14 @@ export class LauncherView implements Page {
     const blocked = blockedBy(this.draft, o);
     const fixed = o.type === "bool" && o.default === true && !o.off_flag; // the preset's flag has no opposite
     const set = (value: Value | null) => {
-      if (value === null || String(value) === String(o.default)) this.draft.values.delete(key);
+      if (value === null || String(value) === String(defaultOf(this.draft, o))) this.draft.values.delete(key);
       else this.draft.values.set(key, value);
       this.keepFocus(() => this.renderSettings());
       this.changed();
     };
     const field = this.field(o, key, currentValue(this.draft, o), blocked !== null || fixed, set);
-    const standard = o.default === null ? "not set" : settingText(o.default);
+    const usual = defaultOf(this.draft, o);
+    const standard = usual === null ? "not set" : settingText(usual);
     return row(
       key,
       o.label,
@@ -770,7 +808,9 @@ export class LauncherView implements Page {
           "select",
           { id, disabled, onchange: (e: Event) => set((e.target as HTMLSelectElement).value || null) },
           o.default === null && h("option", { value: "" }, "not set"),
-          o.choices?.map((c) => h("option", { value: c, selected: c === value }, c)),
+          o.choices?.map((c) =>
+            h("option", { value: c, selected: c === value }, (o.name === "mask" && MASKS[c]) || c),
+          ),
         );
       case "int":
       case "float":
@@ -793,7 +833,7 @@ export class LauncherView implements Page {
           id,
           disabled,
           value: Array.isArray(value) ? value.join(", ") : (value ?? ""),
-          placeholder: "separated by commas",
+          placeholder: o.name === "mask_prompt" ? "such as coffee pot" : "separated by commas",
           onchange: (e: Event) => {
             const items = (e.target as HTMLInputElement).value
               .split(",")
@@ -861,6 +901,12 @@ export class LauncherView implements Page {
     this.checking = true;
     this.timer = window.setTimeout(async () => {
       try {
+        const { own } = await this.api.ownMasks(specOf(this.draft), signal);
+        if (signal.aborted) return;
+        if (own !== this.draft.ownMasks) {
+          this.draft.ownMasks = own;
+          this.keepFocus(() => this.renderSettings());
+        }
         const { command } = await this.api.preview(specOf(this.draft), signal);
         if (signal.aborted) return;
         this.explain(null); // not before, or the page would jump at every letter of a name that is refused
@@ -891,11 +937,19 @@ export class LauncherView implements Page {
     const part = at.closest("details");
     if (part) this.fold(part, true);
     const label = at.querySelector("label")?.textContent;
-    if (field === "name")
+    if (field === "name" && error.message.startsWith("String should match"))
       this.say(
         "A name takes letters, digits, dots, dashes and underscores, and starts with a letter or digit.",
       );
-    else if (field !== "input" && label) this.say(`${label}: ${error.message}`);
+    else if (field !== "input" && field !== "name" && label) this.say(`${label}: ${error.message}`);
+    const { suggestion } = error as Refused;
+    if (field !== "name" || !suggestion) return;
+    const take = () => {
+      this.draft.name = suggestion;
+      this.called.querySelector("input")!.value = suggestion;
+      this.changed();
+    };
+    this.problem.append(" ", textButton(null, `Use ${suggestion}`, take));
   }
 
   /** Say what is wrong, above the viewport and above the settings. */

@@ -73,6 +73,28 @@ def client(root: Path, access: web.Access) -> TestClient:
     return client
 
 
+def test_the_form_is_told_about_masks_of_the_users_own(client: TestClient, root: Path) -> None:
+    (root / "vase" / "images").mkdir(parents=True)
+    (root / "vase" / "images" / "0001.png").write_bytes(b"photo")
+    spec = {"root": "data", "input": "vase/images", "mode": "local", "preset": "object"}
+    assert client.post("/api/runs/own-masks", json=spec).json() == {"own": False}
+    (root / "vase" / "masks").mkdir()
+    (root / "vase" / "masks" / "0001.png").write_bytes(b"mask")
+    assert client.post("/api/runs/own-masks", json=spec).json() == {"own": True}
+
+
+def test_photos_are_uploaded_into_one_scan(client: TestClient, root: Path) -> None:
+    def send(name: str, **query: str) -> httpx.Response:
+        params = {"root": "data", "name": name, **query}
+        return client.post("/api/uploads", params=params, content=b"photo")
+
+    first = send("a.jpg", scan="my vase").json()["input"]
+    assert first == "my-vase/images"
+    assert send("a.jpg", folder="my-vase").json()["input"] == first
+    assert sorted(p.name for p in (root / first).iterdir()) == ["a-2.jpg", "a.jpg"]
+    assert send("a.jpg", folder="statue").status_code == 409  # not an upload of photos
+
+
 def _attempt(root: Path) -> Path:
     return root / "statue" / ".mini-mesh" / "runs" / RUN / "attempts" / "1"
 
