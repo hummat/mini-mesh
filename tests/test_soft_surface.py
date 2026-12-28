@@ -36,8 +36,13 @@ def _record(step: int, tag: str, value: float) -> bytes:
     [(148.0, 0.0, True), (40.0, 0.0, True), (148.0, 0.05, False), (337.0, 0.0, False)],
 )
 def test_advice_only_for_a_soft_surface_without_a_prior(
-    tmp_path: Path, s_val: float, prior: float, advised: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, s_val: float, prior: float, advised: bool
 ) -> None:
+    models = tmp_path / "fork" / "sdfstudio" / "models"
+    models.mkdir(parents=True)
+    (models.parent / "__init__.py").touch()
+    (models / "neus.py").write_text("SHARPNESS_STEP = 2000\nFOG = 100.0\nWEAK = 200.0\n")
+    monkeypatch.syspath_prepend(tmp_path / "fork")
     (tmp_path / "config.yml").write_text(
         f"    anneal_end: 5000\n    mono_normal_loss_mult: {prior}\n      use_grid_feature: true\n"
     )
