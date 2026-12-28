@@ -133,7 +133,7 @@ export class OnePhotoView implements Page {
       h(
         "p",
         null,
-        "A photo of a painted miniature becomes a model: the figure is masked on this computer, an image model draws the other sides, you look at them, and Tripo makes the model. Drawing and making the model cost money, with your own key.",
+        `A photo of a painted miniature becomes a model: the figure is masked on this computer, an image model draws the other sides, you look at them, and Tripo makes the model. Drawing three sides and making the model cost about ${dollars(3 * prices.drawing.usd + prices.model.usd)} together, with your own key.`,
       ),
       !prices.key_set &&
         h(

@@ -45,6 +45,7 @@ export interface Around {
 }
 
 const PANELS = "mm-panels";
+const GUIDE = "https://github.com/hummat/mini-mesh#readme";
 type Panel = "scans" | "details" | "strip";
 const narrow = matchMedia("(max-width: 1000px)");
 const small = matchMedia("(max-width: 1600px)");
@@ -129,7 +130,10 @@ export class Shell {
           null,
           iconButton("search", "Find a setting or an action", () => this.search(), { key: "Ctrl K" }),
           this.buttons.theme,
-          iconButton("circle-help", "Keys", () => this.help(), { key: "?", class: "quiet square wide" }),
+          iconButton("circle-help", "Keys and guide", () => this.help(), {
+            key: "?",
+            class: "quiet square wide",
+          }),
           this.main,
           this.buttons.details,
         ),
@@ -262,7 +266,7 @@ export class Shell {
       { label: "Hide or show the panels", hint: "H", run: () => this.toggleOnly() },
       { label: "Light or dark", run: () => this.switchTheme() },
       ...(this.page?.log ? [{ label: "Log", hint: "J", run: () => this.showLog(true) }] : []),
-      { label: "Keys", hint: "?", run: () => this.help() },
+      { label: "Keys and guide", hint: "?", run: () => this.help() },
     ];
   }
 
@@ -307,10 +311,11 @@ export class Shell {
       ["F", "Photo strip"],
       ["J", "Log"],
       ["Ctrl K", "Find a setting or an action"],
-      ["?", "Keys"],
+      ["?", "Keys and guide"],
     ];
     dialog(
-      "Keys",
+      "Keys and guide",
+      h("p", null, h("a", { href: GUIDE, target: "_blank", rel: "noreferrer" }, "Read the guide")),
       h(
         "table",
         { class: "facts-table keys" },

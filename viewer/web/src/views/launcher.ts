@@ -551,7 +551,13 @@ export class LauncherView implements Page {
             h(
               "div",
               { class: "option" },
-              radio("goal", first, g === goal, h("b", null, g.label), h("small", null, g.text)),
+              radio(
+                "goal",
+                first,
+                g === goal,
+                h("b", null, g.label, " ", h("code", { class: "cli" }, first.name)),
+                h("small", null, g.text),
+              ),
               !others.length && about(first),
             ),
           ),
@@ -565,13 +571,21 @@ export class LauncherView implements Page {
             h(
               "div",
               { class: "option" },
-              radio("kind", kind, kind === current, h("span", null, kind.label)),
+              radio(
+                "kind",
+                kind,
+                kind === current,
+                h("span", null, kind.label, " ", h("code", { class: "cli" }, kind.name)),
+              ),
               about(kind),
             ),
           ),
         ),
     );
     if (focused) document.getElementById(focused)?.focus();
+    // On a phone the choice is out of sight behind the panel's button.
+    const chosen = goal && kinds[0] === current ? goal.label : current.label;
+    fill(this.main, "Start", h("span", { class: "chosen" }, `· ${chosen}`));
   }
 
   private pickPreset(preset: Preset): void {
