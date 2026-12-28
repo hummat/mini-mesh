@@ -63,14 +63,14 @@ core = [
     "ninja==1.13.0",
     "scikit-build-core>=0.11",
     "pybind11>=2.6",
-    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@76d651286010f0f0e1fed41ce74f255186f7b187",
+    "sdfstudio[cuda,export] @ git+https://github.com/hummat/sdfstudio.git@df5ea98bd2a54e7ea6e71f3b39988b1aae1015ce",
 ]
 # Background removal. onnxruntime-gpu 1.20 is the last release built against
 # CUDA 12.x in general; 1.21 and later need CUDA 12.8, torch 2.6 brings 12.4.
 rembg = ["rembg[gpu,cli]==2.0.69", "onnxruntime-gpu==1.20.2"]
 # NeRF/Gaussian splatting methods
 nerf = [
-    "nerfstudio @ git+https://github.com/hummat/nerfstudio.git@433ab12d414a72fc081d4b07fea0da330b07959d",
+    "nerfstudio @ git+https://github.com/hummat/nerfstudio.git@90333026fb106e3bd519675feea08e083a694aa3",
 ]
 # Gaussian splatting plugins
 splat = [
