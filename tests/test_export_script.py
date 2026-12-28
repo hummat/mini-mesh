@@ -142,6 +142,12 @@ def test_render_nerfstudio_orbit_uses_full_image_datamanager_camera(tmp_path: Pa
     assert cameras.selected
     assert cameras.device == "cuda"
 
+    training = FakeCameras()
+    pipeline.datamanager = SimpleNamespace(
+        eval_dataset=[], train_dataset=SimpleNamespace(cameras=training)
+    )
+    assert module._get_spiral_seed_camera(pipeline) is training, "no photo held out"
+
 
 class TestExportScriptSdfWorkflow:
     """Tests for SDF export behaviour (mesh-only / texture-only flags)."""
