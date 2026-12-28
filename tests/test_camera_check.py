@@ -32,9 +32,10 @@ def _look(azimuth: float, elevation: float) -> np.ndarray:
     return pose
 
 
-def _render(pose: np.ndarray, part: tuple | float | None = BOX) -> np.ndarray:
+def _render(pose: np.ndarray, part: tuple | float | None = BOX, shift: float = 0.0) -> np.ndarray:
+    """The object's mask seen from POSE, by a camera whose principal point is SHIFT pixels aside."""
     v, u = np.mgrid[:SIZE, :SIZE] + 0.5
-    ray = np.stack([(u - SIZE / 2) / FOCAL, -(v - SIZE / 2) / FOCAL, -np.ones_like(u)], -1)
+    ray = np.stack([(u - SIZE / 2 - shift) / FOCAL, -(v - SIZE / 2) / FOCAL, -np.ones_like(u)], -1)
     ray = ray @ pose[:3, :3].T
     ray /= np.linalg.norm(ray, axis=-1, keepdims=True)
     origin = pose[:3, 3]
@@ -96,6 +97,21 @@ def test_good_cameras_are_all_kept(tmp_path: Path) -> None:
     assert len(_frames(path)) == 36
     assert not (tmp_path / "transforms.all.json").exists()
     assert camera_check.check(meta, tmp_path, repair=True).dropped == []
+
+
+def test_photos_the_object_runs_out_of_do_not_count_against_the_others(tmp_path: Path) -> None:
+    path, meta = _dataset(tmp_path, [])
+    for i, frame in enumerate(meta["frames"]):  # half the object, left or right, is off the picture
+        shift = 100.0 if i % 2 else -100.0
+        image = np.zeros((SIZE, SIZE, 4), np.uint8)
+        image[..., 3] = _render(np.array(frame["transform_matrix"]), shift=shift) * 255
+        Image.fromarray(image).save(tmp_path / frame["file_path"])
+        frame["cx"] = SIZE / 2 + shift
+    meta["object_bound"] = camera_check.bound_of(meta, tmp_path)
+
+    verdict = camera_check.check(meta, tmp_path, repair=True)
+
+    assert camera_check.off_views(verdict.before) == 0 and not verdict.dropped
 
 
 def test_wrong_cameras_are_left_out_and_still_on_record(

@@ -12,6 +12,7 @@ export type Event =
   | ScalarsEvent
   | CheckpointEvent
   | SnapshotSkippedEvent
+  | NoticeEvent
   | ErrorEvent;
 export type LiveCommand =
   | FieldCameraCommand
@@ -412,6 +413,23 @@ export interface SnapshotSkippedEvent {
 export interface SnapshotSkipped {
   reason: string;
   step: number;
+}
+export interface NoticeEvent {
+  attempt: number;
+  data: NoticeData;
+  producer: string;
+  run: string;
+  seq: number;
+  src: Source | null;
+  t: number;
+  type: "notice";
+  v: 1;
+}
+/**
+ * A warning about the result that the log would bury.
+ */
+export interface NoticeData {
+  text: string;
 }
 export interface ErrorEvent {
   attempt: number;
@@ -903,6 +921,7 @@ export interface AttemptState {
   checkpoints: Checkpoint[];
   errors: ErrorData[];
   exit_code: number | null;
+  notices: string[];
   probe: VideoProbe | null;
   progress: ProgressEvent[];
   reason: string | null;

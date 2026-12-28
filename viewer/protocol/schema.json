@@ -497,6 +497,13 @@
      ],
      "default": null
     },
+    "notices": {
+     "default": [],
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
     "probe": {
      "anyOf": [
       {
@@ -606,7 +613,8 @@
     "train",
     "scalars",
     "checkpoints",
-    "snapshots_skipped"
+    "snapshots_skipped",
+    "notices"
    ],
    "type": "object"
   },
@@ -2237,6 +2245,73 @@
     "from",
     "to",
     "text"
+   ],
+   "type": "object"
+  },
+  "NoticeData": {
+   "description": "A warning about the result that the log would bury.",
+   "properties": {
+    "text": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "text"
+   ],
+   "type": "object"
+  },
+  "NoticeEvent": {
+   "properties": {
+    "attempt": {
+     "type": "integer"
+    },
+    "data": {
+     "$ref": "#/$defs/NoticeData"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "run": {
+     "type": "string"
+    },
+    "seq": {
+     "type": "integer"
+    },
+    "src": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Source"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "notice",
+     "default": "notice",
+     "type": "string"
+    },
+    "v": {
+     "const": 1,
+     "default": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "v",
+    "run",
+    "attempt",
+    "seq",
+    "t",
+    "producer",
+    "src",
+    "type",
+    "data"
    ],
    "type": "object"
   },
@@ -4824,6 +4899,7 @@
      "artifact.superseded": "#/$defs/SupersededEvent",
      "attempt": "#/$defs/AttemptEvent",
      "checkpoint": "#/$defs/CheckpointEvent",
+     "notice": "#/$defs/NoticeEvent",
      "producer.error": "#/$defs/ErrorEvent",
      "progress": "#/$defs/ProgressEvent",
      "scalars": "#/$defs/ScalarsEvent",
@@ -4868,6 +4944,9 @@
     },
     {
      "$ref": "#/$defs/SnapshotSkippedEvent"
+    },
+    {
+     "$ref": "#/$defs/NoticeEvent"
     },
     {
      "$ref": "#/$defs/ErrorEvent"

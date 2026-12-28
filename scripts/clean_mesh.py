@@ -81,6 +81,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.append(str(Path(__file__).resolve().parents[1] / "viewer" / "backend"))
+import events  # noqa: E402
 import mesh_frame  # noqa: E402
 from mini_mesh_viewer.colmap_model import read_points  # noqa: E402
 
@@ -769,6 +770,11 @@ def clean(
                 print(
                     f"[WARN]: the masks rule out {share:.0%} of the surface, so they or the "
                     "cameras don't fit the mesh; not trimming"
+                )
+                events.emit(
+                    "notice",
+                    text="The masks do not fit the model, so it was not trimmed to them. "
+                    "Check the Mask and Cameras steps at the top.",
                 )
                 trim, trimmed = None, np.zeros(len(fk), bool)
             elif not trimmed.any():

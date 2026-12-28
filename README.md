@@ -485,6 +485,11 @@ export and the exit code are those of the second training; it can come out as fo
 Setting `train --pipeline.model.hull-init` yourself (`True` or `False`) or resuming a run rules the restart out.
 The restart needs an sdfstudio fork with `--pipeline.model.stop-on-fog`; an older one only warns.
 
+When the surface of a `neus-grid` run on masked data without a normal prior is still soft at step 2000, the last
+line of the run says so and names `train --normal-prior marigold --overwrite`, which trains again with normals read
+from the photos (`moge3` is the non-commercial alternative). On DTU scan 110 that took the error from 2.98 to 0.94 mm.
+The app lists this, and the warnings about cameras and masks, beside the finished result.
+
 A preset is a shell file in `config/`. A custom one needs a path with a `/`, such as `./my-preset.sh`, since a
 bare name never loads a file from the working directory; copy a bundled preset to start. `train --model NAME`
 instead trains that method with its own settings and no preset, e.g. `neus`, `neuralangelo` or
@@ -684,7 +689,8 @@ wrongly.
   touches the object. Without the option, masks keep `figurine with base` plus `weapon`, which
   catches a miniature's staff or sword.
 - `--camera-repair <auto|off>` — With masks, `process` checks every photo's outline against the others: the shape
-  all masks allow, seen from that camera, must reach the outline. With `auto` (default), photos that do not fit are
+  all masks allow, seen from that camera, must reach the outline; where the object runs out of a photo, that photo
+  says nothing about what lies beyond. With `auto` (default), photos that do not fit are
   left out, a whole ring taken from one height or single ones, when they are at most a third, at least 24 remain, no
   gap of more than 90 degrees around the object opens, and the rest then fits. On a turntable set (`HH-AA` file
   names), `sfm` also places the photos COLMAP left out, from their matches. A photo that would be left out first
