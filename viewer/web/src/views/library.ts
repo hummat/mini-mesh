@@ -2,8 +2,10 @@ import type { Api } from "../net/api";
 import type { Capture, Card, Removal, Settings, SettingValue } from "../protocol.gen";
 import type { Page } from "../shell";
 import type { Item, Scans } from "../state/scans";
+import { OUTDATED } from "../state/work";
 import { dialog } from "../ui/dialog";
 import { fill, h, redraw, segmented } from "../ui/dom";
+import { type Chosen, dropped } from "../ui/drop";
 import { bytes, date, duration, score } from "../ui/format";
 import { icon, iconButton } from "../ui/icons";
 import type { Command } from "../ui/palette";
@@ -90,11 +92,13 @@ function stateOf({ status, stage }: Card): string {
 function lineOf({ capture, card }: Item, brief = false): string {
   if (!card) return capture.kind === "comparison" ? "Comparison" : "Not scanned yet";
   if (card.status !== "done") return stateOf(card);
+  if (card.outdated) return `${KIND[card.kind!]}, ${OUTDATED}`;
   const scores = Object.entries(card.scores).slice(0, 1);
   const more = brief
     ? []
     : [card.preset, ...scores.map(([k, v]) => `${scoreName(k, true)} ${valueText(k, v)}`)];
-  return [card.kind && KIND[card.kind], ...more].filter(Boolean).join(", ") || STATUS.done;
+  // The preset of a splat is called as its kind is
+  return [...new Set([card.kind && KIND[card.kind], ...more])].filter(Boolean).join(", ") || STATUS.done;
 }
 
 /** A point in the colour of the state, for what is not simply finished. */
@@ -456,8 +460,8 @@ export class LibraryPage implements Page {
   private readonly unwatch: () => void;
   private readonly abort = new AbortController();
 
-  /** CHOSEN gets a video that someone dropped here to scan it; SHOW_DETAILS opens the panel that has them. */
-  constructor(api: Api, scans: Scans, chosen: (file: File) => void, showDetails: () => void) {
+  /** CHOSEN gets what someone dropped here to scan it; SHOW_DETAILS opens the panel that has them. */
+  constructor(api: Api, scans: Scans, chosen: (what: Chosen) => void, showDetails: () => void) {
     this.api = api;
     this.source = scans;
     this.showDetails = showDetails;
@@ -493,7 +497,7 @@ export class LibraryPage implements Page {
       { class: "tile new", href: "#/new", "data-tip": `A video of up to ${bytes(upload_limit)}` },
       icon("plus"),
       h("span", null, "New scan"),
-      h("small", null, "or drop a video here"),
+      h("small", null, "or drop a video or photos here"),
     );
     if (launcher) {
       // On the whole window: beside the pictures the browser would open the video in place of this page.
@@ -502,10 +506,9 @@ export class LibraryPage implements Page {
       document.addEventListener(
         "drop",
         (e) => {
-          const file = e.dataTransfer?.files[0];
-          if (!file) return;
+          if (!e.dataTransfer?.types.includes("Files")) return;
           e.preventDefault();
-          chosen(file);
+          void dropped(e.dataTransfer).then(chosen);
         },
         { signal },
       );
@@ -601,12 +604,13 @@ export class LibraryPage implements Page {
 
   private nothing(): (HTMLElement | false)[] {
     const { launcher } = this.api.session;
+    // Where one can be started, the tiles that do so say enough.
+    if (launcher) return [h("div", { class: "tiles" }, this.fresh, this.single)];
     return [
-      launcher && h("div", { class: "tiles" }, this.fresh, this.single),
       notice(
         "empty",
         "No scans yet",
-        !launcher && h("p", null, "Start the app with --root on a folder that holds scans."),
+        h("p", null, "Start the app with --root on a folder that holds scans."),
       ),
     ];
   }
@@ -666,7 +670,8 @@ export class LibraryPage implements Page {
             "div",
             { class: "text" },
             h("b", null, h("span", { class: "cut" }, name)),
-            h("small", null, dot(card), h("span", { class: "cut" }, lineOf(item))),
+            // What says that a mesh is outdated is read whole, so it wraps.
+            h("small", null, dot(card), h("span", card?.outdated ? {} : { class: "cut" }, lineOf(item))),
           ),
         ),
         progressOf(item, name),
@@ -883,6 +888,7 @@ export class LibraryPage implements Page {
   }
 
   private renderDetails(items: Item[]): void {
+    this.details.hidden = !items.length; // there is no result to ask about
     const item = items.find((i) => i.card?.result === this.open);
     const state = item && [
       nameOf(item),

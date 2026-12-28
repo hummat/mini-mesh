@@ -42,7 +42,7 @@ if ! command -v colmap &> /dev/null; then
 fi
 
 work="$data_dir/.undistort"
-rm -rf "$work"
+python3 -I "$script_dir/run_record.py" fresh "$data_dir" .undistort
 mkdir -p "$work/model"
 colmap model_converter --input_path "$sparse" --output_path "$work/model" --output_type TXT
 # cameras.txt: CAMERA_ID MODEL WIDTH HEIGHT PARAMS...
@@ -53,7 +53,7 @@ if [[ -z "$models" ]]; then
 fi
 if [[ "$models" =~ ^((SIMPLE_)?PINHOLE( |$))+$ ]]; then
   echo "[INFO]: SfM cameras are pinhole already ($models); frames stay as they are"
-  rm -rf "$work"
+  python3 -I "$script_dir/run_record.py" discard "$data_dir" .undistort
   exit 0
 fi
 
@@ -65,13 +65,8 @@ colmap image_undistorter \
 python3 "$script_dir/undistort.py" "$sparse" "$work/out/sparse" "$images" "$work/out/images"
 if compgen -G "$masks/*" > /dev/null; then
   python3 "$script_dir/undistort.py" "$sparse" "$work/out/sparse" "$masks" "$work/out/masks"
-  mv "$masks" "$data_dir/masks_distorted"
-  mv "$work/out/masks" "$masks"
 fi
 
-mv "$images" "$data_dir/images_distorted"
-mv "$sparse" "$data_dir/sparse_distorted"
-mv "$work/out/images" "$images"
-mv "$work/out/sparse" "$sparse"
-rm -rf "$work"
+python3 -I "$script_dir/run_record.py" undistorted "$data_dir" "$work/out"
+python3 -I "$script_dir/run_record.py" discard "$data_dir" .undistort
 echo "[INFO]: images/ and sparse/ hold the undistorted frames; the originals are in images_distorted/ and sparse_distorted/"

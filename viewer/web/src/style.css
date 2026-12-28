@@ -513,6 +513,11 @@ kbd {
 .lib.rail {
   width: 64px;
 }
+/* A page with nothing to say beside it gets neither the panel nor its button. */
+.insp:has(> [hidden]:only-child),
+body:has(.insp > [hidden]:only-child) .top [aria-label="Details"] {
+  display: none;
+}
 .insp {
   width: 288px;
   flex: none;
@@ -569,7 +574,7 @@ kbd {
   background: var(--field);
   border-top: 1px solid var(--line);
 }
-.status {
+footer.status {
   flex: none;
   height: 28px;
   display: flex;
@@ -605,6 +610,18 @@ kbd {
   color: var(--faint);
   display: flex;
   gap: 16px;
+}
+/* Turning and zooming mean something only beside a 3D view. */
+body:not(:has(.view :is(.viewport, .halves))) .hints {
+  display: none;
+}
+/* The name a preset has on the command line. */
+.cli {
+  font: 400 11px var(--mono);
+  color: var(--faint);
+}
+.chosen {
+  display: none;
 }
 .only > :is(.top, .status),
 .only :is(.lib, .insp, .tools, .strip, .log) {
@@ -2017,6 +2034,12 @@ code {
   color: inherit;
   text-decoration: none;
 }
+/* A download may say under its name that the training has moved on since. */
+.pop a[download] {
+  height: auto;
+  min-height: var(--row);
+  padding-block: 2px;
+}
 .pop .segmented {
   display: grid;
   padding: 0;
@@ -2201,7 +2224,7 @@ dialog .buttons {
     height: 48px;
     padding: 0 4px;
   }
-  .status {
+  footer.status {
     height: 40px;
   }
   .status progress,
@@ -2253,6 +2276,15 @@ dialog .buttons {
     inset: 0 0 50%;
     border: 0;
     border-bottom: 1px solid var(--line);
+  }
+  .tools {
+    height: auto;
+    min-height: 44px;
+    flex-wrap: wrap;
+    padding-block: 4px;
+  }
+  .chosen {
+    display: inline;
   }
   .film > .side {
     width: 84px;
@@ -2336,7 +2368,8 @@ dialog .buttons {
   align-content: start;
   margin: 0;
 }
-.side {
+.one .side,
+dialog.large .side {
   object-fit: contain;
   border-radius: 4px;
   background: repeating-conic-gradient(var(--line) 0 25%, transparent 0 50%) 0 0 / 16px 16px;

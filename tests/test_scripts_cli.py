@@ -15,6 +15,7 @@ import signal
 import subprocess
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,11 @@ def _make_simple_stub(bin_dir: Path, name: str, log_path: Path) -> None:
     )
     script_path.write_text(script_body, encoding="utf-8")
     script_path.chmod(0o755)
+
+
+def _save_checkpoint(path: Path) -> None:
+    """A checkpoint as complete as a trainer leaves it: torch writes zip archives."""
+    zipfile.ZipFile(path, "w").close()
 
 
 class TestFfmpegScript:
@@ -772,7 +778,8 @@ class TestBatchScript:
         assert "Multiple inputs share the stem 'scene'" in result.stderr
 
     def test_batch_runs_photo_folders_and_goes_on_after_a_failure(self, tmp_path: Path) -> None:
-        """Every photo folder runs on its images/, even after one failed; the status says so."""
+        """A folder of photos is its own project, one with images/ runs on those; one failing does
+        not stop the next, and the status says so."""
         repo_root = Path(__file__).resolve().parents[1]
         figures = tmp_path / "figures"
         (figures / "alpha").mkdir(parents=True)
@@ -790,9 +797,8 @@ class TestBatchScript:
 
         assert result.returncode == 1
         assert "1 of 2 failed: alpha" in result.stderr
-        assert (figures / "alpha" / "images" / "01.jpg").read_bytes() == b"a"
         log = log_path.read_text(encoding="utf-8")
-        assert f"{figures / 'alpha' / 'images'} train" in log
+        assert f"{figures / 'alpha'} train" in log
         assert f"{figures / 'beta' / 'images'} train" in log
 
 
@@ -1288,7 +1294,8 @@ esac
             "#!/usr/bin/env bash\n"
             'if [ "$1" = mapper ]; then\n'
             f"  [ {registered} -gt 0 ] || exit 1\n"
-            '  sparse="${@: -1}"\n'
+            '  while [ "$1" != --output_path ]; do shift; done\n'
+            '  sparse="$2"\n'
             '  mkdir -p "$sparse/0"\n'
             '  touch "$sparse/0/cameras.bin" "$sparse/0/images.bin" "$sparse/0/points3D.bin"\n'
             'elif [ "$1" = model_analyzer ]; then\n'
@@ -1296,9 +1303,11 @@ esac
             "fi\n",
             encoding="utf-8",
         )
-        # The check of a finished model breaks down, which must not cost the model.
+        # The check of a finished model breaks down, which must not cost the model. A second mapping
+        # is not taken.
         (bin_dir / "python3").write_text(
-            f'#!/usr/bin/env bash\necho "$*" >> "{log_path}"\n[[ "$*" != *--verify* ]]\n',
+            f'#!/usr/bin/env bash\necho "$*" >> "{log_path}"\n'
+            '[[ "$*" != *--verify* && "$*" != *--accept* ]]\n',
             encoding="utf-8",
         )
         for stub in bin_dir.iterdir():
@@ -1314,12 +1323,71 @@ esac
         assert result.returncode == 0, result.stderr
         assert runs_fallback or any(tmp_path.rglob("cameras.bin"))
         ran = log_path.read_text().splitlines() if log_path.is_file() else []
-        calls = [call for call in ran if "sfm_fallback.py" in call]
+        calls = [call for call in ran if "sfm_fallback.py" in call and "--accept" not in call]
         assert any("--verify" not in call for call in calls) is runs_fallback
         # A model that is kept still gets the studio turntable check, unless the fallback is off.
         assert any("--verify" in call for call in calls) is (
             not runs_fallback and "none" not in options
         )
+
+    @pytest.mark.parametrize("accepted", [True, False])
+    def test_sfm_maps_again_without_distortion_before_the_fallback(
+        self, tmp_path: Path, accepted: bool
+    ) -> None:
+        """The second model replaces the first only if it is accepted, and then keeps a centred
+        principal point; otherwise the fallback runs as before."""
+        repo_root = Path(__file__).resolve().parents[1]
+        images_dir = tmp_path / "images"
+        images_dir.mkdir()
+        for i in range(10):
+            (images_dir / f"{i:02}.jpg").write_text("dummy", encoding="utf-8")
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        log_path = tmp_path / "stub.log"
+        (bin_dir / "colmap").write_text(
+            "#!/usr/bin/env bash\n"
+            f'echo "colmap $*" >> "{log_path}"\n'
+            'if [ "$1" = mapper ]; then\n'
+            "  photos=2\n"
+            '  [[ "$*" != *"ba_refine_extra_params 0"* ]] || photos=10\n'
+            '  while [ "$1" != --output_path ]; do shift; done\n'
+            '  mkdir -p "$2/0"\n'
+            '  touch "$2/0/cameras.bin" "$2/0/points3D.bin"\n'
+            '  echo "$photos" > "$2/0/images.bin"\n'
+            'elif [ "$1" = model_analyzer ]; then\n'
+            '  echo "Registered images: $(cat "$3/images.bin")"\n'
+            "fi\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "python3").write_text(
+            "#!/usr/bin/env bash\n"
+            f'echo "python3 $*" >> "{log_path}"\n'
+            f'[[ "$*" != *--accept* ]] || exit {0 if accepted else 1}\n',
+            encoding="utf-8",
+        )
+        for stub in bin_dir.iterdir():
+            stub.chmod(0o755)
+
+        result = _run_script(
+            repo_root,
+            "scripts/sfm.sh",
+            [str(images_dir), "--overwrite"],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+
+        assert result.returncode == 0, result.stderr
+        calls = log_path.read_text(encoding="utf-8").splitlines()
+        fallback = [
+            call
+            for call in calls
+            if "sfm_fallback.py" in call and "--accept" not in call and "--verify" not in call
+        ]
+        assert bool(fallback) is not accepted
+        if accepted:
+            assert (tmp_path / "sparse" / "images.bin").read_text().strip() == "10"
+            adjustments = [call for call in calls if "bundle_adjuster" in call]
+            assert len(adjustments) == 1 and "principal_point" not in adjustments[0]
+        assert not list(tmp_path.glob(".sfm-retry*"))
 
 
 class TestDlSfmScript:
@@ -3045,6 +3113,7 @@ class TestRunScript:
         self._make_images(images_dir, 1)
         self._make_images(scene_dir / "masks", 1)
         (scene_dir / "transforms.json").write_text("{}", encoding="utf-8")
+        (scene_dir / "mini_mesh_process.json").write_text("{}", encoding="utf-8")
 
         log_path = tmp_path / "stub_run_user_masks.log"
         bin_dir = tmp_path / "bin"
@@ -3119,9 +3188,7 @@ class TestRunScript:
         (scene_dir / "transforms.json").write_text("{}", encoding="utf-8")
         (exp_path / "config.yml").write_text("dummy: true\n", encoding="utf-8")
         (exp_path / "sdfstudio_models").mkdir()
-        (exp_path / "sdfstudio_models" / "step-000001000.ckpt").write_text(
-            "ckpt\n", encoding="utf-8"
-        )
+        _save_checkpoint(exp_path / "sdfstudio_models" / "step-000001000.ckpt")
 
         log_path = tmp_path / "stub_run_stage_info.log"
         bin_dir = tmp_path / "bin"
@@ -3238,7 +3305,10 @@ class TestRunScript:
         )
         for name in files:
             (exp_path / name).parent.mkdir(parents=True, exist_ok=True)
-            (exp_path / name).write_text("x\n", encoding="utf-8")
+            if name.endswith(".ckpt"):
+                _save_checkpoint(exp_path / name)
+            else:
+                (exp_path / name).write_text("x\n", encoding="utf-8")
 
         log_path = tmp_path / "stub_run_skip_train.log"
         bin_dir = tmp_path / "bin"
@@ -3285,7 +3355,7 @@ class TestRunScript:
         (images_dir / "0001.jpg").write_text("dummy", encoding="utf-8")
         (scene_dir / "transforms.json").write_text("{}", encoding="utf-8")
         (exp_path / "config.yml").write_text("dummy: true\n", encoding="utf-8")
-        (checkpoint_dir / "step-000001000.ckpt").write_text("ckpt\n", encoding="utf-8")
+        _save_checkpoint(checkpoint_dir / "step-000001000.ckpt")
         sentinel = exp_path / "keep.txt"
         sentinel.write_text("keep\n", encoding="utf-8")
 
@@ -3339,7 +3409,7 @@ class TestRunScript:
         (images_dir / "0001.jpg").write_text("dummy", encoding="utf-8")
         (scene_dir / "transforms.json").write_text("{}", encoding="utf-8")
         (exp_path / "config.yml").write_text("dummy: true\n", encoding="utf-8")
-        (checkpoint_dir / "step-000003000.ckpt").write_text("ckpt\n", encoding="utf-8")
+        _save_checkpoint(checkpoint_dir / "step-000003000.ckpt")
 
         log_path = tmp_path / "stub_run_resume_ns.log"
         bin_dir = tmp_path / "bin"
@@ -3389,7 +3459,7 @@ class TestRunScript:
         (exp_path / "nerfstudio_models").mkdir(parents=True)
         (scene_dir / "transforms.json").write_text("{}", encoding="utf-8")
         (exp_path / "config.yml").write_text("  model:\n    use_ppisp: false\n", encoding="utf-8")
-        (exp_path / "nerfstudio_models" / "step-000003000.ckpt").write_text("ckpt\n")
+        _save_checkpoint(exp_path / "nerfstudio_models" / "step-000003000.ckpt")
         log_path = tmp_path / "stub_run_resume_splat.log"
         bin_dir = tmp_path / "bin"
         self._make_pipeline_stubs(bin_dir, log_path)
@@ -3437,6 +3507,7 @@ class TestRunScript:
         stale = scene_dir / "masks" / "0002.png"
         stale.write_bytes(b"stale")
         (scene_dir / "transforms.json").write_text("{}", encoding="utf-8")
+        (scene_dir / "mini_mesh_process.json").write_text("{}", encoding="utf-8")
         log_path = tmp_path / "stub.log"
         bin_dir = tmp_path / "bin"
         self._make_pipeline_stubs(bin_dir, log_path)
@@ -3510,7 +3581,7 @@ class TestRunScript:
         images_dir.mkdir(parents=True, exist_ok=True)
         checkpoint_dir.mkdir(parents=True)
         (images_dir / "0001.jpg").write_text("dummy", encoding="utf-8")
-        (checkpoint_dir / "step-000001000.ckpt").write_text("ckpt\n", encoding="utf-8")
+        _save_checkpoint(checkpoint_dir / "step-000001000.ckpt")
 
         log_path = tmp_path / "stub_run_resume_overwrite.log"
         bin_dir = tmp_path / "bin"
@@ -3599,7 +3670,7 @@ class TestRunScript:
         exp_path = scene_dir / "train" / "firebrigade" / "splatfacto" / "run"
         (exp_path / "nerfstudio_models").mkdir(parents=True)
         (exp_path / "config.yml").write_text("dummy: true\n", encoding="utf-8")
-        (exp_path / "nerfstudio_models" / "step-000029999.ckpt").write_text("x\n", encoding="utf-8")
+        _save_checkpoint(exp_path / "nerfstudio_models" / "step-000029999.ckpt")
 
         log_path = tmp_path / "stub_run_splatfacto_mcmc_skip.log"
         bin_dir = tmp_path / "bin"
@@ -3676,7 +3747,7 @@ class TestRunScript:
 # then writes config.yml and, unless it fails, a checkpoint. Its first STUB_FOG calls stay fog: with
 # stop-on-fog they exit 86, after an early checkpoint as a short steps-per-save leaves one.
 _STUB_TRAINER = """#!{python}
-import json, os, sys, time
+import json, os, sys, time, zipfile
 from pathlib import Path
 
 args = sys.argv[1:]
@@ -3708,11 +3779,11 @@ try:
 except KeyboardInterrupt:
     sys.exit(0)  # as sdf-train does
 if call <= int(os.environ.get("STUB_FOG", "0")) and "--pipeline.model.stop-on-fog" in args:
-    checkpoint.touch()
+    zipfile.ZipFile(checkpoint, "w").close()
     sys.exit(86)
 if call > 1 and os.environ.get("STUB_EXIT", "0") != "0":
     sys.exit(int(os.environ["STUB_EXIT"]))
-checkpoint.touch()
+zipfile.ZipFile(checkpoint, "w").close()
 """
 
 
@@ -3805,7 +3876,7 @@ class TestFogRestart:
     ) -> None:
         stub = _StubRun(tmp_path)
         (stub.run_dir / "sdfstudio_models").mkdir(parents=True)
-        (stub.run_dir / "sdfstudio_models" / "step-000001000.ckpt").touch()
+        _save_checkpoint(stub.run_dir / "sdfstudio_models" / "step-000001000.ckpt")
         (stub.run_dir / "config.yml").write_text("old\nmax_num_iterations: 10000\n")
         result = stub.run(STUB_FOG="1", STUB_EXIT=str(status))
         assert result.returncode == status, result.stderr
@@ -3837,7 +3908,7 @@ class TestFogRestart:
         stub = _StubRun(tmp_path, masked, model, fork_stops)
         if "--resume" in train:
             (stub.run_dir / "sdfstudio_models").mkdir(parents=True)
-            (stub.run_dir / "sdfstudio_models" / "step-000001000.ckpt").touch()
+            _save_checkpoint(stub.run_dir / "sdfstudio_models" / "step-000001000.ckpt")
         result = stub.run(*train, STUB_FOG=fogs)
         assert result.returncode == 0, result.stderr
         assert len(stub.hull_starts()) == 1

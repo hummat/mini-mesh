@@ -8,6 +8,7 @@ import type {
   ExportResult,
   Gallery,
   LogDelta,
+  OwnMasks,
   PhotoIndex,
   PhotoProject,
   PhotoRef,
@@ -35,12 +36,15 @@ export class Refused extends Error {
   readonly code: string;
   readonly field: string | null;
   readonly status: number;
+  /** A value for the field that would do. */
+  readonly suggestion: string | null;
 
   constructor(status: number, body: ApiError) {
     super(body.message);
     this.status = status;
     this.code = body.error;
     this.field = body.field;
+    this.suggestion = body.suggestion;
   }
 }
 
@@ -75,6 +79,7 @@ export class Api {
   browse = (root: string, path: string) =>
     this.get<BrowseListing>(`/api/browse?${new URLSearchParams({ root, path })}`);
 
+  ownMasks = (spec: RunSpec, signal: AbortSignal) => this.post<OwnMasks>("/api/runs/own-masks", spec, signal);
   preview = (spec: RunSpec, signal: AbortSignal) =>
     this.post<CommandPreview>("/api/runs/preview", spec, signal);
   start = (spec: RunSpec) => this.post<RunRef>("/api/runs", spec);
@@ -101,11 +106,18 @@ export class Api {
     if (!response.ok) await this.read(response);
   }
 
-  /** Send FILE as a new dataset's input; a plain request, since fetch reports no upload progress. */
-  upload(root: string, file: File, onProgress: (share: number) => void): Promise<UploadResult> {
+  /** Send FILE as a new dataset's input: a video, or one photo of several, where the later ones name
+   * the FOLDER that the first one made and the first one the SCAN it would like. A plain request,
+   * since fetch reports no upload progress. */
+  upload(
+    root: string,
+    file: File,
+    onProgress: (share: number) => void,
+    { folder = "", scan = "" } = {},
+  ): Promise<UploadResult> {
     return new Promise((resolve, reject) => {
       const request = new XMLHttpRequest();
-      request.open("POST", `/api/uploads?${new URLSearchParams({ root, name: file.name })}`);
+      request.open("POST", `/api/uploads?${new URLSearchParams({ root, name: file.name, folder, scan })}`);
       request.setRequestHeader("Content-Type", "application/octet-stream");
       request.setRequestHeader("X-CSRF-Token", this.session.csrf);
       request.upload.onprogress = (e) => onProgress(e.loaded / e.total);
@@ -203,7 +215,8 @@ export class Api {
   async read<T>(response: Response): Promise<T> {
     if (response.ok) return (await response.json()) as T;
     const body = await response.json().catch(() => null);
-    const plain = { error: "http", message: `The server answered ${response.status}.`, field: null };
+    const message = `The server answered ${response.status}.`;
+    const plain = { error: "http", message, field: null, suggestion: null };
     throw new Refused(response.status, body?.message ? body : plain);
   }
 }

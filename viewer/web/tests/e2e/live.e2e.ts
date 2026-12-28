@@ -304,6 +304,37 @@ test("a scan starts from a preset, and shows and resets what differs from its pr
   await expect(page.getByRole("heading", { name: "Training the shape" })).toBeVisible();
 });
 
+test("a model from one photo keeps what was typed through a poll that fails", async ({ page, service }) => {
+  const price = { title: "a model", notice: "made up", unit: "run", usd: 0.5 };
+  const prices = { drawing: price, model: price, key: "KEY", key_page: "", key_set: true };
+  let polls = 0;
+  let down = false;
+  await page.route("**/api/photo", (route) => route.fulfill({ json: { prices, projects: [] } }));
+  await page.route("**/api/photo/root/rider", (route) => {
+    polls++;
+    if (down) return route.fulfill({ status: 503, json: { detail: "The service is busy." } });
+    const view = { side: "front", origin: "given", state: "accepted", picture: null, masked: null };
+    // A running job keeps the page asking.
+    const job = { running: true, step: "mask", log: "", error: null };
+    return route.fulfill({
+      json: { root: "root", name: "rider", job, views: [view], to_draw: 0, models: [] },
+    });
+  });
+  await open(page, service, "#/one/root/rider");
+  const base = page.getByLabel("Base diameter (mm)");
+  await base.fill("40");
+
+  down = true;
+  await expect(page.getByText("Trying again")).toBeVisible();
+  await expect(base).toHaveValue("40");
+
+  down = false;
+  const asked = polls;
+  await expect.poll(() => polls).toBeGreaterThan(asked);
+  await expect(page.getByText("Trying again")).toBeHidden();
+  await expect(base).toHaveValue("40");
+});
+
 test.describe("the gallery", () => {
   test.use({ args: ["--gallery"] });
 
@@ -331,12 +362,13 @@ test.describe("the gallery", () => {
   test("shows two results side by side with only the settings that differ", async ({ page, service }) => {
     await open(page, service, "#/");
     await page.getByRole("checkbox", { name: "Compare statue-b" }).check();
-    await page.getByRole("checkbox", { name: "Compare statue/splatfacto" }).check();
+    // The splat no run of the app made goes by its scan's name.
+    await page.getByRole("article").filter({ hasText: "Splats" }).getByRole("checkbox").check();
     await page.getByRole("link", { name: "Compare", exact: true }).click();
     const differ = page.getByRole("table", { name: "Settings that differ" });
     await expect(differ.getByRole("row", { name: /^Training method/ })).toContainText("splatfacto");
     await expect(differ.getByRole("row", { name: /^Triangles/ })).toHaveCount(0);
-    await expect(page.getByText(/settings of statue\/splatfacto were not recorded/)).toBeVisible();
+    await expect(page.getByText(/settings of statue were not recorded/)).toBeVisible();
     await expect(page.locator(".half canvas")).toHaveCount(2);
     await expect(page.getByText("Loading…")).toHaveCount(0);
   });

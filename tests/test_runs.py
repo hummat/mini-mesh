@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import json
+import os
+import zipfile
 from pathlib import Path
 
 import pytest
 from mini_mesh_viewer.protocol import Preset, RunSpec
-from mini_mesh_viewer.runs import SpecError, build_argv, load_catalogue, preview
+from mini_mesh_viewer.runs import (
+    SpecError,
+    build_argv,
+    create_run,
+    load_catalogue,
+    own_masks,
+    preview,
+)
 
 REPO = Path(__file__).resolve().parents[1]
 INPUT = Path("/data/warrior/warrior.mp4")
@@ -24,7 +34,7 @@ def catalogue() -> list[Preset]:
 
 def _spec(**fields) -> RunSpec:
     base = {"root": "minis", "input": "warrior/warrior.mp4", "mode": "local", "preset": "object"}
-    return RunSpec.model_validate(base | {"overrides": {"process": {"mask": "sam3"}}} | fields)
+    return RunSpec.model_validate(base | {"overrides": {"process": {"mask": "rembg"}}} | fields)
 
 
 def test_a_spec_becomes_the_command_one_would_type(catalogue: list[Preset]) -> None:
@@ -142,6 +152,92 @@ def test_the_input_and_its_directory_must_lie_in_the_root(
         with pytest.raises(SpecError) as error:
             argv(path)
         assert error.value.field == "input"
+
+
+def test_masks_that_an_earlier_release_marked_as_its_own_are_not_the_users(tmp_path: Path) -> None:
+    (tmp_path / "scene" / "masks").mkdir(parents=True)
+    (tmp_path / "scene" / "a.mp4").touch()
+    spec = _spec(input="scene/a.mp4")
+    roots = {"minis": tmp_path}
+    assert not own_masks(spec, roots, REPO)
+
+    mask = tmp_path / "scene" / "masks" / "a.png"
+    mask.touch()
+    os.utime(mask, (1000, 1000))
+    assert own_masks(spec, roots, REPO)
+    marker = tmp_path / "scene" / "masks" / ".mini-mesh"
+    marker.write_text("rembg\n")  # cut off while masking
+    assert not own_masks(spec, roots, REPO)
+    marker.write_text("rembg\ndone\n")
+    os.utime(marker, (2000, 2000))
+    assert not own_masks(spec, roots, REPO)
+    os.utime(mask, (3000, 3000))  # edited since
+    assert own_masks(spec, roots, REPO)
+
+
+def test_a_finished_training_is_not_started_again_with_other_settings(
+    tmp_path: Path, catalogue: list[Preset]
+) -> None:
+    (tmp_path / "scene").mkdir()
+    (tmp_path / "scene" / "a.mp4").touch()
+    run = tmp_path / "scene" / "train" / "scene" / "neus-grid" / "run"
+    (run / "sdfstudio_models").mkdir(parents=True)
+    (run / "config.yml").write_text("max_num_iterations: 10000\n")
+    with zipfile.ZipFile(run / "sdfstudio_models" / "step-000009999.ckpt", "w"):
+        pass  # a complete checkpoint is a zip archive
+    record = {"preset": "object", "model": "neus-grid", "steps": None, "train_args": []}
+    (run / "mini_mesh_run.json").write_text(json.dumps(record))
+    (tmp_path / "scene" / "train" / "scene-2").mkdir()
+    roots = {"minis": tmp_path}
+
+    with pytest.raises(SpecError, match="preset object, not preview") as error:
+        preview(_spec(input="scene/a.mp4", preset="preview"), roots, REPO, catalogue)
+    assert (error.value.field, error.value.suggestion) == ("name", "scene-3")
+
+    replace = _spec(input="scene/a.mp4", preset="preview", overwrite=["train"])
+    preview(replace, roots, REPO, catalogue)
+    (run / "sdfstudio_models" / "step-000009999.ckpt").rename(
+        run / "sdfstudio_models" / "step-000002000.ckpt"
+    )
+    with pytest.raises(SpecError) as unfinished:  # run.sh trains it again, whatever the preset
+        preview(_spec(input="scene/a.mp4", preset="preview"), roots, REPO, catalogue)
+    assert unfinished.value.suggestion is None  # only the refusal of a training not started here
+
+
+def test_any_folder_of_photos_is_a_project_of_its_own(
+    tmp_path: Path, catalogue: list[Preset]
+) -> None:
+    (tmp_path / "vase").mkdir()
+    (tmp_path / "vase" / "a.jpg").touch()
+    roots = {"minis": tmp_path}
+    argv = preview(_spec(input="vase"), roots, REPO, catalogue)
+    assert argv[1] == str(tmp_path / "vase")
+    assert argv[argv.index("--name") + 1] == "vase"
+    (tmp_path / "vase" / "images").mkdir()  # run.sh refuses to guess which photos are meant
+    with pytest.raises(SpecError, match="photos and an images folder"):
+        preview(_spec(input="vase"), roots, REPO, catalogue)
+
+
+def test_sam3_asks_for_the_object_and_for_access_before_the_start(
+    tmp_path: Path, catalogue: list[Preset]
+) -> None:
+    (tmp_path / "data" / "vase").mkdir(parents=True)
+    (tmp_path / "data" / "vase" / "a.mp4").touch()
+    roots = {"minis": tmp_path / "data"}
+    sam3 = {"process": {"mask": "sam3"}}
+    with pytest.raises(SpecError) as unnamed:
+        preview(_spec(input="vase/a.mp4", overrides=sam3), roots, REPO, catalogue)
+    assert unnamed.value.field == "overrides.process.mask_prompt"
+
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "sam3_masks.py").write_text(
+        "import sys\nsys.exit('[ERROR]: no access to the weights')\n"
+    )
+    (tmp_path / "scripts" / "run_record.py").symlink_to(REPO / "scripts" / "run_record.py")
+    sam3["process"]["mask_prompt"] = ["vase"]
+    with pytest.raises(SpecError, match="^no access to the weights$"):
+        create_run(_spec(input="vase/a.mp4", overrides=sam3), roots, tmp_path, catalogue)
+    assert not (tmp_path / "data" / "vase" / ".mini-mesh").exists()
 
 
 def test_a_preset_that_needs_masks_asks_for_them(tmp_path: Path, catalogue: list[Preset]) -> None:

@@ -11,7 +11,7 @@ import type { SplatInfo, SplatLayer } from "../render/splats";
 import { Studio } from "../render/studio";
 import type { Viewport } from "../render/viewport";
 import { IDENTITY, type Matrix } from "../scene/frames";
-import { meta } from "../state/work";
+import { meta, OUTDATED } from "../state/work";
 import { css, fill, h } from "../ui/dom";
 import { bytes, count, stem } from "../ui/format";
 import { textButton } from "../ui/icons";
@@ -126,7 +126,9 @@ export class ResultView implements View {
       this.ctx.ready();
       return fill(this.notice, emptyNotice(this.ctx.work, "export", "This scan has no finished model"));
     }
-    const listed = [...files, ...this.ctx.work.having("sheet")].map((a) => id(a) + a.status).join();
+    const listed = [...files, ...this.ctx.work.having("sheet")]
+      .map((a) => id(a) + a.status + meta(a).outdated)
+      .join();
     if (listed === this.listed) return;
     this.listed = listed;
     this.renderList();
@@ -192,6 +194,7 @@ export class ResultView implements View {
               h("span", null, shown, file && file !== shown && h("small", null, ` ${file}`)),
               h("span", { class: "num" }, a.status === "ok" ? bytes(size) : a.status),
               experiment && h("small", null, [experiment, model].filter(Boolean).join(" / ")),
+              meta(a).outdated && h("small", null, OUTDATED),
             );
           }),
         );
@@ -520,6 +523,7 @@ export class ResultView implements View {
       this.label,
       h("b", null, fileName(artifact, meta(artifact).label)),
       h("span", { class: "hint" }, `${facts[0][1]} ${facts[0][0]}`),
+      meta(artifact).outdated ? h("span", { class: "hint" }, OUTDATED) : "",
     );
     fill(
       this.end,

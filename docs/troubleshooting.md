@@ -3,6 +3,17 @@
 Symptoms and what to do about them. Which preset and options to pick in the first place is in
 [Choosing settings](choosing_settings.md).
 
+## Quick fixes
+
+| Problem | Quick fix |
+|---------|-----------|
+| Bad results | Improve input: 30-120s video, good lighting, cover all angles; then see [FAQ](faq.md) |
+| CUDA OOM | Reduce `--pipeline.datamanager.train-num-rays-per-batch`; `--downscale-factor 2` fits too but costs accuracy |
+| Few SfM poses | Try `--matcher exhaustive`, `--method glomap`, or `--method hloc` ([non-commercial](licences.md) as configured) |
+| `No usable camera poses` | Under half of the photos got a pose, and the turntable fallback found none it trusts; see [below](#sfm-registers-few-or-no-images) |
+| Training diverges | Check dataparser near/far logs; SDF defaults auto-derive bounds, but explicit `near-plane`/`far-plane` still override |
+| Wrong mesh scale | Adjust `--scale-factor` (default 2.5); masked runs scale the object from its mask hull to radius 0.8 of the SDF sphere, `--object-radius 0` restores the camera-based scale |
+
 ## The mesh looks bad everywhere
 
 Most likely the input is the problem. A good capture:
@@ -33,16 +44,25 @@ Lower the rays per batch in the `train` sub-command, for example:
 
 ## SfM registers few or no images
 
-With COLMAP or GLOMAP, `sfm` reacts by itself when under half of the photos get a pose, and when a studio turntable set
-(ordered file names, one plain backdrop colour around every photo) gets poses that are not a turntable's: a camera off
+When COLMAP places under half of the photos, `sfm` first maps the same matches once more with the lens distortion held
+at zero. This helps a small object in front of a blank backdrop, where the mapper can fit a wildly distorted lens to its
+first two photos and then place no other. The second model is taken only if it holds at least 90% of the photos, its
+mean reprojection error is at most 1.5 px (at 800 px images, more for larger ones), its focal lengths across and down
+differ by no more than 5% and the object is not several times deeper than wide (a studio turntable set, see below, must
+also turn as a turntable does). Its lens distortion is then adjusted on the finished model, but its principal point
+stays in the centre, whatever `--refine_principal_point` says. `--fallback none` and `always` and `--use_glomap` skip
+this.
+
+With COLMAP or GLOMAP, `sfm` also reacts by itself when under half of the photos get a pose, and when a studio turntable
+set (ordered file names, one plain backdrop colour around every photo) gets poses that are not a turntable's: a camera off
 its step or under the object, the object several times deeper than wide, or focal lengths across and down that differ by
 more than 5% (one camera up to twice the step tolerance is let through for the later camera check). It maps the matches
 again with the focal length fixed at 5 and 8 times the longer image side (studio turntable sets are often shot with a
 field of view of a few degrees), registers the photos the mapper left out against that model, and if no result passes,
 it fits a turntable model and then frees every camera in a bundle adjustment that holds the focal length and lens,
-since no real turntable is exact. A result counts when at least 90% of the photos have a pose, the mean reprojection error is at most 1.5 px (at
-800 px images, more for larger ones), and the cameras turn as a turntable's would. The turntable fit also needs 60% of
-the matches to agree. The log has a line for every attempt.
+since no real turntable is exact. A result counts when at least 90% of the photos have a pose, the mean reprojection
+error is at most 1.5 px (at 800 px images, more for larger ones), and the cameras turn as a turntable's would. The
+turntable fit also needs 60% of the matches to agree. The log has a line for every attempt.
 
 A very long lens fits one level ring almost as well mirrored: turning the other way, with the camera as far under the
 object as it was above. Unless the matches tell the two apart, the turntable fit takes the one with the camera above,
@@ -66,7 +86,8 @@ Both need the photo order from the file names: `HH-AA` (ring and step, `02-07.jp
 
 Of two single rings of 48 photos from a level camera, COLMAP alone placed every photo but turned one into a folded orbit
 and tilted the other by some 45°, which is what the check on studio sets is for. If it lets a wrong model through (or
-the backdrop is not plain), rerun with `sfm --overwrite --fallback always`.
+the backdrop is not plain), rerun with `sfm --overwrite --fallback always` (with `train --overwrite` or
+`train --name` if the dataset is trained already).
 
 `Keeping COLMAP's poses, since the fallback found none it can trust` is a warning, not a failure. Several rings numbered
 straight through (`001.jpg` to `144.jpg` for three heights) or part of a turn cause it even when COLMAP's poses are
@@ -79,8 +100,8 @@ instead of failing):
 1. `--matcher exhaustive` (instead of sequential)
 2. `--method glomap` (instead of COLMAP)
 3. `--extra` (extra flags for difficult cases, no GPU support)
-4. `--method hloc` (deep-learning features; [non-commercial](../README.md#dependencies) as configured)
-5. `--method vggsfm` (learning-based SfM; [non-commercial](../README.md#dependencies))
+4. `--method hloc` (deep-learning features; [non-commercial](licences.md) as configured)
+5. `--method vggsfm` (learning-based SfM; [non-commercial](licences.md))
 
 ## All frames register, but the cameras stack up on one side
 

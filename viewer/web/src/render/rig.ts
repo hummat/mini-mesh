@@ -151,7 +151,16 @@ export class Rig extends THREE.Group {
     const side = Math.min(width, height) * Math.max(high / height, wide / width);
     const fov = 2 * THREE.MathUtils.radToDeg(Math.atan((1.04 * side) / 2 / depth));
     view.flyTo(apex.clone().addScaledVector(ahead, reach), apex, undefined, fov);
-    const geometry = new THREE.BufferGeometry().setFromPoints(corners);
+    // Drawn as far out as the object, the photo stays on it when the camera is not quite at the apex yet;
+    // close to the apex, what is left of the view's damping would slide it far off behind a long lens.
+    const across = corners.map((c) =>
+      c
+        .clone()
+        .sub(apex)
+        .multiplyScalar(reach / depth)
+        .add(apex),
+    );
+    const geometry = new THREE.BufferGeometry().setFromPoints(across);
     geometry.setAttribute("uv", new THREE.Float32BufferAttribute(CORNERS.flat(), 2));
     geometry.setIndex([0, 2, 1, 0, 3, 2]);
     const photo = new THREE.Mesh(

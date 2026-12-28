@@ -15,8 +15,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
-from . import journal, pictures, registry, runs, settings
-from .artifacts import GEOMETRY, IMAGES, export_order, ply_role, preference, thumbnail
+from . import journal, pictures, records, registry, runs, settings
+from .artifacts import (
+    GEOMETRY,
+    IMAGES,
+    export_order,
+    from_journal,
+    ply_role,
+    preference,
+    thumbnail,
+)
 from .datasets import (
     EXPORTS,
     MALFORMED,
@@ -67,6 +75,7 @@ class Export(NamedTuple):
     main: Path
     kind: ResultKind
     artifact: str
+    outdated: bool = False  # of an earlier state of the training than its last
 
 
 @dataclass
@@ -199,6 +208,10 @@ class Catalog:
 
         export = self._journal_export(dataset, attempts)
         prefix = self._experiment(run_dir, record, attempts)
+        # Trained further and exported again since, outside the app: that one is shown.
+        if export and export.outdated and prefix:
+            newer = self._folder_export(dataset, prefix)
+            export = newer if newer and not newer.outdated else export
         ran = any(
             s.state in ("running", "done", "failed") for s in stages["train"] + stages["export"]
         )
@@ -255,6 +268,7 @@ class Catalog:
             preset=settings.preset_label(self.service.catalogue, record.spec.preset),
             settings="recorded",
             artifact=export.artifact if export else None,
+            outdated=bool(export and export.outdated),
             scores=self._scores(run_dir, attempts),
             upload=upload,
             **self._picture(run_dir.name, result),
@@ -279,15 +293,17 @@ class Catalog:
     def _journal_export(self, dataset: Dataset, attempts: Sequence[Attempt]) -> Export | None:
         """The geometry the latest attempt that exported registered, whose file is still there."""
         for attempt in reversed(attempts):
-            found: list[tuple[Artifact, Path]] = []
+            found: list[tuple[bool, Artifact, Path]] = []
             for artifact in attempt.state.artifacts:
                 if artifact.role in GEOMETRY and artifact.status == "ok" and artifact.resources:
                     main = self._resource(dataset, artifact.resources[0])
                     if main:
-                        found.append((artifact, main))
+                        kept = from_journal(artifact, dataset.path)
+                        found.append((self.service.outdated(dataset.path, kept), artifact, main))
             if found:
-                artifact, main = min(found, key=lambda pair: preference(pair[0]))
-                return Export(main, "splat" if artifact.role == "splat" else "mesh", artifact.id)
+                outdated, artifact, main = min(found, key=lambda one: (one[0], preference(one[1])))
+                kind = "splat" if artifact.role == "splat" else "mesh"
+                return Export(main, kind, artifact.id, outdated)
         return None
 
     def _resource(self, dataset: Dataset, resource: Resource) -> Path | None:
@@ -325,7 +341,7 @@ class Catalog:
     def _exports(self, dataset: Dataset, folder: Path) -> Export | None:
         """The export of FOLDER that opens first, as the dataset's scan ranks them."""
         roots = list(self.service.roots.values())
-        best: tuple[tuple[bool, int], Export] | None = None
+        best: tuple[tuple[bool, bool, int], Export] | None = None
         for path in sorted(folder.iterdir()):
             suffix = path.suffix.lower()
             if suffix not in EXPORTS or path.name in SIDE_FILES or not path.is_file():
@@ -337,9 +353,10 @@ class Catalog:
                 continue
             relpath = str(path.relative_to(dataset.path))
             id = artifact_id(dataset.id, role, relpath)
-            order = export_order(role, path.name)
+            old = folder != dataset.path and records.outdated(self.service.repo, folder, path.name)
+            order = old, *export_order(role, path.name)
             if best is None or order < best[0]:
-                best = order, Export(path, "splat" if role == "splat" else "mesh", id)
+                best = order, Export(path, "splat" if role == "splat" else "mesh", id, old)
         return best[1] if best else None
 
     def _folder_export(self, dataset: Dataset, prefix: str) -> Export | None:
@@ -360,14 +377,22 @@ class Catalog:
             if any(relpath == p or relpath.startswith(f"{p}/") for p in claimed):
                 continue
             export = self._exports(dataset, folder)
-            trained = None if folder == dataset.path else experiment(folder, dataset.path, roots)
+            trained = None
+            if folder != dataset.path:
+                trained = experiment(folder, dataset.path, roots, self.service.repo)
             status: RunState = "done"
             problem = None
+            # A trained result is called by its scan, and by its experiment where that differs.
+            if trained:
+                title = dataset.summary().title
+                name = title if trained.name == dataset.path.name else f"{title}, {trained.name}"
+            elif export:
+                name = export.main.name
+            else:
+                continue
             if export:
-                name = export.main.name if trained is None else f"{trained.name}/{trained.model}"
                 written = export.main
             elif trained and trained.last_checkpoint is not None:
-                name = f"{trained.name}/{trained.model}"
                 written = folder / "config.yml"
                 if not trained.complete:
                     status, problem = "stopped", "There is no checkpoint of the last step."
@@ -393,6 +418,7 @@ class Catalog:
                 preset=None,
                 settings=recorded.state,
                 artifact=export.artifact if export else None,
+                outdated=bool(export and export.outdated),
                 scores={},
                 upload=result.upload,
                 **self._picture(id, result),

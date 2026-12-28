@@ -37,6 +37,14 @@ LOG = "app.log"
 TAIL = 4000  # characters of a job's log shown on the page
 
 
+def _dated(folder: Path, path: str | None) -> str | None:
+    """The address of the picture at PATH below FOLDER. Another drawing takes the same file name,
+    and a browser keeps showing what it has of an address."""
+    if path is None or not (folder / path).is_file():
+        return path
+    return f"{path}?v={(folder / path).stat().st_mtime_ns}"
+
+
 @dataclass
 class Job:
     step: str
@@ -107,8 +115,8 @@ class Studio:
                 side=v["side"],
                 state=v["state"],
                 origin=v["origin"],
-                picture=v.get("proposal") or v.get("picture"),
-                masked=v.get("masked"),
+                picture=_dated(folder, v.get("proposal") or v.get("picture")),
+                masked=_dated(folder, v.get("masked")),
             )
             for v in state["views"]
         ]

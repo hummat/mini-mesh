@@ -9,23 +9,34 @@ import re
 import struct
 from collections.abc import Collection
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 from urllib.parse import unquote
 
 
 def document(path: Path) -> dict:
     """The JSON of a .glb or .gltf file; ValueError when it holds none."""
     with path.open("rb") as f:
-        if path.suffix.lower() != ".glb":
-            doc = json.load(f)
-        else:
-            header = f.read(20)
-            if len(header) < 20 or header[:4] != b"glTF":
-                raise ValueError(f"{path.name} is not a GLB file")
-            doc = json.loads(f.read(struct.unpack_from("<I", header, 12)[0]))
+        return parse(f, path.name)
+
+
+def parse(f: IO[bytes], name: str) -> dict:
+    """The JSON of the .glb or .gltf file NAME, read from F."""
+    if not name.lower().endswith(".glb"):
+        doc = json.load(f)
+    else:
+        header = f.read(20)
+        if len(header) < 20 or header[:4] != b"glTF":
+            raise ValueError(f"{name} is not a GLB file")
+        doc = json.loads(f.read(struct.unpack_from("<I", header, 12)[0]))
     if not isinstance(doc, dict):
-        raise ValueError(f"{path.name} holds no glTF document")
+        raise ValueError(f"{name} holds no glTF document")
     return doc
+
+
+def uses_draco(f: IO[bytes], name: str) -> bool:
+    """Whether the .glb or .gltf file NAME, read from F, holds Draco-compressed geometry."""
+    used = parse(f, name).get("extensionsUsed", [])
+    return isinstance(used, list) and "KHR_draco_mesh_compression" in used
 
 
 def _objects(doc: dict, key: str) -> list[dict[str, Any]]:
@@ -34,6 +45,17 @@ def _objects(doc: dict, key: str) -> list[dict[str, Any]]:
     if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
         raise ValueError(f"the glTF's {key} are not a list of objects")
     return items
+
+
+def real_size_scale(path: Path) -> float:
+    """What scripts/round_base.py multiplied the model in a .glb or .gltf file by to give it its
+    real size; 1 for a model as it was trained."""
+    asset = document(path).get("asset", {})
+    extras = asset.get("extras", {}) if isinstance(asset, dict) else None
+    scale = extras.get("mini_mesh_scale", 1.0) if isinstance(extras, dict) else None
+    if not isinstance(scale, int | float) or not 0 < scale < float("inf"):
+        raise ValueError(f"{path.name} records no usable mini_mesh_scale")
+    return float(scale)
 
 
 def maps(path: Path) -> list[str]:

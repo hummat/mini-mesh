@@ -8,7 +8,7 @@
 # instead of a sphere, and so does neus-grid when all photos are one low ring; empty for never), PROCESS, CONFIG and EXPORT (arguments for the process stage,
 # the trainer and the export).
 PURPOSE="Geometry and colour of a masked object filmed all round"
-EVIDENCE="Hash-grid NeuS on photo crops beat masked photos at F@0.1 mm by +0.033, +0.036 and +0.011 on three rendered figures, and leaves no inner shell where neus-facto does (steel thermos chamfer 0.03 against 0.38 mm)"
+EVIDENCE="Photo crops with their background and no mask loss against masked photos, F@0.1 mm: +0.032, +0.054 and +0.010 (within seed noise) on three rendered figures, -0.025 on a glossy capture; no inner shell where neus-facto builds one (steel thermos chamfer 0.03 against 0.38 mm)"
 MODEL=neus-grid
 MASKS=required
 STEPS=10000

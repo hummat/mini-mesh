@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -74,6 +75,24 @@ def test_paid_steps_carry_the_shown_price_and_never_run_twice_at_once(
     args = _asked(log, 2)[1]
     assert args[0] == "model" and "--base-diameter" in args
     assert args[args.index("--max-usd") + 1] == "0.65"
+
+
+def test_a_drawing_made_again_under_its_name_has_a_new_address(
+    studio: tuple[TestClient, Path],
+) -> None:
+    client, log = studio
+    project = log.parent / "data" / "rider"
+    view = {"side": "back", "state": "proposed", "origin": "generated", "proposal": "views/b.png"}
+    (project / "create.json").write_text(json.dumps({"views": [view]}))
+    drawing = project / "views" / "b.png"
+    drawing.parent.mkdir()
+    addresses = []
+    for drawn in (1000, 2000):
+        drawing.write_bytes(b"drawing")
+        os.utime(drawing, (drawn, drawn))
+        addresses.append(client.get("/api/photo/data/rider").json()["views"][0]["picture"])
+    assert addresses[0] != addresses[1]
+    assert client.get(f"/api/photo/data/rider/files/{addresses[1]}").content == b"drawing"
 
 
 def test_an_order_without_a_price_and_a_file_outside_the_project_are_refused(

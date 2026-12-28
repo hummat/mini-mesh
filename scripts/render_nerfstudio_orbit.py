@@ -35,8 +35,11 @@ def _override_portable_paths(config: object, load_config: Path, data_path: Path)
 
 
 def _get_spiral_seed_camera(pipeline: object) -> object:
-    """Return the first eval camera across Nerfstudio datamanager variants."""
+    """Return the first eval camera across Nerfstudio datamanager variants, or the first training
+    camera when no photo is held out."""
     datamanager = pipeline.datamanager  # type: ignore[attr-defined]
+    if not datamanager.eval_dataset:
+        return datamanager.train_dataset.cameras[0:1].to(pipeline.device)  # type: ignore[attr-defined]
     if hasattr(datamanager, "eval_dataloader"):
         camera, _ = datamanager.eval_dataloader.get_camera(image_idx=0)
         return camera

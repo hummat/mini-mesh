@@ -337,10 +337,11 @@ def write_dataset(root: Path) -> None:
             mask = (shown == 0) & (np.arange(W) < CX)
         if i == EMPTY:
             mask[:] = False
-        name = f"frame_{i:05d}.png"
+        # Photos, masks and SfM keep the video's names; processing numbers the frames anew.
+        photo, name = f"{i:04d}.png", f"frame_{i:05d}.png"
         alpha = Image.fromarray((255 * mask).astype(np.uint8))
-        Image.fromarray(rgb).save(root / "images_orig" / name)
-        alpha.save(root / "masks" / name)
+        Image.fromarray(rgb).save(root / "images_orig" / photo)
+        alpha.save(root / "masks" / photo)
         image = Image.fromarray(rgb)
         image.putalpha(alpha)
         image.save(root / "images" / name)
@@ -352,7 +353,7 @@ def write_dataset(root: Path) -> None:
     ground = np.random.default_rng(1).uniform([-2.5, -2.5, 0], [2.5, 2.5, 0], (150, 3))
     points = np.concatenate([points, ground])
     rgb = np.concatenate([rgb, np.full((150, 3), 150, np.uint8)])
-    posed = {f"frame_{i:05d}.png": p for i, p in enumerate(poses, start=1) if i != UNPOSED}
+    posed = {f"{i:04d}.png": p for i, p in enumerate(poses, start=1) if i != UNPOSED}
     write_model(root / "sparse" / "0", posed, points, rgb)
     colours = {name: rgb[:, i] for i, name in enumerate(("red", "green", "blue"))}
     write_ply(root / "sparse_pc.ply", xyz_columns(move(APPLIED @ TO_SFM, points)) | colours)

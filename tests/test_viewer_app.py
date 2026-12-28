@@ -73,6 +73,28 @@ def client(root: Path, access: web.Access) -> TestClient:
     return client
 
 
+def test_the_form_is_told_about_masks_of_the_users_own(client: TestClient, root: Path) -> None:
+    (root / "vase" / "images").mkdir(parents=True)
+    (root / "vase" / "images" / "0001.png").write_bytes(b"photo")
+    spec = {"root": "data", "input": "vase/images", "mode": "local", "preset": "object"}
+    assert client.post("/api/runs/own-masks", json=spec).json() == {"own": False}
+    (root / "vase" / "masks").mkdir()
+    (root / "vase" / "masks" / "0001.png").write_bytes(b"mask")
+    assert client.post("/api/runs/own-masks", json=spec).json() == {"own": True}
+
+
+def test_photos_are_uploaded_into_one_scan(client: TestClient, root: Path) -> None:
+    def send(name: str, **query: str) -> httpx.Response:
+        params = {"root": "data", "name": name, **query}
+        return client.post("/api/uploads", params=params, content=b"photo")
+
+    first = send("a.jpg", scan="my vase").json()["input"]
+    assert first == "my-vase/images"
+    assert send("a.jpg", folder="my-vase").json()["input"] == first
+    assert sorted(p.name for p in (root / first).iterdir()) == ["a-2.jpg", "a.jpg"]
+    assert send("a.jpg", folder="statue").status_code == 409  # not an upload of photos
+
+
 def _attempt(root: Path) -> Path:
     return root / "statue" / ".mini-mesh" / "runs" / RUN / "attempts" / "1"
 
@@ -666,6 +688,18 @@ def test_export_embeds_the_results_and_nothing_private(
 
     shared, _ = _page(client, with_gt=True)
     assert "scores" in {a["role"] for a in shared["detail"]["state"]["artifacts"]}
+
+
+def test_export_refuses_a_draco_model_it_could_not_show(
+    client: TestClient, root: Path, template: None
+) -> None:
+    text = json.dumps({"extensionsUsed": ["KHR_draco_mesh_compression"]}).encode()
+    text += b" " * (-len(text) % 4)
+    head = struct.pack("<4sIII4s", b"glTF", 2, 20 + len(text), len(text), b"JSON")
+    (root / "squeezed" / ".mini-mesh").mkdir(parents=True)
+    (root / "squeezed" / "model.glb").write_bytes(head + text)
+    response = client.post("/api/exports", json={"source": _scan(client, "squeezed")})
+    assert response.status_code == 409 and "Draco-compressed" in response.json()["message"]
 
 
 def test_export_shows_the_training_and_on_request_all_of_its_images_and_meshes(

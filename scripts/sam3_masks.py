@@ -94,7 +94,32 @@ def write_masked(frame_path: Path, mask: np.ndarray, out_path: Path) -> float:
     return float(np.count_nonzero(np.asarray(alpha))) / (alpha.width * alpha.height)
 
 
+def check_access(model: str) -> int:
+    """Whether the gated weights can be had, asked before the stages that come first."""
+    from huggingface_hub import auth_check, try_to_load_from_cache
+
+    if all(
+        isinstance(try_to_load_from_cache(model, name), str)
+        for name in ("config.json", "model.safetensors")
+    ):
+        return 0
+    try:
+        auth_check(model)
+    except Exception as error:  # no login, no accepted licence, or no network
+        print(
+            f"[ERROR]: --mask sam3 needs the gated weights {model} ({type(error).__name__}). "
+            f"Accept the licence at https://huggingface.co/{model} and log in (hf auth login, or "
+            "set HF_TOKEN), or mask without a login: process --mask rembg",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    if (sys.argv[1:] if argv is None else argv) == ["--check-access"]:
+        return check_access("facebook/sam3")
+
     import events
     import torch
     from transformers import Sam3VideoModel, Sam3VideoProcessor

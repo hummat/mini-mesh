@@ -49,13 +49,13 @@ PRESETS: dict[str, dict[str, str]] = {
     },
     "object-best": {
         "label": "Finest detail",
-        "help": "Twice the training steps of Standard, and twice the training time. It scored "
-        "better in 4 of 4 test runs, so use it for the final mesh.",
+        "help": "Twice the training steps of Standard, and twice the training time. Fine detail "
+        "comes out more exactly, so use it for the final mesh.",
     },
     "glossy": {
         "label": "Shiny or partly metal",
         "help": "Leaves overexposed pixels out of the training. Use it for shiny objects with "
-        "blown-out highlights. On the one object tested it scored the same as Standard.",
+        "blown-out highlights. On the one object tested the mesh was as good as Standard's.",
     },
     "asset-pbr": {
         "label": "With occlusion map",
@@ -85,8 +85,8 @@ PRESETS: dict[str, dict[str, str]] = {
     "preview": {
         "label": "Preview",
         "help": "Half the training steps of Standard, and a mesh and texture at half the "
-        "resolution. Use it to check photos, masks and cameras before a full run. It scored 0.874 "
-        "where Standard scored 0.894.",
+        "resolution. Use it to check photos, masks and cameras before a full run. The mesh is a "
+        "little softer than Standard's.",
     },
 }
 
@@ -107,8 +107,8 @@ FIELDS: list[dict[str, str]] = [
     {
         "name": "steps",
         "label": "Training steps",
-        "help": "More steps take longer and show finer detail. For objects 20,000 scored better "
-        "than 10,000 in 4 of 4 test runs. Splats gained nothing beyond 30,000.",
+        "help": "More steps take longer and show finer detail. For objects 20,000 gave a more "
+        "exact surface than 10,000 in 4 of 4 test runs. Splats gained nothing beyond 30,000.",
     },
     {
         "name": "name",
@@ -231,7 +231,8 @@ OVERRIDES: list[dict[str, Any]] = [
         "masks/. rembg downloads 1 GB the first time and needs 8 GB of free GPU memory (about a "
         "minute for 100 photos). With 7 GB it takes a smaller, less accurate model (224 MB), with "
         "less an older, clearly less accurate one on the CPU (u2net, 2 GB of RAM). "
-        "Masks 14 pixels off cut the score from 0.80 to 0.62 or less.",
+        "Look at the masks before training: one that is 14 pixels too wide or too narrow visibly "
+        "thickens or thins the model.",
     },
     {
         "context": "process",
@@ -240,8 +241,9 @@ OVERRIDES: list[dict[str, Any]] = [
         "flag": "--mask-prompt",
         "type": "string_list",
         "requires": {"mask": "sam3"},
-        "help": "What sam3 keeps in the mask. Name the object first, then the parts it holds. If "
-        "empty, it looks for a figurine with its base, and a weapon.",
+        "help": "What sam3 keeps in the mask. Name the object first, then the parts it holds. "
+        "Painted miniature looks for a figurine with its base and a weapon if empty; the other "
+        "presets need a name here.",
     },
     {
         "context": "process",
@@ -280,7 +282,7 @@ OVERRIDES: list[dict[str, Any]] = [
         "masked": True,
         "choices": ["moge3", "metric3d", "marigold"],
         "help": "Guides the surface with slopes that a network reads from each photo. Try it on "
-        "dark or shiny objects: over 5 scans the mean error fell from 2.24 to 0.67 mm. It can "
+        "dark or shiny objects: over 5 scans the mean error fell from 1.20 to 0.67 mm. It can "
         "lose thin parts and downloads about 5 GB; moge3 is for non-commercial use only, and "
         "metric3d's weights state no licence.",
     },
@@ -307,9 +309,9 @@ OVERRIDES: list[dict[str, Any]] = [
         "trainers": ["sdf"],
         "min": 100,
         "max": 1000000,
-        "default": 20000,
-        "help": "A stopped run goes on from its last checkpoint. Set this below the training "
-        "steps if you may stop the run. Only the last checkpoint is kept.",
+        "default": 2000,
+        "help": "A stopped run goes on from its last checkpoint. Lower it to lose fewer steps "
+        "when you stop the run. Only the last checkpoint is kept.",
     },
     {
         "context": "train",
@@ -334,7 +336,7 @@ OVERRIDES: list[dict[str, Any]] = [
         "masked": True,
         "choices": ["roma"],
         "help": "Guides the surface with many points matched between photos. Try it when recesses "
-        "have the wrong depth and the normal prior did not help. For 84 photos it took 4 min and "
+        "have the wrong depth and the normal prior did not help. For 80 photos it took 4 min and "
         "7.6 GB of GPU memory, after a 1.1 GB download.",
     },
     {
@@ -385,7 +387,7 @@ OVERRIDES: list[dict[str, Any]] = [
         "default": False,
         "help": "Learns each photo's exposure and white balance, not a light per photo. Turn it on "
         "after walking round the object in room light or daylight; a turntable, flash or moving "
-        "light ruins the shape. It gained 2 to 3 dB of base colour.",
+        "light ruins the shape. It gained 0.7 to 2.9 dB of base colour; on a vase it lost relief.",
     },
     {
         "context": "train",
@@ -420,8 +422,8 @@ OVERRIDES: list[dict[str, Any]] = [
         "trainers": ["sdf"],
         "choices": ["512", "1024", "1536", "2048"],  # sdf-extract-mesh wants multiples of 512
         "default": "1024",
-        "help": "How finely the mesh is sampled from the trained shape. 2048 scored the same as "
-        "1024 and added noise. 512 with a 1024 texture took 189 s instead of 466 s.",
+        "help": "How finely the mesh is sampled from the trained shape. 2048 showed no more detail "
+        "than 1024 and added noise. 512 with a 1024 texture took 189 s instead of 466 s.",
     },
     {
         "context": "export",
@@ -433,8 +435,8 @@ OVERRIDES: list[dict[str, Any]] = [
         "min": 0,
         "max": 10000000,
         "default": 0,
-        "help": "Reduces the mesh to this many triangles; 0 keeps them all. 500,000 scored the "
-        "same as all and saves up to 2.5 min and file size. Below 200,000 detail is lost.",
+        "help": "Reduces the mesh to this many triangles; 0 keeps them all. 500,000 looks the same "
+        "as all and saves up to 2.5 min and file size. Below 200,000 detail is lost.",
     },
     {
         "context": "export",
@@ -654,7 +656,7 @@ def overrides(
         entry = {k: v for k, v in override.items() if k not in ("trainers", "masked")}
         if needs_masks and entry["name"] == "mask":
             entry["choices"] = [c for c in entry["choices"] if c != "none"]
-            entry["default"] = mask or "sam3"
+            entry["default"] = mask or "rembg"
         args = preset_args.get(entry["context"], [])
         if entry["flag"] in args:
             if entry["type"] == "bool":

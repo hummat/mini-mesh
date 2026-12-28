@@ -671,3 +671,11 @@ after the slash, how far the true object's points land from their true pixels wh
   weights are CC BY-NC and its SuperPoint keypoints have a restrictive licence of their own.
 
 Synthetic scenes from one renderer say little about blurred, badly lit or incomplete captures.
+
+## References
+
+1. [NeuS: Learning Neural Implicit Surfaces by Volume Rendering](https://arxiv.org/abs/2106.10689)
+2. [Ref-NeRF: Structured View-Dependent Appearance](https://arxiv.org/abs/2112.03907)
+3. [Instant NGP: Multiresolution Hash Encoding](https://arxiv.org/abs/2201.05989)
+4. [Neuralangelo: High-Fidelity Neural Surface Reconstruction](https://arxiv.org/abs/2306.03092)
+5. [Mip-NeRF 360: Unbounded Anti-Aliased NeRF](https://arxiv.org/abs/2111.12077)

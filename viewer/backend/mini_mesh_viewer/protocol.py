@@ -118,6 +118,7 @@ class ArtifactMeta(Model):
     maps: list[str] | None = None  # mesh: base, metal-rough, normal
     radiance: bool | None = None  # mesh: base colour is baked radiance, not albedo
     preferred: bool | None = None  # the result to open first
+    outdated: bool | None = None  # export: of an earlier state of the training than its last
     preview: bool | None = None  # a compressed copy made by a preview export
     final: bool | None = None  # sfm_model: the last revision
     registered: int | None = None  # sfm_model: images with a pose
@@ -978,6 +979,13 @@ class CommandPreview(Model):
     argv: list[str]
 
 
+class OwnMasks(Model):
+    """POST /api/runs/own-masks, a RunSpec: whether masks/ of its input holds masks that the
+    pipeline did not make, or that were changed since it made them."""
+
+    own: bool
+
+
 class ResumeRequest(Model):
     model_config = ConfigDict(extra="forbid")
 
@@ -1133,6 +1141,7 @@ class ApiError(Model):
     error: str
     message: str
     field: str | None = None  # the request's field at fault, dotted
+    suggestion: str | None = None  # a value for that field that would do
 
 
 class Producer(Model):
@@ -1167,6 +1176,7 @@ class Card(Model):
     settings: SettingsState
     # The geometry artifact among the run's, or else the dataset's, artifacts.
     artifact: str | None
+    outdated: bool = False  # that artifact is of an earlier state of the training than its last
     picture: str | None  # URL of the strip of `frames` square views
     frames: int  # 1: a still, also without a picture
     upload: bool  # a picture may be stored for it
@@ -1243,6 +1253,7 @@ class Viewer(Model):
     run_ref: RunRef
     removal: Removal
     command_preview: CommandPreview
+    own_masks: OwnMasks
     resume: ResumeRequest
     stop: StopRequest
     browse: BrowseListing

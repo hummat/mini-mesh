@@ -33,11 +33,14 @@ from .colmap_model import find_model, model_files
 from .frames import camera_up, display_edge, transforms_edges
 from .gltf import bundle
 from .paths import Outside, allowed
+from . import records
 from .protocol import Artifact, DatasetDetail, DatasetSummary, Experiment, FrameEdge, SfmScene
 
 MAX_DEPTH = 6  # directory levels searched below a root
+# Folders that hold no scans of their own, the places where the pipeline puts things aside included.
 SKIPPED = re.compile(
-    r"^(\..*|images.*|masks.*|sparse.*|train|colmap|hloc|normals-.*|node_modules)$"
+    r"^(\..*|images.*|masks.*|sparse.*|train|colmap|hloc|normals-.*|node_modules"
+    r"|mini_mesh_kept|previous_export|previous_training|.*\.previous)$"
 )
 SIDE_FILES = {"sparse_pc.ply"}
 EXPORTS = {".glb": "mesh", ".gltf": "mesh", ".obj": "mesh", ".sog": "splat", ".ply": None}
@@ -151,7 +154,7 @@ class Library:
             served = [*self._inputs(dataset), *self._exports(dataset)]
             prep, state, problem = self._prep(dataset)
             served += prep
-            experiments = find_experiments(dataset.path, self.roots)
+            experiments = find_experiments(dataset.path, self.roots, self.repo)
         detail = DatasetDetail.model_validate(
             {
                 "dataset": dataset.summary(),
@@ -277,6 +280,8 @@ class Library:
                     role = role or ply_role(main)
                     files, problem = bundle(main)
                     meta = export_meta(role, main, relpath, self.roots)
+                    if folder != root and records.outdated(self.repo, folder, main.name):
+                        meta["outdated"] = True
                     frame, edges = geometry_frame(relpath, root, self.roots)
                 except MALFORMED as error:
                     role = role or "point_cloud"
@@ -297,8 +302,10 @@ class Library:
                 served.append(
                     self._serve(dataset, "orbit_frames", files, relpath, meta={"stage": "export"})
                 )
-        # The newest experiment comes first; among its files the ranking decides.
+        # The newest experiment comes first; among its files the ranking decides. An outdated
+        # export comes after every current one.
         fine = [s for s in served if s.artifact.role in GEOMETRY and s.artifact.status == "ok"]
+        fine = [s for s in fine if not s.artifact.meta.get("outdated")] or fine
         if fine:
             newest = max(_folder(s).stat().st_mtime_ns for s in fine)
             mark_preferred(s.artifact for s in fine if _folder(s).stat().st_mtime_ns == newest)
@@ -392,12 +399,12 @@ def experiment_dirs(root: Path) -> list[Path]:
     )
 
 
-def find_experiments(root: Path, roots: Sequence[Path]) -> list[Experiment]:
-    found = (experiment(folder, root, roots) for folder in experiment_dirs(root))
+def find_experiments(root: Path, roots: Sequence[Path], repo: Path) -> list[Experiment]:
+    found = (experiment(folder, root, roots, repo) for folder in experiment_dirs(root))
     return [entry for entry in found if entry is not None]
 
 
-def experiment(folder: Path, root: Path, roots: Sequence[Path]) -> Experiment | None:
+def experiment(folder: Path, root: Path, roots: Sequence[Path], repo: Path) -> Experiment | None:
     """The experiment in FOLDER of the dataset ROOT; None when its configuration lies outside
     the ROOTS."""
     name, model = folder.relative_to(root).parts[1:3]
@@ -411,7 +418,6 @@ def experiment(folder: Path, root: Path, roots: Sequence[Path]) -> Experiment | 
     names = [p.stem.removeprefix("step-") for p in folder.glob("*_models/step-*.ckpt")]
     saved = [int(name) for name in names if re.fullmatch(r"[0-9]{1,18}", name)]
     last = max(saved, default=None)
-    # Trainers save the last step's checkpoint at the end (run.sh, train_finished); without it
-    # a run may have been cut off or cleaned up.
-    done = True if last is not None and steps is not None and last >= steps - 1 else None
+    # Without the record's word a run may have been cut off.
+    done = True if records.of(repo).finished(folder) else None
     return Experiment(name=name, model=model, steps=steps, last_checkpoint=last, complete=done)

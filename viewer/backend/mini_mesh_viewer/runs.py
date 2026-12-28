@@ -14,6 +14,7 @@ GPU, is in the private records of registry.py.
 from __future__ import annotations
 
 import fcntl
+import itertools
 import json
 import math
 import os
@@ -32,6 +33,7 @@ from pathlib import Path
 from typing import cast, get_args
 
 from . import registry
+from .artifacts import IMAGES
 from .journal import now, open_plain, write_atomic
 from .paths import REMOVED, inside
 from .protocol import (
@@ -45,10 +47,10 @@ from .protocol import (
     RunSpec,
     dump,
 )
+from . import records
 from .registry import RUNS, Launch
 
 CONTEXTS = ("video", "sfm", "process", "train", "export")  # run.sh's, in its order
-IMAGES = {".jpg", ".jpeg", ".png"}
 CHECKPOINT = re.compile(r"step-(\d+)\.ckpt")
 RUN = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{8}")
 ATTEMPT = re.compile(r"[1-9]\d{0,5}")
@@ -57,11 +59,13 @@ TEXT = re.compile(r"[^-\x00-\x1f\x7f][^\x00-\x1f\x7f]{0,199}")
 
 
 class SpecError(ValueError):
-    """A RunSpec that cannot run; `field` names the part at fault, dotted."""
+    """A RunSpec that cannot run; `field` names the part at fault, dotted, and `suggestion` a value
+    that would do."""
 
-    def __init__(self, field: str, message: str) -> None:
+    def __init__(self, field: str, message: str, suggestion: str | None = None) -> None:
         super().__init__(message)
         self.field = field
+        self.suggestion = suggestion
 
 
 class Refused(RuntimeError):
@@ -179,7 +183,7 @@ def build_argv(
                     raise SpecError(field, f"needs “{label}” set to {needed}")
             parts[context] += _flag(override, value, field)
 
-    name = spec.name or input_path.parent.name
+    name = spec.name or project_dir(input_path).name
     if not NAME.fullmatch(name):
         raise SpecError("name", f"{name!r} cannot name an experiment: use letters, digits, . _ -")
     train = ["--preset", preset.name]
@@ -209,30 +213,52 @@ def build_argv(
     return argv
 
 
+def project_dir(path: Path) -> Path:
+    """Where run.sh puts what it makes of the input at PATH: a folder of photos under any other
+    name than images is a project of its own."""
+    return path if path.is_dir() and path.name != "images" else path.parent
+
+
+def _photos(folder: Path) -> bool:
+    """Whether FOLDER holds photos; camera_check.jpg is the pipeline's."""
+    return any(
+        f.suffix.lower() in IMAGES and f.name != "camera_check.jpg" and f.is_file()
+        for f in folder.iterdir()
+    )
+
+
 def _resolve_input(spec: RunSpec, roots: Mapping[str, Path]) -> Path:
-    """The input with its symlinks resolved; its directory, which run.sh writes into, must lie
-    inside the root."""
+    """The input with its symlinks resolved; its project folder, which run.sh writes into, must
+    lie inside the root."""
     if spec.root not in roots:
         raise SpecError("root", f"The app was not opened on a folder {spec.root}.")
     root = roots[spec.root].resolve()
     path = (root / spec.input).resolve()
     outside = f"{spec.input} lies outside the folder that the app was opened on."
-    if not path.is_relative_to(root) or not path.parent.is_relative_to(root):
+    if not path.is_relative_to(root) or not project_dir(path).is_relative_to(root):
         raise SpecError("input", outside)
     if REMOVED in path.relative_to(root).parts:
         raise SpecError("input", f"{spec.input} is among the removed scans.")
     if not path.exists():
         raise SpecError("input", f"{spec.input} does not exist.")
-    if path.name != "images" and (path / "images").is_dir():  # a dataset stands for its photos
-        path = (path / "images").resolve()
-        if not path.parent.is_relative_to(root):
-            raise SpecError("input", outside)
-    if path.is_dir():
-        if path.name != "images":
-            raise SpecError("input", "The folder with the photos must be called images.")
-        if not any(f.suffix.lower() in IMAGES for f in path.iterdir()):
-            raise SpecError("input", f"{spec.input} holds no photos.")
-    if not os.access(path.parent, os.W_OK):
+    if path.is_dir() and path.name != "images":
+        if not _photos(path):
+            if not (path / "images").is_dir():
+                raise SpecError("input", f"{spec.input} holds no photos.")
+            path = (path / "images").resolve()  # a dataset stands for its photos
+            if not path.parent.is_relative_to(root):
+                raise SpecError("input", outside)
+        elif not (path / ".mini-mesh-photos").is_file() and (
+            (path / "images").is_dir() or (path / "images_orig").is_dir()
+        ):
+            raise SpecError(
+                "input",
+                f"{spec.input} holds photos and an images folder. Choose its images folder, or "
+                "move the photos to a folder of their own.",
+            )
+    if path.is_dir() and path.name == "images" and not _photos(path):
+        raise SpecError("input", f"{spec.input} holds no photos.")
+    if not os.access(project_dir(path), os.W_OK):
         raise SpecError("input", f"The app may not write into the folder of {spec.input}.")
     return path
 
@@ -260,6 +286,26 @@ def _score_scene(spec: RunSpec, roots: Mapping[str, Path], preset: Preset) -> Pa
     return found.resolve()
 
 
+def _masks_with_sam3(spec: RunSpec, path: Path) -> bool:
+    """Whether the run of SPEC on the input at PATH makes masks with SAM 3."""
+    return spec.overrides.get("process", {}).get("mask") == "sam3" and (
+        "process" in spec.overwrite or not (project_dir(path) / "transforms.json").is_file()
+    )
+
+
+def _refuse_locked_sam3(repo: Path) -> None:
+    """SAM 3's weights need an accepted licence and a login. Where this computer cannot tell (no
+    huggingface_hub outside the container), run.sh asks before its first stage."""
+    check = ["python", str(repo / "scripts" / "sam3_masks.py"), "--check-access"]
+    try:
+        done = subprocess.run(check, capture_output=True, text=True, check=False, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    for line in done.stderr.splitlines():
+        if done.returncode and line.startswith("[ERROR]: "):
+            raise SpecError("overrides.process.mask", line.removeprefix("[ERROR]: "))
+
+
 def _check(
     spec: RunSpec, roots: Mapping[str, Path], repo: Path, catalogue: Sequence[Preset]
 ) -> tuple[Path, list[str], Path | None]:
@@ -270,9 +316,19 @@ def _check(
     if (
         preset.needs_masks
         and "mask" not in spec.overrides.get("process", {})
-        and not (path.parent / "transforms.json").is_file()
+        and not (project_dir(path) / "transforms.json").is_file()
     ):
         raise SpecError("overrides.process.mask", f"preset “{preset.label}” needs masks")
+    # run.sh stops too: only the miniature preset knows what SAM 3 is to look for.
+    if (
+        _masks_with_sam3(spec, path)
+        and preset.name != "miniature"
+        and not spec.overrides["process"].get("mask_prompt")
+    ):
+        raise SpecError(
+            "overrides.process.mask_prompt",
+            "SAM 3 needs to know the object: name it, such as coffee pot, or choose rembg.",
+        )
     if spec.mode == "docker" and shutil.which("docker") is None:
         raise SpecError("mode", "Docker is not installed on this computer")
     # export.sh would refuse too, but only after the training.
@@ -313,14 +369,66 @@ def _refuse_links_out(field: str, folder: Path, roots: Mapping[str, Path]) -> No
 def _foreign(dataset: Path, experiment: str) -> list[str]:
     """The files of EXPERIMENT that no training started here wrote. Loading a configuration or a
     checkpoint runs code that it names."""
+    # By identity, not name: run.sh moves a training aside and back.
     known = {
-        (name, *seen)
+        tuple(seen)
         for launch in registry.launches(skip=True)
         if launch.dataset == str(dataset)
-        for name, seen in launch.trained.items()
+        for seen in launch.trained.values()
     }
     names = registry.training_files(dataset, experiment)
-    return [name for name in names if (name, *registry.identity(dataset / name)) not in known]
+    return [name for name in names if tuple(registry.identity(dataset / name)) not in known]
+
+
+def own_masks(spec: RunSpec, roots: Mapping[str, Path], repo: Path) -> bool:
+    """Whether masks/ of SPEC's input holds masks the pipeline did not make, as run.sh's
+    own_masks has it."""
+    project = project_dir(_resolve_input(spec, roots))
+    if not any(not path.name.startswith(".") for path in (project / "masks").glob("*")):
+        return False
+    return not records.of(repo).mine(project, "masks")
+
+
+def _refuse_other_settings(
+    spec: RunSpec, repo: Path, preset: Preset, argv: Sequence[str], dataset: Path
+) -> None:
+    """run.sh stops before a finished training is taken for one with other settings, or for one
+    of data that is made again; say so before the start, with a name that is free."""
+    if "train" in spec.skip or "train" in spec.overwrite:
+        return
+    experiment = _experiment(argv, preset)
+    run_dir = dataset / experiment
+    record = records.of(repo)
+    if not record.finished(run_dir):
+        return
+    _, name, _, _ = experiment.split("/")
+    reason = None
+    if any(stage in spec.overwrite for stage in ("video", "sfm", "process")):
+        reason = "was trained on data that this start makes again"
+    else:
+        try:
+            record.same_data(run_dir, dataset)
+        except SystemExit:
+            reason = "was trained on data that has been processed again since, or not to the end"
+    if reason is None:
+        # The train arguments beside preset, steps and name, which build_argv puts first.
+        train = argv[argv.index("train") : argv.index("export") if "export" in argv else None]
+        steps = "" if spec.steps is None else str(spec.steps)
+        rest = train[train.index("--name") + 2 :]
+        # As run.sh asks: a preset by its name, and no model beside it.
+        if differences := record.compare(run_dir, preset.name, "", steps, rest):
+            reason = f"is finished with other settings ({'; '.join(differences)})"
+    if reason is None:
+        return
+    base = re.sub(r"-\d+$", "", name)
+    names = (f"{base}-{n}" for n in itertools.count(2))
+    free = next(n for n in names if not (dataset / "train" / n).exists())
+    raise SpecError(
+        "name",
+        f"{name} {reason}. Choose another name, such as {free}, or set “When to run” under Shape "
+        "to always, which replaces it.",
+        free,
+    )
 
 
 def _check_new(
@@ -328,12 +436,14 @@ def _check_new(
 ) -> tuple[Path, list[str], Path | None]:
     """What `_check` gives, if a new run may also use what already lies in the dataset."""
     path, argv, scene = _check(spec, roots, repo, catalogue)
-    _refuse_links_out("input", path.parent, roots)
+    project = project_dir(path)
+    _refuse_other_settings(spec, repo, find_preset(catalogue, spec.preset), argv, project)
+    _refuse_links_out("input", project, roots)
     if scene is not None:
         _refuse_links_out("benchmark.scene", scene, roots)
     experiment = _experiment(argv, find_preset(catalogue, spec.preset))
     loads = not {"train", "export"} <= set(spec.skip)
-    if loads and "train" not in spec.overwrite and _foreign(path.parent, experiment):
+    if loads and "train" not in spec.overwrite and _foreign(project, experiment):
         raise SpecError(
             "name",
             f"{experiment} holds a training that the app did not start. Loading it could run "
@@ -502,7 +612,7 @@ def _launch(
         created=now(),
         argv=argv,
         mode=spec.mode,
-        dataset=str(Path(argv[1]).parent),
+        dataset=str(project_dir(Path(argv[1]))),
         repo=str(repo),
         mini_mesh=_describe(repo),
         image=image if spec.mode == "docker" else None,
@@ -523,7 +633,9 @@ def create_run(
     """Check SPEC and start it as a new run; its directory and the attempt's number."""
     path, argv, scene = _check_new(spec, roots, repo, catalogue)
     preset = find_preset(catalogue, spec.preset)
-    runs_dir = path.parent / RUNS
+    if _masks_with_sam3(spec, path):
+        _refuse_locked_sam3(repo)
+    runs_dir = project_dir(path) / RUNS
     if runs_dir.resolve() != runs_dir:
         raise SpecError(
             "input", f"{RUNS} next to {spec.input} is a link. Replace it with a folder."

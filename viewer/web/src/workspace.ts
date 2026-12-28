@@ -5,7 +5,7 @@ import type { Gpu } from "./render/gpu";
 import type { Page } from "./shell";
 import { Photos } from "./state/photos";
 import { activeStage, type Stage } from "./state/reduce";
-import type { Work } from "./state/work";
+import { OUTDATED, type Work } from "./state/work";
 import { fill, h, redraw } from "./ui/dom";
 import { bytes, count, duration } from "./ui/format";
 import { Gizmo } from "./ui/gizmo";
@@ -608,7 +608,8 @@ export class Workspace implements Page {
     const results = work.live ? [] : work.having(...ROLES.result).filter((a) => a.status === "ok");
     const back = work.live && !this.following;
     const state = [back, resume, share, again].map(Boolean);
-    redraw(this.main, `${state}|${work.live}|${results.map((a) => `${a.id}:${a.rev}`)}`, () => {
+    const shown = results.map((a) => `${a.id}:${a.rev}:${a.meta.outdated}`);
+    redraw(this.main, `${state}|${work.live}|${shown}`, () => {
       if (back)
         return textButton("arrow-right", "Back to live", () => this.follow(), {
           class: "primary",
@@ -632,8 +633,17 @@ export class Workspace implements Page {
                 "a",
                 { href: files.url(artifact, name), download: name },
                 icon("download"),
-                h("span", { class: "grow cut" }, `Download ${name}`),
-                h("small", { class: "hint" }, bytes(size)),
+                h(
+                  "span",
+                  { class: "grow" },
+                  h("div", { class: "cut" }, `Download ${name}`),
+                  artifact.meta.outdated ? h("div", { class: "hint" }, OUTDATED) : null,
+                ),
+                h(
+                  "small",
+                  { class: "hint" },
+                  `${artifact.meta.preferred ? "Recommended, " : ""}${bytes(size)}`,
+                ),
               );
             }),
           share && h("hr"),
@@ -655,36 +665,47 @@ export class Workspace implements Page {
     const reason = (step && work.stage(step.stage)?.reason) || run?.state.reason || "The log shows why.";
     const banner = (role: string, image: string, ...content: (Node | string | null | undefined)[]) =>
       h("div", { class: `banner ${role}`, role }, icon(image), ...content);
-    redraw(this.banner, `${failed}|${step?.view}|${reason}|${error?.message}|${this.connection}`, () => [
-      failed &&
-        banner(
-          "alert",
-          "circle-alert",
-          h(
-            "div",
-            null,
-            h("b", null, this.unstarted ? "The run did not start" : `${step?.label ?? "The run"} failed`),
-            h("p", null, reason),
+    const stopped = run?.state.status === "cancelled";
+    redraw(
+      this.banner,
+      `${failed}|${stopped}|${step?.view}|${reason}|${error?.message}|${this.connection}`,
+      () => [
+        stopped &&
+          banner(
+            "status",
+            "circle-stop",
+            h("div", null, "This run was stopped before it finished, so some steps are missing."),
           ),
-          this.log && textButton("terminal", "Read the log", () => this.options.shell.showLog(true)),
-        ),
-      api &&
-        this.connection !== "on" &&
-        banner(
-          "status",
-          "triangle-alert",
-          h(
-            "div",
-            null,
-            this.connection === "lost"
-              ? "Connection lost, trying again."
-              : "The app was restarted. Open the address it printed in another tab, then this page reconnects.",
+        failed &&
+          banner(
+            "alert",
+            "circle-alert",
+            h(
+              "div",
+              null,
+              h("b", null, this.unstarted ? "The run did not start" : `${step?.label ?? "The run"} failed`),
+              h("p", null, reason),
+            ),
+            this.log && textButton("terminal", "Read the log", () => this.options.shell.showLog(true)),
           ),
-        ),
-      error &&
-        !failed &&
-        banner("status", "triangle-alert", h("div", null, `${error.producer}: ${error.message}`)),
-    ]);
+        api &&
+          this.connection !== "on" &&
+          banner(
+            "status",
+            "triangle-alert",
+            h(
+              "div",
+              null,
+              this.connection === "lost"
+                ? "Connection lost, trying again."
+                : "The app was restarted. Open the address it printed in another tab, then this page reconnects.",
+            ),
+          ),
+        error &&
+          !failed &&
+          banner("status", "triangle-alert", h("div", null, `${error.producer}: ${error.message}`)),
+      ],
+    );
   }
 
   // ---- over the viewport ----

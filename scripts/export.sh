@@ -98,11 +98,7 @@ nerfstudio_python() {
 clean_splat_output() {
   local output_path="$1"
   local clean_path="${output_path%.ply}.clean.ply"
-  if [ "$clean_splat" != true ] || [ "${#clean_splat_args[@]}" -eq 0 ]; then
-    run_cmd rm -f "$clean_path" # filtered from the export this one replaces
-    return 0
-  fi
-  if [ ! -f "$output_path" ]; then
+  if [ "$clean_splat" != true ] || [ "${#clean_splat_args[@]}" -eq 0 ] || [ ! -f "$output_path" ]; then
     return 0
   fi
   # Never touch the raw checkpoint: removed Gaussians cannot be recovered, so
@@ -129,64 +125,46 @@ sog_output() {
   run_cmd "${tool[@]}" --sog-version 2 -w "$source_path" "${ply_path%.ply}.sog"
 }
 
-# Options shape an export only when it is made: a finished output is kept whatever a later run asks for. So
-# export_options.txt in the run folder keeps what each output was made with, and a run that skips an output
-# says which of its options differ.
+# run_record.py keeps what each output was made from and with, and how outputs replace each other.
+run_record() {
+  python3 -I "$script_dir/run_record.py" "$@"
+}
+
+# Options shape an export only when it is made: a finished output is kept whatever a later run asks for,
+# and a run that keeps one says which of its options differ.
+option_diff=""
 option_changes=()
 options_unrecorded=false
 
-# One line per option in ARGS, the flag and its values; --data shapes nothing.
-option_lines() {
-  local line="" arg
-  for arg in "$@" --; do
-    if [[ "$arg" == --* ]]; then
-      case "$line" in
-        ""|"--data "*) ;;
-        *) echo "$line" ;;
-      esac
-      line="$arg"
-    else
-      line+=" $arg"
-    fi
-  done
+# made OUTPUT OPTIONS...: OUTPUT is there, made from this checkpoint, and no --overwrite asks for it again.
+# option_diff then tells how it differs from one made with OPTIONS.
+made() {
+  [ "${overwrite:-false}" != true ] &&
+    option_diff="$(run_record exported "$exp_path" "${1##*/}" -- "${@:2}")"
 }
 
-# record_options OUTPUT ARGS...: OUTPUT was just made with ARGS.
-record_options() {
-  local file="$exp_path/export_options.txt" output
-  output="$(basename "$1")"
-  shift
-  {
-    if [ -f "$file" ]; then
-      awk -v output="$output" '$1 != output' "$file"
-    fi
-    echo "$output"
-    option_lines "$@" | sed "s/^/$output /"
-  } >"$file.new"
-  mv "$file.new" "$file"
-}
-
-# compare_options OUTPUT ARGS...: OUTPUT is kept; note how ARGS differ from what it was made with.
-compare_options() {
-  local file="$exp_path/export_options.txt" output changes
-  output="$(basename "$1")"
-  shift
-  if [ ! -f "$file" ] || ! awk -v output="$output" '$1 == output { found = 1 } END { exit !found }' "$file"; then
+# The output that made just found is kept: its options go in the report.
+note_kept() {
+  local changes
+  if [ "$option_diff" = unrecorded ]; then
     options_unrecorded=true
-    return 0
+  elif [ -n "$option_diff" ]; then
+    mapfile -t changes <<<"$option_diff"
+    option_changes+=("${changes[@]}")
   fi
-  mapfile -t changes < <(awk -v output="$output" '
-    function value(line, flag) { line = substr(line, length(flag) + 2); return line == "" ? "set" : line }
-    FILENAME == ARGV[1] { if ($1 == output && NF > 1) old[$2] = value(substr($0, length(output) + 2), $2); next }
-    { new[$1] = value($0, $1) }
-    END {
-      for (flag in old) if (!(flag in new)) new[flag] = "default"
-      for (flag in new) {
-        was = flag in old ? old[flag] : "default"
-        if (was != new[flag]) print flag " " was " -> " new[flag]
-      }
-    }' "$file" <(option_lines "$@") | sort)
-  option_changes+=("${changes[@]}")
+}
+
+# begin_output OUTPUT, end_output OUTPUT OPTIONS...: around the command that writes OUTPUT. The one it
+# replaces, and what was made from that, waits aside and comes back if the command does not get to its end.
+begin_output() {
+  run_record export-begin "$exp_path" "${1##*/}"
+}
+
+end_output() {
+  local status=0
+  run_record export-end "$exp_path" "${1##*/}" -- "${@:2}" || status=$?
+  [ "$status" = 3 ] || return "$status"
+  echo "[WARN]: The export wrote no $1"
 }
 
 report_kept_options() {
@@ -200,12 +178,10 @@ report_kept_options() {
   fi
 }
 
-# An SDF post-processing output is current when it exists and is newer than the
-# GLB it was made from, so a re-textured mesh.glb reruns what depends on it.
+# sdf_output_current OUTPUT SOURCE OPTIONS...: OUTPUT is made and not older than the mesh it was made
+# from, so a mesh that was edited reruns what depends on it.
 sdf_output_current() {
-  local output_path="$1"
-  local source_path="$2"
-  [ -f "$output_path" ] && [ "${overwrite:-false}" != true ] && [ ! "$source_path" -nt "$output_path" ]
+  [ ! "$2" -nt "$1" ] && made "$1" "${@:3}"
 }
 
 # --retopo instant: Instant Meshes rebuilds the marching-cubes mesh from quads (-D: plus a few
@@ -216,13 +192,14 @@ sdf_output_current() {
 retopo_sdf_mesh() {
   local input_path="$1"
   local output_path="$2"
-  if sdf_output_current "$output_path" "$input_path"; then
+  if sdf_output_current "$output_path" "$input_path" --retopo-target "$retopo_target"; then
     echo "[INFO]: $output_path is current; skipping retopology (use --overwrite to rerun)"
-    compare_options "$output_path" --retopo-target "$retopo_target"
+    note_kept
     return 0
   fi
+  begin_output "$output_path"
   run_task "Rebuilding from quads" instant-meshes "$input_path" -o "$output_path" -f "$retopo_target" -D -d
-  record_options "$output_path" --retopo-target "$retopo_target"
+  end_output "$output_path" --retopo-target "$retopo_target"
 }
 
 # The cleanup (on unless --no-clean) writes mesh.clean.glb next to mesh.glb, and
@@ -256,8 +233,8 @@ postprocess_sdf_mesh() {
   fi
   if [ "$clean_mesh" = true ]; then
     final="$clean_path"
-    if sdf_output_current "$clean_path" "$glb"; then
-      compare_options "$clean_path" "${clean_options[@]}"
+    if sdf_output_current "$clean_path" "$glb" "${clean_options[@]}"; then
+      note_kept
     fi
   fi
   delit_path="${final%.glb}.idarb.glb"
@@ -274,65 +251,46 @@ postprocess_sdf_mesh() {
     return 0
   fi
 
+  begin_output "$frame"
   run_cmd python "$script_dir/mesh_frame.py" \
     --load-config "$exp_path/config.yml" \
     --data "$data_path" \
     --output "$frame"
+  end_output "$frame"
   if [ "$clean_mesh" = true ] && ! sdf_output_current "$clean_path" "$glb"; then
+    begin_output "$clean_path"
     run_task "Removing loose parts" python "$script_dir/clean_mesh.py" "$glb" \
       --frame "$frame" \
       --sparse "$data_path/sparse" \
       --output "$clean_path" \
       "${clean_options[@]}"
-    record_options "$clean_path" "${clean_options[@]}"
+    end_output "$clean_path" "${clean_options[@]}"
   fi
-  if [ "$delight" = idarb ]; then
+  if [ "$delight" = idarb ] && ! made idarb; then
     python3 "$script_dir/licences.py" idarb
-    local predict_args=()
-    if [ "${overwrite:-false}" = true ]; then
-      predict_args+=(--overwrite)
-    fi
+    begin_output idarb
     # IDArb's diffusers needs transformers 4, which conflicts with SAM 3's;
     # the Docker image keeps it in its own venv and points IDARB_PYTHON there.
     run_task "Removing the lighting" "${IDARB_PYTHON:-python}" "$script_dir/idarb_delight.py" predict \
       --frame "$frame" \
-      --maps "$exp_path/idarb" \
-      "${predict_args[@]}"
+      --maps "$exp_path/idarb"
+    end_output idarb
+  fi
+  if [ "$delight" = idarb ] && ! sdf_output_current "$delit_path" "$final"; then
+    begin_output "$delit_path"
     run_cmd python "$script_dir/idarb_delight.py" bake "$final" \
       --frame "$frame" \
       --maps "$exp_path/idarb" \
       --output "$delit_path"
+    end_output "$delit_path"
   fi
   if [ "$photo_detail" = true ] && ! sdf_output_current "$detail_path" "$detail_source"; then
+    begin_output "$detail_path"
     run_task "Adding detail from the photos" python "$script_dir/photo_detail.py" "$detail_source" \
       --frame "$frame" \
       --output "$detail_path"
+    end_output "$detail_path"
   fi
-}
-
-# Remove what was made from a mesh that has been replaced or removed since: it
-# would be taken for the current result.
-remove_stale_meshes() {
-  local exp_path="$1"
-  local pair source derived
-  [ -f "$exp_path/mesh.glb" ] || return 0
-  # "source:suffix of what is made from it", each source before what is made from it
-  for pair in mesh:.clean mesh:.idarb mesh.clean:.idarb \
-    {mesh,mesh.clean,mesh.idarb,mesh.clean.idarb}:.photo \
-    {mesh,mesh.clean,mesh.idarb,mesh.clean.idarb}{,.photo}:{.round,.web} \
-    {mesh,mesh.clean,mesh.idarb,mesh.clean.idarb}{,.photo}.round:.web; do
-    source="$exp_path/${pair%:*}.glb"
-    derived="$exp_path/${pair%:*}${pair#*:}.glb"
-    if [ -f "$derived" ] && { [ ! -f "$source" ] || [ "$source" -nt "$derived" ]; }; then
-      run_cmd rm -f "$derived"
-    fi
-  done
-  for derived in "$exp_path"/mesh*.lod*.glb; do
-    source="${derived%.lod*.glb}.glb"
-    if [ -f "$derived" ] && { [ ! -f "$source" ] || [ "$source" -nt "$derived" ]; }; then
-      run_cmd rm -f "$derived"
-    fi
-  done
 }
 
 # The mesh that cleanup and --delight leave as the result.
@@ -359,21 +317,10 @@ replace_base() {
   [ "$status" = 3 ] || return "$status"
 }
 
-# Whether OUTPUT was last made with exactly ARGS (nothing recorded is no args).
-made_with() {
-  local file="$exp_path/export_options.txt" output made=""
-  output="$(basename "$1")"
-  shift
-  if [ -f "$file" ]; then
-    made="$(awk -v output="$output" '$1 == output && NF > 1 { print substr($0, length(output) + 2) }' "$file")"
-  fi
-  [ "$made" = "$(option_lines "$@")" ]
-}
-
 # --matte and --no-matte: the paint of the final mesh, changed in place. matte.py leaves a file that is
 # as asked for alone, so what was made from it stays current.
 paint_output() {
-  local final matte_options=()
+  local final mesh meshes matte_options=()
   final="$(sdf_final_mesh "$1")"
   if [ "$matte" = keep ] || [ ! -f "$final" ]; then
     return 0
@@ -381,19 +328,32 @@ paint_output() {
   if [ "$matte" = off ]; then
     matte_options=(--off)
   fi
-  run_cmd python "$script_dir/matte.py" "$final" "${matte_options[@]}"
+  # And what an earlier export made from any mesh, so that none of it counts as out of date. Not a mesh
+  # that the user edited.
+  while IFS= read -r mesh; do
+    if [ "$1/$mesh" = "$final" ]; then
+      meshes=("$final" "${meshes[@]}")
+    elif [ -n "$mesh" ]; then
+      meshes+=("$1/$mesh")
+    fi
+  done < <(run_record export-paint "$1")
+  if [ "${meshes[0]:-}" != "$final" ]; then
+    echo "[WARN]: $final was changed since its export and keeps its paint"
+  fi
+  [ ${#meshes[@]} -gt 0 ] || return 0
+  run_cmd python "$script_dir/matte.py" "${meshes[@]}" "${matte_options[@]}"
+  run_record export-open "$1" # notes the new paint
 }
 
 # --round-base: the final mesh once more with an exact rim and underside of its
 # round base (*.round.glb). It takes seconds, so another --base-diameter makes it again.
 round_base_output() {
   local exp_path="$1"
-  local final rounded
+  local final="$shown_mesh"
+  local rounded="${final%.glb}.round.glb"
   local frame_args=() size_args=()
-  final="$(sdf_final_mesh "$exp_path")"
-  rounded="${final%.glb}.round.glb"
   if [ "$drop_round_base" = true ]; then
-    run_cmd rm -f "$rounded" "${rounded%.glb}.web.glb"
+    run_record export-discard "$exp_path" "${rounded##*/}"
   fi
   if [ "$round_base" != true ] || [ ! -f "$final" ]; then
     return 0
@@ -401,17 +361,18 @@ round_base_output() {
   if [ -n "$base_diameter" ]; then
     size_args=(--diameter "$base_diameter")
   fi
-  if sdf_output_current "$rounded" "$final" && made_with "$rounded" "${size_args[@]}"; then
+  if sdf_output_current "$rounded" "$final" "${size_args[@]}" &&
+    [[ -z "$option_diff" || "$option_diff$base_diameter" = unrecorded ]]; then
     echo "[INFO]: $rounded is current; skipping (use --overwrite to rerun)"
   else
-    run_cmd rm -f "$rounded" "${rounded%.glb}.web.glb"
+    # Not brought back if this mesh has no round base.
+    run_record export-discard "$exp_path" "${rounded##*/}"
+    begin_output "$rounded"
     if [ -f "$exp_path/mesh_frame.json" ]; then
       frame_args=(--frame "$exp_path/mesh_frame.json")
     fi
     run_task "Replacing the base" replace_base "$final" --output "$rounded" "${frame_args[@]}" "${size_args[@]}"
-    if [ -f "$rounded" ]; then
-      record_options "$rounded" "${size_args[@]}"
-    fi
+    end_output "$rounded" "${size_args[@]}"
   fi
   if [ -f "$rounded" ]; then
     offer mesh "$rounded"
@@ -458,8 +419,9 @@ sheet_output() {
   if sdf_output_current "$picture" "$shown_mesh"; then
     echo "[INFO]: $picture is current; skipping (use --overwrite to rerun)"
   else
-    run_cmd rm -f "$picture"
+    begin_output "$picture"
     run_task "Drawing the picture sheet" draw_sheet "$shown_mesh" --frame "$frame" --output "$picture"
+    end_output "$picture"
   fi
   offer sheet "$picture"
 }
@@ -470,20 +432,17 @@ make_levels() {
 
 # --lod: coarser copies of the finished mesh (lod.py), each simplified from it, with its textures.
 lod_output() {
-  local count level missing=()
+  local count level
   if [ ${#lod_counts[@]} -eq 0 ] || [ ! -f "$shown_mesh" ]; then
     return 0
   fi
   for count in "${lod_counts[@]}"; do
-    if ! sdf_output_current "${shown_mesh%.glb}.lod$count.glb" "$shown_mesh"; then
-      missing+=("$count")
-    fi
-  done
-  if [ ${#missing[@]} -gt 0 ]; then
-    run_task "Writing coarser levels" make_levels "$shown_mesh" "${missing[@]}"
-  fi
-  for count in "${lod_counts[@]}"; do
     level="${shown_mesh%.glb}.lod$count.glb"
+    if ! sdf_output_current "$level" "$shown_mesh"; then
+      begin_output "$level"
+      run_task "Writing a coarser level" make_levels "$shown_mesh" "$count"
+      end_output "$level"
+    fi
     if [ -f "$level" ]; then
       offer mesh "$level"
     fi
@@ -493,20 +452,16 @@ lod_output() {
 # The final mesh once more as a small file for web pages: every triangle, compressed geometry and
 # textures (viewer/backend/mini_mesh_viewer/web_copy.py).
 web_copy_output() {
-  local exp_path="$1"
-  local final web_path
-  final="$(sdf_final_mesh "$exp_path")"
-  if [ "$web_copy" != true ] || [ ! -f "$final" ]; then
+  local web_path="${shown_mesh%.glb}.web.glb"
+  if [ "$web_copy" != true ] || [ ! -f "$shown_mesh" ]; then
     return 0
   fi
-  if [ "$round_base" = true ] && [ -f "${final%.glb}.round.glb" ]; then
-    final="${final%.glb}.round.glb"
-  fi
-  web_path="${final%.glb}.web.glb"
-  if sdf_output_current "$web_path" "$final"; then
+  if sdf_output_current "$web_path" "$shown_mesh"; then
     echo "[INFO]: $web_path is current; skipping (use --overwrite to rerun)"
   else
-    run_task "Writing the web copy" python "$script_dir/web_copy.py" "$final" --output "$web_path"
+    begin_output "$web_path"
+    run_task "Writing the web copy" python "$script_dir/web_copy.py" "$shown_mesh" --output "$web_path"
+    end_output "$web_path"
   fi
   offer mesh "$web_path"
 }
@@ -550,62 +505,28 @@ infer_data_path() {
   done
 }
 
-# should_run_export OUTPUT ARGS...: no if OUTPUT exists and there is no --overwrite; ARGS would shape it.
+# should_run_export OUTPUT OPTIONS...: whether OUTPUT has to be made; if so, it is begun.
 should_run_export() {
-  local output_path="$1"
-  shift
-  if [ -f "$output_path" ] && [ "${overwrite:-false}" != true ]; then
-    echo "[INFO]: Export output $output_path already exists; skipping (use --overwrite to rerun)"
-    compare_options "$output_path" "$@"
+  if made "$@"; then
+    echo "[INFO]: Export output $1 already exists; skipping (use --overwrite to rerun)"
+    note_kept
     return 1
   fi
-  return 0
+  begin_output "$1" || exit 1
 }
 
-should_run_export_dir() {
-  local output_path="$1"
-  local existing_output
-
-  if [ -d "$output_path" ]; then
-    existing_output="$(find "$output_path" -mindepth 1 -maxdepth 1 -print -quit)"
-    if [ -n "$existing_output" ] && [ "${overwrite:-false}" != true ]; then
-      echo "[INFO]: Export output $output_path already exists; skipping (use --overwrite to rerun)"
-      return 1
-    fi
-  fi
-  return 0
-}
-
-# Orbit frames are the one export whose contents depend on a format flag, so a
-# directory left over from an earlier format is not the output that was asked
-# for. Rendering into it anyway would mix .jpg and .png in one sequence, and a
-# consumer globbing for either would then read a set that is part one and part
-# the other.
+# Frames of an earlier format are kept like any other export, but they are not what was asked for.
 should_run_orbit_export() {
-  local output_path="$1"
-  local want="$2"
-  local stale
-
-  if [ -d "$output_path" ] && [ "${overwrite:-false}" = true ]; then
-    # Re-rendering into frames of the other format would leave one sequence
-    # holding both, so the old ones go before the new ones land.
-    find "$output_path" -mindepth 1 -maxdepth 1 \
-      \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) -delete
-  fi
-
-  should_run_export_dir "$output_path" || {
-    if [ "$want" = png ]; then
-      stale="$(find "$output_path" -mindepth 1 -maxdepth 1 \
-        \( -iname '*.jpg' -o -iname '*.jpeg' \) -print -quit)"
-    else
-      stale="$(find "$output_path" -mindepth 1 -maxdepth 1 -iname '*.png' -print -quit)"
-    fi
-    if [ -n "$stale" ]; then
+  local output_path="$1" want="$2" other=png
+  [ "$want" != png ] || other="jp*g"
+  if made "$output_path"; then
+    echo "[INFO]: Export output $output_path already exists; skipping (use --overwrite to rerun)"
+    if [ -n "$(find "$output_path" -mindepth 1 -maxdepth 1 -iname "*.$other" -print -quit)" ]; then
       echo "[WARN]: those frames are not $want; --overwrite re-renders them in the requested format"
     fi
     return 1
-  }
-  return 0
+  fi
+  begin_output "$output_path" || exit 1
 }
 
 run_nerfstudio_orbit_frames_export() {
@@ -631,6 +552,7 @@ run_nerfstudio_orbit_frames_export() {
         --seconds 30 \
         --frame-rate 1
     fi
+    end_output "$output_path"
   fi
 }
 
@@ -647,6 +569,7 @@ run_nerfstudio_video_export() {
       --camera-path "$exp_path/camera_path.json" \
       --output-path "$output_path" \
       --data "$data_path"
+    end_output "$output_path"
   fi
   offer video "$output_path"
 }
@@ -672,6 +595,7 @@ run_sdf_orbit_frames_export() {
       --output-path "$output_path" \
       --output-format images \
       "${sdf_render_args[@]}"
+    end_output "$output_path"
   fi
 }
 
@@ -838,10 +762,16 @@ texture_only=false
 input_mesh_filename=""
 data_path=""
 
+check_options=false
 i=0
 while [ $i -lt ${#export_args[@]} ]; do
   remaining=$((${#export_args[@]} - i - 1))
   case "${export_args[$i]}" in
+    # Read the options and stop: run.sh checks them before it trains.
+    --check-options)
+      check_options=true
+      i=$((i+1))
+      ;;
     --resolution|--marching-cube-threshold)
       require_args "${export_args[$i]}" 1 "$remaining"
       extract_mesh_args+=("${export_args[$i]}" "${export_args[$((i+1))]}")
@@ -1102,6 +1032,10 @@ if [ -n "$base_diameter" ]; then
   fi
 fi
 
+if [ "$check_options" = true ]; then
+  exit 0
+fi
+
 # One box for every exporter. Any single flag turns the box on and the other two
 # keep their values, since nerfstudio ignores a partial triplet entirely.
 nerf_obb_args=()
@@ -1124,6 +1058,9 @@ if [ -f "$exp_path/config.yml" ]; then
     nerf_methods=(poisson)
   fi
   model_name="$(experiment_model_name "$exp_path")"
+  [ -z "$data_path" ] || run_record same-data "$exp_path" "$data_path"
+  run_record export-open "$exp_path" --late
+  trap 'run_record export-open "$exp_path"' EXIT
   if [[ "$model_name" == *nerf* ]] || [[ "$model_name" == *splat* ]] || [[ "$model_name" == *ngp* ]]; then
     if [ "$mesh_only" = true ] || [ "$texture_only" = true ] || [ -n "$input_mesh_filename" ]; then
       echo "[ERROR]: --mesh-only/--texture-only/--input-mesh-filename are only supported for SDF experiments."
@@ -1183,11 +1120,15 @@ if [ -f "$exp_path/config.yml" ]; then
         fi
         clean_splat_output "$nerf_output_path"
         sog_output "$nerf_output_path"
-        record_options "$nerf_output_path" "${splat_options[@]}"
+        end_output "$nerf_output_path" "${splat_options[@]}"
       fi
       for splat in "$nerf_output_path" "${nerf_output_path%.ply}.clean.ply" "${nerf_output_path%.ply}.sog"; do
         offer splat "$splat"
       done
+      if [ -f "${nerf_output_path%.ply}.clean.ply" ]; then
+        nerf_output_path="${nerf_output_path%.ply}.clean.ply"
+      fi
+      run_record export-result "$exp_path" "${nerf_output_path##*/}"
       if [ "$orbit_frames_requested" = true ]; then
         run_nerfstudio_orbit_frames_export "$exp_path"
       fi
@@ -1237,7 +1178,7 @@ if [ -f "$exp_path/config.yml" ]; then
               "${normal_args[@]}" \
               "${nerf_args[@]}"
           fi
-          record_options "$nerf_output_path" "${method_options[@]}"
+          end_output "$nerf_output_path" "${method_options[@]}"
         fi
         case "$method" in
           pointcloud) offer point_cloud "$nerf_output_path" ;;
@@ -1252,6 +1193,17 @@ if [ -f "$exp_path/config.yml" ]; then
       if [ "$orbit_frames_requested" = true ]; then
         run_nerfstudio_orbit_frames_export "$exp_path"
       fi
+      # The first of these that was asked for is the model.
+      for method in poisson tsdf pointcloud video; do
+        case " ${nerf_methods[*]} $([ "$video_requested" != true ] || echo video) " in
+          *" $method "*)
+            nerf_output_path="$(nerf_export_output_path "$exp_path" "$model_name" "$method")"
+            [ "$method" != video ] || nerf_output_path=camera_path.mp4
+            run_record export-result "$exp_path" "${nerf_output_path##*/}"
+            break
+            ;;
+        esac
+      done
     fi
   else
     if [ "$mesh_only" = true ] && [ "$texture_only" = true ]; then
@@ -1276,16 +1228,16 @@ if [ -f "$exp_path/config.yml" ]; then
         exit 1
       fi
       if ! command -v instant-meshes >/dev/null 2>&1; then
-        echo "[ERROR]: --retopo instant needs the instant-meshes binary on PATH; see the README's installation section"
+        echo "[ERROR]: --retopo instant needs the instant-meshes binary on PATH; see docs/installation.md"
         exit 1
       fi
     fi
 
     default_mesh_path="$exp_path/mesh.ply"
 
-    # What shapes mesh.obj and mesh.glb, once the target and the input mesh are settled.
-    texture_options() {
-      shaping=("${texture_mesh_args[@]}")
+    # Texture MESH_PATH, unless it is done. An edited mesh is textured again.
+    texture_mesh() {
+      local shaping=("${texture_mesh_args[@]}")
       if [ "$target_num_faces" != None ]; then
         shaping+=(--target-num-faces "$target_num_faces")
       fi
@@ -1295,6 +1247,25 @@ if [ -f "$exp_path/config.yml" ]; then
       if [ -n "$input_mesh_filename" ]; then
         shaping+=(--input-mesh-filename "$input_mesh_filename")
       fi
+      # Without its mesh.glb, which the user may have moved away, there is nothing to show.
+      if sdf_output_current "$exp_path/mesh.obj" "$mesh_path" "${shaping[@]}" &&
+        { [ -f "$exp_path/mesh.glb" ] || [ "$option_diff" = unrecorded ]; }; then
+        note_kept
+        return 0
+      fi
+      begin_output mesh.obj
+      # An input that is itself one of the textured meshes now waits with them.
+      if [ ! -f "$mesh_path" ] && [ -f "$exp_path/.mini-mesh-aside/${mesh_path##*/}" ]; then
+        mesh_path="$exp_path/.mini-mesh-aside/${mesh_path##*/}"
+      fi
+      log_kept_triangles "$mesh_path"
+      run_task "Making the texture" sdf-texture-mesh \
+        --load-config "$exp_path/config.yml" \
+        --output-dir "$exp_path" \
+        --input-mesh-filename "$mesh_path" \
+        --target-num-faces "$target_num_faces" \
+        "${texture_mesh_args[@]}"
+      end_output mesh.obj "${shaping[@]}"
     }
 
     if [ "$texture_only" = true ]; then
@@ -1312,29 +1283,23 @@ if [ -f "$exp_path/config.yml" ]; then
         echo "[ERROR]: Mesh file $mesh_path not found"
         exit 1
       fi
-      if [ ! -f "$exp_path/mesh.obj" ] || [ "${overwrite:-false}" = true ]; then
-        log_kept_triangles "$mesh_path"
-        run_task "Making the texture" sdf-texture-mesh \
-          --load-config "$exp_path/config.yml" \
-          --output-dir "$exp_path" \
-          --input-mesh-filename "$mesh_path" \
-          --target-num-faces "$target_num_faces" \
-          "${texture_mesh_args[@]}"
-        texture_options
-        record_options "$exp_path/mesh.obj" "${shaping[@]}"
-      else
-        texture_options
-        compare_options "$exp_path/mesh.obj" "${shaping[@]}"
+      # A mesh that the user edited may be older than the last checkpoint.
+      if [ "$mesh_path" = "$default_mesh_path" ] && run_record mine "$exp_path" mesh.ply &&
+        ! run_record exported "$exp_path" mesh.ply >/dev/null; then
+        echo "[ERROR]: $mesh_path is of an earlier checkpoint; leave out --texture-only to extract it again"
+        exit 1
       fi
+      texture_mesh
     else
-      if [ ! -f "$default_mesh_path" ] || [ "${overwrite:-false}" = true ]; then
+      if made "$default_mesh_path" "${extract_mesh_args[@]}"; then
+        note_kept
+      else
+        begin_output "$default_mesh_path"
         run_task "Extracting the surface" sdf-extract-mesh \
           --load-config "$exp_path/config.yml" \
           --output-path "$default_mesh_path" \
           "${extract_mesh_args[@]}"
-        record_options "$default_mesh_path" "${extract_mesh_args[@]}"
-      else
-        compare_options "$default_mesh_path" "${extract_mesh_args[@]}"
+        end_output "$default_mesh_path" "${extract_mesh_args[@]}"
       fi
       offer mesh "$default_mesh_path"
       mesh_path="$default_mesh_path"
@@ -1346,51 +1311,30 @@ if [ -f "$exp_path/config.yml" ]; then
         target_num_faces=None
       fi
       if [ "$mesh_only" != true ]; then
-        if [ -f "$default_mesh_path" ]; then
-          if [ ! -f "$exp_path/mesh.obj" ] || [ "${overwrite:-false}" = true ] ||
-            { [ "$retopo" != off ] && [ "$mesh_path" -nt "$exp_path/mesh.obj" ]; }; then
-            log_kept_triangles "$mesh_path"
-            run_task "Making the texture" sdf-texture-mesh \
-              --load-config "$exp_path/config.yml" \
-              --output-dir "$exp_path" \
-              --input-mesh-filename "$mesh_path" \
-              --target-num-faces "$target_num_faces" \
-              "${texture_mesh_args[@]}"
-            texture_options
-            record_options "$exp_path/mesh.obj" "${shaping[@]}"
-          else
-            texture_options
-            compare_options "$exp_path/mesh.obj" "${shaping[@]}"
-          fi
-        else
+        if [ ! -f "$default_mesh_path" ]; then
           echo "[ERROR]: Mesh file $default_mesh_path not found"
           exit 1
         fi
+        texture_mesh
       fi
     fi
-    if [ "$mesh_only" != true ]; then
+    if [ "$mesh_only" = true ]; then
+      run_record export-result "$exp_path" mesh.ply
+    else
       offer_textured_mesh "$exp_path"
       postprocess_sdf_mesh "$exp_path"
       paint_output "$exp_path"
-      remove_stale_meshes "$exp_path"
-      # The mesh the viewer opens first (RANKING in artifacts.py), which score_run.sh scores.
-      shown_mesh="$exp_path/mesh.glb"
-      for final_mesh in mesh.clean.glb mesh.idarb.glb mesh.clean.idarb.glb; do
-        offer mesh "$exp_path/$final_mesh"
-        if [ -f "$exp_path/$final_mesh" ]; then
-          shown_mesh="$exp_path/$final_mesh"
-        fi
+      run_record export-stale "$exp_path"
+      # The result, which score_run.sh scores, and what the outputs below are made from.
+      shown_mesh="$(sdf_final_mesh "$exp_path")"
+      for mesh in mesh.clean.glb mesh.idarb.glb mesh.clean.idarb.glb; do
+        offer mesh "$exp_path/$mesh"
       done
-      if [ "$photo_detail" = true ] && [ -f "${shown_mesh%.glb}.photo.glb" ]; then
-        shown_mesh="${shown_mesh%.glb}.photo.glb"
-        offer mesh "$shown_mesh"
-      fi
+      [[ "$shown_mesh" != *.photo.glb ]] || offer mesh "$shown_mesh"
       round_base_output "$exp_path"
-      if [ -f "$shown_mesh" ]; then
-        basename "$shown_mesh" >"$exp_path/final_mesh.txt"
-      fi
+      run_record export-result "$exp_path" "${shown_mesh##*/}"
       lod_output
-      web_copy_output "$exp_path"
+      web_copy_output
       sheet_output "$exp_path"
       offer mesh_frame "$exp_path/mesh_frame.json"
     fi

@@ -72,6 +72,12 @@ if [ "$MODEL_NAME" = splatfacto-w ]; then
   exit 1
 fi
 
+# ns-train names the run folder after the method, and these variants call themselves like the small
+# one: their runs would replace each other, and export would look elsewhere.
+case "$MODEL_NAME" in
+  nerfacto-big|nerfacto-huge|splatfacto-big) TRAIN_ARGS=(--method-name "$MODEL_NAME" "${TRAIN_ARGS[@]}") ;;
+esac
+
 # The preset's trainer arguments, led by its length and its schedule ends scaled to that length.
 # Without a preset the method trains with its own configuration and defaults.sh.
 CONFIG=()
@@ -344,8 +350,8 @@ if [ "$status" = 86 ] && [ "$restart_on_fog" = true ]; then
   if [ -n "$timestamp" ]; then
     run_dir="$(find_command_option_value --output-dir)/$(find_command_option_value --experiment-name)"
     run_dir+="/$MODEL_NAME/$timestamp"
-    rm -rf "$run_dir/sdfstudio_models"
-    rm -f "$run_dir/config.yml" "$run_dir/dataparser_transforms.json" "$run_dir"/events.out.tfevents.*
+    rm -f "$run_dir"/sdfstudio_models/step-*.ckpt "$run_dir/config.yml" "$run_dir/dataparser_transforms.json" \
+      "$run_dir"/events.out.tfevents.*
   fi
   # The second attempt swaps stop-on-fog True for hull-init True.
   for i in "${!COMMAND[@]}"; do

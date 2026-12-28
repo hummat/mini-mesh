@@ -165,7 +165,7 @@ fi
 if [ "$METHOD" = hloc ]; then
   if ! command -v hloc >/dev/null 2>&1; then
     echo "[ERROR]: hloc not found in PATH"
-    echo "         Please install hloc following the instructions in README.md"
+    echo "         Please install hloc following docs/installation.md"
     exit 1
   fi
 
