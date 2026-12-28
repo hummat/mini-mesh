@@ -76,7 +76,7 @@ Before making changes, read the architecture docs:
 1. Add to `scripts/run.sh` first
 2. Add it to the catalogue in `scripts/presets.py` if the app should offer it, with a `label` and a `help` text for its tooltip
 3. Update `docker/run.sh` if needed
-4. Update `README.md` documentation
+4. Document it in `docs/usage.md` or `docs/options.md`
 
 ## Issues & Project Board
 
