@@ -342,16 +342,16 @@ paint_output() {
   fi
   [ ${#meshes[@]} -gt 0 ] || return 0
   run_cmd python "$script_dir/matte.py" "${meshes[@]}" "${matte_options[@]}"
+  run_record export-open "$1" # notes the new paint
 }
 
 # --round-base: the final mesh once more with an exact rim and underside of its
 # round base (*.round.glb). It takes seconds, so another --base-diameter makes it again.
 round_base_output() {
   local exp_path="$1"
-  local final rounded
+  local final="$shown_mesh"
+  local rounded="${final%.glb}.round.glb"
   local frame_args=() size_args=()
-  final="$(sdf_final_mesh "$exp_path")"
-  rounded="${final%.glb}.round.glb"
   if [ "$drop_round_base" = true ]; then
     run_record export-discard "$exp_path" "${rounded##*/}"
   fi
@@ -452,21 +452,15 @@ lod_output() {
 # The final mesh once more as a small file for web pages: every triangle, compressed geometry and
 # textures (viewer/backend/mini_mesh_viewer/web_copy.py).
 web_copy_output() {
-  local exp_path="$1"
-  local final web_path
-  final="$(sdf_final_mesh "$exp_path")"
-  if [ "$web_copy" != true ] || [ ! -f "$final" ]; then
+  local web_path="${shown_mesh%.glb}.web.glb"
+  if [ "$web_copy" != true ] || [ ! -f "$shown_mesh" ]; then
     return 0
   fi
-  if [ "$round_base" = true ] && [ -f "${final%.glb}.round.glb" ]; then
-    final="${final%.glb}.round.glb"
-  fi
-  web_path="${final%.glb}.web.glb"
-  if sdf_output_current "$web_path" "$final"; then
+  if sdf_output_current "$web_path" "$shown_mesh"; then
     echo "[INFO]: $web_path is current; skipping (use --overwrite to rerun)"
   else
     begin_output "$web_path"
-    run_task "Writing the web copy" python "$script_dir/web_copy.py" "$final" --output "$web_path"
+    run_task "Writing the web copy" python "$script_dir/web_copy.py" "$shown_mesh" --output "$web_path"
     end_output "$web_path"
   fi
   offer mesh "$web_path"
@@ -1253,7 +1247,8 @@ if [ -f "$exp_path/config.yml" ]; then
       if [ -n "$input_mesh_filename" ]; then
         shaping+=(--input-mesh-filename "$input_mesh_filename")
       fi
-      if sdf_output_current "$exp_path/mesh.obj" "$mesh_path" "${shaping[@]}"; then
+      # Without mesh.glb, which the user may have moved away, there is nothing to show.
+      if [ -f "$exp_path/mesh.glb" ] && sdf_output_current "$exp_path/mesh.obj" "$mesh_path" "${shaping[@]}"; then
         note_kept
         return 0
       fi
@@ -1329,23 +1324,16 @@ if [ -f "$exp_path/config.yml" ]; then
       postprocess_sdf_mesh "$exp_path"
       paint_output "$exp_path"
       run_record export-stale "$exp_path"
-      # The mesh the viewer opens first (RANKING in artifacts.py), which score_run.sh scores.
-      shown_mesh="$exp_path/mesh.glb"
-      for final_mesh in mesh.clean.glb mesh.idarb.glb mesh.clean.idarb.glb; do
-        offer mesh "$exp_path/$final_mesh"
-        # With --no-clean a cleaned mesh from an earlier export is not the result.
-        if [ -f "$exp_path/$final_mesh" ] && { [ "$clean_mesh" = true ] || [[ "$final_mesh" != *.clean* ]]; }; then
-          shown_mesh="$exp_path/$final_mesh"
-        fi
+      # The result, which score_run.sh scores, and what the outputs below are made from.
+      shown_mesh="$(sdf_final_mesh "$exp_path")"
+      for mesh in mesh.clean.glb mesh.idarb.glb mesh.clean.idarb.glb; do
+        offer mesh "$exp_path/$mesh"
       done
-      if [ "$photo_detail" = true ] && [ -f "${shown_mesh%.glb}.photo.glb" ]; then
-        shown_mesh="${shown_mesh%.glb}.photo.glb"
-        offer mesh "$shown_mesh"
-      fi
+      [[ "$shown_mesh" != *.photo.glb ]] || offer mesh "$shown_mesh"
       round_base_output "$exp_path"
       run_record export-result "$exp_path" "${shown_mesh##*/}"
       lod_output
-      web_copy_output "$exp_path"
+      web_copy_output
       sheet_output "$exp_path"
       offer mesh_frame "$exp_path/mesh_frame.json"
     fi
