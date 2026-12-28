@@ -137,9 +137,18 @@ extracting the mesh at 2048³ instead of 1024³ only added noise.
 
 **Why `object`.** The object presets train `neus-grid`, NeuS on a hash grid, on crops around the mask
 (`process --crop-factor auto`) with the photo's background rendered past the object's box. Against the same
-model on masked photos this gained F@0.1 +0.033, +0.036 and +0.011 on tarian, warrior-horseback and a scanned knight.
-The NeuS sampler also leaves no inner shell in a steel thermos, where `neus-facto` builds one (chamfer 0.03
-against 0.38 mm).
+model on masked photos, crop, background and dropped mask loss together gained (one seed, known camera frame):
+
+| Figure | F@0.1, masked photos / `object` | F@0.05, masked photos / `object` |
+|---|---|---|
+| tarian | 0.854 / 0.886 | 0.747 / 0.821 |
+| warrior-horseback | 0.863 / 0.917 | 0.637 / 0.807 |
+| scanned knight | 0.967 / 0.977 | 0.795 / 0.918 |
+| glossy plastic figure | 0.460 / 0.434 | 0.255 / 0.241 |
+
+The knight's gain at 0.1 mm is within seed noise (a second seed scored 0.961), at 0.05 mm it stays (0.904). The glossy
+figure got worse: the model also rebuilds the plinth it stands on, which the reference leaves out. The NeuS sampler also
+leaves no inner shell in a steel thermos, where `neus-facto` builds one (chamfer 0.03 against 0.38 mm).
 
 **Object against a plain backdrop.** Product photos on white can train into a mesh with walls around the object. On
 photos of one miniature against white this happened in four of eight runs (8 to 36 photos), in two of four on the
