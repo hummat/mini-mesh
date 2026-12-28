@@ -16,6 +16,7 @@ libraries where upstream is stale or we need faster iteration.
 | **GLOMAP** | [colmap/glomap](https://github.com/colmap/glomap) | — | Global SfM mapper (faster alternative to COLMAP's incremental mapper) | BSD-3-Clause |
 | **Instant Meshes** | [wjakob/instant-meshes](https://github.com/wjakob/instant-meshes) | none | Quad-dominant remeshing for `export --retopo instant` | BSD-3-Clause |
 | **glTF Transform** | [donmccurdy/glTF-Transform](https://github.com/donmccurdy/glTF-Transform) | none | Compresses the export's web copy | MIT |
+| **Draco** | [google/draco](https://github.com/google/draco) | none | Decoder in the app for Draco-compressed models, as three.js ships it | Apache-2.0 |
 | **MoGe-3** | [microsoft/MoGe](https://github.com/microsoft/MoGe) | — | `train --normal-prior moge3` ([weights](https://huggingface.co/microsoft/moge-3-vitg)); its confidence comes from Metric3D | Code MIT. **Weights CC BY-NC-SA 4.0, non-commercial** |
 | **Metric3D v2** | [YvanYin/Metric3D](https://github.com/YvanYin/Metric3D) | — | `train --normal-prior metric3d` (`JUGGHM/Metric3D` weights) | Code BSD-2-Clause. **The weights state no licence**; the authors [ask for commercial inquiries](https://github.com/YvanYin/Metric3D#license-and-contact) |
 | **Marigold** | [prs-eth/Marigold](https://github.com/prs-eth/Marigold) | — | `train --normal-prior marigold` ([weights](https://huggingface.co/prs-eth/marigold-normals-v1-1)) | CreativeML Open RAIL++-M (commercial use allowed, with use restrictions) |
