@@ -1247,8 +1247,9 @@ if [ -f "$exp_path/config.yml" ]; then
       if [ -n "$input_mesh_filename" ]; then
         shaping+=(--input-mesh-filename "$input_mesh_filename")
       fi
-      # Without mesh.glb, which the user may have moved away, there is nothing to show.
-      if [ -f "$exp_path/mesh.glb" ] && sdf_output_current "$exp_path/mesh.obj" "$mesh_path" "${shaping[@]}"; then
+      # Without its mesh.glb, which the user may have moved away, there is nothing to show.
+      if sdf_output_current "$exp_path/mesh.obj" "$mesh_path" "${shaping[@]}" &&
+        { [ -f "$exp_path/mesh.glb" ] || [ "$option_diff" = unrecorded ]; }; then
         note_kept
         return 0
       fi
