@@ -268,7 +268,7 @@ there than the points. `--normal-prior moge3` gained about the same on warrior-h
 on tarian (+0.011 / +0.014), so try that first unless its non-commercial licence rules it out. The two have not been
 tested together. The points take about 4 minutes for 80 frames and come
 from weights under the DINOv3 License, which allows commercial use but bars military, nuclear, espionage and weapons
-uses (see the [README](../README.md)).
+uses (see [Presets and options](options.md#dense-match-points)).
 
 **What is fixed.** Some settings have no option because the alternatives lost: a learning rate of 0.01, an
 eikonal weight of 0.1, no camera optimisation (refining SfM poses with SO3xR3 cost -0.18 to -0.25 at 0.1 mm

@@ -74,7 +74,7 @@ uv run pytest tests/ -k foo   # run specific test
 
 - Python >= 3.11; lines ≤ 120 chars (see `[tool.ruff]`)
 - Bash: 2-space indent, `set -e`, quote variables
-- Keep `scripts/run.sh` as canonical reference; when changing flags update `docker/run.sh`, `README.md` and, for a flag the browser should offer, the catalogue in `scripts/presets.py`
+- Keep `scripts/run.sh` as canonical reference; when changing flags update `docker/run.sh`, `docs/usage.md` or `docs/options.md` and, for a flag the browser should offer, the catalogue in `scripts/presets.py`
 
 ## Commit Guidelines
 
@@ -100,7 +100,7 @@ See `docs/agent/releases.md` for full details.
 1. **Before editing**: read files first; understand existing code
 2. **After code changes**: `make check` (or `scripts/lint.sh`)
 3. **Doc check**: explicitly verify if docs need updating
-4. **Pipeline changes**: update `README.md`, `scripts/presets.py` (what the app offers, with `label` and `help` for its tooltip), Docker wrappers
+4. **Pipeline changes**: update `docs/usage.md` or `docs/options.md`, `scripts/presets.py` (what the app offers, with `label` and `help` for its tooltip), Docker wrappers
 5. **Reconstruction changes** (defaults, configs, sampling, losses, masks): tests show that the code
    runs, not that it reconstructs better. Benchmark the change on the scenes `docs/benchmark.md`
    ("Choosing scenes") picks for it, fixed before the runs, and on every scene before it becomes a
