@@ -95,7 +95,8 @@ function lineOf({ capture, card }: Item, brief = false): string {
   const more = brief
     ? []
     : [card.preset, ...scores.map(([k, v]) => `${scoreName(k, true)} ${valueText(k, v)}`)];
-  return [card.kind && KIND[card.kind], ...more].filter(Boolean).join(", ") || STATUS.done;
+  // The preset of a splat is called as its kind is
+  return [...new Set([card.kind && KIND[card.kind], ...more])].filter(Boolean).join(", ") || STATUS.done;
 }
 
 /** A point in the colour of the state, for what is not simply finished. */

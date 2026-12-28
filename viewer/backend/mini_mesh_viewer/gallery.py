@@ -363,11 +363,14 @@ class Catalog:
             trained = None if folder == dataset.path else experiment(folder, dataset.path, roots)
             status: RunState = "done"
             problem = None
+            # A trained result is called by its scan, and by its experiment where that differs.
+            if trained:
+                title = dataset.summary().title
+                name = title if trained.name == dataset.path.name else f"{title}, {trained.name}"
             if export:
-                name = export.main.name if trained is None else f"{trained.name}/{trained.model}"
+                name = export.main.name if trained is None else name
                 written = export.main
             elif trained and trained.last_checkpoint is not None:
-                name = f"{trained.name}/{trained.model}"
                 written = folder / "config.yml"
                 if not trained.complete:
                     status, problem = "stopped", "There is no checkpoint of the last step."
