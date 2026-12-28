@@ -179,6 +179,10 @@ function show_help {
   echo "3. Sparse mapping (3D reconstruction)"
   echo "4. Bundle adjustment"
   echo
+  echo "When under half of the photos get a pose, --fallback auto first runs COLMAP's mapper once more with the lens"
+  echo "distortion held at zero, and leaves the principal point alone on that model. It takes the model when it holds"
+  echo "90% of the photos and passes the fallback's checks; otherwise the turntable fallback follows."
+  echo
   echo "Studio turntable photos taken with a very long lens defeat COLMAP's first guess of the focal length. The"
   echo "fallback needs their order from the file names: HH-AA (ring-step, e.g. 02-07.jpg) or one numbered sequence"
   echo "(01.jpg, 02.jpg, ...), each ring a full turn in equal steps of at least 8 photos, the camera level with the"
@@ -393,6 +397,7 @@ watched colmap mapping --total "$image_count" "${watch_args[@]}" -- $MAPPER_CMD 
 
 # The mapper fails when it finds no first image pair, which the fallback can still repair.
 replaced=false
+retried=false
 if [ "$FALLBACK" = none ]; then
   if [ "$mapper_status" -ne 0 ]; then
     exit "$mapper_status"
@@ -403,6 +408,32 @@ else
   registered=0
   if valid_colmap_model "$SPARSE"; then
     registered=$(registered_image_count "$SPARSE")
+  fi
+  # A small object on a blank backdrop can let the lens distortion run away on the mapper's first two
+  # photos, after which no other photo fits. Map once more with it held at zero; the bundle adjustment
+  # below frees it on the finished model. Pinhole cameras have none to hold.
+  if [ "$FALLBACK" = auto ] && [ "$USE_GLOMAP" != true ] && [[ "$CAMERA_MODEL" != *PINHOLE ]] \
+    && ((2 * registered < image_count)); then
+    echo "[WARN]: SfM registered $registered of $image_count photos; mapping again without lens distortion"
+    retry="$(dirname "$DB")/.sfm-retry.$$"
+    rm -rf "$retry"
+    mkdir -p "$retry"
+    # A failure leaves no model, and the fallback follows as before.
+    watched colmap mapping --total "$image_count" "${watch_args[@]}" -- colmap mapper \
+      --database_path "$DB" \
+      --image_path "$IMAGES" \
+      --output_path "$retry" \
+      "${snapshot_args[@]}" \
+      --Mapper.ba_refine_extra_params 0 || true
+    canonicalize_sparse_model "$retry" allow-empty
+    if valid_colmap_model "$retry" \
+      && python3 "$script_dir/sfm_fallback.py" "$DB" "$IMAGES" "$retry" --accept; then
+      rm -rf "$SPARSE"
+      mv "$retry" "$SPARSE"
+      registered=$(registered_image_count "$SPARSE")
+      retried=true
+    fi
+    rm -rf "$retry"
   fi
   # Under half of the photos is no use for reconstruction. From half up COLMAP's model stays, so that
   # ordinary captures with some bad frames keep their result.
@@ -425,7 +456,9 @@ if [ "$replaced" = false ]; then
     --input_path "$SPARSE" \
     --output_path "$SPARSE"
 
-  if [ "$REFINE_PRINCIPAL_POINT" = true ]; then
+  # A set that needed the second mapping does not determine the principal point: freeing it turned
+  # the cameras of two rendered figures by 1 to 4 degrees.
+  if [ "$REFINE_PRINCIPAL_POINT" = true ] && [ "$retried" = false ]; then
     colmap bundle_adjuster \
       --input_path "$SPARSE" \
       --output_path "$SPARSE" \
