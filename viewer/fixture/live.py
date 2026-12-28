@@ -332,6 +332,8 @@ def serve(port: int, seconds: float, trainer: list[str], gallery: bool, running:
         quoted = {name: shlex.quote(str(value)) for name, value in names.items()}
         script.write_text(RUN.format(**quoted, seconds=seconds, options=shlex.join(trainer)))
         script.chmod(0o755)
+        # The app asks it what the pipeline made.
+        script.with_name("run_record.py").symlink_to(REPO / "scripts" / "run_record.py")
         command = [sys.executable, "-m", "mini_mesh_viewer", "--root", str(work / "data")]
         command += ["--repo", str(work / "repo"), "--port", str(port)]
         # Runs of this service are recorded here, not among the user's, and use a GPU of their own.
