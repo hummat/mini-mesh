@@ -871,8 +871,20 @@ def review(args: argparse.Namespace) -> None:
             raise Problem(f"No picture at {source}")
         if problem := picture_problem(source):
             raise Problem(problem)
-        take_picture(project, view, source)
-        mask_pictures(project, [view], args.mask, args.mask_prompt)
+        # An accepted picture stays as it is unless the new one gets a usable mask.
+        old = [project / view[key] for key in ("picture", "masked") if view.get(key)]
+        kept = {path: path.read_bytes() for path in old if path.is_file()}
+        try:
+            take_picture(project, view, source)
+            mask_pictures(project, [view], args.mask, args.mask_prompt)
+        except BaseException:
+            if kept:
+                for key in ("picture", "masked"):
+                    if view.get(key) and project / view[key] not in kept:
+                        (project / view[key]).unlink(missing_ok=True)
+                for path, content in kept.items():
+                    path.write_bytes(content)
+            raise
         if offered:
             offered.unlink()
         drawn = view.get("drawn", {})
@@ -961,7 +973,10 @@ def to_build_from(project: Path, state: dict, drop: list[str]) -> list[dict]:
     if left_out:
         names = ", ".join(left_out)
         print(f"[INFO]: No picture yet for {names}; building without", file=sys.stderr)
-    used = [v for v in state["views"] if v["state"] == "accepted" and v["side"] not in drop]
+    dropped = {side_of(side)[0] for side in drop}
+    if unknown := dropped - {v["side"] for v in state["views"]}:
+        raise Problem(f"--drop: there is no view {', '.join(sorted(unknown))} here")
+    used = [v for v in state["views"] if v["state"] == "accepted" and v["side"] not in dropped]
     if not used:
         raise Problem("No accepted picture is left")
     return used

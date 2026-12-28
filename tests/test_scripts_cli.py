@@ -772,7 +772,8 @@ class TestBatchScript:
         assert "Multiple inputs share the stem 'scene'" in result.stderr
 
     def test_batch_runs_photo_folders_and_goes_on_after_a_failure(self, tmp_path: Path) -> None:
-        """Every photo folder runs on its images/, even after one failed; the status says so."""
+        """A folder of photos is its own project, one with images/ runs on those; one failing does
+        not stop the next, and the status says so."""
         repo_root = Path(__file__).resolve().parents[1]
         figures = tmp_path / "figures"
         (figures / "alpha").mkdir(parents=True)
@@ -790,9 +791,8 @@ class TestBatchScript:
 
         assert result.returncode == 1
         assert "1 of 2 failed: alpha" in result.stderr
-        assert (figures / "alpha" / "images" / "01.jpg").read_bytes() == b"a"
         log = log_path.read_text(encoding="utf-8")
-        assert f"{figures / 'alpha' / 'images'} train" in log
+        assert f"{figures / 'alpha'} train" in log
         assert f"{figures / 'beta' / 'images'} train" in log
 
 

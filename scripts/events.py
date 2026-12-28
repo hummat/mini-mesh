@@ -196,7 +196,11 @@ def watch_files(
 
     def report(finished: bool) -> None:
         nonlocal batches
-        names = sorted(e.name for e in os.scandir(folder) if e.is_file()) if folder.is_dir() else []
+        names = (
+            sorted(e.name for e in os.scandir(folder) if e.is_file() and not e.name.startswith("."))
+            if folder.is_dir()
+            else []
+        )
         # The last file may still be open for writing.
         new = [n for n in (names if finished else names[:-1]) if n not in seen]
         if not new:

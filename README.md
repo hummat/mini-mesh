@@ -26,7 +26,7 @@ repository wrapper. Add `--help` for options.
 For an object you filmed all round with a phone, mask it and let the `object` preset train:
 
 ```bash
-docker/run.sh /path/to/video.mp4 sfm --undistort process --mask sam3
+docker/run.sh /path/to/video.mp4 sfm --undistort process --mask rembg
 ```
 
 [Choosing settings](docs/choosing_settings.md) explains which preset and options to pick and why.
@@ -240,9 +240,8 @@ that stage to run again when you start the next one. A run on a benchmark scene 
 scored at the end, which needs Blender; scenes are found at `ROOT/scenes/NAME` and
 `ROOT/NAME`.
 
-Checkpoints are written every 20000 steps for surface presets and every 2000 for
-splats, and only the last one is kept. Lower **save_every** if you expect to stop
-and resume a shorter run.
+Checkpoints are written every 2000 steps, and only the last one is kept. Lower
+**save_every** to lose fewer steps when you stop a run.
 
 Pass arguments to specific steps using sub-commands:
 
@@ -288,6 +287,19 @@ video: on one capture with mild distortion it gained F@0.1 mm 0.005 and F@0.05 m
 The final mesh appears next to your input. Steps already completed are skipped
 (use `--overwrite` to re-run). An export is kept like any other step: asked for with other options, such as another
 `--target-num-faces`, it warns which differ and leaves the files as they are.
+
+A finished training is kept too. A command that asks for another preset, model, `--steps` or train argument than it
+was made with stops and says so: `train --name` trains next to it, `train --overwrite` replaces it. Options the
+command leaves out are not compared. `sfm --overwrite` and `video --overwrite` start again from the original photos
+and frames and process the data again, with the mask method and process options used before; so does processing that
+was cut off. Over a finished training they stop the same way until you add `train --overwrite` or `train --name`.
+
+Photos with an EXIF orientation are turned upright before SfM; the files as they were go to `images_exif/`.
+
+Pass a video or a folder of photos. A video's results go next to it. A folder of photos of any name is a project of
+its own: its photos are linked into `images/` inside it (copied where a link is not possible), the files themselves
+stay as they are, and all results go into the folder. A folder named `images` counts as the images of the folder
+around it, which gets the results.
 
 Before you train, open `prep.html` in the input directory, which `process` writes.
 It shows the camera poses and SfM points and, on masked data, the hull the masks
@@ -359,8 +371,8 @@ pictures](docs/create.md) has the recipe, what it was tested on and the limits.
 
 Use `scripts/batch.sh` to run the same pipeline over every video and every folder of photos in a directory, or over an
 explicit list of them. A photo folder holds the photos directly or in its `images/` folder. Each video and folder gets
-its own work directory, named after it, so outputs do not collide; a video is linked there and photos are copied to
-`images/` unless the folder has them there already.
+its own work directory, named after it, so outputs do not collide; a video is linked there, and photos are linked or
+copied to `images/` unless the folder has them there already.
 
 ```bash
 scripts/batch.sh /path/to/figures -- train --preset miniature export --base-diameter 25
@@ -456,8 +468,9 @@ preset with the measurement behind it, and `--list-presets --json` adds the opti
 docker/run.sh /path/to/photos train --preset miniature export --base-diameter 25
 ```
 
-`miniature` is `object` plus: masks with rembg (`process --mask sam3` or `true` still choose others; files already in
-`masks/` are never replaced unasked), a mask loss of 0.01 (without it a white backdrop can fill gaps and form a block
+`miniature` is `object` plus: masks with rembg (`process --mask sam3` or `true` still choose others; masks it made
+are made again with the data, while files you put or changed in `masks/` are never replaced unasked), a mask loss of
+0.01 (without it a white backdrop can fill gaps and form a block
 under the base), 40,000 triangles (`export --target-num-faces`), matt paint (`export --no-matte` keeps the trained
 metalness) and an exact round base (`export --no-round-base`). `--base-diameter` is the width of the base in
 millimetres and gives the model its real size; without it the shape is right and the size is not. A figure without a
@@ -681,12 +694,13 @@ wrongly.
 
 - `--mask <method>` — Background masking: `rembg`, `sam3`, `true` (use your own masked images in
   `masks/`, which `--overwrite` keeps), `none`
-- `--mask-prompt <text>` — Object `--mask sam3` keeps (default: `figurine with base`; plain
-  `figurine` leaves a miniature's base out). Name the object you captured, e.g. `"coffee pot"` or
-  `"toy car"`. SAM 3 finds every instance of the prompt and tracks it through the frames, back to
+- `--mask-prompt <text>` — Object `--mask sam3` keeps. Required with every preset but `miniature`: name the
+  object you captured, e.g. `"coffee pot"` or `"toy car"`. `miniature` takes `figurine with base` without it
+  (plain `figurine` leaves a miniature's base out). SAM 3 finds every instance of the prompt and tracks it through
+  the frames, back to
   the first ones too; if no frame gets a mask, try another prompt. Repeat the option to add parts
   the object holds, which its own mask often leaves out; a part counts only in frames where it
-  touches the object. Without the option, masks keep `figurine with base` plus `weapon`, which
+  touches the object. Without the option, `miniature` keeps `figurine with base` plus `weapon`, which
   catches a miniature's staff or sword.
 - `--camera-repair <auto|off>` — With masks, `process` checks every photo's outline against the others: the shape
   all masks allow, seen from that camera, must reach the outline; where the object runs out of a photo, that photo
@@ -710,7 +724,8 @@ wrongly.
   keeps its own principal point, and SfM still runs on the full frames.
 
 `--mask sam3` uses the [`facebook/sam3`](https://huggingface.co/facebook/sam3) weights, which are
-gated: accept the license on the model page, then run `hf auth login` or export `HF_TOKEN`.
+gated: accept the license on the model page, then run `hf auth login` or export `HF_TOKEN`; a run without access
+stops before its first stage. `--mask rembg` needs no login.
 With `--mask sam3`, `docker/run.sh` forwards `HF_TOKEN`; it always mounts the Hugging Face cache
 (including a stored login) from the host's `~/.cache/huggingface`.
 
@@ -741,7 +756,7 @@ docker/run.sh video.mp4 train --vis wandb
 1. Run pipeline up to mesh extraction only:
 
    ```bash
-   docker/run.sh /path/to/input video --fps 2 sfm --method glomap process --mask sam3 train --preset object-best export --mesh-only
+   docker/run.sh /path/to/input video --fps 2 sfm --method glomap process --mask rembg train --preset object-best export --mesh-only
    ```
 
 2. Edit `train/<name>/<model>/run/mesh.ply` in Blender (don't change global transform)
@@ -779,7 +794,7 @@ docker/run.sh video.mp4 train --vis wandb
 ```bash
 # Step 1: Extract mesh only
 scripts/run.sh /path/to/input \
-  video --fps 2 sfm --method glomap process --mask sam3 train --preset object-best export --mesh-only
+  video --fps 2 sfm --method glomap process --mask rembg train --preset object-best export --mesh-only
 
 # Step 3: Texture only (after editing mesh)
 scripts/export.sh /path/to/data/train/<name>/<model>/run --texture-only

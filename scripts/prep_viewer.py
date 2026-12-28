@@ -307,14 +307,12 @@ def render(
         x0, y0, x1, y1 = crop(seen.box, width, height)
     scale = min(1.0, THUMB / max(x1 - x0, y1 - y0))
     size = (max(1, round((x1 - x0) * scale)), max(1, round((y1 - y0) * scale)))
-    source = item.original or item.path
-    assert source is not None
-    with Image.open(source) as image:
-        sx, sy = image.width / width, image.height / height  # the original may be another size
+    # The processed frame's own colours: processing may have cropped it out of the photo, and mask
+    # and camera are in its pixels.
+    assert item.path is not None
+    with Image.open(item.path) as image:
         rgb = np.asarray(
-            image.convert("RGB").resize(
-                size, Image.Resampling.BOX, box=(x0 * sx, y0 * sy, x1 * sx, y1 * sy)
-            )
+            image.convert("RGB").resize(size, Image.Resampling.BOX, box=(x0, y0, x1, y1))
         )
     record["crop"] = [x0 / width, y0 / height, x1 / width, y1 / height]
     mask = hull = None

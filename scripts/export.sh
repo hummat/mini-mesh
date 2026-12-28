@@ -373,7 +373,7 @@ made_with() {
 # --matte and --no-matte: the paint of the final mesh, changed in place. matte.py leaves a file that is
 # as asked for alone, so what was made from it stays current.
 paint_output() {
-  local final matte_options=()
+  local final mesh meshes matte_options=()
   final="$(sdf_final_mesh "$1")"
   if [ "$matte" = keep ] || [ ! -f "$final" ]; then
     return 0
@@ -381,7 +381,12 @@ paint_output() {
   if [ "$matte" = off ]; then
     matte_options=(--off)
   fi
-  run_cmd python "$script_dir/matte.py" "$final" "${matte_options[@]}"
+  # And what an earlier export made from any mesh, so that none of it counts as out of date.
+  meshes=("$final")
+  for mesh in "$1"/mesh*.glb; do
+    [ "$mesh" = "$final" ] || meshes+=("$mesh")
+  done
+  run_cmd python "$script_dir/matte.py" "${meshes[@]}" "${matte_options[@]}"
 }
 
 # --round-base: the final mesh once more with an exact rim and underside of its
@@ -838,10 +843,16 @@ texture_only=false
 input_mesh_filename=""
 data_path=""
 
+check_options=false
 i=0
 while [ $i -lt ${#export_args[@]} ]; do
   remaining=$((${#export_args[@]} - i - 1))
   case "${export_args[$i]}" in
+    # Read the options and stop: run.sh checks them before it trains.
+    --check-options)
+      check_options=true
+      i=$((i+1))
+      ;;
     --resolution|--marching-cube-threshold)
       require_args "${export_args[$i]}" 1 "$remaining"
       extract_mesh_args+=("${export_args[$i]}" "${export_args[$((i+1))]}")
@@ -1100,6 +1111,10 @@ if [ -n "$base_diameter" ]; then
   else
     round_base=true
   fi
+fi
+
+if [ "$check_options" = true ]; then
+  exit 0
 fi
 
 # One box for every exporter. Any single flag turns the box on and the other two
@@ -1377,7 +1392,8 @@ if [ -f "$exp_path/config.yml" ]; then
       shown_mesh="$exp_path/mesh.glb"
       for final_mesh in mesh.clean.glb mesh.idarb.glb mesh.clean.idarb.glb; do
         offer mesh "$exp_path/$final_mesh"
-        if [ -f "$exp_path/$final_mesh" ]; then
+        # With --no-clean a cleaned mesh from an earlier export is not the result.
+        if [ -f "$exp_path/$final_mesh" ] && { [ "$clean_mesh" = true ] || [[ "$final_mesh" != *.clean* ]]; }; then
           shown_mesh="$exp_path/$final_mesh"
         fi
       done
