@@ -323,6 +323,21 @@ def _foreign(dataset: Path, experiment: str) -> list[str]:
     return [name for name in names if (name, *registry.identity(dataset / name)) not in known]
 
 
+def own_masks(spec: RunSpec, roots: Mapping[str, Path]) -> bool:
+    """Whether masks/ of SPEC's input holds masks the pipeline did not make, as run.sh's
+    pipeline_masks has it: masks/.mini-mesh marks its own, with "done" once all are there."""
+    masks = _resolve_input(spec, roots).parent / "masks"
+    if not any(not path.name.startswith(".") for path in masks.glob("*")):
+        return False
+    marker = masks / ".mini-mesh"
+    if not marker.is_file():
+        return True
+    if "done" not in marker.read_text(encoding="utf-8").splitlines():
+        return False
+    made = marker.stat().st_mtime_ns
+    return any(path.is_file() and path.stat().st_mtime_ns > made for path in masks.rglob("*"))
+
+
 def _check_new(
     spec: RunSpec, roots: Mapping[str, Path], repo: Path, catalogue: Sequence[Preset]
 ) -> tuple[Path, list[str], Path | None]:

@@ -8,6 +8,7 @@ import type {
   ExportResult,
   Gallery,
   LogDelta,
+  OwnMasks,
   PhotoIndex,
   PhotoProject,
   PhotoRef,
@@ -75,6 +76,7 @@ export class Api {
   browse = (root: string, path: string) =>
     this.get<BrowseListing>(`/api/browse?${new URLSearchParams({ root, path })}`);
 
+  ownMasks = (spec: RunSpec, signal: AbortSignal) => this.post<OwnMasks>("/api/runs/own-masks", spec, signal);
   preview = (spec: RunSpec, signal: AbortSignal) =>
     this.post<CommandPreview>("/api/runs/preview", spec, signal);
   start = (spec: RunSpec) => this.post<RunRef>("/api/runs", spec);

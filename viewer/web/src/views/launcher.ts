@@ -7,6 +7,7 @@ import {
   blockedBy,
   currentValue,
   type Draft,
+  defaultOf,
   draftOf,
   freeName,
   overrideKey,
@@ -235,6 +236,7 @@ export class LauncherView implements Page {
         values: new Map(),
         stages: new Map(),
         scene: "",
+        ownMasks: false,
       };
       if (earlier) {
         const { spec, title } = earlier.run;
@@ -725,13 +727,14 @@ export class LauncherView implements Page {
     const blocked = blockedBy(this.draft, o);
     const fixed = o.type === "bool" && o.default === true && !o.off_flag; // the preset's flag has no opposite
     const set = (value: Value | null) => {
-      if (value === null || String(value) === String(o.default)) this.draft.values.delete(key);
+      if (value === null || String(value) === String(defaultOf(this.draft, o))) this.draft.values.delete(key);
       else this.draft.values.set(key, value);
       this.keepFocus(() => this.renderSettings());
       this.changed();
     };
     const field = this.field(o, key, currentValue(this.draft, o), blocked !== null || fixed, set);
-    const standard = o.default === null ? "not set" : settingText(o.default);
+    const usual = defaultOf(this.draft, o);
+    const standard = usual === null ? "not set" : settingText(usual);
     return row(
       key,
       o.label,
@@ -770,7 +773,13 @@ export class LauncherView implements Page {
           "select",
           { id, disabled, onchange: (e: Event) => set((e.target as HTMLSelectElement).value || null) },
           o.default === null && h("option", { value: "" }, "not set"),
-          o.choices?.map((c) => h("option", { value: c, selected: c === value }, c)),
+          o.choices?.map((c) =>
+            h(
+              "option",
+              { value: c, selected: c === value },
+              o.name === "mask" && c === "true" ? "My own masks" : c,
+            ),
+          ),
         );
       case "int":
       case "float":
@@ -861,6 +870,12 @@ export class LauncherView implements Page {
     this.checking = true;
     this.timer = window.setTimeout(async () => {
       try {
+        const { own } = await this.api.ownMasks(specOf(this.draft), signal);
+        if (signal.aborted) return;
+        if (own !== this.draft.ownMasks) {
+          this.draft.ownMasks = own;
+          this.keepFocus(() => this.renderSettings());
+        }
         const { command } = await this.api.preview(specOf(this.draft), signal);
         if (signal.aborted) return;
         this.explain(null); // not before, or the page would jump at every letter of a name that is refused

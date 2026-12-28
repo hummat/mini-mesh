@@ -978,6 +978,13 @@ class CommandPreview(Model):
     argv: list[str]
 
 
+class OwnMasks(Model):
+    """POST /api/runs/own-masks, a RunSpec: whether masks/ of its input holds masks that the
+    pipeline did not make, or that were changed since it made them."""
+
+    own: bool
+
+
 class ResumeRequest(Model):
     model_config = ConfigDict(extra="forbid")
 
@@ -1243,6 +1250,7 @@ class Viewer(Model):
     run_ref: RunRef
     removal: Removal
     command_preview: CommandPreview
+    own_masks: OwnMasks
     resume: ResumeRequest
     stop: StopRequest
     browse: BrowseListing

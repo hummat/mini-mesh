@@ -73,6 +73,16 @@ def client(root: Path, access: web.Access) -> TestClient:
     return client
 
 
+def test_the_form_is_told_about_masks_of_the_users_own(client: TestClient, root: Path) -> None:
+    (root / "vase" / "images").mkdir(parents=True)
+    (root / "vase" / "images" / "0001.png").write_bytes(b"photo")
+    spec = {"root": "data", "input": "vase/images", "mode": "local", "preset": "object"}
+    assert client.post("/api/runs/own-masks", json=spec).json() == {"own": False}
+    (root / "vase" / "masks").mkdir()
+    (root / "vase" / "masks" / "0001.png").write_bytes(b"mask")
+    assert client.post("/api/runs/own-masks", json=spec).json() == {"own": True}
+
+
 def _attempt(root: Path) -> Path:
     return root / "statue" / ".mini-mesh" / "runs" / RUN / "attempts" / "1"
 

@@ -41,6 +41,7 @@ from .removal import Removals
 from .service import VIDEOS, Problem, Service, package_version
 from .protocol import (
     ApiError,
+    OwnMasks,
     CommandPreview,
     ExportRequest,
     LogDelta,
@@ -313,6 +314,13 @@ async def run_preview(request: Request) -> Response:
         runs.preview, spec, service.roots, service.repo, service.catalogue
     )
     return reply(CommandPreview(command=shlex.join(argv), argv=argv))
+
+
+async def run_own_masks(request: Request) -> Response:
+    service: Service = request.app.state.service
+    spec = await body(request, RunSpec)
+    own = await run_in_threadpool(runs.own_masks, spec, service.roots)
+    return reply(OwnMasks(own=own))
 
 
 async def run_detail(request: Request) -> Response:
@@ -694,6 +702,7 @@ def create_app(
         Route("/api/runs", run_index),
         Route("/api/runs", run_start, methods=["POST"]),
         Route("/api/runs/preview", run_preview, methods=["POST"]),
+        Route("/api/runs/own-masks", run_own_masks, methods=["POST"]),
         Route("/api/runs/{run}", run_detail),
         Route("/api/runs/{run}/events", run_events),
         Route("/api/runs/{run}/log", run_log),

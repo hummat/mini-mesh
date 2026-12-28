@@ -14,13 +14,22 @@ export interface Draft {
   values: Map<string, Value>;
   stages: Map<Stage, "skip" | "overwrite">;
   scene: string;
+  /** Whether the input's masks/ holds masks the pipeline did not make. */
+  ownMasks: boolean;
 }
 
 export const overrideKey = (o: Override): string => `${o.context}.${o.name}`;
 
-/** An override's current value: what the user set, else the preset's default. */
+const isMask = (o: Override): boolean => o.context === "process" && o.name === "mask";
+
+/** What an override is when the user does not set it: the preset's default, except that the user's
+ * own masks are kept rather than replaced by a preset that makes them. */
+export const defaultOf = (draft: Draft, o: Override): Value | null =>
+  draft.ownMasks && draft.preset.needs_masks && isMask(o) ? "true" : o.default;
+
+/** An override's current value: what the user set, else its default. */
 export const currentValue = (draft: Draft, o: Override): Value | null =>
-  draft.values.get(overrideKey(o)) ?? o.default;
+  draft.values.get(overrideKey(o)) ?? defaultOf(draft, o);
 
 /** Why an override cannot be set now, given the others; null when it can. */
 export function blockedBy(draft: Draft, override: Override): string | null {
@@ -43,8 +52,8 @@ export function specOf(draft: Draft): RunSpec {
   for (const o of draft.preset.overrides) {
     const set = draft.values.get(overrideKey(o));
     // Where the masks come from decides the result, so a preset that needs them names the source it shows.
-    const explicit = draft.preset.needs_masks && o.context === "process" && o.name === "mask";
-    const value = set ?? (explicit ? o.default : null);
+    const explicit = draft.preset.needs_masks && isMask(o);
+    const value = set ?? (explicit ? defaultOf(draft, o) : null);
     if (value === null || blockedBy(draft, o)) continue;
     overrides[o.context] = { ...overrides[o.context], [o.name]: value };
   }

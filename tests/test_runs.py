@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
 from mini_mesh_viewer.protocol import Preset, RunSpec
-from mini_mesh_viewer.runs import SpecError, build_argv, load_catalogue, preview
+from mini_mesh_viewer.runs import SpecError, build_argv, load_catalogue, own_masks, preview
 
 REPO = Path(__file__).resolve().parents[1]
 INPUT = Path("/data/warrior/warrior.mp4")
@@ -142,6 +143,27 @@ def test_the_input_and_its_directory_must_lie_in_the_root(
         with pytest.raises(SpecError) as error:
             argv(path)
         assert error.value.field == "input"
+
+
+def test_masks_are_the_users_unless_the_pipeline_marks_them_as_its_own(tmp_path: Path) -> None:
+    (tmp_path / "scene" / "masks").mkdir(parents=True)
+    (tmp_path / "scene" / "a.mp4").touch()
+    spec = _spec(input="scene/a.mp4")
+    roots = {"minis": tmp_path}
+    assert not own_masks(spec, roots)
+
+    mask = tmp_path / "scene" / "masks" / "a.png"
+    mask.touch()
+    os.utime(mask, (1000, 1000))
+    assert own_masks(spec, roots)
+    marker = tmp_path / "scene" / "masks" / ".mini-mesh"
+    marker.write_text("rembg\n")  # cut off while masking
+    assert not own_masks(spec, roots)
+    marker.write_text("rembg\ndone\n")
+    os.utime(marker, (2000, 2000))
+    assert not own_masks(spec, roots)
+    os.utime(mask, (3000, 3000))  # edited since
+    assert own_masks(spec, roots)
 
 
 def test_a_preset_that_needs_masks_asks_for_them(tmp_path: Path, catalogue: list[Preset]) -> None:
