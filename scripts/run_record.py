@@ -400,6 +400,14 @@ def replaced(folder: Path, stages: list[str], downscales: int) -> list[str]:
     return list(dict.fromkeys(names))
 
 
+def mine(folder: Path, name: str) -> bool:
+    """Whether mini-mesh made FOLDER/NAME, and nobody changed it since."""
+    made = Made(folder)
+    # Masks that undistort.sh redrew from the user's are still the user's.
+    redrawn = made.state(f"{name}_distorted") == "input"
+    return not (redrawn or made.state(name) is None or made.theirs(name))
+
+
 def check(folder: Path, stages: list[str], downscales: int) -> None:
     made = Made(folder)
     made.require(replaced(folder, stages, downscales))
@@ -708,7 +716,8 @@ def compare(run: Path, preset: str, model: str, steps: str, args: list[str]) -> 
     if known:
         made_args = options(record["train_args"])
         for name, values in options(args).items():
-            if made_args.get(name) != values:
+            # --live-* only say what the app reports while the training runs.
+            if not name.startswith("--live-") and made_args.get(name) != values:
                 differences.append(f"not trained with {' '.join([name, *values])}")
     return differences
 
@@ -989,10 +998,7 @@ def main(argv: list[str]) -> int:
             made.forget(first)
             made.save()
         case "mine":
-            made = Made(path)
-            # Masks that undistort.sh redrew from the user's are still the user's.
-            redrawn = made.state(f"{first}_distorted") == "input"
-            return int(redrawn or made.state(first) is None or bool(made.theirs(first)))
+            return int(not mine(path, first))
         case "undistorted":
             undistorted(path, Path(first))
         case "settle":
