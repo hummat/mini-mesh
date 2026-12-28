@@ -285,6 +285,26 @@ def _score_scene(spec: RunSpec, roots: Mapping[str, Path], preset: Preset) -> Pa
     return found.resolve()
 
 
+def _masks_with_sam3(spec: RunSpec, path: Path) -> bool:
+    """Whether the run of SPEC on the input at PATH makes masks with SAM 3."""
+    return spec.overrides.get("process", {}).get("mask") == "sam3" and (
+        "process" in spec.overwrite or not (project_dir(path) / "transforms.json").is_file()
+    )
+
+
+def _refuse_locked_sam3(repo: Path) -> None:
+    """SAM 3's weights need an accepted licence and a login. Where this computer cannot tell (no
+    huggingface_hub outside the container), run.sh asks before its first stage."""
+    check = ["python", str(repo / "scripts" / "sam3_masks.py"), "--check-access"]
+    try:
+        done = subprocess.run(check, capture_output=True, text=True, check=False, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    for line in done.stderr.splitlines():
+        if done.returncode and line.startswith("[ERROR]: "):
+            raise SpecError("overrides.process.mask", line.removeprefix("[ERROR]: "))
+
+
 def _check(
     spec: RunSpec, roots: Mapping[str, Path], repo: Path, catalogue: Sequence[Preset]
 ) -> tuple[Path, list[str], Path | None]:
@@ -298,6 +318,16 @@ def _check(
         and not (project_dir(path) / "transforms.json").is_file()
     ):
         raise SpecError("overrides.process.mask", f"preset “{preset.label}” needs masks")
+    # run.sh stops too: only the miniature preset knows what SAM 3 is to look for.
+    if (
+        _masks_with_sam3(spec, path)
+        and preset.name != "miniature"
+        and not spec.overrides["process"].get("mask_prompt")
+    ):
+        raise SpecError(
+            "overrides.process.mask_prompt",
+            "SAM 3 needs to know the object: name it, such as coffee pot, or choose rembg.",
+        )
     if spec.mode == "docker" and shutil.which("docker") is None:
         raise SpecError("mode", "Docker is not installed on this computer")
     # export.sh would refuse too, but only after the training.
@@ -623,6 +653,8 @@ def create_run(
     """Check SPEC and start it as a new run; its directory and the attempt's number."""
     path, argv, scene = _check_new(spec, roots, repo, catalogue)
     preset = find_preset(catalogue, spec.preset)
+    if _masks_with_sam3(spec, path):
+        _refuse_locked_sam3(repo)
     runs_dir = project_dir(path) / RUNS
     if runs_dir.resolve() != runs_dir:
         raise SpecError(

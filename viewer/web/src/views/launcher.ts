@@ -52,6 +52,10 @@ const WHEN: Record<string, string> = {
   skip: "never",
 };
 const FORM = "new-scan";
+const MASKS: Record<string, string> = {
+  sam3: "sam3 (needs a Hugging Face login)",
+  true: "My own masks",
+};
 const PHOTO = /\.(png|jpe?g|webp|tiff?|bmp)$/i;
 
 /** Called when RUN began, with a picture of its video if there is one. */
@@ -791,11 +795,7 @@ export class LauncherView implements Page {
           { id, disabled, onchange: (e: Event) => set((e.target as HTMLSelectElement).value || null) },
           o.default === null && h("option", { value: "" }, "not set"),
           o.choices?.map((c) =>
-            h(
-              "option",
-              { value: c, selected: c === value },
-              o.name === "mask" && c === "true" ? "My own masks" : c,
-            ),
+            h("option", { value: c, selected: c === value }, (o.name === "mask" && MASKS[c]) || c),
           ),
         );
       case "int":
@@ -819,7 +819,7 @@ export class LauncherView implements Page {
           id,
           disabled,
           value: Array.isArray(value) ? value.join(", ") : (value ?? ""),
-          placeholder: "separated by commas",
+          placeholder: o.name === "mask_prompt" ? "such as coffee pot" : "separated by commas",
           onchange: (e: Event) => {
             const items = (e.target as HTMLInputElement).value
               .split(",")

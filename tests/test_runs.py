@@ -8,7 +8,14 @@ from pathlib import Path
 
 import pytest
 from mini_mesh_viewer.protocol import Preset, RunSpec
-from mini_mesh_viewer.runs import SpecError, build_argv, load_catalogue, own_masks, preview
+from mini_mesh_viewer.runs import (
+    SpecError,
+    build_argv,
+    create_run,
+    load_catalogue,
+    own_masks,
+    preview,
+)
 
 REPO = Path(__file__).resolve().parents[1]
 INPUT = Path("/data/warrior/warrior.mp4")
@@ -26,7 +33,7 @@ def catalogue() -> list[Preset]:
 
 def _spec(**fields) -> RunSpec:
     base = {"root": "minis", "input": "warrior/warrior.mp4", "mode": "local", "preset": "object"}
-    return RunSpec.model_validate(base | {"overrides": {"process": {"mask": "sam3"}}} | fields)
+    return RunSpec.model_validate(base | {"overrides": {"process": {"mask": "rembg"}}} | fields)
 
 
 def test_a_spec_becomes_the_command_one_would_type(catalogue: list[Preset]) -> None:
@@ -207,6 +214,27 @@ def test_any_folder_of_photos_is_a_project_of_its_own(
     (tmp_path / "vase" / "images").mkdir()  # run.sh refuses to guess which photos are meant
     with pytest.raises(SpecError, match="photos and an images folder"):
         preview(_spec(input="vase"), roots, REPO, catalogue)
+
+
+def test_sam3_asks_for_the_object_and_for_access_before_the_start(
+    tmp_path: Path, catalogue: list[Preset]
+) -> None:
+    (tmp_path / "data" / "vase").mkdir(parents=True)
+    (tmp_path / "data" / "vase" / "a.mp4").touch()
+    roots = {"minis": tmp_path / "data"}
+    sam3 = {"process": {"mask": "sam3"}}
+    with pytest.raises(SpecError) as unnamed:
+        preview(_spec(input="vase/a.mp4", overrides=sam3), roots, REPO, catalogue)
+    assert unnamed.value.field == "overrides.process.mask_prompt"
+
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "sam3_masks.py").write_text(
+        "import sys\nsys.exit('[ERROR]: no access to the weights')\n"
+    )
+    sam3["process"]["mask_prompt"] = ["vase"]
+    with pytest.raises(SpecError, match="^no access to the weights$"):
+        create_run(_spec(input="vase/a.mp4", overrides=sam3), roots, tmp_path, catalogue)
+    assert not (tmp_path / "data" / "vase" / ".mini-mesh").exists()
 
 
 def test_a_preset_that_needs_masks_asks_for_them(tmp_path: Path, catalogue: list[Preset]) -> None:
