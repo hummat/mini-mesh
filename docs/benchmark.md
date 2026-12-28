@@ -401,6 +401,50 @@ by fewer than three of them. What remains of the held-out photos: the camera pos
 were solved with all photos, as in the usual protocols, and so was the matching that decided which
 features belong to one track. A method is scored only if it renders exactly the held-out photos.
 
+### Results
+
+Measured in December 2026 on rented RTX 3090 cards with mini-mesh's `main` after 0.9.0, seed 42.
+Minutes cover the whole run from photos and masks to the exported file.
+
+Objects with a known shape:
+
+| Scene | Method | F@0.05 vis | F@0.1 vis | `relief_corr` | `lpips` | min |
+|---|---|---|---|---|---|---|
+| `tarian` | `object` | 0.823 | 0.887 | 0.602 | 0.082 | 28 |
+| `tarian` | `object-best` | 0.847 | 0.905 | 0.636 | 0.079 | 65 |
+| `tarian` | `object-prior` | 0.819 | 0.886 | 0.604 | 0.088 | 42 |
+| `warrior-horseback` | `object` | 0.826 | 0.923 | 0.698 | 0.076 | 32 |
+| `warrior-horseback` | `object-best` | 0.859 | 0.935 | 0.732 | 0.073 | 51 |
+| `warrior-horseback` | `object-prior` | 0.835 | 0.930 | 0.703 | 0.077 | 36 |
+| glazed vase | `object` | 0.753 | 0.774 | 0.785 | 0.286 | 42 |
+| glazed vase | `object-fixed-light` | 0.740 | 0.768 | 0.717 | 0.281 | 35 |
+
+DTU, mean distance in mm by the official protocol (lower is better):
+
+| Scan | `object` | `object-prior` |
+|---|---|---|
+| 63, fruit | 0.93 | 0.88 |
+| 69, dark metal | 0.81 | 0.67 |
+| 110, dark gold | 2.98 | 0.94 |
+
+The normal prior changes little on the figures and rescues scan 110, whose training ends with the
+warning about a soft surface.
+
+New views, after the small alignment (`psnr_aligned` / `lpips_aligned`). `splat-web` exports about
+5 MB, `splat` about 240 MB:
+
+| Scene | `splat` | `splat-web` | `nerfacto` |
+|---|---|---|---|
+| counter | 29.6 / 0.125 | | 25.9 / 0.232 |
+| garden | 28.2 / 0.105 | | 24.4 / 0.230 |
+| phone capture, wall telephone | 27.9 / 0.118 | 29.2 / 0.117 | 21.1 / 0.243 |
+| phone capture, gramophone | 17.4 / 0.335 | 18.0 / 0.336 | |
+| phone capture, fire engine | 19.2 / 0.274 | 19.1 / 0.321 | |
+
+A second seed moved `tarian` with `object` by 0.003 in F@0.05 and counter with `splat` by 0.06 dB,
+but the wall telephone with `splat` by 1.0 dB, so differences on phone captures need more than one
+run.
+
 ## Which scores decide
 
 Ground-truth assets damaged in known steps, scored with everything above, give the smallest step
