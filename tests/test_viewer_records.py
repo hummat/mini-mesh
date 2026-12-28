@@ -178,8 +178,8 @@ def test_a_training_that_run_sh_may_bring_back_counts_as_one_to_load(project: Pr
     done(project, f"{FIRST} {NO_EXPORT}")
     model = project.path / "train" / "scan" / "neus-grid"
     # A dataset from elsewhere may arrive in this state, which run.sh moves back into run/.
-    (model / "run").rename(model / "run.next")
+    (model / "run").rename(model / "run.previous")
 
     found = registry.training_files(project.path, "train/scan/neus-grid/run")
 
-    assert "train/scan/neus-grid/run.next/config.yml" in found
+    assert "train/scan/neus-grid/run.previous/config.yml" in found
