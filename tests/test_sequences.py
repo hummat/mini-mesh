@@ -164,7 +164,7 @@ def main():
         put(out / "point_cloud.ply", json.dumps(made))
         if args[0] == "poisson":
             put(out / "poisson_mesh.ply", json.dumps(made))
-    elif name == "python":
+    elif name == "python" and args[0] != "-c":
         postprocess(Path(args[0]).name)
 
 
