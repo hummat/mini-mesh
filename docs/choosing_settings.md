@@ -31,9 +31,10 @@ thermos among them). Most comparisons ran once per scene and seed; two seeds of 
 
 **Light.** If you walk round an object under room light or daylight, `train --fixed-light` recovers its colour better:
 it learns each photo's exposure and white balance instead of a light per photo. Do not use it for a turntable, flash,
-torch or a light that moved, where the shape fails. On six lit test scenes the base colour gained 2 to 3 dB (PSNR), but a
-steel thermos and brass goblets took on a stronger colour tint. A vase turning on a turntable came out ruined in both
-runs.
+torch or a light that moved, where the shape fails. On four lit test objects under one fixed light, two of them also with
+drifting exposure, the base colour gained 0.7 to 2.9 dB (PSNR after one brightness scale), but a steel thermos and brass
+goblets took on a stronger colour tint. It can cost shape: on the benchmark's glazed vase it gained 1.3 dB and the
+[relief](#objects) fell from 0.785 to 0.717 (one seed). A vase turning on a turntable came out ruined in both runs.
 
 **Frames.** By default `video` keeps the sharpest frame of each 1/fps window. `video --uniform` takes the frame a
 fixed time step lands on instead. Handheld video blurs often: on four of six test videos, 36 to 42% of the frames a

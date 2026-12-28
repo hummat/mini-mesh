@@ -385,7 +385,7 @@ OVERRIDES: list[dict[str, Any]] = [
         "default": False,
         "help": "Learns each photo's exposure and white balance, not a light per photo. Turn it on "
         "after walking round the object in room light or daylight; a turntable, flash or moving "
-        "light ruins the shape. It gained 2 to 3 dB of base colour.",
+        "light ruins the shape. It gained 0.7 to 2.9 dB of base colour; on a vase it lost relief.",
     },
     {
         "context": "train",
