@@ -5,8 +5,9 @@ The visual hull of all masks, projected back into a photo, must reach the outlin
 a camera is wrong (or a mask lacks a part), the hull is carved away and the outline stands free. A
 view's error is how far its outline lies from the reprojected hull, as a share of the picture's
 longest side. Thin parts leave short arcs of it even with good cameras, so a percentile is taken.
-A photo that stands free of that hull but fits the looser one, of what three quarters of the photos
-show, has a right camera: other masks lack a part it shows. Its camera counts as fitting.
+When a set fails and every photo that is off fits, to the pixel, the looser hull of what three
+quarters of the photos show, the cameras are right and other masks lack a part: nothing is left out
+or moved.
 
 With `--repair auto` (default) a whole ring of cameras (photos from the same height), or else the
 single views that are off, are left out: at most a third of them, keeping 24, without opening a gap
@@ -185,28 +186,21 @@ def errors(views: list[View], centre: np.ndarray, half: np.ndarray) -> np.ndarra
         )
 
 
-def camera_error(
-    views: list[View], i: int, centre: np.ndarray, half: np.ndarray, error: float
-) -> float:
-    """What of the ERROR of view I speaks against its camera: when its outline fits, to the pixel,
-    what PART of the photos show, other masks lost a part and the camera is right."""
-    if error <= OFF:
-        return error
-    looser = view_error(views, i, centre, REACH * half, PART)
-    return looser if looser <= LOOSE else error
+def masks_lack_a_part(
+    views: list[View], centre: np.ndarray, half: np.ndarray, error: np.ndarray
+) -> bool:
+    """Whether every view that is off by ERROR fits, to the pixel, what PART of the photos show:
+    then no camera is wrong and other masks lost a part. Stops at the first view that does not,
+    the worst first and alone, so that a set with a wrong camera costs one view."""
+    off = sorted(np.flatnonzero(error > OFF).tolist(), key=lambda i: -error[i])
 
+    def fits(i: int) -> bool:
+        return view_error(views, i, centre, REACH * half, PART) <= LOOSE
 
-def camera_errors(
-    views: list[View], centre: np.ndarray, half: np.ndarray, error: np.ndarray | None = None
-) -> np.ndarray:
-    """The errors of the cameras: errors() without what other masks' lost parts add."""
-    if error is None:
-        error = errors(views, centre, half)
     with ThreadPoolExecutor(4) as pool:
-        found = pool.map(
-            lambda i: camera_error(views, i, centre, half, float(error[i])), range(len(views))
+        return all(map(fits, off[:1])) and all(
+            all(pool.map(fits, off[start : start + 4])) for start in range(1, len(off), 4)
         )
-        return np.array(list(found))
 
 
 def broad(view: View, gaps: np.ndarray) -> bool:
@@ -275,14 +269,13 @@ def passes(error: np.ndarray) -> bool:
 
 @dataclass
 class Verdict:
-    before: np.ndarray  # error of every view's camera
+    before: np.ndarray  # error of every view
     dropped: list[int]  # frames to leave out; empty when nothing was wrong or nothing helped
     after: np.ndarray  # errors of the views kept
     # new transform_matrix of the frames that keep their photo with another camera
     placed: dict[int, np.ndarray] = field(default_factory=dict)
     masked: list[Path] = field(default_factory=list)  # images whose masks got a lost part back
-    # errors of every view against the masks as they are, when some show a part that others lack
-    lacking: np.ndarray | None = None
+    lacking: bool = False  # the views are off only because other masks lack a part they show
 
 
 def candidates(views: list[View], error: np.ndarray, centre: np.ndarray) -> list[list[int]]:
@@ -313,7 +306,7 @@ def tighten(views: list[View], meta: dict, root: Path, verdict: Verdict) -> None
     smaller = bound_of({**meta, "frames": [meta["frames"][k] for k in rest]}, root)
     if smaller is None:
         return
-    after = camera_errors(
+    after = errors(
         [views[k] for k in rest], np.array(smaller["center"]), np.array(smaller["half_extents"])
     )
     if passes(after) and np.percentile(after, 90) <= TIGHTER * np.percentile(verdict.after, 90):
@@ -330,14 +323,11 @@ def check(meta: dict, root: Path, repair: bool, mask_repair: bool = False) -> Ve
     with ThreadPoolExecutor(8) as pool:
         views = list(pool.map(lambda f: load_view(meta, root, f), meta["frames"]))
     centre, half = np.array(bound["center"]), np.array(bound["half_extents"])
-    strict = errors(views, centre, half)
-    before = camera_errors(views, centre, half, strict)
+    before = errors(views, centre, half)
     verdict = Verdict(before, [], before)
-    excused = np.flatnonzero(before != strict)
-    if len(excused):
-        verdict.lacking = strict
+    verdict.lacking = not passes(before) and masks_lack_a_part(views, centre, half, before)
     suspect = {}  # new cameras that only repaired masks can bear out
-    if repair and not passes(before):
+    if repair and not passes(before) and not verdict.lacking:
         leave_out(views, meta, root, verdict)
         lost = verdict.dropped or np.flatnonzero(before > OFF).tolist()
         proposals = camera_place.propose(meta, root, lost)
@@ -352,22 +342,25 @@ def check(meta: dict, root: Path, repair: bool, mask_repair: bool = False) -> Ve
         views[i] = moved(views[i], meta, meta["frames"][i], matrix)
     # Only where leaving photos out cannot help, and never from cameras known to be wrong: a few
     # of those would else be painted over. A broad part comes back in shreds, so it is left alone.
-    if mask_repair and (
-        not passes(verdict.after)
-        if verdict.lacking is None
-        else not passes(verdict.lacking)
-        and not any(
-            broad(views[i], outline_gaps(views, i, centre, half, KEEP)) for i in excused.tolist()
+    if (
+        mask_repair
+        and not passes(verdict.after)
+        and not (
+            verdict.lacking
+            and any(
+                broad(views[i], outline_gaps(views, i, centre, half, KEEP))
+                for i in np.flatnonzero(before > OFF).tolist()
+            )
         )
     ):
-        error = strict
+        error = before
         if suspect:
             error = errors(views, centre, half)
         if done := repaired(used, root, views, error):
             verdict.masked, new, after = done
             meta["object_bound"] = used["object_bound"] = new["object_bound"]
             verdict.dropped, verdict.before, verdict.after = [], after, after
-            verdict.placed, verdict.lacking = cameras, None
+            verdict.placed, verdict.lacking = cameras, False
             with ThreadPoolExecutor(8) as pool:
                 views = list(pool.map(lambda f: load_view(used, root, f), used["frames"]))
     if repair and passes(verdict.after):
@@ -390,7 +383,7 @@ def leave_out(views: list[View], meta: dict, root: Path, verdict: Verdict) -> No
         smaller = bound_of({**meta, "frames": [meta["frames"][k] for k in kept]}, root)
         if smaller is None:
             continue
-        after = camera_errors(
+        after = errors(
             [views[k] for k in kept],
             np.array(smaller["center"]),
             np.array(smaller["half_extents"]),
@@ -448,9 +441,7 @@ def place(
     fitting = [views[i] for i in kept]
 
     def fits(view: View) -> bool:
-        among = [*fitting, view]
-        error = view_error(among, len(fitting), centre, half)
-        return camera_error(among, len(fitting), centre, half, error) <= OFF
+        return view_error([*fitting, view], len(fitting), centre, half) <= OFF
 
     new_views, placed, unmoved = list(views), {}, set()
     for i in lost:
@@ -470,7 +461,7 @@ def place(
     bound = bound_of({**used, "frames": [used["frames"][i] for i in remaining]}, root)
     if bound is None:
         return placed
-    after = camera_errors(
+    after = errors(
         [new_views[i] for i in remaining],
         np.array(bound["center"]),
         np.array(bound["half_extents"]),
@@ -690,9 +681,10 @@ def masks_hint(meta: dict, found: list[tuple[int, np.ndarray]]) -> str:
 def lacking_hint(meta: dict, found: list[tuple[int, np.ndarray]]) -> str:
     names = [Path(meta["frames"][j]["file_path"]).name for j, _ in found]
     listed = ", ".join(names[:12]) + (f" and {len(names) - 12} more" if len(names) > 12 else "")
+    seen = f" ({PICTURE} has it in red)" if found else ""
     return (
-        f"[WARN]: Masks: the masks of {listed} miss a part that other photos show ({PICTURE} has "
-        "it in red). Mask again with --mask sam3 and --mask-prompt naming the part, or use your "
+        f"[WARN]: Masks: the masks of {listed or 'some photos'} miss a part that other photos "
+        f"show{seen}. Mask again with --mask sam3 and --mask-prompt naming the part, or use your "
         "own masks (--mask true)."
     )
 
@@ -712,6 +704,11 @@ def report(verdict: Verdict, root: Path) -> str:
         )
     if passes(verdict.before):
         return f"[INFO]: Cameras: the outlines of {total - off} of {total} photos fit."
+    if verdict.lacking:
+        return (
+            f"[INFO]: Cameras: the cameras of all {total} photos fit; {off} of them show a part "
+            "that other masks miss."
+        )
     worst = 100 * np.median(verdict.before[verdict.before > OFF])
     return (
         f"[WARN]: Cameras: outlines are off by {worst:.0f}% of the picture in {off} of {total} "
@@ -745,38 +742,36 @@ def main(argv: list[str] | None = None) -> None:
         )
     (args.transforms.parent / PICTURE).unlink(missing_ok=True)
     notices = []  # the warnings in the app's words
-    unfit = not verdict.dropped and not verdict.placed and not passes(verdict.before)
-    lacking = None  # the errors, when the masks miss a part to tell about
-    if verdict.lacking is not None and not passes(verdict.lacking):
-        lacking = verdict.lacking
+    unfit = not (verdict.dropped or verdict.placed or verdict.lacking or passes(verdict.before))
     if unfit:
         notices.append(
             f"{off_views(verdict.before)} of {len(verdict.before)} photos do not fit the others, "
             "so the model may be wrong there. Check the Cameras step at the top."
         )
-    if unfit or lacking is not None:
+    if unfit or verdict.lacking:
         root = args.transforms.parent
         with ThreadPoolExecutor(8) as pool:
             views = list(pool.map(lambda f: load_view(meta, root, f), meta["frames"]))
-        if lacking is None:
-            found = blame(views, verdict.before, meta)
-        else:  # a photo whose camera is off says nothing about masks
-            found = [
-                (j, points)
-                for j, points in blame(views, lacking, meta, REACH)
-                if verdict.before[j] <= OFF
-            ]
+        found = blame(views, verdict.before, meta, REACH if verdict.lacking else 1.0)
+        if verdict.lacking:  # the photos that are off show the part, the others may lack it
+            found = [(j, points) for j, points in found if verdict.before[j] <= OFF]
         if found:
             picture(views, meta, root, found)
-            hint = masks_hint if lacking is None else lacking_hint
-            message = f"{message}\n{hint(meta, found)}"
-            missed = "may miss a thin part, such as a weapon" if lacking is None else "miss a part"
+        if verdict.lacking:
+            message = f"{message}\n{lacking_hint(meta, found)}"
             notices.append(
-                f"The masks of {len(found)} photos {missed}. Check the Mask step at the top."
+                f"The masks of {len(found) or 'some'} photos miss a part. "
+                "Check the Mask step at the top."
+            )
+        elif found:
+            message = f"{message}\n{masks_hint(meta, found)}"
+            notices.append(
+                f"The masks of {len(found)} photos may miss a thin part, such as a weapon. "
+                "Check the Mask step at the top."
             )
     print(message)
     note = {
-        "off": off_views(verdict.before),
+        "off": 0 if verdict.lacking else off_views(verdict.before),  # for their cameras
         "dropped": len(verdict.dropped),
         "placed": len(verdict.placed),
         "message": message,

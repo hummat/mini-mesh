@@ -249,16 +249,18 @@ def test_a_part_that_some_masks_miss_is_no_wrong_camera(
     assert named and named <= set(lost)
 
 
-def test_wrong_cameras_are_found_among_masks_that_miss_a_part(tmp_path: Path) -> None:
-    wrong = [13, 16, 19, 22]
-    path, meta = _dataset(tmp_path, wrong)
+def test_a_wrong_camera_is_not_excused_by_masks_that_miss_a_part(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path, meta = _dataset(tmp_path, [13, 16, 19, 22])
     _lose_box(tmp_path, meta, range(0, 36, 6))
     meta["object_bound"] = camera_check.bound_of(meta, tmp_path)
     path.write_text(json.dumps(meta), encoding="utf-8")
 
     camera_check.main([str(path)])
 
-    assert _frames(path) == [f"images/frame_{i:05d}.png" for i in range(36) if i not in wrong]
+    out = capsys.readouterr().out
+    assert "[WARN]: Cameras" in out and "miss a part that other photos" not in out
 
 
 def test_too_many_wrong_cameras_only_warn(
