@@ -1291,7 +1291,7 @@ if [ -f "$exp_path/config.yml" ]; then
         exit 1
       fi
       if ! command -v instant-meshes >/dev/null 2>&1; then
-        echo "[ERROR]: --retopo instant needs the instant-meshes binary on PATH; see the README's installation section"
+        echo "[ERROR]: --retopo instant needs the instant-meshes binary on PATH; see docs/installation.md"
         exit 1
       fi
     fi

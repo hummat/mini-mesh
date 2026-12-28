@@ -3,7 +3,7 @@
 
 COLMAP's image_undistorter picks each pinhole camera (the largest view without blank borders) and
 writes the PINHOLE model; its own resampling (a bilinear lookup, then a rescale to the new size)
-softens the frames more than needed (README.md has the measurement). This script redraws every
+softens the frames more than needed (docs/usage.md has the measurement). This script redraws every
 frame of that model from the original, distorted frame with bicubic interpolation. RGBA frames,
 such as masked images, keep their alpha channel.
 

@@ -2,8 +2,8 @@
 """Selectable models and priors that do not allow commercial use, and the warning for choosing one.
 
 The scripts run `licences.py NAME...` where a choice takes effect; names that are not listed print
-nothing. None of them may be a default (tests/test_licences.py), and README.md lists the licence of
-every optional model.
+nothing. None of them may be a default (tests/test_licences.py), and docs/licences.md lists the licence
+of every optional model.
 """
 
 from __future__ import annotations
