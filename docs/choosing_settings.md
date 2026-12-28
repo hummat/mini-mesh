@@ -341,7 +341,7 @@ RTX 4070 the first picture appears 0.3 to 0.5 s after the download, and a frame 
 
 | Part | Choice | Alternatives |
 |---|---|---|
-| Geometry | Meshopt, 12.9 MB for 2.67M triangles, decoded in 0.06 s | Draco: 7.2 MB, decoded in 0.8 s |
+| Geometry | Meshopt, 12.9 MB for 2.67M triangles, decoded in 0.06 s; on another mesh with 1.17M, 6.5 MB, 4.7 MB with gzip | Draco: 7.2 MB, decoded in 0.8 s; on the 1.17M mesh, 4.0 MB, 3.9 MB with gzip |
 | Textures | AVIF at quality 60: LPIPS up by 0.0002 to 0.0006 | WebP 90: 0.4 MB larger; WebP 75: LPIPS up by 0.002 and faint blocks in shading; lossless WebP: no smaller than PNG; KTX2: about four times as large, a quarter of the GPU memory |
 
 `export --no-web-copy` skips the file. `gltf-transform optimize`, the usual one-line recipe, simplifies by default and

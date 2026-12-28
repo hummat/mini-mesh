@@ -360,7 +360,9 @@ class Catalog:
             if any(relpath == p or relpath.startswith(f"{p}/") for p in claimed):
                 continue
             export = self._exports(dataset, folder)
-            trained = None if folder == dataset.path else experiment(folder, dataset.path, roots)
+            trained = None
+            if folder != dataset.path:
+                trained = experiment(folder, dataset.path, roots, self.service.repo)
             status: RunState = "done"
             problem = None
             # A trained result is called by its scan, and by its experiment where that differs.

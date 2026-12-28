@@ -588,7 +588,7 @@ the app follows the active stage until the user opens an earlier one):
   worst-first, mask and hull outline, look through a camera, warnings; SAM tracking progress while masks are pending.
 - **Train**: scalar charts, eval images with a step slider, field layer (2.2) over a local proxy (SfM points, hull or
   latest snapshot), mesh/splat snapshots when enabled, each picture's step, size, render time and latency.
-- **Result**: every export artifact (GLB, OBJ, PLY meshes, point clouds, splats), channels 1–8, IBL from the Poly Haven
+- **Result**: every export artifact (GLB with Meshopt or Draco geometry, OBJ, PLY meshes, point clouds, splats), channels 1–8, IBL from the Poly Haven
   HDRIs or `RoomEnvironment`, sizes and maps present.
 - **Compare** (parity with `benchmark_viewer`): GT and runs in panes, shared camera, alignment and scores from the
   `scores` artifact. GT error channel (key 9): unsigned prediction-to-GT surface distance in scene units, computed per
