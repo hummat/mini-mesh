@@ -104,8 +104,8 @@ def test_a_warning_reaches_the_result_until_a_run_without_the_problem(tmp_path: 
     args = ["train", "--model", "neus-facto", "export", "--mesh-only"]
     assert _pipeline(tmp_path, None, *args).returncode == 0
 
-    def rerun(number: int, message: str) -> list[str]:
-        (scene / "camera_check.json").write_text(json.dumps({"message": message}))
+    def rerun(number: int, notices: list[str]) -> list[str]:
+        (scene / "camera_check.json").write_text(json.dumps({"notices": notices}))
         attempt = scene / ".mini-mesh" / "runs" / "r" / "attempts" / str(number)
         attempt.mkdir(parents=True)
         assert _pipeline(tmp_path, attempt, *args).returncode == 0
@@ -114,9 +114,8 @@ def test_a_warning_reaches_the_result_until_a_run_without_the_problem(tmp_path: 
         sequencer.close()
         return snapshot("r", attempt).notices
 
-    said = "[INFO]: Masks: gave 3 photos back a part.\n[WARN]: Cameras: too many to leave out."
-    assert rerun(1, said) == ["Cameras: too many to leave out."]
-    assert rerun(2, "[INFO]: Cameras: the outlines of 2 of 2 photos fit.") == []
+    assert rerun(1, ["Check the Cameras step."]) == ["Check the Cameras step."]
+    assert rerun(2, []) == []
 
 
 def test_run_sh_names_the_stage_that_failed(tmp_path: Path) -> None:

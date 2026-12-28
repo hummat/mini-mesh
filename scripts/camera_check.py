@@ -80,6 +80,7 @@ class View:
     camera: dict  # mesh_frame.project camera of the mask
     grown: np.ndarray  # the mask grown by one pixel
     outline: np.ndarray  # (n, 2) pixel coordinates (x, y)
+    cut: bool  # the object runs out of the picture
 
 
 def load_view(meta: dict, root: Path, frame: dict) -> View:
@@ -95,7 +96,8 @@ def load_view(meta: dict, root: Path, frame: dict) -> View:
     edge[:, [0, -1]] = False  # the picture's border is not the object's outline
     v, u = np.nonzero(edge)
     grown = ~binary_erosion(~mask, np.ones((3, 3)), border_value=1)
-    return View(camera, grown, np.stack([u[::EVERY], v[::EVERY]], 1))
+    border = mask[[0, -1]].sum() + mask[:, [0, -1]].sum()
+    return View(camera, grown, np.stack([u[::EVERY], v[::EVERY]], 1), bool(border > 2))
 
 
 def ray_points(view: View, centre: np.ndarray, half: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -126,7 +128,9 @@ def holds(view: View, points: np.ndarray) -> np.ndarray:
     a, b = np.floor(uv[:, 0]).astype(np.int64), np.floor(uv[:, 1]).astype(np.int64)
     h, w = view.grown.shape
     inside = (depth > 0) & (a >= 0) & (b >= 0) & (a < w) & (b < h)
-    held = np.zeros(len(points), bool)
+    # Where the object runs out of the picture, what lies beyond was not photographed and cannot
+    # speak against another photo. A picture with all of the object says there is nothing beyond.
+    held = np.full(len(points), view.cut) & ~inside
     held[inside] = view.grown[b[inside], a[inside]]
     return held
 
@@ -661,19 +665,29 @@ def main(argv: list[str] | None = None) -> None:
             f"seen in the others ({names}{more}); {BACKUP} has them as they were.\n{message}"
         )
     (args.transforms.parent / PICTURE).unlink(missing_ok=True)
+    notices = []  # the warnings in the app's words
     if not verdict.dropped and not verdict.placed and not passes(verdict.before):
+        notices.append(
+            f"{off_views(verdict.before)} of {len(verdict.before)} photos do not fit the others, "
+            "so the model may be wrong there. Check the Cameras step at the top."
+        )
         root = args.transforms.parent
         with ThreadPoolExecutor(8) as pool:
             views = list(pool.map(lambda f: load_view(meta, root, f), meta["frames"]))
         if found := blame(views, verdict.before, meta):
             picture(views, meta, root, found)
             message = f"{message}\n{masks_hint(meta, found)}"
+            notices.append(
+                f"The masks of {len(found)} photos may miss a thin part, such as a weapon. "
+                "Check the Mask step at the top."
+            )
     print(message)
     note = {
         "off": off_views(verdict.before),
         "dropped": len(verdict.dropped),
         "placed": len(verdict.placed),
         "message": message,
+        "notices": notices,
     }
     (args.transforms.parent / "camera_check.json").write_text(json.dumps(note), encoding="utf-8")
 

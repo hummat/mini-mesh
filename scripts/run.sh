@@ -28,30 +28,23 @@ stage_state=""     # its last reported state
 exp_path=""        # the training's run directory, once the train stage has it
 trained=false      # whether this run trained it to the end
 
-# A warning about the result that the log would bury: the app shows it on the finished result.
-notice() {
-  emit notice "text=${1#\[WARN\]: }"
-}
-
 finish_script() {
   local exit_code=$?
   local status; status=$([ "$exit_code" -eq 0 ] && echo "SUCCESS" || echo "FAILED")
   settle_previous_run
   local soft="" warning
+  # Warnings that the log would bury go to the app as notices, which it shows on the finished result.
   # Also for a run that only exports again: the result still comes from that training.
   if [ "${model:-}" = neus-grid ] && [ -f "$exp_path/config.yml" ] \
     && { [ "$trained" = true ] || [ "$exit_code" -eq 0 ]; }; then
     soft=$(python3 "$script_dir/soft_surface.py" "$exp_path" "$input_dir/transforms.json") || true
-    [ -z "$soft" ] || notice "$soft"
   fi
   # The camera check's warnings stay with the dataset until it is processed again.
   if [ "$exit_code" -eq 0 ] && [ -f "${input_dir:-}/camera_check.json" ]; then
     while IFS= read -r warning; do
-      notice "$warning"
+      [ -z "$warning" ] || emit notice "text=$warning"
     done < <(python3 -c 'import json, sys
-for line in json.load(open(sys.argv[1]))["message"].splitlines():
-    if line.startswith("[WARN]"):
-        print(line)' "$input_dir/camera_check.json")
+print(*json.load(open(sys.argv[1])).get("notices", []), sep="\n")' "$input_dir/camera_check.json")
   fi
   if [ "$exit_code" -ne 0 ] && ! [ -e "${MINI_MESH_ATTEMPT_DIR:-}/stop" ]; then
     local reason="Ended with exit code $exit_code. The log shows why."

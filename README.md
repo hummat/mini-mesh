@@ -689,7 +689,8 @@ wrongly.
   touches the object. Without the option, masks keep `figurine with base` plus `weapon`, which
   catches a miniature's staff or sword.
 - `--camera-repair <auto|off>` — With masks, `process` checks every photo's outline against the others: the shape
-  all masks allow, seen from that camera, must reach the outline. With `auto` (default), photos that do not fit are
+  all masks allow, seen from that camera, must reach the outline; where the object runs out of a photo, that photo
+  says nothing about what lies beyond. With `auto` (default), photos that do not fit are
   left out, a whole ring taken from one height or single ones, when they are at most a third, at least 24 remain, no
   gap of more than 90 degrees around the object opens, and the rest then fits. On a turntable set (`HH-AA` file
   names), `sfm` also places the photos COLMAP left out, from their matches. A photo that would be left out first

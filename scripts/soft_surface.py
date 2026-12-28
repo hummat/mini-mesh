@@ -15,10 +15,18 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import events  # noqa: E402
+
 STEP = 2000
 FOG = 100.0  # below this the surface never forms
 WEAK = 200.0  # on five DTU scans failed runs ended between 139 and 177, good ones above 300
 TAG = b"Train Metrics Dict/s_val"
+# The app's own words for the finished result: no flags, no numbers, the app's labels.
+APP = (
+    "The surface stayed soft in training, so parts of the model may be torn or dented. "
+    "Run again with changes, with Normal prior set to marigold."
+)
 
 
 def _varint(data: bytes, at: int) -> tuple[int, int]:
@@ -109,3 +117,4 @@ def advice(run: Path, transforms: Path) -> str | None:
 if __name__ == "__main__":
     if message := advice(Path(sys.argv[1]), Path(sys.argv[2])):
         print(message)
+        events.emit("notice", text=APP)

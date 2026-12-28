@@ -767,12 +767,15 @@ def clean(
             areas = face_areas(v, fk)
             share = areas[trimmed].sum() / areas.sum()
             if share > TRIM_MOST:
-                warning = (
-                    f"the masks rule out {share:.0%} of the surface, so they or the "
-                    "cameras don't fit the mesh"
+                print(
+                    f"[WARN]: the masks rule out {share:.0%} of the surface, so they or the "
+                    "cameras don't fit the mesh; not trimming"
                 )
-                print(f"[WARN]: {warning}; not trimming")
-                events.emit("notice", text=f"{warning}.")
+                events.emit(
+                    "notice",
+                    text="The masks do not fit the model, so it was not trimmed to them. "
+                    "Check the Mask and Cameras steps at the top.",
+                )
                 trim, trimmed = None, np.zeros(len(fk), bool)
             elif not trimmed.any():
                 trim = None
