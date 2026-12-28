@@ -105,7 +105,8 @@ def read_glb(path: Path) -> tuple[dict, bytes]:
     compressed = [e for e in doc.get("extensionsUsed", []) if e.endswith("_compression")]
     if compressed:  # our own web copy is
         raise SystemExit(
-            f"[ERROR]: {path} is compressed ({', '.join(compressed)}); use the original"
+            f"[ERROR]: {path} is compressed ({', '.join(compressed)}), which this tool cannot "
+            "read; use an uncompressed GLB"
         )
     return doc, data[28 + length :]
 

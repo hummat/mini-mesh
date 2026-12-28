@@ -44,7 +44,9 @@ nothing is deleted, and you can undo it. It
 also starts the same pipeline: you pick a preset, change any setting, and see the
 command it runs. Every setting has a tooltip with its effect, its cost and its default. The view in the middle follows
 the run from the photos to the finished model and always shows the newest state. You can go back
-to an earlier step at any time while the run goes on. One run at a time uses the GPU. A run goes on when you close
+to an earlier step at any time while the run goes on. The view opens GLB and glTF files (plain, Meshopt or Draco
+compressed, without KTX2 textures), OBJ, PLY and splat files. A web page you share cannot hold a Draco file as it is;
+choose "Smaller file" (`--mode preview`) for it. One run at a time uses the GPU. A run goes on when you close
 the browser or restart the app; you can stop it, and resume it from its last
 training checkpoint. While a model trains, you see its curves and evaluation
 images, and can look at it from any side; training keeps 90 % of the time

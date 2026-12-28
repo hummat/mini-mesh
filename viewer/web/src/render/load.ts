@@ -1,4 +1,5 @@
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import type { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MTLLoader } from "three/addons/loaders/MTLLoader.js";
 import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
@@ -98,9 +99,32 @@ export async function loadFile(
   }
 }
 
+let draco: Promise<DRACOLoader> | undefined;
+
+/** One for all files. Its decoder is downloaded when the first Draco file is decoded. */
+function dracoLoader(): Promise<DRACOLoader> {
+  draco ??= import("three/addons/loaders/DRACOLoader.js").then((m) => new m.DRACOLoader());
+  return draco;
+}
+
+/** Whether the .glb or .gltf file in BYTES holds Draco-compressed geometry. */
+function usesDraco(bytes: ArrayBuffer): boolean {
+  const view = new DataView(bytes);
+  const binary = bytes.byteLength >= 20 && view.getUint32(0, true) === 0x46546c67; // "glTF"
+  const json = binary ? new Uint8Array(bytes, 20, view.getUint32(12, true)) : bytes;
+  return JSON.parse(new TextDecoder().decode(json)).extensionsUsed?.includes("KHR_draco_mesh_compression");
+}
+
 async function loadGltf(bytes: ArrayBuffer, manager: ArtifactManager): Promise<Loaded> {
   const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
-  const gltf = await loader.parseAsync(bytes, "");
+  // The decoder stays out of a shared page, which would carry it inline; exports refuse Draco files.
+  if (import.meta.env.MODE !== "static" && usesDraco(bytes)) loader.setDRACOLoader(await dracoLoader());
+  const gltf = await loader.parseAsync(bytes, "").catch((error: Error) => {
+    if (!error.message.includes("setKTX2Loader")) throw error;
+    throw new Error(
+      "This model has KTX2 textures, which the app cannot show. Save it with PNG, JPEG, WebP or AVIF textures.",
+    );
+  });
   if (manager.refused) throw manager.refused;
   const bare = !gltf.parser.json.materials?.length;
   gltf.scene.traverse((object) => {

@@ -690,6 +690,18 @@ def test_export_embeds_the_results_and_nothing_private(
     assert "scores" in {a["role"] for a in shared["detail"]["state"]["artifacts"]}
 
 
+def test_export_refuses_a_draco_model_it_could_not_show(
+    client: TestClient, root: Path, template: None
+) -> None:
+    text = json.dumps({"extensionsUsed": ["KHR_draco_mesh_compression"]}).encode()
+    text += b" " * (-len(text) % 4)
+    head = struct.pack("<4sIII4s", b"glTF", 2, 20 + len(text), len(text), b"JSON")
+    (root / "squeezed" / ".mini-mesh").mkdir(parents=True)
+    (root / "squeezed" / "model.glb").write_bytes(head + text)
+    response = client.post("/api/exports", json={"source": _scan(client, "squeezed")})
+    assert response.status_code == 409 and "Draco-compressed" in response.json()["message"]
+
+
 def test_export_shows_the_training_and_on_request_all_of_its_images_and_meshes(
     client: TestClient, template: None
 ) -> None:

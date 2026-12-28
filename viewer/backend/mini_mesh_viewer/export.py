@@ -242,6 +242,14 @@ def write_page(
                     artifact.meta["preview"] = True
             artifact.resources = []
             for name, source in files.items():
+                if name.lower().endswith((".glb", ".gltf")):
+                    with source() as f:
+                        if gltf.uses_draco(f, name):
+                            raise ExportError(
+                                f"{name} is Draco-compressed, which a shared page cannot open. "
+                                "Choose “Smaller file” (--mode preview on the command line), "
+                                "which stores a copy that it can."
+                            )
                 with source() as f:
                     entry = resource(f, name, True)
                 entry.stat = None
