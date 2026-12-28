@@ -6,8 +6,9 @@ which preset and options to pick and gives the numbers behind each choice. Statu
 Most numbers are F-scores at 0.1 mm and 0.05 mm (F@0.1, F@0.05) on the part of the reference surface the training
 cameras see, from the [benchmark](benchmark.md): rendered miniatures with known geometry (tarian, warrior-horseback, a
 scanned knight), a private capture with a reference scan (the glossy plastic figure) and lit synthetic objects (a steel
-thermos among them). Most comparisons ran once per scene and seed; two seeds of the same run differ by 0.002 to 0.004 at
-0.1 mm, so smaller differences count as ties.
+thermos among them). Most comparisons ran once per scene and seed. Two seeds of the same run usually differ by 0.002 to
+0.004 at 0.1 mm, so smaller differences count as ties; on some objects they differ more, such as 0.977 and 0.961 on the
+knight.
 
 ## The short version
 
@@ -174,7 +175,9 @@ formed a block under the base and filled a gap between cloak and saddle, and bot
 else lost (one run each, by eye). A loss of 0.1 had gouged two of the DTU test objects. It is not the default for every
 masked object: on DTU scan 114 the shape got worse, 0.387 to 0.535 mm (one run each). The preset keeps 40,000 triangles:
 at three times the photo's size 12,000 showed angular hair and helmets, and a 4096 texture showed nothing on 800 px
-photos.
+photos. That is a compromise for small files, not the most detail: against the unreduced mesh the relief (explained
+below) falls from about 0.59 to 0.50 on tarian and from 0.66 to 0.57 on warrior-horseback. For close-ups or printing
+add `export --target-num-faces 0`, which keeps every triangle.
 
 **Fine relief.** F-scores barely move when eyelets, buckles or faces get lost, so we also compare the surface normals
 of the unreduced mesh with the true ones in views kept out of the training. The table shows how well the relief matches
@@ -262,7 +265,7 @@ one phone capture of a painted figure collapsed into a block (one seed).
 the object and pulls the surface to them throughout the run (weight 0.1). Try it when the default mesh has recesses
 or folds at the wrong depth. On warrior-horseback it gained +0.013 / +0.007 and +0.011 / -0.011 (seeds 42 and 7), on
 tarian +0.004 / +0.008. Runs of the same settings differ by up to 0.003 at 0.1 mm and 0.02 at 0.05 mm, so only the
-gain at 0.1 mm on warrior-horseback is certain. There the share of recessed surface more than 0.25 mm off fell from
+gain at 0.1 mm on warrior-horseback stands out. There the share of recessed surface more than 0.25 mm off fell from
 25% to 21%. Plain, evenly painted areas are no reason to turn it on: the default surface was already more accurate
 there than the points. `--normal-prior moge3` gained about the same on warrior-horseback (+0.015 / +0.026) and more
 on tarian (+0.011 / +0.014), so try that first unless its non-commercial licence rules it out. The two have not been
@@ -394,6 +397,10 @@ fit the colour, so compare within one table only). The files are about 240 MB ag
 | wall telephone, seed 7 | 27.0 / 0.120 | 29.5 / 0.116 |
 | gramophone and sofa | 17.4 / 0.335 | 18.0 / 0.336 |
 | fire engine | 19.2 / 0.274 | 19.1 / 0.321 |
+
+These scores show the splat as training holds it. The exported files score almost the same PSNR (at most 0.06 dB less)
+and a slightly worse LPIPS: `splat.ply` of `splat` 0.132, 0.338 and 0.280 on the three captures (seed 42), the small
+`splat.sog` of `splat-web` 0.135, 0.343 and 0.328.
 
 Take `splat` for the sharpest picture of a large scene, and `splat-web` when size or training time matters.
 
