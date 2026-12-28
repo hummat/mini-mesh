@@ -2732,7 +2732,8 @@
     "decision": {
      "enum": [
       "accept",
-      "redo"
+      "redo",
+      "skip"
      ],
      "type": "string"
     },
@@ -2761,6 +2762,10 @@
   },
   "PhotoView": {
    "properties": {
+    "looks_like_front": {
+     "default": false,
+     "type": "boolean"
+    },
     "masked": {
      "anyOf": [
       {
@@ -2797,7 +2802,8 @@
      "enum": [
       "accepted",
       "proposed",
-      "requested"
+      "requested",
+      "skipped"
      ],
      "type": "string"
     }
@@ -2805,6 +2811,7 @@
    "required": [
     "side",
     "state",
+    "looks_like_front",
     "origin",
     "picture",
     "masked"

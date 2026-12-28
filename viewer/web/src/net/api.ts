@@ -139,7 +139,7 @@ export class Api {
     root: string,
     name: string,
     side: string,
-    decision: "accept" | "redo",
+    decision: "accept" | "redo" | "skip",
     note: string | null,
   ) => this.post<PhotoRef>(`${photoUrl(root, name)}/review`, { side, decision, note });
   orderPhoto = (root: string, name: string, max_usd: number, base_diameter: number | null) =>

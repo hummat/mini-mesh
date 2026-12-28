@@ -237,6 +237,50 @@ def test_one_photo_is_drawn_back_first_and_built_only_after_a_look(
     assert len(generator) == 6  # the redrawn side and a new model
 
 
+def test_a_side_left_out_is_neither_drawn_again_nor_sent_to_tripo(
+    tmp_path: Path,
+    generator: list[dict],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
+    monkeypatch.setenv("FAL_KEY", "k")
+    project, photo = tmp_path / "block", _photo(tmp_path / "a.png", 0)
+    command = ["photo", str(project), str(photo), "--max-usd", "9"]
+    assert create.main(command) == 0  # draws three sides and waits for a look
+
+    for side, decision in (("back", "accept"), ("left", "accept"), ("right", "skip")):
+        assert create.main(["review", str(project), side, decision]) == 0
+    assert create.main(command) == 0
+
+    order = generator[-1]
+    assert [v["name"] for v in order["views"]] == ["front", "left", "back"]
+    assert len(generator) == 4
+    state = _state(project, capsys)
+    assert [v["state"] for v in state["views"]] == ["accepted", "accepted", "accepted", "skipped"]
+    assert create.main(command) == 0  # the model of these pictures is finished
+    assert len(generator) == 4
+
+    # Asked for again, it is drawn once more.
+    assert create.main(["review", str(project), "right", "redo"]) == 0
+    assert create.main(command) == 0
+    assert Path(generator[-1]["output"]).stem == "right" and len(generator) == 5
+
+
+def test_a_drawing_with_the_front_s_outline_is_pointed_out(
+    tmp_path: Path, generator: list[dict], capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = tmp_path / "block"
+    create.main(["new", str(project), str(_photo(tmp_path / "a.png", 0))])
+    assert create.main(["views", str(project)]) == 0
+    _photo(project / "views" / "left.png", 0, shift=20)  # the front again, drawn off the middle
+    _photo(project / "views" / "right.png", 270)
+
+    views = {v["side"]: v for v in _state(project, capsys)["views"]}
+
+    assert views["left"]["looks_like_front"] and not views["right"]["looks_like_front"]
+
+
 @pytest.mark.parametrize("predicted, kept", [((0, 90), "estimate"), ((0, 40), "sides")])
 def test_photos_get_the_cameras_that_explain_their_outlines(
     tmp_path: Path,
@@ -319,7 +363,7 @@ def test_an_online_model_is_ordered_once_and_only_for_the_confirmed_price(
     monkeypatch.setenv("FAL_KEY", "k")
     assert create.main(order) == 1  # not confirmed
     assert create.main([*order, "--max-usd", str(price - 0.01)]) == 1
-    assert create.main([*order, "--max-usd", "9", "--drop", "back"]) == 1  # three sides
+    assert create.main([*order, "--max-usd", "9", "--drop", "front"]) == 1  # others without front
     assert not generator and not (project / "models").exists()
     assert not (project / "costs.jsonl").exists()
 
