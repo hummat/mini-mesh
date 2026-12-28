@@ -320,7 +320,7 @@ async def run_preview(request: Request) -> Response:
 async def run_own_masks(request: Request) -> Response:
     service: Service = request.app.state.service
     spec = await body(request, RunSpec)
-    own = await run_in_threadpool(runs.own_masks, spec, service.roots)
+    own = await run_in_threadpool(runs.own_masks, spec, service.roots, service.repo)
     return reply(OwnMasks(own=own))
 
 

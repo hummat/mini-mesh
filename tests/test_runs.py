@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -153,25 +154,25 @@ def test_the_input_and_its_directory_must_lie_in_the_root(
         assert error.value.field == "input"
 
 
-def test_masks_are_the_users_unless_the_pipeline_marks_them_as_its_own(tmp_path: Path) -> None:
+def test_masks_that_an_earlier_release_marked_as_its_own_are_not_the_users(tmp_path: Path) -> None:
     (tmp_path / "scene" / "masks").mkdir(parents=True)
     (tmp_path / "scene" / "a.mp4").touch()
     spec = _spec(input="scene/a.mp4")
     roots = {"minis": tmp_path}
-    assert not own_masks(spec, roots)
+    assert not own_masks(spec, roots, REPO)
 
     mask = tmp_path / "scene" / "masks" / "a.png"
     mask.touch()
     os.utime(mask, (1000, 1000))
-    assert own_masks(spec, roots)
+    assert own_masks(spec, roots, REPO)
     marker = tmp_path / "scene" / "masks" / ".mini-mesh"
     marker.write_text("rembg\n")  # cut off while masking
-    assert not own_masks(spec, roots)
+    assert not own_masks(spec, roots, REPO)
     marker.write_text("rembg\ndone\n")
     os.utime(marker, (2000, 2000))
-    assert not own_masks(spec, roots)
+    assert not own_masks(spec, roots, REPO)
     os.utime(mask, (3000, 3000))  # edited since
-    assert own_masks(spec, roots)
+    assert own_masks(spec, roots, REPO)
 
 
 def test_a_finished_training_is_not_started_again_with_other_settings(
@@ -182,7 +183,8 @@ def test_a_finished_training_is_not_started_again_with_other_settings(
     run = tmp_path / "scene" / "train" / "scene" / "neus-grid" / "run"
     (run / "sdfstudio_models").mkdir(parents=True)
     (run / "config.yml").write_text("max_num_iterations: 10000\n")
-    (run / "sdfstudio_models" / "step-000009999.ckpt").touch()
+    with zipfile.ZipFile(run / "sdfstudio_models" / "step-000009999.ckpt", "w"):
+        pass  # a complete checkpoint is a zip archive
     record = {"preset": "object", "model": "neus-grid", "steps": None, "train_args": []}
     (run / "mini_mesh_run.json").write_text(json.dumps(record))
     (tmp_path / "scene" / "train" / "scene-2").mkdir()
@@ -231,6 +233,7 @@ def test_sam3_asks_for_the_object_and_for_access_before_the_start(
     (tmp_path / "scripts" / "sam3_masks.py").write_text(
         "import sys\nsys.exit('[ERROR]: no access to the weights')\n"
     )
+    (tmp_path / "scripts" / "run_record.py").symlink_to(REPO / "scripts" / "run_record.py")
     sam3["process"]["mask_prompt"] = ["vase"]
     with pytest.raises(SpecError, match="^no access to the weights$"):
         create_run(_spec(input="vase/a.mp4", overrides=sam3), roots, tmp_path, catalogue)

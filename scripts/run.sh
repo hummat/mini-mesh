@@ -1223,14 +1223,8 @@ fi
 
 # A finished training is never taken for a result it is not, and never deleted unasked.
 exp_path="$input_dir/train/$name/$(experiment_model_dir_name "$model")/run"
-# What this command asks of the training; --live-* only say what the app reports meanwhile.
-asked_train_args=()
-for ((i = 0; i < ${#train_args[@]}; i++)); do
-  case "${train_args[$i]}" in
-    --live-*) i=$((i + 1)) ;;
-    *) asked_train_args+=("${train_args[$i]}") ;;
-  esac
-done
+# What this command asks of the training, before the run adds its own train args.
+asked_train_args=("${train_args[@]}")
 [ -z "$normal_prior" ] || asked_train_args+=(--normal-prior "$normal_prior")
 [ -z "$dense_points" ] || asked_train_args+=(--dense-points "$dense_points")
 run_record settle-training "$exp_path" --late
