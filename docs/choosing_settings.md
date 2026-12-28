@@ -1,7 +1,7 @@
 # Choosing settings
 
 mini-mesh offers one preset per use case and keeps an option only where a measurement backs it. This page says
-which preset and options to pick and gives the numbers behind each choice. Status: 2026-12-21.
+which preset and options to pick and gives the numbers behind each choice. Status: 2026-12-28.
 
 Most numbers are F-scores at 0.1 mm and 0.05 mm (F@0.1, F@0.05) on the part of the reference surface the training
 cameras see, from the [benchmark](benchmark.md): rendered miniatures with known geometry (tarian, warrior-horseback, a
@@ -31,9 +31,10 @@ thermos among them). Most comparisons ran once per scene and seed; two seeds of 
 
 **Light.** If you walk round an object under room light or daylight, `train --fixed-light` recovers its colour better:
 it learns each photo's exposure and white balance instead of a light per photo. Do not use it for a turntable, flash,
-torch or a light that moved, where the shape fails. On six lit test scenes the base colour gained 2 to 3 dB (PSNR), but a
-steel thermos and brass goblets took on a stronger colour tint. A vase turning on a turntable came out ruined in both
-runs.
+torch or a light that moved, where the shape fails. On four lit test objects under one fixed light, two of them also with
+drifting exposure, the base colour gained 0.7 to 2.9 dB (PSNR after one brightness scale), but a steel thermos and brass
+goblets took on a stronger colour tint. It can cost shape: on the benchmark's glazed vase it gained 1.3 dB and the
+[relief](#objects) fell from 0.785 to 0.717 (one seed). A vase turning on a turntable came out ruined in both runs.
 
 **Frames.** By default `video` keeps the sharpest frame of each 1/fps window. `video --uniform` takes the frame a
 fixed time step lands on instead. Handheld video blurs often: on four of six test videos, 36 to 42% of the frames a
@@ -68,7 +69,7 @@ heights. On two rendered figures with known camera poses, one run each, `object`
 
 | Photos | F@0.1, tarian | F@0.1, warrior-horseback |
 |--------|---------------|--------------------------|
-| 84 | 0.889 | 0.917 |
+| 80 | 0.889 | 0.917 |
 | 32 | 0.886 | 0.913 |
 | 16 | 0.638 | 0.871 |
 | 8 | 0.011 | 0.012 |
@@ -85,9 +86,10 @@ These runs started the surface from a sphere, and with 16 photos that is a gambl
 | tarian, 4 seeds | 0.396 | 0.790 |
 | warrior-horseback, 2 seeds | 0.472 | 0.527 |
 
-So with at most 20 photos the object presets start from the hull. A part can still go missing: one of the two warrior-horseback runs from the hull lost the rider's upper
-body, and one of three earlier tarian runs her waist. The hull does not rescue 8 photos, and at 80 it changes nothing
-(0.913 against 0.917). The limit of 20 is a guess between the 16 and 80 photos we measured.
+So with at most 20 photos the object presets start from the hull. A part can still go missing: one of the two
+warrior-horseback runs from the hull lost the rider's upper body, and one of three earlier tarian runs her waist. The
+hull does not rescue 8 photos, and at 80 it changes nothing (0.913 against 0.917). The limit of 20 is a guess between
+the 16 and 80 photos we measured.
 
 **One side only.** If you cannot walk around the figure, say because it stands in a cabinet, spread the photos as wide
 as you can and use only the side they show. With 16 photos over 120 degrees and known poses, the photographed side of
@@ -137,9 +139,18 @@ extracting the mesh at 2048³ instead of 1024³ only added noise.
 
 **Why `object`.** The object presets train `neus-grid`, NeuS on a hash grid, on crops around the mask
 (`process --crop-factor auto`) with the photo's background rendered past the object's box. Against the same
-model on masked photos this gained F@0.1 +0.033, +0.036 and +0.011 on tarian, warrior-horseback and a scanned knight.
-The NeuS sampler also leaves no inner shell in a steel thermos, where `neus-facto` builds one (chamfer 0.03
-against 0.38 mm).
+model on masked photos, crop, background and dropped mask loss together gained (one seed, known camera frame):
+
+| Figure | F@0.1, masked photos / `object` | F@0.05, masked photos / `object` |
+|---|---|---|
+| tarian | 0.854 / 0.886 | 0.747 / 0.821 |
+| warrior-horseback | 0.863 / 0.917 | 0.637 / 0.807 |
+| scanned knight | 0.967 / 0.977 | 0.795 / 0.918 |
+| glossy plastic figure | 0.460 / 0.434 | 0.255 / 0.241 |
+
+The knight's gain at 0.1 mm is within seed noise (a second seed scored 0.961), at 0.05 mm it stays (0.904). The glossy
+figure got worse: the model also rebuilds the plinth it stands on, which the reference leaves out. The NeuS sampler also
+leaves no inner shell in a steel thermos, where `neus-facto` builds one (chamfer 0.03 against 0.38 mm).
 
 **Object against a plain backdrop.** Product photos on white can train into a mesh with walls around the object. On
 photos of one miniature against white this happened in four of eight runs (8 to 36 photos), in two of four on the
@@ -150,18 +161,20 @@ the only thing left that can show the white backdrop. Since version 0.8 the back
 opaque, and none of 11 shorter runs (4,000 steps, walls appear before that) on the same photos built walls. Few photos
 stay risky: with 12 photos and one of four seeds, part of the figure was missing, both before and after the change.
 
-**Steps.** `preview` (5k steps) reached F@0.1 0.874 against 0.894 for `object` (10k) on tarian. `object-best`
+**Steps.** The 5k steps of `preview` reached F@0.1 0.869 against 0.889 for `object` (10k) on tarian and 0.887 against
+0.916 on warrior-horseback (two seeds at 5k, one at 10k). `object-best`
 (20k) gained +0.017 / +0.031 over 10k on average and won in 4 of 4 runs (two figures, two seeds). Spending the
 time on more rays per step instead (4,096 at 10k) gained less, +0.011 / +0.020. `train --steps N` sets any
 other length and ends the learning-rate schedule with it. The annealing ends halfway, but never later than
 step 5000: the 10k and 20k runs above all ended it there.
 
-**Painted miniatures.** `miniature` sets `--pipeline.model.fg-mask-loss-mult 0.01`, which `object` leaves at 0. With
-the photo itself as background nothing else penalises white in front of white: on two figures photographed against
-white it formed a block under the base and filled a gap between cloak and saddle, and both were gone with the loss,
-with nothing else lost (one run each, by eye). A loss of 0.1 had gouged two of the DTU test objects. It is not
-the default for every masked object: on DTU scan 114 the shape got worse, 0.387 to 0.535 mm (one run each). The preset keeps 40,000 triangles: at three
-times the photo's size 12,000 showed angular hair and helmets, and a 4096 texture showed nothing on 800 px photos.
+**Painted miniatures.** `miniature` sets `--pipeline.model.fg-mask-loss-mult 0.01`, which `object` leaves at 0. With the
+photo itself as background nothing else penalises white in front of white: on two figures photographed against white it
+formed a block under the base and filled a gap between cloak and saddle, and both were gone with the loss, with nothing
+else lost (one run each, by eye). A loss of 0.1 had gouged two of the DTU test objects. It is not the default for every
+masked object: on DTU scan 114 the shape got worse, 0.387 to 0.535 mm (one run each). The preset keeps 40,000 triangles:
+at three times the photo's size 12,000 showed angular hair and helmets, and a 4096 texture showed nothing on 800 px
+photos.
 
 **Fine relief.** F-scores barely move when eyelets, buckles or faces get lost, so we also compare the surface normals
 of the unreduced mesh with the true ones in views kept out of the training. The table shows how well the relief matches
@@ -170,7 +183,7 @@ of the unreduced mesh with the true ones in views kept out of the training. The 
 
 | Run | tarian | warrior-horseback |
 |-----|--------|-------------------|
-| `preview`, 5k steps | 0.563 | 0.664 |
+| `preview`, 5k steps | 0.551 | 0.631 |
 | `object`, 10k steps | 0.605 | 0.711 |
 | 10k steps, `--normal-prior moge3` | 0.635 | 0.733 |
 | `object-best`, 20k steps | 0.643 | 0.749 |
@@ -182,11 +195,23 @@ For the most detail, train longer: `train --preset object-best --steps 50000`. `
 close in less than half the steps, if its licence allows your use.
 
 **Colour.** The object presets keep the fork's PBR colour head: base colour, roughness and metallic under a learned
-light. Against it, the plain radiance head tied on tarian and gained +0.007 / +0.012 on warrior-horseback, but broke on
-the steel thermos: normal consistency fell from 0.974 to 0.914 and the 90th-percentile accuracy error rose from 0.03 to
-2.7 mm. Radiance is not offered for objects for that reason. The reflective head (a Ref-NeRF split without geometry
-features in the specular part) lost on tarian (-0.011 / -0.026), gained +0.005 / +0.014 on warrior-horseback and tied on
-the glossy plastic figure and the thermos, so it is not offered either.
+light. It is the default because it gives those material maps, not for the shape, where the plain radiance head is often
+as good or better. F@0.1 on six lit objects (10k steps, one seed):
+
+| Object | PBR (default) | Radiance | Reflective |
+|---|---|---|---|
+| lego | 0.823 | 0.800 | 0.800 |
+| ship | 0.775 | 0.916 | 0.799 |
+| flight helmet | 0.778 | 0.780 | 0.539 |
+| brass goblets | 0.559 | 0.614 | 0.384 |
+| steel thermos, room light | 0.793 | 0.814 | 0.407 |
+| glazed vase | 0.772 | 0.785 | 0.762 |
+
+Radiance tied on tarian and the glossy plastic figure and gained +0.007 / +0.012 on warrior-horseback. On an unlit render
+of the thermos F@0.1 tied too (0.981 and 0.980), but radiance built reflections into the surface: normal consistency fell
+from 0.974 to 0.914 and the 90th-percentile accuracy error rose from 0.03 to 2.7 mm. The reflective head (a Ref-NeRF
+split without geometry features in the specular part) lost badly on three of the six objects, and on tarian (-0.011 /
+-0.026); its tie with PBR on the thermos holds for the unlit render only. It is not offered.
 
 **Material maps (`asset-pbr`).** Every object preset exports base colour plus an ORM texture; `asset-pbr` adds the
 ambient occlusion traced through the SDF. The PBR base colour beat the photo texture by 2.7 to 6.0 dB on five of seven
@@ -201,21 +226,22 @@ highlights you can see burn out, not a measured improvement.
 
 **Normal prior.** `train --normal-prior moge3` predicts a normal map per frame and pulls the surface towards it
 until step 5000 (halfway through shorter runs). Of all options this one helps most. On five scans of the DTU benchmark
-(49 or 64 photos from the front, 10k steps) the mean distance to the laser scan, in mm, fell from 2.24 to 0.67.
-`marigold`, whose licence allows commercial use, rescues the same two scans:
+(49 or 64 photos from the front, 10k steps) it lowered the mean distance to the laser scan from 1.20 to 0.67 mm.
+`marigold`, whose licence allows commercial use, comes close on the two hardest scans:
 
 | Scan | without | with `moge3` | with `marigold` |
 |---|---|---|---|
 | gold figure in the dark (110) | 3.03 | 0.93 and 1.00 | 0.96 and 0.97 |
-| glazed snowmen (69) | 5.99 | 0.61 and 0.62 | 0.65 and 0.71 |
+| glazed snowmen (69) | 0.81, after a restart | 0.61 and 0.62 | 0.65 and 0.71 |
 | shiny fruit (63) | 1.05 | 0.92 | 0.86 |
 | pale Buddha (114) | 0.49 | 0.35 | not run |
 | plaster birds (106) | 0.62 | 0.48 | not run |
 
-The first two fail without it, with either seed: the snowmen become a wall and the figure is torn. The training warns at
-step 2000 when a surface forms too slowly. Without the prior, `--pipeline.model.sdf-field.appearance radiance` saves the
-snowmen (0.82 and 0.73) and improves the gold figure (1.89 and 1.82), at the price of the material maps. NeuS reaches 0.81
-on the same five scans, 2DGS 0.86 and Neuralangelo 0.59.
+Without it the gold figure comes out torn, with either seed, and the training warns at step 2000 that the surface forms
+too slowly. The snowmen are still a fog at that step, so the training starts once more from the masks' visual hull, which
+gave 0.81 mm (one run; 5.99 before mini-mesh did this). `--pipeline.model.sdf-field.appearance radiance` improves the gold
+figure (1.89 and 1.82), at the price of the material maps. NeuS reaches 0.81 on the same five scans, 2DGS 0.86 and
+Neuralangelo 0.59.
 
 On figures photographed all round, which work without it, it gained +0.011 / +0.014 on tarian, +0.015 / +0.026 on
 warrior-horseback and +0.003 on the glossy plastic figure. Relief gained more than these scores suggest: it matched the
@@ -240,9 +266,9 @@ gain at 0.1 mm on warrior-horseback is certain. There the share of recessed surf
 25% to 21%. Plain, evenly painted areas are no reason to turn it on: the default surface was already more accurate
 there than the points. `--normal-prior moge3` gained about the same on warrior-horseback (+0.015 / +0.026) and more
 on tarian (+0.011 / +0.014), so try that first unless its non-commercial licence rules it out. The two have not been
-tested together. The points take about 4 minutes for 84 frames and come
+tested together. The points take about 4 minutes for 80 frames and come
 from weights under the DINOv3 License, which allows commercial use but bars military, nuclear, espionage and weapons
-uses (see the [README](../README.md)).
+uses (see [Presets and options](options.md#dense-match-points)).
 
 **What is fixed.** Some settings have no option because the alternatives lost: a learning rate of 0.01, an
 eikonal weight of 0.1, no camera optimisation (refining SfM poses with SO3xR3 cost -0.18 to -0.25 at 0.1 mm
@@ -359,7 +385,8 @@ the count at 250k Gaussians, trains antialiased and writes SOG next to the PLY: 
 undersell splat differences.
 
 `splat-web` gives up little on phone videos. Photos kept out of the training, 30k steps on an RTX 3090, PSNR / LPIPS
-after a small alignment and a colour fit; the files are about 240 MB against 5 to 6 MB:
+after a small alignment, without a colour fit (the [benchmark](benchmark.md)'s scores; the warp and NeRF tables below also
+fit the colour, so compare within one table only). The files are about 240 MB against 5 to 6 MB:
 
 | Capture | `splat` | `splat-web` |
 |---|---|---|
@@ -381,18 +408,19 @@ stabilisation, lens residue. Weave and patterns that were smeared come back. On 
 | gramophone and sofa | 0.369 / 17.5 | 0.316 / 18.4 |
 | fire engine | 0.312 / 18.8 | 0.270 / 19.6 |
 
-On photos from an interchangeable-lens camera it changed nothing (LPIPS 0.222 and 0.225 against 0.223 and 0.224, two
-seeds), and with exact cameras (a synthetic room) it cost 0.2 dB. It does not help where nobody filmed: fog away from the
-path varies from seed to seed. The PLY needs nothing extra, and evaluation images and the live view leave the distortion out.
-`train --resume` keeps the setting the run was started with, so a splat trained without the warp goes on without it.
+On photos from an interchangeable-lens camera it changed nothing (LPIPS after a colour fit 0.222 and 0.225 against 0.223
+and 0.224, two seeds), and with exact cameras (a synthetic room) it cost 0.2 dB. It does not help where nobody filmed:
+fog away from the path varies from seed to seed. The PLY needs nothing extra, and evaluation images and the live view
+leave the distortion out. `train --resume` keeps the setting the run was started with, so a splat trained without the warp
+goes on without it.
 
-**Video whose brightness changes.** `--pipeline.model.use-ppisp True` ([PPISP](https://arxiv.org/abs/2601.18336)) learns each
-photo's exposure and white balance and the camera's vignetting and response curve; the splat shows the average. Near the
-filmed path it changed little on two drifting clips (LPIPS 0.084 to 0.082 and 0.203 to 0.215, two seeds each), and with
-constant light it cost nothing. Away from it, white veils became rarer: 0 and 9 of 168 views on one clip, 13 and 49
-without. It stays off by default: it takes about a quarter longer to train and about 0.5 GB of GPU memory per megapixel of
-photo. It assumes one camera for all photos. nerfstudio's older `use-bilateral-grid` thins veils as well but costs 0.5 to
-1.7 dB, so prefer PPISP; the two cannot be combined.
+**Video whose brightness changes.** `--pipeline.model.use-ppisp True` ([PPISP](https://arxiv.org/abs/2601.18336)) learns
+each photo's exposure and white balance and the camera's vignetting and response curve; the splat shows the average.
+Near the filmed path it changed little on two drifting clips (LPIPS 0.084 to 0.082 and 0.203 to 0.215, two seeds each),
+and with constant light it cost nothing. Away from it, white veils became rarer: 0 and 9 of 168 views on one clip, 13
+and 49 without. It stays off by default: it takes about a quarter longer to train and about 0.5 GB of GPU memory per
+megapixel of photo. It assumes one camera for all photos. nerfstudio's older `use-bilateral-grid` thins veils as well
+but costs 0.5 to 1.7 dB, so prefer PPISP; the two cannot be combined.
 
 Haze varies a lot from seed to seed, so compare more than one run. We measured `splat` only, not the 250k cap of
 `splat-web`. Starting from a dense PatchMatch cloud instead of the SfM points made an indoor scene worse (-1.3 dB, more
@@ -425,10 +453,11 @@ on the longer side. A NeRF has no file to turn in a 3D view. `export --method po
 as shards on a room), `--method pointcloud` coloured points.
 
 The preset runs `nerfacto` as our fork ships it, which leaves the camera poses alone.
-Nerfstudio refines them while it trains, and COLMAP's were better: on the gramophone capture (10k steps, two seeds) LPIPS
-was 0.53 and 0.52 without the refinement against 0.66 and 0.60 with it, with less white fog and a smaller ghost copy of
-the gramophone. On the fire engine and on a teapot filmed all round (30k steps, one seed) the two roughly tie once
-renders are aligned to the photos. `--pipeline.model.camera-optimizer.mode SO3xR3` turns the refinement back on.
+Nerfstudio refines them while it trains, and COLMAP's were better: on the gramophone capture (10k steps, two seeds) LPIPS,
+without alignment or colour fit, was 0.53 and 0.52 without the refinement against 0.66 and 0.60 with it, with less white
+fog and a smaller ghost copy of the gramophone. On the fire engine and on a teapot filmed all round (30k steps, one seed)
+the two roughly tie once renders are aligned to the photos. `--pipeline.model.camera-optimizer.mode SO3xR3` turns the
+refinement back on.
 
 ## Changing a preset
 

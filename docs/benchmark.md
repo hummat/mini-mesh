@@ -30,7 +30,7 @@ uv run --no-project --with pytest --python "$(uv python find --script scripts/be
 
 A scene splits into what a method may see and what only the scorer sees:
 
-```
+```text
 <scene>/input/images/<frame>.png       RGB training frames
 <scene>/input/masks/<frame>.png        RGBA masked photos, alpha = object, black outside it
 <scene>/input/cameras.json             training cameras
@@ -403,7 +403,8 @@ features belong to one track. A method is scored only if it renders exactly the 
 
 ### Results
 
-Measured in December 2026 on rented RTX 3090 cards with mini-mesh's `main` after 0.9.0, seed 42.
+Measured in December 2026 on rented RTX 3090 cards, seed 42: the `hummat/mini-mesh:0.9.0` image with newer sources
+mounted over it (mini-mesh `19fc75f`, its sdfstudio fork `fc761cb3`, its nerfstudio fork `4e3819ec`).
 Minutes cover the whole run from photos and masks to the exported file.
 
 Objects with a known shape:
@@ -424,11 +425,12 @@ DTU, mean distance in mm by the official protocol (lower is better):
 | Scan | `object` | `object-prior` |
 |---|---|---|
 | 63, fruit | 0.93 | 0.88 |
-| 69, dark metal | 0.81 | 0.67 |
+| 69, glazed snowmen | 0.81 | 0.67 |
 | 110, dark gold | 2.98 | 0.94 |
 
 The normal prior changes little on the figures and rescues scan 110, whose training ends with the
-warning about a soft surface.
+warning about a soft surface. Scan 69 without the prior was still a fog at step 2000, so its training
+started once more from the masks' visual hull; its 0.81 and its run time include that restart.
 
 New views, after the small alignment (`psnr_aligned` / `lpips_aligned`). `splat-web` exports about
 5 MB, `splat` about 240 MB:

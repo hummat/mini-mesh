@@ -3,6 +3,17 @@
 Symptoms and what to do about them. Which preset and options to pick in the first place is in
 [Choosing settings](choosing_settings.md).
 
+## Quick fixes
+
+| Problem | Quick fix |
+|---------|-----------|
+| Bad results | Improve input: 30-120s video, good lighting, cover all angles; then see [FAQ](faq.md) |
+| CUDA OOM | Reduce `--pipeline.datamanager.train-num-rays-per-batch`; `--downscale-factor 2` fits too but costs accuracy |
+| Few SfM poses | Try `--matcher exhaustive`, `--method glomap`, or `--method hloc` ([non-commercial](licences.md) as configured) |
+| `No usable camera poses` | Under half of the photos got a pose, and the turntable fallback found none it trusts; see [below](#sfm-registers-few-or-no-images) |
+| Training diverges | Check dataparser near/far logs; SDF defaults auto-derive bounds, but explicit `near-plane`/`far-plane` still override |
+| Wrong mesh scale | Adjust `--scale-factor` (default 2.5); masked runs scale the object from its mask hull to radius 0.8 of the SDF sphere, `--object-radius 0` restores the camera-based scale |
+
 ## The mesh looks bad everywhere
 
 Most likely the input is the problem. A good capture:
@@ -40,9 +51,9 @@ more than 5% (one camera up to twice the step tolerance is let through for the l
 again with the focal length fixed at 5 and 8 times the longer image side (studio turntable sets are often shot with a
 field of view of a few degrees), registers the photos the mapper left out against that model, and if no result passes,
 it fits a turntable model and then frees every camera in a bundle adjustment that holds the focal length and lens,
-since no real turntable is exact. A result counts when at least 90% of the photos have a pose, the mean reprojection error is at most 1.5 px (at
-800 px images, more for larger ones), and the cameras turn as a turntable's would. The turntable fit also needs 60% of
-the matches to agree. The log has a line for every attempt.
+since no real turntable is exact. A result counts when at least 90% of the photos have a pose, the mean reprojection
+error is at most 1.5 px (at 800 px images, more for larger ones), and the cameras turn as a turntable's would. The
+turntable fit also needs 60% of the matches to agree. The log has a line for every attempt.
 
 A very long lens fits one level ring almost as well mirrored: turning the other way, with the camera as far under the
 object as it was above. Unless the matches tell the two apart, the turntable fit takes the one with the camera above,
@@ -80,8 +91,8 @@ instead of failing):
 1. `--matcher exhaustive` (instead of sequential)
 2. `--method glomap` (instead of COLMAP)
 3. `--extra` (extra flags for difficult cases, no GPU support)
-4. `--method hloc` (deep-learning features; [non-commercial](../README.md#dependencies) as configured)
-5. `--method vggsfm` (learning-based SfM; [non-commercial](../README.md#dependencies))
+4. `--method hloc` (deep-learning features; [non-commercial](licences.md) as configured)
+5. `--method vggsfm` (learning-based SfM; [non-commercial](licences.md))
 
 ## All frames register, but the cameras stack up on one side
 

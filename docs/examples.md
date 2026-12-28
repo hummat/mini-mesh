@@ -17,8 +17,8 @@ miniature holds). Name your object, e.g. `--mask-prompt "coffee pot"`. The textu
 
 ## Check first, then the final mesh
 
-`preview` trains half as long as `object` and saves a smaller mesh and texture. Look at its mesh and at `prep.html`, then train `object-best` into a new
-experiment:
+`preview` trains half as long as `object` and saves a smaller mesh and texture. Look at its mesh and at `prep.html`, then
+train `object-best` into a new experiment:
 
 ```bash
 scripts/run.sh /path/to/object.mp4 sfm --undistort process --mask sam3 \
@@ -49,7 +49,8 @@ scripts/run.sh /path/to/object.mp4 sfm --undistort process --mask sam3 train --p
 
 ## Your own masks
 
-Put RGBA frames in `INPUT/masks/`, with the photo in RGB and the object in alpha, then:
+Put RGBA frames in `masks/` beside the photo folder `images/` (`/path/to/masks` below), with the photo in RGB and the
+object in alpha, then:
 
 ```bash
 scripts/run.sh /path/to/images process --mask true

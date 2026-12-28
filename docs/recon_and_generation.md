@@ -453,7 +453,7 @@ bounds what one run per variant can show.
    into the surface. MoGe-3's and Metric3D's confidences average 0.78 of Marigold's, hence 0.064
    instead of 0.05. The decayed prior ships as `train --normal-prior` and stays off by default: the
    gain is small, each model downloads about 5 GB of weights, and MoGe-3's weights are licensed for
-   non-commercial use only (see the README).
+   non-commercial use only (see [licences.md](licences.md)).
 6. Albedo and materials. Removing the export's factor of 2 on the Ref-NeRF diffuse colour darkens figure A's base colour
    from 15.8 to 14.0 dB, since the specular branch already holds the brightness, so the factor stays. Marigold-IID per
    frame gives a plausible albedo on mokka and the glossy plastic figure, but on the miniatures it removes the painted

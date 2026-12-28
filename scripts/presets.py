@@ -282,7 +282,7 @@ OVERRIDES: list[dict[str, Any]] = [
         "masked": True,
         "choices": ["moge3", "metric3d", "marigold"],
         "help": "Guides the surface with slopes that a network reads from each photo. Try it on "
-        "dark or shiny objects: over 5 scans the mean error fell from 2.24 to 0.67 mm. It can "
+        "dark or shiny objects: over 5 scans the mean error fell from 1.20 to 0.67 mm. It can "
         "lose thin parts and downloads about 5 GB; moge3 is for non-commercial use only, and "
         "metric3d's weights state no licence.",
     },
@@ -336,7 +336,7 @@ OVERRIDES: list[dict[str, Any]] = [
         "masked": True,
         "choices": ["roma"],
         "help": "Guides the surface with many points matched between photos. Try it when recesses "
-        "have the wrong depth and the normal prior did not help. For 84 photos it took 4 min and "
+        "have the wrong depth and the normal prior did not help. For 80 photos it took 4 min and "
         "7.6 GB of GPU memory, after a 1.1 GB download.",
     },
     {
@@ -387,7 +387,7 @@ OVERRIDES: list[dict[str, Any]] = [
         "default": False,
         "help": "Learns each photo's exposure and white balance, not a light per photo. Turn it on "
         "after walking round the object in room light or daylight; a turntable, flash or moving "
-        "light ruins the shape. It gained 2 to 3 dB of base colour.",
+        "light ruins the shape. It gained 0.7 to 2.9 dB of base colour; on a vase it lost relief.",
     },
     {
         "context": "train",
