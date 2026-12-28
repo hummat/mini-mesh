@@ -16,27 +16,39 @@ from tests.test_scripts_cli import _run_script
 REPO = Path(__file__).resolve().parents[1]
 BASE = "process --mask rembg train --preset object --steps 200 export --skip"
 
-# Trainers that leave a finished run behind: config.yml and the checkpoint of the last step.
-TRAINER = """#!/usr/bin/env bash
+# Trainers that leave a finished run behind: config.yml and the checkpoint of the last step, a zip
+# archive as torch.save writes it. STUB_FAIL stops them before the config, after it, or while the
+# checkpoint is half written.
+TRAINER = r"""#!/usr/bin/env bash
 echo "$0 $*" >>"$STUB_LOG"
-model=$1 steps=100 method=""
+model=$1 steps=100 method="" load=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --output-dir) out=$2 ;;
     --experiment-name) name=$2 ;;
     --method-name) method=$2 ;;
     --trainer.max-num-iterations|--max-num-iterations) steps=$2 ;;
+    --trainer.load-dir|--load-dir) load=$2 ;;
   esac
   shift
 done
+[ "${STUB_FAIL:-}" != before_config ] || exit 1
 # The trainers name the folder after the method: the -big variants are called like the small.
 [ -n "$method" ] || method=${model%-big}
 run=$out/$name/$method/run
 models=$run/$([[ $0 == *ns-train ]] && echo nerfstudio_models || echo sdfstudio_models)
 mkdir -p "$models"
 echo "max_num_iterations: $steps" >"$run/config.yml"
+[ "${STUB_FAIL:-}" != after_config ] || exit 1
+last=$models/$(printf 'step-%09d.ckpt' $((steps - 1)))
+if [ "${STUB_FAIL:-}" = in_checkpoint ]; then
+  printf 'PK half' >"$last"
+  exit 1
+fi
+# Nothing left to train.
+[ -z "$load" ] || [ ! -f "$last" ] || exit 0
 rm -f "$models"/step-*
-touch "$models/$(printf 'step-%09d.ckpt' $((steps - 1)))"
+printf 'PK\5\6\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0' >"$last"
 """
 
 # Like rembg, turns a photo by its EXIF orientation before masking the middle of it.
@@ -63,7 +75,20 @@ TOOLS = {
     "nvidia-smi": "#!/usr/bin/env bash\necho 20000\n",
     "sdf-extract-mesh": """#!/usr/bin/env bash
 echo "$0 $*" >>"$STUB_LOG"
-while [ $# -gt 0 ]; do [ "$1" != --output-path ] || echo ply >"$2"; shift; done
+while [ $# -gt 0 ]; do
+  [ "$1" != --output-path ] || {
+    echo ply >"$2"
+    [ "${STUB_FAIL:-}" != extracting ] || exit 1
+  }
+  shift
+done
+""",
+    "sdf-texture-mesh": """#!/usr/bin/env bash
+echo "$0 $*" >>"$STUB_LOG"
+while [ $# -gt 0 ]; do
+  [ "$1" != --output-dir ] || { echo obj >"$2/mesh.obj"; echo glb >"$2/mesh.glb"; }
+  shift
+done
 """,
 }
 
@@ -85,7 +110,8 @@ class Dataset:
             "[[ $1 != *object_bound.py && $1 != *camera_check.py && $1 != *prep_viewer.py"
             ' && "$*" != *mini_mesh_viewer* ]] || exit 0\n',
         )
-        python.write_text(text, encoding="utf-8")
+        logged = '|| { echo "python3 $*" >>"$STUB_LOG"; exit 0; }\n'
+        python.write_text(text.replace("|| exit 0\n", logged), encoding="utf-8")
         self.env = {
             "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
             "STUB_LOG": str(self.log),
@@ -125,6 +151,9 @@ def cut_off_processing(data: Dataset) -> None:
 def leave_derived_files(data: Dataset) -> None:
     (data.path / "normals-moge3").mkdir()
     (data.path / "images_2").mkdir()
+    # As the runs that make them record them.
+    with (data.path / "mini_mesh_made.txt").open("a") as record:
+        record.write("normals-*\nimages_2\n")
 
 
 @dataclass

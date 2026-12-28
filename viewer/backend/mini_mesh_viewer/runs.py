@@ -368,14 +368,15 @@ def _refuse_links_out(field: str, folder: Path, roots: Mapping[str, Path]) -> No
 def _foreign(dataset: Path, experiment: str) -> list[str]:
     """The files of EXPERIMENT that no training started here wrote. Loading a configuration or a
     checkpoint runs code that it names."""
+    # By identity, not name: run.sh moves a training aside and back.
     known = {
-        (name, *seen)
+        tuple(seen)
         for launch in registry.launches(skip=True)
         if launch.dataset == str(dataset)
-        for name, seen in launch.trained.items()
+        for seen in launch.trained.values()
     }
     names = registry.training_files(dataset, experiment)
-    return [name for name in names if (name, *registry.identity(dataset / name)) not in known]
+    return [name for name in names if tuple(registry.identity(dataset / name)) not in known]
 
 
 def own_masks(spec: RunSpec, roots: Mapping[str, Path]) -> bool:

@@ -310,6 +310,19 @@ postprocess_sdf_mesh() {
   fi
 }
 
+# What was textured from the mesh before this one moves to previous_export/: it is not this mesh's
+# result, and it is not lost before the new one is done.
+retire_textures() {
+  local exp_path="$1" file old=()
+  for file in "$exp_path"/{mesh.obj,mesh_retopo.ply,final_mesh.txt,idarb} "$exp_path"/mesh*.glb "$exp_path"/*.sheet.jpg; do
+    [ ! -e "$file" ] || old+=("$file")
+  done
+  [ ${#old[@]} -gt 0 ] || return 0
+  rm -rf "$exp_path/previous_export"
+  mkdir "$exp_path/previous_export"
+  mv "${old[@]}" "$exp_path/previous_export/"
+}
+
 # Remove what was made from a mesh that has been replaced or removed since: it
 # would be taken for the current result.
 remove_stale_meshes() {
@@ -1139,6 +1152,13 @@ if [ -f "$exp_path/config.yml" ]; then
     nerf_methods=(poisson)
   fi
   model_name="$(experiment_model_name "$exp_path")"
+  # export_step notes the checkpoint the exports here were made from: after more training all of
+  # them are made again.
+  made_from="$(python3 "$script_dir/run_record.py" made-from "$exp_path")"
+  if [ -n "$made_from" ] && [ -f "$exp_path/export_step" ] && [ "$(<"$exp_path/export_step")" != "$made_from" ]; then
+    echo "[INFO]: The training went on since the last export; exporting again"
+    overwrite=true
+  fi
   if [[ "$model_name" == *nerf* ]] || [[ "$model_name" == *splat* ]] || [[ "$model_name" == *ngp* ]]; then
     if [ "$mesh_only" = true ] || [ "$texture_only" = true ] || [ -n "$input_mesh_filename" ]; then
       echo "[ERROR]: --mesh-only/--texture-only/--input-mesh-filename are only supported for SDF experiments."
@@ -1343,10 +1363,16 @@ if [ -f "$exp_path/config.yml" ]; then
       fi
     else
       if [ ! -f "$default_mesh_path" ] || [ "${overwrite:-false}" = true ]; then
+        # Under another name until it is all there, so a stop leaves the last one.
         run_task "Extracting the surface" sdf-extract-mesh \
           --load-config "$exp_path/config.yml" \
-          --output-path "$default_mesh_path" \
+          --output-path "$exp_path/mesh.part.ply" \
           "${extract_mesh_args[@]}"
+        if [ -f "$exp_path/mesh.part.ply" ]; then
+          retire_textures "$exp_path"
+          mv "$exp_path/mesh.part.ply" "$default_mesh_path"
+        fi
+        [ -z "$made_from" ] || echo "$made_from" >"$exp_path/export_step"
         record_options "$default_mesh_path" "${extract_mesh_args[@]}"
       else
         compare_options "$default_mesh_path" "${extract_mesh_args[@]}"
@@ -1421,6 +1447,7 @@ if [ -f "$exp_path/config.yml" ]; then
     offer orbit_frames --key orbit_frames "$(orbit_frames_output_path "$exp_path")"/*
   fi
   report_kept_options
+  [ -z "$made_from" ] || [ "$texture_only" = true ] || echo "$made_from" >"$exp_path/export_step"
 else
   echo "[ERROR]: Config file $exp_path/config.yml not found"
   exit 1

@@ -238,17 +238,35 @@ stage_video() {
 
 # run.sh reads the photos from <work dir>/images: copy them there unless the folder holds them already.
 stage_photos() {
-  local folder="$1" work_dir="$2" found=()
-  if [[ -d "$work_dir/images" || -d "$work_dir/images_orig" ]]; then
-    return 0
-  fi
+  local folder="$1" work_dir="$2" found=() record="$2/mini_mesh_source.txt" source photo copy
   mapfile -d '' found < <(photos_in "$folder/images")
   if [[ ${#found[@]} -eq 0 ]]; then
     mapfile -d '' found < <(photos_in "$folder")
   fi
-  mkdir -p "$work_dir/images.tmp"
-  cp -p "${found[@]}" "$work_dir/images.tmp/"
-  mv "$work_dir/images.tmp" "$work_dir/images"
+  source="$(cd "$folder" && pwd -P)"
+  # The work folder belongs to the source it was staged from, as a video's does to its video.
+  if [[ -f "$record" ]]; then
+    [[ "$(<"$record")" == "$source" ]] && return 0
+    echo "[ERROR]: $work_dir holds the work on $(<"$record"), not on $folder; use another --work-root" >&2
+    return 1
+  fi
+  if [[ -d "$work_dir/images" || -d "$work_dir/images_orig" ]]; then
+    # Staged by an earlier mini-mesh: only if it holds these very photos.
+    for photo in "${found[@]}"; do
+      for copy in "$work_dir"/{images_exif,images_orig,images}/"${photo##*/}"; do
+        [[ -f "$copy" ]] && break
+      done
+      if ! cmp -s "$photo" "$copy"; then
+        echo "[ERROR]: $work_dir holds other photos than $folder; use another --work-root" >&2
+        return 1
+      fi
+    done
+  else
+    mkdir -p "$work_dir/images.tmp"
+    cp -p "${found[@]}" "$work_dir/images.tmp/"
+    mv "$work_dir/images.tmp" "$work_dir/images"
+  fi
+  echo "$source" >"$record"
 }
 
 failed=()
@@ -267,8 +285,9 @@ for job in "${jobs[@]}"; do
     if [[ "$job" -ef "$work_dir" ]] &&
       [[ -f "$job/.mini-mesh-photos" || ! -d "$job/images" && ! -d "$job/images_orig" ]]; then
       run_input="$work_dir"
-    else
-      stage_photos "$job" "$work_dir"
+    elif [[ ! "$job" -ef "$work_dir" ]] && ! stage_photos "$job" "$work_dir"; then
+      failed+=("$name")
+      continue
     fi
   fi
 
