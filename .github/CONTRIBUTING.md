@@ -6,7 +6,7 @@ Thanks for your interest in contributing! This document covers development setup
 
 ### Prerequisites
 
-- Python 3.11+
+- Python 3.11 or 3.12
 - [uv](https://github.com/astral-sh/uv) (recommended) or pip
 - [shellcheck](https://www.shellcheck.net/) for shell script linting
 

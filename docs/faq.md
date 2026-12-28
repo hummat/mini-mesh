@@ -3,9 +3,9 @@
 Short answers; [Choosing settings](choosing_settings.md) has the measurements behind them.
 
 **Which preset should I use?**
-With masks, `object`, which run.sh picks on its own. Use `preview` first if you are unsure about the masks or
-poses and `object-best` for the final mesh. Without masks, `unmasked`. For splats, `splat`.
-`scripts/run.sh --list-presets` lists all nine.
+With masks, `object`, which run.sh picks on its own. For a painted miniature on a round base, `miniature`. Use
+`preview` first if you are unsure about the masks or poses and `object-best` for the final mesh. Without masks,
+`unmasked`. For splats, `splat`. `scripts/run.sh --list-presets` lists all ten.
 
 **Do I need masks?**
 For the object presets, yes. Without masks a run trains `unmasked`, which reconstructs the table and the room
@@ -53,7 +53,8 @@ Lower `--pipeline.datamanager.train-num-rays-per-batch` first. `--downscale-fact
 costs nothing measurable with `preview`, but it costs fine detail with `object` and longer runs.
 
 **Can I use my own masks?**
-Yes: put RGBA frames in `masks/`, with the photo in RGB and the object in alpha, and pass `process --mask true`.
+Yes: put RGBA frames in `masks/` beside the photo folder `images/`, with the photo in RGB and the object in alpha, and
+pass `process --mask true`.
 
 **Can I change a preset?**
 Train arguments after `--preset` override it for one run. For a lasting change, copy a file from `config/` and

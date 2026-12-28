@@ -49,7 +49,8 @@ scripts/run.sh /path/to/object.mp4 sfm --undistort process --mask sam3 train --p
 
 ## Your own masks
 
-Put RGBA frames in `INPUT/masks/`, with the photo in RGB and the object in alpha, then:
+Put RGBA frames in `masks/` beside the photo folder `images/` (`/path/to/masks` below), with the photo in RGB and the
+object in alpha, then:
 
 ```bash
 scripts/run.sh /path/to/images process --mask true
