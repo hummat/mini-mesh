@@ -513,6 +513,11 @@ kbd {
 .lib.rail {
   width: 64px;
 }
+/* A page with nothing to say beside it gets neither the panel nor its button. */
+.insp:has(> [hidden]:only-child),
+body:has(.insp > [hidden]:only-child) .top [aria-label="Details"] {
+  display: none;
+}
 .insp {
   width: 288px;
   flex: none;
