@@ -24,7 +24,6 @@ function scan(root: string, name: string, command: "draco" | "meshopt"): void {
 test("Draco and Meshopt models open, and only Draco fetches its decoder", async ({ page }) => {
   const root = mkdtempSync(join(tmpdir(), "mini-mesh-draco-"));
   scan(root, "packed", "meshopt");
-  scan(root, "squeezed", "draco");
   const env = { ...process.env, XDG_CACHE_HOME: join(root, "cache"), XDG_STATE_HOME: join(root, "state") };
   const probe = createServer();
   await new Promise<void>((done) => probe.listen(0, "127.0.0.1", done));
@@ -45,6 +44,7 @@ test("Draco and Meshopt models open, and only Draco fetches its decoder", async 
       }),
     );
     await page.goto(address);
+    await expect(page).not.toHaveURL(/token=/); // signed in
     const open = async (name: string) => {
       await page.goto(`${new URL(address).origin}/#/`);
       await page.getByRole("main").getByRole("link", { name }).click();
@@ -54,6 +54,8 @@ test("Draco and Meshopt models open, and only Draco fetches its decoder", async 
     };
     await open("packed");
     expect(decoder).toEqual([]);
+    // Only now: the gallery draws a picture of every scan it lists.
+    scan(root, "squeezed", "draco");
     await open("squeezed");
     expect(decoder).not.toEqual([]);
     expect(problems).toEqual([]);
