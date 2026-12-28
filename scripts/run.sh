@@ -39,12 +39,13 @@ finish_script() {
   [ -z "$stopped_by" ] || status="STOPPED by SIG$stopped_by"
   [ -z "$exp_path" ] || run_record settle-training "$exp_path" || true
   [ ! -d "${input_dir:-}" ] || run_record settle "$input_dir" || true
-  local soft="" warning model_file
+  local soft=() warning model_file # soft: the line for the log and the one for the app
   # Warnings that the log would bury go to the app as notices, which it shows on the finished result.
   # Also for a run that only exports again: the result still comes from that training.
   if [ "${model:-}" = neus-grid ] && [ -f "$exp_path/config.yml" ] \
-    && { [ "$trained" = true ] || [ "$exit_code" -eq 0 ]; }; then
-    soft=$(python3 "$script_dir/soft_surface.py" "$exp_path" "$input_dir/transforms.json") || true
+    && { [ "$trained" = true ] || [ "$pipeline_stage" = export ] || [ "$exit_code" -eq 0 ]; }; then
+    mapfile -t soft < <(python3 "$script_dir/soft_surface.py" "$exp_path" "$input_dir/transforms.json")
+    [ -z "${soft[*]}" ] || emit notice "text=${soft[1]}"
   fi
   # The camera check's warnings stay with the dataset until it is processed again.
   if [ "$exit_code" -eq 0 ] && [ -f "${input_dir:-}/camera_check.json" ]; then
@@ -55,6 +56,8 @@ print(*json.load(open(sys.argv[1])).get("notices", []), sep="\n")' "$input_dir/c
   fi
   if [ "$exit_code" -ne 0 ] && ! [ -e "${MINI_MESH_ATTEMPT_DIR:-}/stop" ]; then
     local reason="Ended with exit code $exit_code. The log shows why."
+    # Without a result the app shows no notices.
+    [ -z "${soft[*]}" ] || reason+=" ${soft[1]}"
     [ -z "$stopped_by" ] || reason="Stopped by SIG$stopped_by."
     if [ "$stage_state" = running ]; then
       stage_event failed "$reason"
@@ -85,7 +88,7 @@ print(*json.load(open(sys.argv[1])).get("notices", []), sep="\n")' "$input_dir/c
     echo "[INFO]: The earlier training waits in $exp_path.previous until the new one is complete"
   fi
   # Last, so it is the line a reader ends on.
-  [ -z "$soft" ] || echo "$soft"
+  [ -z "${soft[*]}" ] || echo "${soft[0]}"
   if [ -n "$mail_addr" ] && [ -n "$logfile" ]; then
     if command -v mail >/dev/null; then
       mail -s "[mini-mesh] Job '$name': $status" "$mail_addr" < "$logfile"
@@ -492,10 +495,10 @@ restart_with_normals() {
     run_record aside "$exp_path"
     start_training
   else
+    local failed=$?
     run_record settle "$input_dir"
     echo "[WARN]: $why, and the normals that would help could not be computed (exit code $failed): training goes on without them." >&2
     emit notice "text=$why. Normals read from the photos would help, but could not be computed, so the training went on without them."
-    local failed=$?
     append_resume_args train_args "$model" "$(training_checkpoint_dir "$model" "$exp_path")" ""
   fi
 }

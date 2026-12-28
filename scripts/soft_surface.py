@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""After a training, say that its surface stayed soft: soft_surface.py RUN TRANSFORMS
+"""After a training, say that its surface stayed soft or came apart: soft_surface.py RUN TRANSFORMS
 
-The trainer warns about this at step 2000, in the middle of a long log and with advice for its own
-scripts. This repeats its rule (neus-grid, limits from sdfstudio's neus.py) from what the run left
-behind: the sharpness `s_val` in the TensorBoard events. Silent for unmasked data, with a normal
-prior, and when the run has no events (another --vis).
+Prints one line for the log and one in the app's words, or nothing. The trainer warns about a soft
+surface at step 2000, in the middle of a long log and with advice for its own scripts, and not about
+one that comes apart later. This applies its limits (neus-grid, in sdfstudio's neus.py) to what the
+run left behind: the sharpness `s_val` in the TensorBoard events. Silent for unmasked data and when
+the run has no events (another --vis); a normal prior silences only the advice to add one.
 """
 
 from __future__ import annotations
@@ -16,15 +17,7 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import events  # noqa: E402
-
 TAG = b"Train Metrics Dict/s_val"
-# The app's own words for the finished result: no flags, no numbers, the app's labels.
-APP = (
-    "The surface stayed soft in training, so parts of the model may be torn or dented. "
-    "Run again with changes, with Normal prior set to marigold."
-)
 
 
 def limits() -> dict[str, float]:
@@ -66,9 +59,11 @@ def _fields(data: bytes) -> Iterator[tuple[int, int | bytes]]:
         yield number, value
 
 
-def sharpness(events: Path, at_step: float) -> float | None:
-    """`s_val` at AT_STEP, from a TensorBoard events file: records of a length, its checksum, an
-    Event message and another checksum. Scalars are small, so images are skipped unread."""
+def sharpness(events: Path, at_step: float) -> tuple[float | None, float | None]:
+    """`s_val` at AT_STEP and the last one from then on, from a TensorBoard events file: records of
+    a length, its checksum, an Event message and another checksum. Scalars are small, so images are
+    skipped unread."""
+    there = last = None
     with events.open("rb") as file:
         while len(header := file.read(12)) == 12:
             size = struct.unpack("<Q", header[:8])[0]
@@ -80,16 +75,15 @@ def sharpness(events: Path, at_step: float) -> float | None:
                 break
             event = dict(_fields(record))
             step = event.get(2, 0)
-            if isinstance(step, int) and step > at_step:
-                break
             summary = event.get(5)
-            if step != at_step or not isinstance(summary, bytes):
+            if not isinstance(step, int) or step < at_step or not isinstance(summary, bytes):
                 continue
             for _, value in _fields(summary):
                 entry = dict(_fields(value)) if isinstance(value, bytes) else {}
                 if entry.get(1) == TAG and isinstance(number := entry.get(2), bytes):
-                    return struct.unpack("<f", number)[0]
-    return None
+                    last = struct.unpack("<f", number)[0]
+                    there = last if step == at_step else there
+    return there, last
 
 
 def _setting(config: str, name: str) -> str:
@@ -97,12 +91,11 @@ def _setting(config: str, name: str) -> str:
     return found[1] if found else ""
 
 
-def advice(run: Path, transforms: Path) -> str | None:
+def advice(run: Path, transforms: Path) -> tuple[str, str] | None:
     config = (run / "config.yml").read_text(encoding="utf-8")
     masked = re.search(r'"fg_mask_from_alpha": *true', transforms.read_text(encoding="utf-8"))
     if (
         not masked
-        or float(_setting(config, "mono_normal_loss_mult") or 0) > 0
         or _setting(config, "use_grid_feature") != "true"
         or not 0 < int(_setting(config, "anneal_end") or 0) <= 5000
     ):
@@ -111,10 +104,32 @@ def advice(run: Path, transforms: Path) -> str | None:
     if len(limit) < 3:  # a fork without the warning
         return None
     step, weak = limit["SHARPNESS_STEP"], limit["WEAK"]
-    # A resumed run has several files; the newest that reached the step counts.
+    prior = float(_setting(config, "mono_normal_loss_mult") or 0) > 0
+    # A resumed run has several files; the newest that has a value counts.
     files = sorted(run.glob("events.out.tfevents.*"), key=lambda p: p.stat().st_mtime, reverse=True)
-    value = next((v for f in files if (v := sharpness(f, step)) is not None), None)
-    if value is None or value >= weak:
+    found = [sharpness(file, step) for file in files]
+    value = next((there for there, _ in found if there is not None), None)
+    last = next((last for _, last in found if last is not None), None)
+    # In 296 of our runs the last value was at most 24 where no surface was left and at least 116
+    # everywhere else, so the trainer's limit for fog tells them apart at the end too.
+    if last is not None and last < limit["FOG"]:
+        formed = value is None or value >= limit["FOG"]
+        what = "came apart during training" if formed else "never formed in training"
+        # Both have to start afresh: this training cannot be continued to a usable surface.
+        remedy = (
+            "More photos from all sides help; train --overwrite then replaces this run."
+            if prior
+            else "More photos from all sides help, or normals read from the photos: add train "
+            "--normal-prior marigold --overwrite to the command. --overwrite replaces this run."
+        )
+        app = "" if prior else ", or with Normal prior set to marigold"
+        return (
+            f"[WARN]: The surface {what} (s_val {last:.0f} at the last step, usually above "
+            f"{weak:.0f}), so the model is probably unusable. {remedy}",
+            f"The surface {what}, so the model is probably unusable. Run again with more photos "
+            f"from all sides{app}.",
+        )
+    if prior or value is None or value >= weak:
         return None
     if value < limit["FOG"]:
         outlook = "was still a soft fog", "the mesh is probably unusable"
@@ -124,11 +139,12 @@ def advice(run: Path, transforms: Path) -> str | None:
         f"[WARN]: The surface {outlook[0]} at step {step:.0f} of training (s_val {value:.0f}, "
         f"usually above {weak:.0f}), so {outlook[1]}. Normals read from the photos help most: add "
         "train --normal-prior marigold --overwrite to the command (in the app: Normal prior; moge3 "
-        "is the non-commercial alternative). --overwrite replaces this run."
+        "is the non-commercial alternative). --overwrite replaces this run.",
+        # The app's own words: no flags, no numbers, the app's labels.
+        "The surface stayed soft in training, so parts of the model may be torn or dented. "
+        "Run again with changes, with Normal prior set to marigold.",
     )
 
 
 if __name__ == "__main__":
-    if message := advice(Path(sys.argv[1]), Path(sys.argv[2])):
-        print(message)
-        events.emit("notice", text=APP)
+    print(*(advice(Path(sys.argv[1]), Path(sys.argv[2])) or ()), sep="\n")

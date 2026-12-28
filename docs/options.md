@@ -53,8 +53,9 @@ computed (no network for the 5 GB of weights, too little memory), the training g
 the last line of the run says how to add them later. `train --normal-prior none` turns this restart off; so do a normal
 prior, a `--pipeline.model.stop-on-fog` or `--pipeline.model.stop-on-soft` of your own, a resume, and a
 `transforms.json` that mini-mesh did not write. It needs an sdfstudio fork with `--pipeline.model.stop-on-soft`; with an
-older one the run only ends with the warning. The app lists the restarts, and the warnings about cameras and masks,
-beside the finished result.
+older one the run only ends with the warning. A surface that comes apart later, seen with 8 photos, starts nothing
+again: the run ends with a warning that the model is probably unusable, with a normal prior too. The app lists the
+restarts, and the warnings about cameras and masks, beside the finished result.
 
 A preset is a shell file in `config/`. A custom one needs a path with a `/`, such as `./my-preset.sh`, since a
 bare name never loads a file from the working directory; copy a bundled preset to start. `train --model NAME`

@@ -249,6 +249,7 @@ def add_fork(data: Dataset) -> None:
     (components / "lib_ppisp.py").touch()
     (root / "sdfstudio" / "models").mkdir()
     (root / "sdfstudio" / "models" / "neus.py").write_text(
+        "SHARPNESS_STEP = 2000\nFOG = 100.0\nWEAK = 200.0\n"
         "stop_on_fog: bool = False\nstop_on_soft: bool = False\n"
     )
     (scripts / "mono_priors.py").touch()

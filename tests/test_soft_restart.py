@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from tests.test_rerun import Dataset, add_fork
+from tests.test_soft_surface import write_events
 
 TRAIN = "process --mask rembg train --preset object --steps 200"
 HULL = "--pipeline.model.hull-init True"
@@ -117,6 +118,29 @@ def test_without_marigold_the_training_goes_on(
     assert "could not be computed (exit code 1): training goes on without them" in output
     assert not recorded_prior(data)
     assert not starts(data.done(f"{TRAIN} export --skip"))
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_surface_that_came_apart_is_named_also_when_the_export_fails(
+    tmp_path: Path, fails: bool
+) -> None:
+    data = soft_dataset(tmp_path, "")
+    data.done(f"{TRAIN} --normal-prior marigold export --skip")
+    with (data.run_dir() / "config.yml").open("a") as config:
+        config.write("anneal_end: 5000\nmono_normal_loss_mult: 0.05\nuse_grid_feature: true\n")
+    write_events(data.run_dir(), {2000: 1268.0, 9990: 11.0})
+    data.env |= {"MINI_MESH_ATTEMPT_DIR": str(tmp_path / "attempt")}
+    data.env |= {"STUB_FAIL": "extracting"} if fails else {}
+
+    status, output, _ = data.run("train --skip export --mesh-only")
+
+    assert (status != 0) is fails
+    assert "[WARN]: The surface came apart during training (s_val 11" in output
+    events = "".join(p.read_text() for p in (tmp_path / "attempt").rglob("*.jsonl"))
+    told = [json.loads(line)["data"] for line in events.splitlines() if "came apart" in line]
+    assert [d for d in told if "text" in d]
+    # The app shows no notices without a result, so the reason of the failure says it too.
+    assert bool([d for d in told if d.get("state") == "failed"]) is fails
 
 
 def test_the_app_is_told_why_the_training_started_again(tmp_path: Path) -> None:
