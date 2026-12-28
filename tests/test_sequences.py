@@ -14,9 +14,12 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import pytest
 
 from tests.test_rerun import REMBG, REPO, Dataset
 
@@ -384,6 +387,55 @@ def test_no_sequence_loses_a_file_or_shows_an_old_model(tmp_path: Path) -> None:
         failures = [story for story in pool.map(failure, seeds) if story]
 
     assert not failures, f"{len(failures)} of {len(seeds)} failed\n" + "\n\n".join(failures)
+
+
+@pytest.mark.parametrize("stop", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("target", ["all", "run.sh"])
+@pytest.mark.parametrize("app", [False, True])
+def test_a_stopped_run_says_so_and_never_success(
+    tmp_path: Path, stop: signal.Signals, target: str, app: bool
+) -> None:
+    """A real signal: to every process of the run, or to run.sh alone while its tool goes on and
+    ends well."""
+    project = Project(tmp_path, random.Random(0))
+    ready, subject = tmp_path / "ready", tmp_path / "subject"
+    trainer = project.source / "sdf-train"
+    trainer.rename(project.source / "trainer")
+    for name, body in (
+        ("sdf-train", f'touch "{ready}"\nsleep 1\nexec "{project.source / "trainer"}" "$@"\n'),
+        ("mail", f'echo "$2" >"{subject}"\n'),
+    ):
+        (project.source / name).write_text(f"#!/usr/bin/env bash\n{body}", encoding="utf-8")
+        (project.source / name).chmod(0o755)
+    env = os.environ | project.env | {"STUB_COUNT": str(tmp_path / "count")}
+    env |= {"MINI_MESH_LOCAL_PREFIX": "/nonexistent", "MINI_MESH_VENV_BIN": "/nonexistent"}
+    if app:
+        env["MINI_MESH_ATTEMPT_DIR"] = str(tmp_path / "attempt")
+    (tmp_path / "count").write_text("0")
+    command = f"--mail me@example.org {SPLIT} 200 --name scan export --skip".split()
+    log = tmp_path / "log.txt"
+    with log.open("w") as out:
+        run = subprocess.Popen(
+            ["bash", str(REPO / "scripts" / "run.sh"), str(project.path), *command],
+            env=env,
+            stdout=out,
+            stderr=out,
+            start_new_session=True,
+        )
+        deadline = time.monotonic() + 60
+        while not ready.exists() and run.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert ready.exists(), log.read_text()
+        (os.killpg if target == "all" else os.kill)(run.pid, stop)
+        run.wait(timeout=60)
+    while not subject.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+
+    output = log.read_text()
+    assert run.returncode == 128 + stop, output
+    assert "SUCCESS" not in output
+    assert f"STOPPED by {stop.name}" in output
+    assert f"STOPPED by {stop.name}" in subject.read_text()
 
 
 if __name__ == "__main__":

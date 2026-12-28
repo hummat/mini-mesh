@@ -30,10 +30,13 @@ stage_state=""     # its last reported state
 exp_path=""        # the training's run directory, once the train stage has it
 trained=false      # whether this run trained it to the end
 exported=false     # whether its export went through
+stopped_by=""      # the signal that stopped the run
 
 finish_script() {
   local exit_code=$?
+  trap '' INT TERM HUP # a second signal does not cut the tidying short
   local status; status=$([ "$exit_code" -eq 0 ] && echo "SUCCESS" || echo "FAILED")
+  [ -z "$stopped_by" ] || status="STOPPED by SIG$stopped_by"
   [ -z "$exp_path" ] || run_record settle-training "$exp_path" || true
   [ ! -d "${input_dir:-}" ] || run_record settle "$input_dir" || true
   local soft="" warning model_file
@@ -52,6 +55,7 @@ print(*json.load(open(sys.argv[1])).get("notices", []), sep="\n")' "$input_dir/c
   fi
   if [ "$exit_code" -ne 0 ] && ! [ -e "${MINI_MESH_ATTEMPT_DIR:-}/stop" ]; then
     local reason="Ended with exit code $exit_code. The log shows why."
+    [ -z "$stopped_by" ] || reason="Stopped by SIG$stopped_by."
     if [ "$stage_state" = running ]; then
       stage_event failed "$reason"
     else
@@ -84,10 +88,11 @@ print(*json.load(open(sys.argv[1])).get("notices", []), sep="\n")' "$input_dir/c
 }
 
 trap finish_script EXIT
-if [ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]; then
-  # Without this the EXIT trap of a terminated shell sees the last command's status, often 0.
-  trap 'exit 143' TERM
-fi
+# Without these the EXIT trap of a stopped run sees the last command's status, often 0, and a run
+# goes on after a Ctrl-C that the running tool answered by ending well.
+trap 'stopped_by=HUP; exit 129' HUP
+trap 'stopped_by=INT; exit 130' INT
+trap 'stopped_by=TERM; exit 143' TERM
 
 # What mini-mesh made and from what: the rules for deleting, keeping and reusing are in run_record.py.
 # -I: the sitecustomize that env.sh puts on PYTHONPATH imports torch, a second per call.
@@ -1315,7 +1320,8 @@ stale=()
 # Set up logging if --mail is specified
 if [ -n "$mail_addr" ]; then
   logfile="$input_dir/run.log"
-  exec > >(tee -a "$logfile") 2>&1
+  # tee stays when the run is stopped, so that the end of the log is written and mailed.
+  exec > >(trap '' INT TERM HUP; exec tee -i -a "$logfile") 2>&1
   verbose_echo "Logging to $logfile, will email $mail_addr on completion"
 fi
 
