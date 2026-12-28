@@ -602,12 +602,13 @@ export class LibraryPage implements Page {
 
   private nothing(): (HTMLElement | false)[] {
     const { launcher } = this.api.session;
+    // Where one can be started, the tiles that do so say enough.
+    if (launcher) return [h("div", { class: "tiles" }, this.fresh, this.single)];
     return [
-      launcher && h("div", { class: "tiles" }, this.fresh, this.single),
       notice(
         "empty",
         "No scans yet",
-        !launcher && h("p", null, "Start the app with --root on a folder that holds scans."),
+        h("p", null, "Start the app with --root on a folder that holds scans."),
       ),
     ];
   }
@@ -884,6 +885,7 @@ export class LibraryPage implements Page {
   }
 
   private renderDetails(items: Item[]): void {
+    this.details.hidden = !items.length; // there is no result to ask about
     const item = items.find((i) => i.card?.result === this.open);
     const state = item && [
       nameOf(item),

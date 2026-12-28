@@ -30,6 +30,7 @@ from .frames import (
     camera_up,
     dataparser_edge,
     display_edge,
+    edge,
     model_cameras,
     train_edge,
     transforms_edges,
@@ -218,15 +219,24 @@ def read_transforms(dataset: Path, roots: Sequence[Path]) -> dict[str, Any] | No
 def geometry_frame(
     relpath: str, dataset: Path, roots: Sequence[Path]
 ) -> tuple[str | None, list[FrameEdge]]:
-    """The training frame an experiment's file is in, and the edge to it if one is recorded in
-    files that lie in one of the ROOTS."""
+    """The frame an experiment's file is in and the edges from it, as far as they are recorded in
+    files that lie in one of the ROOTS. That is the training frame, or for a model that was scaled
+    to real size a frame of its own, so that cameras and photos still meet it."""
     match = EXPERIMENT.match(relpath)
     if match is None:
         return None, []
     frame = f"train/{match['name']}/{match['model']}"
     data = read_transforms(dataset, roots)
     found = train_edge((dataset / relpath).parent, frame, data, roots)
-    return frame, [found] if found else []
+    edges = [found] if found else []
+    path = dataset / relpath
+    if path.suffix.lower() in (".glb", ".gltf"):
+        scale = gltf.real_size_scale(allowed(path, roots))
+        if scale != 1:
+            scaled = f"{frame}*{scale!r}"
+            edges.append(edge(scaled, frame, np.diag([1 / scale] * 3 + [1.0])))
+            return scaled, edges
+    return frame, edges
 
 
 def train_config(offer: TrainOffer, dataset: Path) -> TrainConfig:

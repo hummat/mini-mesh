@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from mini_mesh_viewer import colmap_model
+from mini_mesh_viewer.artifacts import geometry_frame
 from mini_mesh_viewer.datasets import Library, find_datasets
 from mini_mesh_viewer.frames import transforms_camera, transforms_edges, turn_up
 from mini_mesh_viewer.protocol import Artifact, Camera, CompareManifest, PrepScene, SfmScene
@@ -105,6 +106,34 @@ def test_meshes_and_cameras_meet_in_every_frame(tmp_path: Path) -> None:
         base, top = shown[:20, 1], shown[24:, 1]  # block, tower
         assert top.max() > base.max()
         assert np.ptp(shown[:, 1]) > 0.9 * np.linalg.norm(points.max(0) - points.min(0)) / 2
+
+
+def test_a_model_scaled_to_real_size_still_meets_the_cameras(tmp_path: Path) -> None:
+    """round_base.py --diameter records the scale in the GLB; the cameras keep the old one."""
+    run = tmp_path / "scan/train/scan/neus-grid/run"
+    run.mkdir(parents=True)
+    transform = np.eye(4)[:3].tolist()
+    (run / "mesh_frame.json").write_text(json.dumps({"transform": transform, "scale_factor": 2.0}))
+
+    def placed(name: str, extras: dict) -> np.ndarray:
+        doc = json.dumps({"asset": {"version": "2.0", "extras": extras}}).encode()
+        doc += b" " * (-len(doc) % 4)
+        head = struct.pack("<4sII", b"glTF", 2, 20 + len(doc))
+        (run / name).write_bytes(head + struct.pack("<I4s", len(doc), b"JSON") + doc)
+        relpath = f"train/scan/neus-grid/run/{name}"
+        frame, edges = geometry_frame(relpath, tmp_path / "scan", [tmp_path])
+        point, at = np.array([[1.0, 2.0, 3.0]]), frame
+        while at != "sfm/final":
+            step = next(e for e in edges if at in (e.from_, e.to))
+            edges.remove(step)
+            forward = step.from_ == at
+            matrix = _matrix(step.matrix)
+            point = _move(matrix if forward else np.linalg.inv(matrix), point)
+            at = step.to if forward else step.from_
+        return point
+
+    plain = placed("mesh.clean.glb", {})
+    np.testing.assert_allclose(placed("mesh.round.glb", {"mini_mesh_scale": 0.25}), plain * 4)
 
 
 def test_comparison_places_a_run_on_the_ground_truth() -> None:
