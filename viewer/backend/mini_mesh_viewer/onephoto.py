@@ -114,6 +114,7 @@ class Studio:
             PhotoView(
                 side=v["side"],
                 state=v["state"],
+                looks_like_front=v.get("looks_like_front", False),
                 origin=v["origin"],
                 picture=_dated(folder, v.get("proposal") or v.get("picture")),
                 masked=_dated(folder, v.get("masked")),

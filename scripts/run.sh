@@ -39,12 +39,13 @@ finish_script() {
   [ -z "$stopped_by" ] || status="STOPPED by SIG$stopped_by"
   [ -z "$exp_path" ] || run_record settle-training "$exp_path" || true
   [ ! -d "${input_dir:-}" ] || run_record settle "$input_dir" || true
-  local soft="" warning model_file
+  local soft=() warning model_file # soft: the line for the log and the one for the app
   # Warnings that the log would bury go to the app as notices, which it shows on the finished result.
   # Also for a run that only exports again: the result still comes from that training.
   if [ "${model:-}" = neus-grid ] && [ -f "$exp_path/config.yml" ] \
-    && { [ "$trained" = true ] || [ "$exit_code" -eq 0 ]; }; then
-    soft=$(python3 "$script_dir/soft_surface.py" "$exp_path" "$input_dir/transforms.json") || true
+    && { [ "$trained" = true ] || [ "$pipeline_stage" = export ] || [ "$exit_code" -eq 0 ]; }; then
+    mapfile -t soft < <(python3 "$script_dir/soft_surface.py" "$exp_path" "$input_dir/transforms.json")
+    [ -z "${soft[*]}" ] || emit notice "text=${soft[1]}"
   fi
   # The camera check's warnings stay with the dataset until it is processed again.
   if [ "$exit_code" -eq 0 ] && [ -f "${input_dir:-}/camera_check.json" ]; then
@@ -55,6 +56,8 @@ print(*json.load(open(sys.argv[1])).get("notices", []), sep="\n")' "$input_dir/c
   fi
   if [ "$exit_code" -ne 0 ] && ! [ -e "${MINI_MESH_ATTEMPT_DIR:-}/stop" ]; then
     local reason="Ended with exit code $exit_code. The log shows why."
+    # Without a result the app shows no notices.
+    [ -z "${soft[*]}" ] || reason+=" ${soft[1]}"
     [ -z "$stopped_by" ] || reason="Stopped by SIG$stopped_by."
     if [ "$stage_state" = running ]; then
       stage_event failed "$reason"
@@ -72,11 +75,20 @@ print(*json.load(open(sys.argv[1])).get("notices", []), sep="\n")' "$input_dir/c
     model_file=$(run_record export-result "$exp_path")
     [ -z "$model_file" ] || echo "Model: $model_file"
   fi
+  # An export that ends early leaves the one it was replacing there.
+  if [ "$pipeline_stage" = export ] && [ "$exit_code" -ne 0 ]; then
+    for model_file in "$exp_path"/previous_export/*.{glb,ply}; do
+      if [ -f "$model_file" ] && [ ! -e "$exp_path/${model_file##*/}" ]; then
+        echo "[INFO]: The earlier export is in $exp_path/previous_export"
+        break
+      fi
+    done
+  fi
   if [ -n "$exp_path" ] && [ -f "$exp_path.previous/config.yml" ]; then
     echo "[INFO]: The earlier training waits in $exp_path.previous until the new one is complete"
   fi
   # Last, so it is the line a reader ends on.
-  [ -z "$soft" ] || echo "$soft"
+  [ -z "${soft[*]}" ] || echo "${soft[0]}"
   if [ -n "$mail_addr" ] && [ -n "$logfile" ]; then
     if command -v mail >/dev/null; then
       mail -s "[mini-mesh] Job '$name': $status" "$mail_addr" < "$logfile"
@@ -431,6 +443,66 @@ normal_prior_weight() {
   esac
 }
 
+# Compute the normals of PRIOR; what the priors write is ours.
+prepare_normals() {
+  local names=("normals-$1")
+  [ "$1" != moge3 ] || names+=(normals-metric3d) # whose confidence it takes
+  run_record amend "$input_dir" "${names[@]}" transforms.json
+  compute_normal_priors "$input_dir" "$1"
+}
+
+# Train on the normals of PRIOR. Flags appended here would override the train args' own, so theirs stay. The decay ends
+# halfway through the run but by step 5000 at the latest, as measured at 10k and 20k steps.
+add_normal_args() {
+  [[ " ${train_args[*]}" == *" --pipeline.model.mono-normal-loss-mult"[\ =]* ]] ||
+    train_args+=("--pipeline.model.mono-normal-loss-mult" "$(normal_prior_weight "$1")")
+  [[ " ${train_args[*]}" == *" --pipeline.model.mono-normal-decay-end"[\ =]* ]] ||
+    train_args+=("--pipeline.model.mono-normal-decay-end" "$(prior_decay_end "${run_steps:-10000}")")
+  echo "[INFO]: Normal prior $1; train args set its weight and decay with --pipeline.model.mono-normal-loss-mult and --pipeline.model.mono-normal-decay-end"
+}
+
+start_training() {
+  local resumed=()
+  [ "$train_resume" != true ] || resumed=(--resume)
+  run_record start "$exp_path" --data "$process_record" --preset="$preset" --model="$model" --steps="$run_steps" \
+    "${resumed[@]}" -- "${asked_train_args[@]}"
+}
+
+run_trainer() {
+  run_cmd "$script_dir"/train.sh "$model" "$name" "$input_dir" "${preset_args[@]}" "${train_args[@]}" "$@" \
+    --timestamp run
+}
+
+# The surface was still soft at step 2000 and the training ended there with a checkpoint: set it aside and prepare one
+# with Marigold's normals, whose licence allows commercial use, or go on from the checkpoint if there are none.
+restart_with_normals() {
+  local why="The surface was still soft after 2,000 steps"
+  # A start from the visual hull, which train.sh may have chosen, stays.
+  if grep -Eq '^ *hull_init: true$' "$exp_path/config.yml" \
+    && [[ " ${train_args[*]//_/-}" != *" --pipeline.model.hull-init"[\ =]* ]]; then
+    train_args+=(--pipeline.model.hull-init True)
+  fi
+  echo
+  if (prepare_normals marigold); then
+    run_record settle "$input_dir"
+    echo "[WARN]: $why: training starts once again, with normals read from the photos (--normal-prior marigold)." \
+      "train --normal-prior none never does this."
+    emit notice "text=$why, so the training started again with normals read from the photos (marigold)."
+    normal_prior=marigold
+    note_asked_train_args
+    add_normal_args marigold
+    run_record settle-training "$exp_path"
+    run_record aside "$exp_path"
+    start_training
+  else
+    local failed=$?
+    run_record settle "$input_dir"
+    echo "[WARN]: $why, and the normals that would help could not be computed (exit code $failed): training goes on without them." >&2
+    emit notice "text=$why. Normals read from the photos would help, but could not be computed, so the training went on without them."
+    append_resume_args train_args "$model" "$(training_checkpoint_dir "$model" "$exp_path")" ""
+  fi
+}
+
 # Path of a script in the installed sdfstudio fork, which has scripts/ next to sdfstudio/, in
 # site-packages as in a checkout.
 fork_script() {
@@ -612,12 +684,15 @@ function help_text {
   echo "                                                              balance instead of a light per photo; for photos from a"
   echo "                                                              camera walked round the object in room light or daylight,"
   echo "                                                              not for a turntable, flash, torch or a light that moved"
-  echo "                       --normal-prior <str>                   Monocular normal prior: moge3, metric3d, marigold"
+  echo "                       --normal-prior <str>                   Monocular normal prior: moge3, metric3d, marigold, none"
   echo "                                                              (moge3: non-commercial; metric3d: weights without a"
   echo "                                                              licence)"
   echo "                                                              (SDF models on masked data; computes the priors for"
   echo "                                                              the processed frames and trains with the measured"
-  echo "                                                              weight, decayed to 0 by step 5000 or halfway)"
+  echo "                                                              weight, decayed to 0 by step 5000 or halfway)."
+  echo "                                                              Unset, a neus-grid run on masked data whose surface"
+  echo "                                                              is still soft at step 2000 starts again with"
+  echo "                                                              marigold; none prevents that"
   echo "                       --dense-points <str>                   3D points from dense image matches: roma"
   echo "                                                              (SDF models on masked data; matches the training"
   echo "                                                              frames and pulls the surface to the points with"
@@ -930,11 +1005,11 @@ while [ $# -gt 0 ]; do
       ;;
     --normal-prior)
       if [ "$current_context" = "train" ]; then
-        if [ "$2" = moge3 ] || [ "$2" = metric3d ] || [ "$2" = marigold ]; then
+        if [ "$2" = moge3 ] || [ "$2" = metric3d ] || [ "$2" = marigold ] || [ "$2" = none ]; then
           normal_prior="$2"
           shift 2
         else
-          echo "Error: Unsupported normal prior '$2'. Supported: moge3, metric3d, marigold"
+          echo "Error: Unsupported normal prior '$2'. Supported: moge3, metric3d, marigold, none"
           exit 1
         fi
       else
@@ -1191,7 +1266,7 @@ elif [ -n "$steps" ]; then
 fi
 
 # The normal loss lives in the fork's surface models.
-if [ -n "$normal_prior" ] && uses_nerfstudio_trainer "$model"; then
+if [ "${normal_prior:-none}" != none ] && uses_nerfstudio_trainer "$model"; then
   echo "[ERROR]: train --normal-prior requires an SDF model, not $model" >&2
   exit 1
 fi
@@ -1590,18 +1665,9 @@ else
     if uses_nerfstudio_trainer "$model" && data_is_masked; then
       train_args+=("--pipeline.model.background-color" "random")
     fi
-    if [ -n "$normal_prior" ]; then
-      priors=("normals-$normal_prior")
-      [ "$normal_prior" != moge3 ] || priors+=(normals-metric3d) # whose confidence it takes
-      run_record amend "$input_dir" "${priors[@]}" transforms.json
-      compute_normal_priors "$input_dir" "$normal_prior"
-      # Flags appended here would override the train args' own, so theirs stay. The decay ends
-      # halfway through the run but by step 5000 at the latest, as measured at 10k and 20k steps.
-      [[ " ${train_args[*]}" == *" --pipeline.model.mono-normal-loss-mult"[\ =]* ]] ||
-        train_args+=("--pipeline.model.mono-normal-loss-mult" "$(normal_prior_weight "$normal_prior")")
-      [[ " ${train_args[*]}" == *" --pipeline.model.mono-normal-decay-end"[\ =]* ]] ||
-        train_args+=("--pipeline.model.mono-normal-decay-end" "$(prior_decay_end "${run_steps:-10000}")")
-      echo "[INFO]: Normal prior $normal_prior; train args set its weight and decay with --pipeline.model.mono-normal-loss-mult and --pipeline.model.mono-normal-decay-end"
+    if [ "${normal_prior:-none}" != none ]; then
+      prepare_normals "$normal_prior"
+      add_normal_args "$normal_prior"
     fi
     if [ -n "$dense_points" ]; then
       run_record amend "$input_dir" dense-points-roma transforms.json
@@ -1625,12 +1691,20 @@ else
       run_record aside "$exp_path"
     fi
     run_record same-data "$exp_path" "$input_dir"
-    resumed=()
-    [ "$train_resume" != true ] || resumed=(--resume)
-    run_record start "$exp_path" --data "$process_record" --preset="$preset" --model="$model" --steps="$run_steps" \
-      "${resumed[@]}" -- "${asked_train_args[@]}"
-    run_cmd "$script_dir"/train.sh "$model" "$name" "$input_dir" "${preset_args[@]}" \
-      "${train_args[@]}" --timestamp run
+    start_training
+    # train.sh knows when a soft surface ends the training. The normals change transforms.json: not one of the user.
+    stop_if_soft=()
+    if [ -z "$normal_prior" ] && [ "$train_resume" != true ] && run_record mine "$input_dir" transforms.json; then
+      stop_if_soft=(--stop-if-soft)
+    fi
+    status=0
+    run_trainer "${stop_if_soft[@]}" || status=$?
+    if [ "$status" = 87 ] && [ ${#stop_if_soft[@]} -gt 0 ]; then
+      restart_with_normals
+      status=0
+      run_trainer || status=$?
+    fi
+    [ "$status" = 0 ] || exit "$status"
     trained=true
     run_record ended "$exp_path"
     run_record settle-training "$exp_path"
