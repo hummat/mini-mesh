@@ -82,6 +82,7 @@ export interface ArtifactMeta {
   label: string | null;
   maps: string[] | null;
   model: string | null;
+  outdated: boolean | null;
   preferred: boolean | null;
   preview: boolean | null;
   radiance: boolean | null;
@@ -489,6 +490,7 @@ export interface Card {
   frames: number;
   kind: ("mesh" | "splat" | "field") | null;
   name: string;
+  outdated: boolean;
   picture: string | null;
   preset: string | null;
   problem: string | null;

@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from . import journal, registry, runs, settings
-from .artifacts import IMAGES, Served, from_journal, mark_preferred
+from . import records
+from .artifacts import GEOMETRY, IMAGES, Served, from_journal, mark_preferred
 from .datasets import Dataset, Library, cache_dir, dataset_id, find_datasets
 from .paths import REMOVED, inside
 from .protocol import (
@@ -160,6 +161,10 @@ class Service:
         state = self.state(attempt_dir)
         served = [self.registered(attempt_dir, a) for a in state.artifacts]
         shown = [s.current() for s in served]
+        dataset = runs.dataset_of(run_dir)
+        for artifact, kept in zip(shown, served, strict=True):
+            if artifact.role in GEOMETRY and self.outdated(dataset, kept):
+                artifact.meta = artifact.meta | {"outdated": True}
         mark_preferred(shown)
         progress = [event.model_copy(update={"src": None}) for event in state.progress]
         attempts = [self._attempt(run_dir / "attempts" / str(n)) for n in runs.attempts(run_dir)]
@@ -170,6 +175,17 @@ class Service:
             settings=settings.of_spec(runs.read_run(run_dir).spec, self.catalogue),
         )
         return detail, served
+
+    def outdated(self, dataset: Path, served: Served) -> bool:
+        """Whether the export SERVED, which a run's journal registered, is of an earlier state of
+        its training."""
+        meta, resources = served.artifact.meta, served.artifact.resources
+        if "experiment" not in meta or not resources:
+            return False
+        folder = dataset / "train" / meta["experiment"] / meta["model"]
+        folder = folder / "run" if (folder / "run").is_dir() else folder
+        copy = served.paths[resources[0].name]
+        return copy.is_file() and records.outdated_copy(self.repo, folder, resources[0].name, copy)
 
     def _attempt(self, attempt_dir: Path) -> AttemptSummary:
         record, state = runs.read_attempt(attempt_dir), self.state(attempt_dir)

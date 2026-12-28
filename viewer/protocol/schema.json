@@ -271,6 +271,17 @@
      ],
      "default": null
     },
+    "outdated": {
+     "anyOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
     "preferred": {
      "anyOf": [
       {
@@ -365,6 +376,7 @@
     "maps",
     "radiance",
     "preferred",
+    "outdated",
     "preview",
     "final",
     "registered",
@@ -1014,6 +1026,10 @@
     "name": {
      "type": "string"
     },
+    "outdated": {
+     "default": false,
+     "type": "boolean"
+    },
     "picture": {
      "anyOf": [
       {
@@ -1135,6 +1151,7 @@
     "preset",
     "settings",
     "artifact",
+    "outdated",
     "picture",
     "frames",
     "upload",

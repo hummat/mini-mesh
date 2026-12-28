@@ -75,9 +75,11 @@ RANKING = (
 )
 
 
-def preference(artifact: Artifact) -> tuple[bool, int]:
-    """Sorts exports by which to open first; a point cloud is the last resort."""
-    return export_order(artifact.role, artifact.resources[0].name)
+def preference(artifact: Artifact) -> tuple[bool, bool, int]:
+    """Sorts exports by which to open first: one of the training as it is now before an outdated
+    one, and a point cloud as the last resort."""
+    outdated = bool(artifact.meta.get("outdated"))
+    return outdated, *export_order(artifact.role, artifact.resources[0].name)
 
 
 def export_order(role: str, main: str) -> tuple[bool, int]:
