@@ -1043,7 +1043,8 @@ class PhotoIndex(Model):
 
 class PhotoView(Model):
     side: str
-    state: Literal["accepted", "proposed", "requested"]
+    state: Literal["accepted", "proposed", "requested", "skipped"]
+    looks_like_front: bool = False  # a drawn side with the outline of the front or the back
     origin: Literal["given", "generated"]
     picture: str | None = None  # relative to the project
     masked: str | None = None
@@ -1079,7 +1080,7 @@ class PhotoDraw(Model):
 
 class PhotoReview(Model):
     side: str
-    decision: Literal["accept", "redo"]
+    decision: Literal["accept", "redo", "skip"]
     note: str | None = Field(None, max_length=500)
 
 

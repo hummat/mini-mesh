@@ -69,6 +69,7 @@ SIDES = {
 MAIN_SIDES = ("front", "left", "back", "right")
 # The order to ask for them: the two sides are drawn as halfway between the front and the back.
 DRAW_ORDER = ("front", "back", "left", "right")
+LIKE_FRONT = "This looks like the front again"
 # What the camera sees of a rider and mount from the front and back of the mount. The rider's front
 # and back say nothing when the photo shows the mount's side.
 MOUNTED = {
@@ -565,7 +566,8 @@ def halfway(state: dict, side: str) -> bool:
     asked for "the left side" often turn only 30 to 45 degrees."""
     views = {v["side"]: v for v in state["views"]}
     front = views.get("front", {}).get("state") == "accepted"
-    return not state.get("mounted") and side in ("left", "right") and front and "back" in views
+    back = views.get("back", {}).get("state", "skipped") != "skipped"
+    return not state.get("mounted") and side in ("left", "right") and front and back
 
 
 def pose_of(side: str) -> str:
@@ -597,7 +599,8 @@ def attached(project: Path, state: dict, side: str) -> list[str]:
     if halfway(state, side):
         return [views["front"]["picture"], picture_of(project, views, "back")]
     if state.get("mounted") and side in MOUNTED:
-        return [picture_of(project, views, "right"), picture_of(project, views, "left")]
+        flanks = [s for s in ("right", "left") if views.get(s, {}).get("state") != "skipped"]
+        return [picture_of(project, views, s) for s in flanks]
     if side == "back":  # the sides are drawn after it
         accepted = [v for v in accepted if v["origin"] == "given"]
     return [v["picture"] for v in accepted] + state.get("details", [])
@@ -832,6 +835,54 @@ def proposed(project: Path, side: str) -> Path | None:
     return found[0] if found else None
 
 
+def outline(path: Path) -> np.ndarray:
+    """The shape in the picture at PATH, the lower part of its base cut off, scaled and placed so
+    that the bases of any two pictures lie on each other."""
+    with Image.open(path) as image:
+        small = ImageOps.exif_transpose(image).convert("RGBA")
+    small.thumbnail((384, 384))
+    pixels = np.asarray(small).astype(int)
+    shape = pixels[..., 3] > 127
+    if shape.all():  # opaque, on a plain ground: what differs from the edge of the picture
+        rgb = pixels[..., :3]
+        edge = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
+        shape = np.abs(rgb - np.median(edge, axis=0)).max(axis=2) > 16
+    rows, columns = np.nonzero(shape)
+    if not rows.size:
+        return np.zeros((384, 256), bool)
+    bottom = rows.max()
+    low = shape[bottom - (bottom - rows.min()) * 15 // 100 : bottom + 1]
+    ends = [np.flatnonzero(row)[[0, -1]] for row in low if row.any()]
+    left, right = max(ends, key=lambda pair: pair[1] - pair[0])  # the width of the base
+    scale = max(right - left, 1) / 128
+    top = bottom - int(0.15 * (right - left))
+    mask = Image.fromarray(shape[: top + 1].astype(np.uint8) * 255)
+    move = (scale, 0, (left + right) / 2 - 128 * scale, 0, scale, top - 383 * scale)
+    return np.asarray(mask.transform((256, 384), Image.Transform.AFFINE, move)) > 127
+
+
+def looks_like_front(project: Path, state: dict, side: str) -> bool:
+    """Whether the drawing of the left or right SIDE has the outline of the front or the back, or of
+    their mirror images: image models often draw those instead. On 72 such drawings, 20 of them
+    wrong, this named 6 wrong ones and no right one."""
+    offered = proposed(project, side) if side in ("left", "right") else None
+    if offered is None:
+        return False
+    drawn = outline(offered)
+    views = {v["side"]: v for v in state["views"]}
+    for name in ("front", "back"):
+        view = views.get(name, {})
+        if view.get("state") == "accepted":
+            other = project / view["masked"]
+        elif (other := proposed(project, name)) is None:
+            continue
+        shape = outline(other)
+        for mirrored in (shape, shape[:, ::-1]):
+            if (drawn & mirrored).sum() > 0.82 * (drawn | mirrored).sum():
+                return True
+    return False
+
+
 def review(args: argparse.Namespace) -> None:
     project, state = args.project, load(args.project)
     side = side_of(args.side)[0]
@@ -848,21 +899,28 @@ def review(args: argparse.Namespace) -> None:
         if args.decision == "accept" and source is None:
             raise Problem(f"There is no picture for {side}; save one as {project}/views/{side}.png")
     note = {"time": now(), "decision": args.decision, "note": args.note, "by": args.by}
-    if args.decision == "redo":
+    if args.decision in ("redo", "skip"):
         dropped = source or (project / view["picture"] if view.get("picture") else None)
-        if dropped is None:
+        if dropped is None and args.decision == "redo" and view["state"] != "skipped":
             raise Problem(f"There is no picture for {side} to redo")
-        old = project / "views" / "rejected"
-        old.mkdir(exist_ok=True)
-        kept = old / f"{side}-{len(view['history']) + 1}{dropped.suffix}"
-        dropped.rename(kept)
-        note |= {"sha256": digest(kept), "picture": str(kept.relative_to(project))}
+        if dropped is not None:
+            old = project / "views" / "rejected"
+            old.mkdir(exist_ok=True)
+            kept = old / f"{side}-{len(view['history']) + 1}{dropped.suffix}"
+            dropped.rename(kept)
+            note |= {"sha256": digest(kept), "picture": str(kept.relative_to(project))}
         if view.get("masked"):
             (project / view["masked"]).unlink(missing_ok=True)
         for key in ("picture", "masked", "sha256", "by", "mask", "cropped", "fov", "drawn"):
             view.pop(key, None)
-        view["state"] = "requested"
-        if args.note:
+        if args.decision == "skip" and side == "back":
+            # The prompts of sides not drawn yet speak of the back: have them written again.
+            for other in state["views"]:
+                undrawn = other["state"] == "requested" and not proposed(project, other["side"])
+                if undrawn and halfway(state, other["side"]):
+                    (project / other["prompt"]).unlink(missing_ok=True)
+        view["state"] = "skipped" if args.decision == "skip" else "requested"
+        if args.note and args.decision == "redo":
             with (project / view["prompt"]).open("a", encoding="utf-8") as file:
                 file.write(f"Correct this from the last attempt: {args.note}\n")
     else:
@@ -1057,17 +1115,18 @@ def build(args: argparse.Namespace, project: Path, used: list[dict]) -> tuple[Pa
     return out, result
 
 
-def four_sides(used: list[dict]) -> list[dict]:
-    """USED in the order Tripo takes it: one picture, or the four main sides."""
+def tripo_sides(used: list[dict]) -> list[dict]:
+    """USED in the order Tripo takes it: one picture, or the front with any of the other three main
+    sides. Its list is [front, left, back, right], without the ones there are no pictures of."""
     if len(used) == 1:
         return used
     named = {v["side"]: v for v in used}
-    if set(named) != set(MAIN_SIDES):
+    if "front" not in named or not set(named) <= set(MAIN_SIDES):
         raise Problem(
-            f"Tripo takes one picture or {', '.join(MAIN_SIDES)}; here there is "
-            f"{', '.join(named)}. Name the photos in `new`, or leave some out with --drop"
+            f"Tripo takes one picture, or the front with any of {', '.join(MAIN_SIDES[1:])}; here "
+            f"there is {', '.join(named)}. Name the photos in `new`, or leave some out with --drop"
         )
-    return [named[side] for side in MAIN_SIDES]
+    return [named[side] for side in MAIN_SIDES if side in named]
 
 
 def buy(args: argparse.Namespace, project: Path, used: list[dict]) -> tuple[Path, dict]:
@@ -1077,7 +1136,7 @@ def buy(args: argparse.Namespace, project: Path, used: list[dict]) -> tuple[Path
     if args.texture or args.cameras:
         raise Problem(f"--texture and --cameras have no effect with {args.backend}; leave them out")
     need_key(service)
-    used[:] = four_sides(used)
+    used[:] = tripo_sides(used)
     job = {
         "backend": args.backend,
         "seed": args.seed,
@@ -1200,10 +1259,12 @@ def extras(args: argparse.Namespace, out: Path, final: Path) -> None:
 
 
 def finished_model(project: Path) -> Path | None:
-    """The newest Tripo model made of exactly the four pictures PROJECT has accepted now."""
+    """The newest Tripo model made of exactly the pictures PROJECT has accepted now, once each of
+    the four sides is accepted or left out."""
     views = load(project)["views"]
     accepted = {v["side"]: v["sha256"] for v in views if v["state"] == "accepted"}
-    if set(accepted) != set(MAIN_SIDES):
+    decided = {v["side"] for v in views if v["state"] in ("accepted", "skipped")}
+    if not set(MAIN_SIDES) <= decided:
         return None
     for path in sorted((project / "models").glob("[0-9]*/*.generated.json"), reverse=True):
         record = json.loads(path.read_text(encoding="utf-8"))
@@ -1266,11 +1327,18 @@ def draw_and_order(args: argparse.Namespace) -> None:
     limit = args.max_usd
     if offered:
         print(f"[INFO]: Look at {', '.join(str(found) for _, found in offered)}", file=sys.stderr)
-        redo = f"`create.py review {project} SIDE redo --note ...` drops a drawing"
+        state = load(project)
+        for side, _ in offered:
+            if looks_like_front(project, state, side):
+                print(f"[WARN]: {side}: {LIKE_FRONT}", file=sys.stderr)
+        redo = (
+            f"`create.py review {project} SIDE redo --note ...` draws it again and "
+            f"`... SIDE skip` leaves that side out"
+        )
         if not sys.stdin.isatty():
             print(
                 f"[INFO]: Nothing built yet: look at the drawings first. `create.py review "
-                f"{project} SIDE accept` takes one and {redo}; then run this again",
+                f"{project} SIDE accept` takes one, {redo}; then run this again",
                 file=sys.stderr,
             )
             return
@@ -1312,6 +1380,7 @@ def summary(project: Path) -> dict:
     for view in state["views"]:
         if view["state"] == "requested" and (offered := proposed(project, view["side"])):
             view |= {"state": "proposed", "proposal": str(offered.relative_to(project))}
+            view["looks_like_front"] = looks_like_front(project, state, view["side"])
     results = []
     for path in sorted((project / "models").glob("[0-9]*/*.generated.json")):
         record = json.loads(path.read_text(encoding="utf-8"))
@@ -1341,10 +1410,13 @@ def show(state: dict, project: Path) -> None:
     for view in state["views"]:
         text = {
             "accepted": "ready" if view["origin"] == "given" else "generated, accepted",
-            "proposed": f"look at {view.get('proposal')}, then accept, redo or replace it",
+            "proposed": f"look at {view.get('proposal')}, then accept, redo, replace or skip it",
             "requested": f"wanted: prompt in {view.get('prompt')}, save the picture as "
             f"views/{view['side']}.png",
+            "skipped": "left out",
         }[view["state"]]
+        if view.get("looks_like_front"):
+            text += f". {LIKE_FRONT}"
         print(f"{view['side']:12} {text}")
     for result in state["models"]:
         times = result["times"]
@@ -1500,10 +1572,10 @@ def parser() -> argparse.ArgumentParser:
     posing(sub)
     ordering(sub)
 
-    sub = command("review", review, "Accept, redo or replace a picture of a missing side")
+    sub = command("review", review, "Accept, redo, replace or leave out a missing side")
     sub.add_argument("project", type=Path)
     sub.add_argument("side")
-    sub.add_argument("decision", choices=("accept", "redo", "replace"))
+    sub.add_argument("decision", choices=("accept", "redo", "replace", "skip"))
     sub.add_argument("--picture", type=Path, help="The file to use instead (replace)")
     sub.add_argument("--note", help="Why; with redo it is added to the prompt")
     sub.add_argument("--by", help="The tool or model that made the picture, for the record")
