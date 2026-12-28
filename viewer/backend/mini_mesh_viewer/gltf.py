@@ -36,6 +36,17 @@ def _objects(doc: dict, key: str) -> list[dict[str, Any]]:
     return items
 
 
+def real_size_scale(path: Path) -> float:
+    """What scripts/round_base.py multiplied the model in a .glb or .gltf file by to give it its
+    real size; 1 for a model as it was trained."""
+    asset = document(path).get("asset", {})
+    extras = asset.get("extras", {}) if isinstance(asset, dict) else None
+    scale = extras.get("mini_mesh_scale", 1.0) if isinstance(extras, dict) else None
+    if not isinstance(scale, int | float) or not 0 < scale < float("inf"):
+        raise ValueError(f"{path.name} records no usable mini_mesh_scale")
+    return float(scale)
+
+
 def maps(path: Path) -> list[str]:
     """Texture maps the materials of a .glb or .gltf file carry."""
     found = set()
