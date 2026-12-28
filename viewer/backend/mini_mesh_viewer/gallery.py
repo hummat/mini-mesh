@@ -367,8 +367,11 @@ class Catalog:
             if trained:
                 title = dataset.summary().title
                 name = title if trained.name == dataset.path.name else f"{title}, {trained.name}"
+            elif export:
+                name = export.main.name
+            else:
+                continue
             if export:
-                name = export.main.name if trained is None else name
                 written = export.main
             elif trained and trained.last_checkpoint is not None:
                 written = folder / "config.yml"
