@@ -63,6 +63,8 @@ commit_preprocessors = [
   { pattern = '\((\w+\s)?#([0-9]+)\)', replace = "([#${2}](https://github.com/hummat/mini-mesh/issues/${2}))" },
 ]
 commit_parsers = [
+  # A merge's own commits are listed already.
+  { message = "^\\w+(\\([^)]*\\))?!?: [Mm]erge ", skip = true },
   { message = "^feat", group = "Features" },
   { message = "^fix", group = "Bug Fixes" },
   { message = "^doc", group = "Documentation" },
