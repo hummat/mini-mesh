@@ -35,6 +35,9 @@ const STAGE_OF_ROLE: Record<string, Stage> = {
 
 export const meta = (artifact: Artifact): Partial<ArtifactMeta> => artifact.meta;
 
+/** What is said of an export that the training has moved on from. */
+export const OUTDATED = "from an earlier state of the training";
+
 /** What the page has open: a run with one of its attempts, or a dataset processed elsewhere. */
 export class Work {
   run: {

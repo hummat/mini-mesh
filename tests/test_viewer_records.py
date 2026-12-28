@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from mini_mesh_viewer import app as web
-from mini_mesh_viewer import registry, runs
+from mini_mesh_viewer import records, registry, runs
 from mini_mesh_viewer.datasets import Library, find_datasets
 from mini_mesh_viewer.protocol import Preset, RunSpec
 from starlette.testclient import TestClient
@@ -115,6 +115,50 @@ def test_a_training_is_finished_when_the_record_says_so(project: Project) -> Non
     [experiment] = Library(roots, REPO).scan(scan)[0].experiments
 
     assert experiment.complete
+
+
+def test_an_export_of_an_earlier_checkpoint_is_marked_and_not_preferred(
+    project: Project, catalogue: list[Preset]
+) -> None:
+    export = "export --no-sheet --no-web-copy"
+    done(project, f"{FIRST} {export}")
+    done(project, f"train --preset object --steps 300 --resume --name scan {NO_EXPORT}")
+    run = project.path / "train" / "scan" / "neus-grid" / "run"
+    assert not records.of(REPO).result(run)  # what the command line says of it
+    access = web.Access([ORIGIN])
+    app = web.create_app({"data": project.root}, REPO, catalogue, access)
+    client = TestClient(app, base_url=ORIGIN)
+    client.get("/api/session", params={"token": access.token})
+
+    def scan() -> tuple[dict, dict[str, dict], dict]:
+        # The stub writes no transform into it, which would break every export beside it.
+        (run / "mesh_frame.json").unlink(missing_ok=True)
+        [card] = [c for g in client.get("/api/gallery").json()["captures"] for c in g["runs"]]
+        found = client.get("/api/runs").json()["datasets"]
+        dataset = next(d["id"] for d in found if d["path"] == "scan")
+        artifacts = client.get(f"/api/datasets/{dataset}").json()["artifacts"]
+        # The stub's GLBs are no GLBs, which makes them broken artifacts without a file.
+        files = {a["resources"][0]["name"]: a for a in artifacts if a["resources"]}
+        files = {name: a for name, a in files.items() if name.startswith(("mesh.", "edited."))}
+        return card, files, {a["id"]: a for a in artifacts}
+
+    card, files, _ = scan()
+    assert "mesh.obj" in files and all(f["meta"].get("outdated") for f in files.values())
+    assert card["outdated"]
+
+    # One made by hand since has no record, so it counts as current and comes first, although a
+    # name of the pipeline's own would rank above it.
+    shutil.copy(run / "mesh.obj", run / "edited.obj")
+    card, files, by_id = scan()
+    assert [name for name, f in files.items() if f["meta"].get("preferred")] == ["edited.obj"]
+    assert by_id[card["artifact"]]["resources"][0]["name"] == "edited.obj"
+    assert not card["outdated"]
+
+    # Exported again, the pipeline's own are current.
+    done(project, f"train --preset object --steps 300 --name scan {export}")
+    card, files, _ = scan()
+    assert not any(f["meta"].get("outdated") for f in files.values())
+    assert not card["outdated"]
 
 
 def test_what_the_pipeline_put_aside_is_no_scan(project: Project) -> None:

@@ -118,6 +118,7 @@ class ArtifactMeta(Model):
     maps: list[str] | None = None  # mesh: base, metal-rough, normal
     radiance: bool | None = None  # mesh: base colour is baked radiance, not albedo
     preferred: bool | None = None  # the result to open first
+    outdated: bool | None = None  # export: of an earlier state of the training than its last
     preview: bool | None = None  # a compressed copy made by a preview export
     final: bool | None = None  # sfm_model: the last revision
     registered: int | None = None  # sfm_model: images with a pose
@@ -1175,6 +1176,7 @@ class Card(Model):
     settings: SettingsState
     # The geometry artifact among the run's, or else the dataset's, artifacts.
     artifact: str | None
+    outdated: bool = False  # that artifact is of an earlier state of the training than its last
     picture: str | None  # URL of the strip of `frames` square views
     frames: int  # 1: a still, also without a picture
     upload: bool  # a picture may be stored for it

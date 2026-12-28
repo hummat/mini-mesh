@@ -9,6 +9,7 @@ import { homeOf, type OrbitView, type Rect } from "../render/orbit";
 import type { Pane, Viewport } from "../render/viewport";
 import type { Page } from "../shell";
 import type { Scans } from "../state/scans";
+import { OUTDATED } from "../state/work";
 import { type Child, fill, h, segmented } from "../ui/dom";
 import { duration, score } from "../ui/format";
 import { iconButton, textButton } from "../ui/icons";
@@ -357,7 +358,7 @@ export class VersusView implements Page {
   private async open(side: Side): Promise<void> {
     const { signal } = this.abort;
     const card = side.card!;
-    side.who.textContent = card.name;
+    side.who.textContent = card.outdated ? `${card.name}, ${OUTDATED}` : card.name;
     side.who.hidden = false;
     fill(side.state, h("p", { class: "hint" }, "Loading…"));
     try {

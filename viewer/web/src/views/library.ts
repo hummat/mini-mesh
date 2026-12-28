@@ -2,6 +2,7 @@ import type { Api } from "../net/api";
 import type { Capture, Card, Removal, Settings, SettingValue } from "../protocol.gen";
 import type { Page } from "../shell";
 import type { Item, Scans } from "../state/scans";
+import { OUTDATED } from "../state/work";
 import { dialog } from "../ui/dialog";
 import { fill, h, redraw, segmented } from "../ui/dom";
 import { type Chosen, dropped } from "../ui/drop";
@@ -91,6 +92,7 @@ function stateOf({ status, stage }: Card): string {
 function lineOf({ capture, card }: Item, brief = false): string {
   if (!card) return capture.kind === "comparison" ? "Comparison" : "Not scanned yet";
   if (card.status !== "done") return stateOf(card);
+  if (card.outdated) return `${KIND[card.kind!]}, ${OUTDATED}`;
   const scores = Object.entries(card.scores).slice(0, 1);
   const more = brief
     ? []
@@ -668,7 +670,8 @@ export class LibraryPage implements Page {
             "div",
             { class: "text" },
             h("b", null, h("span", { class: "cut" }, name)),
-            h("small", null, dot(card), h("span", { class: "cut" }, lineOf(item))),
+            // What says that a mesh is outdated is read whole, so it wraps.
+            h("small", null, dot(card), h("span", card?.outdated ? {} : { class: "cut" }, lineOf(item))),
           ),
         ),
         progressOf(item, name),

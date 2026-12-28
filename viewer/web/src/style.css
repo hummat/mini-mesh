@@ -2034,6 +2034,12 @@ code {
   color: inherit;
   text-decoration: none;
 }
+/* A download may say under its name that the training has moved on since. */
+.pop a[download] {
+  height: auto;
+  min-height: var(--row);
+  padding-block: 2px;
+}
 .pop .segmented {
   display: grid;
   padding: 0;
