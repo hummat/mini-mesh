@@ -56,7 +56,8 @@ uv run scripts/create.py photo minis/rider rider.jpg        # draws that side ag
 ```
 
 If the second try is wrong too, leave that side out: `review minis/rider left skip`, or **Leave out** in the app.
-Tripo builds believable sides from the rest.
+Tripo builds believable sides from the rest. That was tried with the front and back, alone or with one side, and once
+with the front and both sides, but not with the front and only one side.
 
 Run again, `photo` carries on where it stopped: it draws no side twice unless you `redo` it, fetches an order that was
 cut off and finishes a model that was downloaded. Once the model is finished, it names it and orders nothing. A redrawn
