@@ -41,14 +41,20 @@ such as a well's shaft, and training has to open it again; for a hollow object p
 
 A `neus-grid` run on masked data that started from a sphere and is still a soft fog at step 2000 (sdfstudio's
 warning) is stopped there and trained once more from the visual hull. The log says so, and the run directory, the
-export and the exit code are those of the second training; it can come out as fog too, and then there is no third.
+export and the exit code are those of the second training.
 Setting `train --pipeline.model.hull-init` yourself (`True` or `False`) or resuming a run rules the restart out.
 The restart needs an sdfstudio fork with `--pipeline.model.stop-on-fog`; an older one only warns.
 
-When the surface of a `neus-grid` run on masked data without a normal prior is still soft at step 2000, the last
-line of the run says so and names `train --normal-prior marigold --overwrite`, which trains again with normals read
-from the photos (`moge3` is the non-commercial alternative). On DTU scan 110 that took the error from 2.98 to 0.94 mm.
-The app lists this, and the warnings about cameras and masks, beside the finished result.
+When the surface of such a run is still soft at step 2000 and the training has no normal prior, it is stopped there
+too, `marigold` reads normals from the photos, and the training starts again with them. This also follows a start from
+the visual hull that comes out soft or as fog, so a run trains three times at most. On DTU scan 110 the normals took
+the error from 2.98 to 0.94 mm. The run's record names the prior, as if you had asked for it. If the normals cannot be
+computed (no network for the 5 GB of weights, too little memory), the training goes on from step 2000 without them, and
+the last line of the run says how to add them later. `train --normal-prior none` turns this restart off; so do a normal
+prior, a `--pipeline.model.stop-on-fog` or `--pipeline.model.stop-on-soft` of your own, a resume, and a
+`transforms.json` that mini-mesh did not write. It needs an sdfstudio fork with `--pipeline.model.stop-on-soft`; with an
+older one the run only ends with the warning. The app lists the restarts, and the warnings about cameras and masks,
+beside the finished result.
 
 A preset is a shell file in `config/`. A custom one needs a path with a `/`, such as `./my-preset.sh`, since a
 bare name never loads a file from the working directory; copy a bundled preset to start. `train --model NAME`
@@ -72,7 +78,8 @@ only, and Marigold at a constant weight cost up to 0.09 at 0.1 mm
 ([recon_and_generation.md](recon_and_generation.md#miniatures), item 5). Fine relief and shiny surfaces gain more
 than these scores show, and on dark or shiny objects `marigold` helps as much as `moge3`
 ([choosing_settings.md](choosing_settings.md#objects)). MoGe-3's weights are for
-non-commercial use only and each model downloads about 5 GB on first use, so the prior stays off by default.
+non-commercial use only and each model downloads about 5 GB on first use, so the prior stays off by default. Only a
+`neus-grid` training whose surface stays soft adds `marigold` by itself ([above](#presets)), unless you set `none`.
 
 The weights come with their own licences ([licences.md](licences.md)); use `marigold` for commercial work.
 

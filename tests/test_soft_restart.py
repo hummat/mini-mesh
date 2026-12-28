@@ -1,0 +1,130 @@
+"""A neus-grid training whose surface stays soft starts again with normals, once. Stub tools."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tests.test_rerun import Dataset, add_fork
+
+TRAIN = "process --mask rembg train --preset object --steps 200"
+HULL = "--pipeline.model.hull-init True"
+
+
+def soft_dataset(root: Path, states: str) -> Dataset:
+    data = Dataset(root)
+    add_fork(data)
+    data.env["STUB_STATES"] = states
+    return data
+
+
+def starts(calls: str) -> list[str]:
+    """How each training of a command started."""
+    trained = [f"{line} " for line in calls.splitlines() if "sdf-train " in line]
+    return [
+        ("hull" if f"{HULL} " in line else "sphere")
+        + (" normals" if "--pipeline.model.mono-normal-loss-mult 0.05 " in line else "")
+        + (" resumed" if "--trainer.load-dir" in line else "")
+        for line in trained
+    ]
+
+
+def recorded_prior(data: Dataset) -> bool:
+    record = json.loads((data.run_dir() / "mini_mesh_run.json").read_text())
+    return "--normal-prior" in record["train_args"]
+
+
+@pytest.mark.parametrize(
+    ("states", "options", "expected"),
+    [
+        ("sharp", "", ["sphere"]),
+        ("soft", "", ["sphere", "sphere normals"]),
+        ("soft soft soft", "", ["sphere", "sphere normals"]),
+        ("soft fog fog fog", "", ["sphere", "sphere normals", "hull normals"]),
+        ("fog", "", ["sphere", "hull"]),
+        ("fog soft", "", ["sphere", "hull", "hull normals"]),
+        ("fog fog fog fog", "", ["sphere", "hull", "hull normals"]),
+        ("soft", HULL, ["hull", "hull normals"]),
+        ("fog fog", HULL, ["hull", "hull normals"]),
+        ("fog", "--pipeline.model.hull-init False", ["sphere", "sphere normals"]),
+    ],
+)
+def test_the_order_of_the_restarts(
+    tmp_path: Path, states: str, options: str, expected: list[str]
+) -> None:
+    # The stub reads every state but fog and soft as a good surface.
+    data = soft_dataset(tmp_path, "" if states == "sharp" else states)
+
+    calls = data.done(f"{TRAIN} {options} export --skip")
+
+    assert starts(calls) == expected
+    assert recorded_prior(data) == expected[-1].endswith("normals")
+    assert (data.run_dir() / "sdfstudio_models" / "step-000000199.ckpt").is_file()
+    assert not data.run_dir().with_name("run.previous").exists()
+    # The same command again keeps the result, and a resume keeps its prior.
+    assert not starts(data.done(f"{TRAIN} {options} export --skip"))
+    resumed = data.done("train --preset object --steps 300 --resume export --skip")
+    assert [("normals" in start) for start in starts(resumed)] == [recorded_prior(data)]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        "--normal-prior none",
+        "--normal-prior marigold",
+        "--pipeline.model.mono-normal-loss-mult 0.1",
+        "--pipeline.model.stop-on-fog False",
+        "--pipeline.model.stop_on_soft=False",
+        "--trainer.load-config old.yml",
+    ],
+)
+def test_the_options_of_the_user_rule_it_out(tmp_path: Path, options: str) -> None:
+    data = soft_dataset(tmp_path, "soft soft")
+
+    calls = data.done(f"{TRAIN} {options} export --skip")
+
+    assert len(starts(calls)) == 1 and "stop-on-soft True" not in calls
+    assert not starts(data.done(f"{TRAIN} {options} export --skip"))
+
+
+def test_no_restart_from_a_transforms_json_of_the_user(tmp_path: Path) -> None:
+    data = soft_dataset(tmp_path, "soft")
+    data.done("process --mask rembg train --skip export --skip")
+    transforms = data.path / "transforms.json"
+    mine = json.dumps(json.loads(transforms.read_text()) | {"mine": True})
+    transforms.write_text(mine)
+
+    calls = data.done("train --preset object --steps 200 export --skip")
+
+    assert starts(calls) == ["sphere"]
+    assert transforms.read_text() == mine
+
+
+@pytest.mark.parametrize(
+    ("states", "expected"),
+    [("soft", ["sphere", "sphere resumed"]), ("fog soft", ["sphere", "hull", "hull resumed"])],
+)
+def test_without_marigold_the_training_goes_on(
+    tmp_path: Path, states: str, expected: list[str]
+) -> None:
+    data = soft_dataset(tmp_path, states)
+    data.env["STUB_REFUSE"] = "priors=1"
+
+    status, output, calls = data.run(f"{TRAIN} export --skip")
+
+    assert status == 0, output
+    assert starts(calls) == expected
+    assert "training goes on without them" in output
+    assert not recorded_prior(data)
+    assert not starts(data.done(f"{TRAIN} export --skip"))
+
+
+def test_the_app_is_told_why_the_training_started_again(tmp_path: Path) -> None:
+    data = soft_dataset(tmp_path, "fog soft")
+    data.env["MINI_MESH_ATTEMPT_DIR"] = str(tmp_path / "attempt")
+
+    data.done(f"{TRAIN} export --skip")
+
+    events = "".join(p.read_text() for p in (tmp_path / "attempt").rglob("*.jsonl"))
+    assert "started again from the outlines in the masks" in events
+    assert "started again with normals read from the photos" in events

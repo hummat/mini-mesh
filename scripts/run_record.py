@@ -809,7 +809,7 @@ def compare(run: Path, preset: str, model: str, steps: str, args: list[str]) -> 
         if asked and (known or made) and str(made or "none") != asked:
             differences.append(f"{label} {made or 'none'}, not {asked}")
     if known:
-        made_args = options(record["train_args"])
+        made_args = {"--normal-prior": ["none"]} | options(record["train_args"])
         for name, values in options(args).items():
             # --live-* only say what the app reports while the training runs.
             if not name.startswith("--live-") and made_args.get(name) != values:
