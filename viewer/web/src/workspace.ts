@@ -5,7 +5,7 @@ import type { Gpu } from "./render/gpu";
 import type { Page } from "./shell";
 import { Photos } from "./state/photos";
 import { activeStage, type Stage } from "./state/reduce";
-import type { Work } from "./state/work";
+import { OUTDATED, type Work } from "./state/work";
 import { fill, h, redraw } from "./ui/dom";
 import { bytes, count, duration } from "./ui/format";
 import { Gizmo } from "./ui/gizmo";
@@ -608,7 +608,8 @@ export class Workspace implements Page {
     const results = work.live ? [] : work.having(...ROLES.result).filter((a) => a.status === "ok");
     const back = work.live && !this.following;
     const state = [back, resume, share, again].map(Boolean);
-    redraw(this.main, `${state}|${work.live}|${results.map((a) => `${a.id}:${a.rev}`)}`, () => {
+    const shown = results.map((a) => `${a.id}:${a.rev}:${a.meta.outdated}`);
+    redraw(this.main, `${state}|${work.live}|${shown}`, () => {
       if (back)
         return textButton("arrow-right", "Back to live", () => this.follow(), {
           class: "primary",
@@ -632,7 +633,12 @@ export class Workspace implements Page {
                 "a",
                 { href: files.url(artifact, name), download: name },
                 icon("download"),
-                h("span", { class: "grow cut" }, `Download ${name}`),
+                h(
+                  "span",
+                  { class: "grow" },
+                  h("div", { class: "cut" }, `Download ${name}`),
+                  artifact.meta.outdated ? h("div", { class: "hint" }, OUTDATED) : null,
+                ),
                 h(
                   "small",
                   { class: "hint" },

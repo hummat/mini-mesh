@@ -280,6 +280,8 @@ class Library:
                     role = role or ply_role(main)
                     files, problem = bundle(main)
                     meta = export_meta(role, main, relpath, self.roots)
+                    if folder != root and records.outdated(self.repo, folder, main.name):
+                        meta["outdated"] = True
                     frame, edges = geometry_frame(relpath, root, self.roots)
                 except MALFORMED as error:
                     role = role or "point_cloud"
@@ -300,8 +302,10 @@ class Library:
                 served.append(
                     self._serve(dataset, "orbit_frames", files, relpath, meta={"stage": "export"})
                 )
-        # The newest experiment comes first; among its files the ranking decides.
+        # The newest experiment comes first; among its files the ranking decides. An outdated
+        # export comes after every current one.
         fine = [s for s in served if s.artifact.role in GEOMETRY and s.artifact.status == "ok"]
+        fine = [s for s in fine if not s.artifact.meta.get("outdated")] or fine
         if fine:
             newest = max(_folder(s).stat().st_mtime_ns for s in fine)
             mark_preferred(s.artifact for s in fine if _folder(s).stat().st_mtime_ns == newest)
