@@ -30,7 +30,7 @@ uv run --no-project --with pytest --python "$(uv python find --script scripts/be
 
 A scene splits into what a method may see and what only the scorer sees:
 
-```
+```text
 <scene>/input/images/<frame>.png       RGB training frames
 <scene>/input/masks/<frame>.png        RGBA masked photos, alpha = object, black outside it
 <scene>/input/cameras.json             training cameras

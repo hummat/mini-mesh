@@ -1,7 +1,7 @@
 # Choosing settings
 
 mini-mesh offers one preset per use case and keeps an option only where a measurement backs it. This page says
-which preset and options to pick and gives the numbers behind each choice. Status: 2026-12-21.
+which preset and options to pick and gives the numbers behind each choice. Status: 2026-12-28.
 
 Most numbers are F-scores at 0.1 mm and 0.05 mm (F@0.1, F@0.05) on the part of the reference surface the training
 cameras see, from the [benchmark](benchmark.md): rendered miniatures with known geometry (tarian, warrior-horseback, a
@@ -86,9 +86,10 @@ These runs started the surface from a sphere, and with 16 photos that is a gambl
 | tarian, 4 seeds | 0.396 | 0.790 |
 | warrior-horseback, 2 seeds | 0.472 | 0.527 |
 
-So with at most 20 photos the object presets start from the hull. A part can still go missing: one of the two warrior-horseback runs from the hull lost the rider's upper
-body, and one of three earlier tarian runs her waist. The hull does not rescue 8 photos, and at 80 it changes nothing
-(0.913 against 0.917). The limit of 20 is a guess between the 16 and 80 photos we measured.
+So with at most 20 photos the object presets start from the hull. A part can still go missing: one of the two
+warrior-horseback runs from the hull lost the rider's upper body, and one of three earlier tarian runs her waist. The
+hull does not rescue 8 photos, and at 80 it changes nothing (0.913 against 0.917). The limit of 20 is a guess between
+the 16 and 80 photos we measured.
 
 **One side only.** If you cannot walk around the figure, say because it stands in a cabinet, spread the photos as wide
 as you can and use only the side they show. With 16 photos over 120 degrees and known poses, the photographed side of
@@ -167,12 +168,13 @@ time on more rays per step instead (4,096 at 10k) gained less, +0.011 / +0.020. 
 other length and ends the learning-rate schedule with it. The annealing ends halfway, but never later than
 step 5000: the 10k and 20k runs above all ended it there.
 
-**Painted miniatures.** `miniature` sets `--pipeline.model.fg-mask-loss-mult 0.01`, which `object` leaves at 0. With
-the photo itself as background nothing else penalises white in front of white: on two figures photographed against
-white it formed a block under the base and filled a gap between cloak and saddle, and both were gone with the loss,
-with nothing else lost (one run each, by eye). A loss of 0.1 had gouged two of the DTU test objects. It is not
-the default for every masked object: on DTU scan 114 the shape got worse, 0.387 to 0.535 mm (one run each). The preset keeps 40,000 triangles: at three
-times the photo's size 12,000 showed angular hair and helmets, and a 4096 texture showed nothing on 800 px photos.
+**Painted miniatures.** `miniature` sets `--pipeline.model.fg-mask-loss-mult 0.01`, which `object` leaves at 0. With the
+photo itself as background nothing else penalises white in front of white: on two figures photographed against white it
+formed a block under the base and filled a gap between cloak and saddle, and both were gone with the loss, with nothing
+else lost (one run each, by eye). A loss of 0.1 had gouged two of the DTU test objects. It is not the default for every
+masked object: on DTU scan 114 the shape got worse, 0.387 to 0.535 mm (one run each). The preset keeps 40,000 triangles:
+at three times the photo's size 12,000 showed angular hair and helmets, and a 4096 texture showed nothing on 800 px
+photos.
 
 **Fine relief.** F-scores barely move when eyelets, buckles or faces get lost, so we also compare the surface normals
 of the unreduced mesh with the true ones in views kept out of the training. The table shows how well the relief matches
@@ -412,13 +414,13 @@ fog away from the path varies from seed to seed. The PLY needs nothing extra, an
 leave the distortion out. `train --resume` keeps the setting the run was started with, so a splat trained without the warp
 goes on without it.
 
-**Video whose brightness changes.** `--pipeline.model.use-ppisp True` ([PPISP](https://arxiv.org/abs/2601.18336)) learns each
-photo's exposure and white balance and the camera's vignetting and response curve; the splat shows the average. Near the
-filmed path it changed little on two drifting clips (LPIPS 0.084 to 0.082 and 0.203 to 0.215, two seeds each), and with
-constant light it cost nothing. Away from it, white veils became rarer: 0 and 9 of 168 views on one clip, 13 and 49
-without. It stays off by default: it takes about a quarter longer to train and about 0.5 GB of GPU memory per megapixel of
-photo. It assumes one camera for all photos. nerfstudio's older `use-bilateral-grid` thins veils as well but costs 0.5 to
-1.7 dB, so prefer PPISP; the two cannot be combined.
+**Video whose brightness changes.** `--pipeline.model.use-ppisp True` ([PPISP](https://arxiv.org/abs/2601.18336)) learns
+each photo's exposure and white balance and the camera's vignetting and response curve; the splat shows the average.
+Near the filmed path it changed little on two drifting clips (LPIPS 0.084 to 0.082 and 0.203 to 0.215, two seeds each),
+and with constant light it cost nothing. Away from it, white veils became rarer: 0 and 9 of 168 views on one clip, 13
+and 49 without. It stays off by default: it takes about a quarter longer to train and about 0.5 GB of GPU memory per
+megapixel of photo. It assumes one camera for all photos. nerfstudio's older `use-bilateral-grid` thins veils as well
+but costs 0.5 to 1.7 dB, so prefer PPISP; the two cannot be combined.
 
 Haze varies a lot from seed to seed, so compare more than one run. We measured `splat` only, not the 250k cap of
 `splat-web`. Starting from a dense PatchMatch cloud instead of the SfM points made an indoor scene worse (-1.3 dB, more
