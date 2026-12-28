@@ -261,12 +261,19 @@ wrongly.
   matches agree with that camera and its outline then fits. A set can also pass with a group of photos a little off,
   for example a second round after the figure was nudged; `auto` leaves that group out too when the others then fit
   far better, within the same limits. `transforms.all.json` keeps every photo and camera as it was. When too much is
-  wrong, or with `off`, it warns: the mesh will be wrong there. Retake those photos or run `sfm` again. The same
-  warning appears when masks lose a thin part, such as a grey blade over a printed page, in many photos: it then also
-  names the photos whose masks cut away what others show, and `camera_check.jpg` has the lost part in red.
-- `--mask-repair <auto|off>` — With `--mask rembg`: when that check fails because a few photos' masks lost a long thin
-  part, `auto` (the default) draws the part into those masks from where the other photos show it, and keeps the change
-  only if the check then passes. The log names the photos and `images_unrepaired/` keeps them as they were.
+  wrong, or with `off`, it warns: the mesh will be wrong there. Retake those photos or run `sfm` again.
+
+  A wrong camera moves the whole outline; a mask that misses a part does not. A photo that does not fit but does fit,
+  to the pixel, the looser shape that three quarters of the other masks allow has a right camera: it is neither left
+  out nor moved. Instead the warning names the photos whose masks miss the part, and `camera_check.jpg` has it in
+  red. Mask again with `--mask sam3` and a `--mask-prompt` naming the part, or bring your own masks. When more than
+  about a quarter of the masks miss the same part, such as a grey blade over a printed page, the camera warning
+  appears, together with the names of those photos.
+- `--mask-repair <auto|off>` — With `--mask rembg`: when a few photos' masks lost a long thin part, `auto` (the
+  default) draws the part into those masks from where the other photos show it, and keeps the change only if every
+  photo then fits. The log names the photos and `images_unrepaired/` keeps them as they were. A broad part, such as a
+  rock under a figure, cannot be drawn back whole, so the repair is not tried when the camera check has already found
+  the cameras of such photos to be right.
 - `--min-match-ratio <float>` — Fail if fewer than this fraction of images get poses (default: 0.5)
 - `--crop-factor <top bot left right>` — Crop images before processing, or `auto` with masks: cut each
   frame to a window around its mask, all the size of the largest mask box plus 10% a side. Every frame

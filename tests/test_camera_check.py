@@ -220,6 +220,47 @@ def test_a_new_camera_is_taken_before_masks_are_repaired(
     assert (np.array(Image.open(files[4]))[..., 3][rod] > 127).mean() > 0.8
 
 
+def _lose_box(tmp_path: Path, meta: dict, frames: range) -> None:
+    """Masks that miss the part of the box which sticks out of the ball."""
+    for i in frames:
+        file = tmp_path / meta["frames"][i]["file_path"]
+        image = np.array(Image.open(file))
+        image[..., 3] = _render(np.array(meta["frames"][i]["transform_matrix"]), None) * 255
+        Image.fromarray(image).save(file)
+
+
+def test_a_part_that_some_masks_miss_is_no_wrong_camera(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path, meta = _dataset(tmp_path, [])
+    lost = range(0, 36, 6)
+    _lose_box(tmp_path, meta, lost)
+    meta["object_bound"] = camera_check.bound_of(meta, tmp_path)
+    path.write_text(json.dumps(meta), encoding="utf-8")
+
+    camera_check.main([str(path), "--mask-repair", "auto"])
+
+    assert len(_frames(path)) == 36
+    assert not (tmp_path / "images_unrepaired").exists()  # a broad part is not patched
+    out = capsys.readouterr().out
+    assert "[WARN]: Cameras" not in out
+    hint = next(line for line in out.splitlines() if "miss a part" in line)
+    named = {int(part[6:11]) for part in hint.split() if part.startswith("frame_")}
+    assert named and named <= set(lost)
+
+
+def test_wrong_cameras_are_found_among_masks_that_miss_a_part(tmp_path: Path) -> None:
+    wrong = [13, 16, 19, 22]
+    path, meta = _dataset(tmp_path, wrong)
+    _lose_box(tmp_path, meta, range(0, 36, 6))
+    meta["object_bound"] = camera_check.bound_of(meta, tmp_path)
+    path.write_text(json.dumps(meta), encoding="utf-8")
+
+    camera_check.main([str(path)])
+
+    assert _frames(path) == [f"images/frame_{i:05d}.png" for i in range(36) if i not in wrong]
+
+
 def test_too_many_wrong_cameras_only_warn(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
