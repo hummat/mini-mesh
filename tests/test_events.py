@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import struct
 import subprocess
@@ -9,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from mini_mesh_viewer.journal import Sequencer, snapshot
 from mini_mesh_viewer.protocol import Sharpness, parse_producer
 
 from tests.test_scripts_cli import TestRunScript as RunScript
@@ -95,6 +97,25 @@ def test_run_sh_reports_every_stage_and_ends_with_the_exit_code(tmp_path: Path) 
     assert stages == [("video", "skipped"), *done]
     assert (records[-1].type, records[-1].data.code) == ("exit", 0)
     assert any(r.type == "artifact" and r.data.role == "transforms" for r in records)
+
+
+def test_a_warning_reaches_the_result_until_a_run_without_the_problem(tmp_path: Path) -> None:
+    scene = tmp_path / "scene"
+    args = ["train", "--model", "neus-facto", "export", "--mesh-only"]
+    assert _pipeline(tmp_path, None, *args).returncode == 0
+
+    def rerun(number: int, notices: list[str]) -> list[str]:
+        (scene / "camera_check.json").write_text(json.dumps({"notices": notices}))
+        attempt = scene / ".mini-mesh" / "runs" / "r" / "attempts" / str(number)
+        attempt.mkdir(parents=True)
+        assert _pipeline(tmp_path, attempt, *args).returncode == 0
+        sequencer = Sequencer(attempt, "r", scene)
+        sequencer.poll(final=True)
+        sequencer.close()
+        return snapshot("r", attempt).notices
+
+    assert rerun(1, ["Check the Cameras step."]) == ["Check the Cameras step."]
+    assert rerun(2, []) == []
 
 
 def test_run_sh_names_the_stage_that_failed(tmp_path: Path) -> None:

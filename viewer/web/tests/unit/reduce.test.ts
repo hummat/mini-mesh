@@ -21,6 +21,7 @@ function start(): AttemptState {
     scalars: [],
     checkpoints: [],
     snapshots_skipped: [],
+    notices: [],
     stages: STAGES.map((stage) => ({ stage, state: "pending", started: null, ended: null, reason: null })),
   };
 }

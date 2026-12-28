@@ -173,6 +173,51 @@
    ],
    "type": "object"
   },
+  "NoticeData": {
+   "description": "A warning about the result that the log would bury.",
+   "properties": {
+    "text": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "text"
+   ],
+   "type": "object"
+  },
+  "NoticeRecord": {
+   "properties": {
+    "data": {
+     "$ref": "#/$defs/NoticeData"
+    },
+    "producer": {
+     "type": "string"
+    },
+    "pseq": {
+     "type": "integer"
+    },
+    "pv": {
+     "const": 1,
+     "type": "integer"
+    },
+    "t": {
+     "type": "integer"
+    },
+    "type": {
+     "const": "notice",
+     "type": "string"
+    }
+   },
+   "required": [
+    "pv",
+    "producer",
+    "pseq",
+    "t",
+    "type",
+    "data"
+   ],
+   "type": "object"
+  },
   "ProgressData": {
    "properties": {
     "done": {
@@ -737,6 +782,7 @@
      "artifact.superseded": "#/$defs/SupersededRecord",
      "checkpoint": "#/$defs/CheckpointRecord",
      "exit": "#/$defs/ExitRecord",
+     "notice": "#/$defs/NoticeRecord",
      "progress": "#/$defs/ProgressRecord",
      "scalars": "#/$defs/ScalarsRecord",
      "snapshot.skipped": "#/$defs/SnapshotSkippedRecord",
@@ -777,6 +823,9 @@
     },
     {
      "$ref": "#/$defs/SnapshotSkippedRecord"
+    },
+    {
+     "$ref": "#/$defs/NoticeRecord"
     },
     {
      "$ref": "#/$defs/ExitRecord"

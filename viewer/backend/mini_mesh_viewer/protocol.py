@@ -284,6 +284,12 @@ class ErrorData(Model):
     message: str
 
 
+class NoticeData(Model):
+    """A warning about the result that the log would bury."""
+
+    text: str
+
+
 class AttemptData(Model):
     """`cleaning` is no outcome: the pipeline is over or stopped, but its container is not
     confirmed gone, for the REASON given. The GPU stays taken; the supervisor keeps trying."""
@@ -399,6 +405,11 @@ class SnapshotSkippedRecord(_Producer):
     data: SnapshotSkipped
 
 
+class NoticeRecord(_Producer):
+    type: Literal["notice"]
+    data: NoticeData
+
+
 class ExitRecord(_Producer):
     """run.sh's last line. The sequencer takes the outcome from it; it is not committed."""
 
@@ -417,6 +428,7 @@ ProducerRecord = Annotated[
     | ScalarsRecord
     | CheckpointRecord
     | SnapshotSkippedRecord
+    | NoticeRecord
     | ExitRecord,
     Field(discriminator="type"),
 ]
@@ -474,6 +486,11 @@ class SupersededEvent(_Event):
     data: SupersededData
 
 
+class NoticeEvent(_Event):
+    type: Literal["notice"] = "notice"
+    data: NoticeData
+
+
 class AttemptEvent(_Event):
     type: Literal["attempt"] = "attempt"
     data: AttemptData
@@ -521,6 +538,7 @@ Event = Annotated[
     | ScalarsEvent
     | CheckpointEvent
     | SnapshotSkippedEvent
+    | NoticeEvent
     | ErrorEvent,
     Field(discriminator="type"),
 ]
@@ -856,6 +874,7 @@ class AttemptState(Model):
     scalars: list[Series] = []
     checkpoints: list[Checkpoint] = []
     snapshots_skipped: list[SnapshotSkipped] = []
+    notices: list[str] = []
 
 
 class RunSummary(Model):

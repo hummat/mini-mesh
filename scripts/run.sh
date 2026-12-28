@@ -26,11 +26,26 @@ original_command=("$0" "$@")
 pipeline_stage=""  # the stage whose banner came last: video, sfm, process, train, export
 stage_state=""     # its last reported state
 exp_path=""        # the training's run directory, once the train stage has it
+trained=false      # whether this run trained it to the end
 
 finish_script() {
   local exit_code=$?
   local status; status=$([ "$exit_code" -eq 0 ] && echo "SUCCESS" || echo "FAILED")
   settle_previous_run
+  local soft="" warning
+  # Warnings that the log would bury go to the app as notices, which it shows on the finished result.
+  # Also for a run that only exports again: the result still comes from that training.
+  if [ "${model:-}" = neus-grid ] && [ -f "$exp_path/config.yml" ] \
+    && { [ "$trained" = true ] || [ "$exit_code" -eq 0 ]; }; then
+    soft=$(python3 "$script_dir/soft_surface.py" "$exp_path" "$input_dir/transforms.json") || true
+  fi
+  # The camera check's warnings stay with the dataset until it is processed again.
+  if [ "$exit_code" -eq 0 ] && [ -f "${input_dir:-}/camera_check.json" ]; then
+    while IFS= read -r warning; do
+      [ -z "$warning" ] || emit notice "text=$warning"
+    done < <(python3 -c 'import json, sys
+print(*json.load(open(sys.argv[1])).get("notices", []), sep="\n")' "$input_dir/camera_check.json")
+  fi
   if [ "$exit_code" -ne 0 ] && ! [ -e "${MINI_MESH_ATTEMPT_DIR:-}/stop" ]; then
     local reason="Ended with exit code $exit_code. The log shows why."
     if [ "$stage_state" = running ]; then
@@ -45,6 +60,8 @@ finish_script() {
   echo "          $status (exit $exit_code)"
   echo "============================="
   echo "Job '$name': $status"
+  # Last, so it is the line a reader ends on.
+  [ -z "$soft" ] || echo "$soft"
   if [ -n "$mail_addr" ] && [ -n "$logfile" ]; then
     if command -v mail >/dev/null; then
       mail -s "[mini-mesh] Job '$name': $status" "$mail_addr" < "$logfile"
@@ -1358,6 +1375,7 @@ else
     fi
     run_cmd "$script_dir"/train.sh "$model" "$name" "$input_dir" "${preset_args[@]}" \
       "${train_args[@]}" --timestamp run
+    trained=true
     settle_previous_run
     stage_event "done"
   else
