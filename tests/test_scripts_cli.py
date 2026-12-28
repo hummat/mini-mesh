@@ -1294,7 +1294,8 @@ esac
             "#!/usr/bin/env bash\n"
             'if [ "$1" = mapper ]; then\n'
             f"  [ {registered} -gt 0 ] || exit 1\n"
-            '  sparse="${@: -1}"\n'
+            '  while [ "$1" != --output_path ]; do shift; done\n'
+            '  sparse="$2"\n'
             '  mkdir -p "$sparse/0"\n'
             '  touch "$sparse/0/cameras.bin" "$sparse/0/images.bin" "$sparse/0/points3D.bin"\n'
             'elif [ "$1" = model_analyzer ]; then\n'
@@ -1302,9 +1303,11 @@ esac
             "fi\n",
             encoding="utf-8",
         )
-        # The check of a finished model breaks down, which must not cost the model.
+        # The check of a finished model breaks down, which must not cost the model. A second mapping
+        # is not taken.
         (bin_dir / "python3").write_text(
-            f'#!/usr/bin/env bash\necho "$*" >> "{log_path}"\n[[ "$*" != *--verify* ]]\n',
+            f'#!/usr/bin/env bash\necho "$*" >> "{log_path}"\n'
+            '[[ "$*" != *--verify* && "$*" != *--accept* ]]\n',
             encoding="utf-8",
         )
         for stub in bin_dir.iterdir():
@@ -1320,12 +1323,71 @@ esac
         assert result.returncode == 0, result.stderr
         assert runs_fallback or any(tmp_path.rglob("cameras.bin"))
         ran = log_path.read_text().splitlines() if log_path.is_file() else []
-        calls = [call for call in ran if "sfm_fallback.py" in call]
+        calls = [call for call in ran if "sfm_fallback.py" in call and "--accept" not in call]
         assert any("--verify" not in call for call in calls) is runs_fallback
         # A model that is kept still gets the studio turntable check, unless the fallback is off.
         assert any("--verify" in call for call in calls) is (
             not runs_fallback and "none" not in options
         )
+
+    @pytest.mark.parametrize("accepted", [True, False])
+    def test_sfm_maps_again_without_distortion_before_the_fallback(
+        self, tmp_path: Path, accepted: bool
+    ) -> None:
+        """The second model replaces the first only if it is accepted, and then keeps a centred
+        principal point; otherwise the fallback runs as before."""
+        repo_root = Path(__file__).resolve().parents[1]
+        images_dir = tmp_path / "images"
+        images_dir.mkdir()
+        for i in range(10):
+            (images_dir / f"{i:02}.jpg").write_text("dummy", encoding="utf-8")
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        log_path = tmp_path / "stub.log"
+        (bin_dir / "colmap").write_text(
+            "#!/usr/bin/env bash\n"
+            f'echo "colmap $*" >> "{log_path}"\n'
+            'if [ "$1" = mapper ]; then\n'
+            "  photos=2\n"
+            '  [[ "$*" != *"ba_refine_extra_params 0"* ]] || photos=10\n'
+            '  while [ "$1" != --output_path ]; do shift; done\n'
+            '  mkdir -p "$2/0"\n'
+            '  touch "$2/0/cameras.bin" "$2/0/points3D.bin"\n'
+            '  echo "$photos" > "$2/0/images.bin"\n'
+            'elif [ "$1" = model_analyzer ]; then\n'
+            '  echo "Registered images: $(cat "$3/images.bin")"\n'
+            "fi\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "python3").write_text(
+            "#!/usr/bin/env bash\n"
+            f'echo "python3 $*" >> "{log_path}"\n'
+            f'[[ "$*" != *--accept* ]] || exit {0 if accepted else 1}\n',
+            encoding="utf-8",
+        )
+        for stub in bin_dir.iterdir():
+            stub.chmod(0o755)
+
+        result = _run_script(
+            repo_root,
+            "scripts/sfm.sh",
+            [str(images_dir), "--overwrite"],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+
+        assert result.returncode == 0, result.stderr
+        calls = log_path.read_text(encoding="utf-8").splitlines()
+        fallback = [
+            call
+            for call in calls
+            if "sfm_fallback.py" in call and "--accept" not in call and "--verify" not in call
+        ]
+        assert bool(fallback) is not accepted
+        if accepted:
+            assert (tmp_path / "sparse" / "images.bin").read_text().strip() == "10"
+            adjustments = [call for call in calls if "bundle_adjuster" in call]
+            assert len(adjustments) == 1 and "principal_point" not in adjustments[0]
+        assert not list(tmp_path.glob(".sfm-retry*"))
 
 
 class TestDlSfmScript:

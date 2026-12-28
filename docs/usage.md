@@ -14,6 +14,10 @@ exhaustive matching unless you pass `sfm --matcher sequential`. Training uses a
 preset (see [Presets](options.md#presets)): `object` on masked data (`process --mask` other
 than `none`), `unmasked` without masks.
 
+When COLMAP places under half of the photos, `sfm` first tries once more with
+the lens distortion held at zero, which rescues small objects on a blank
+backdrop (see [troubleshooting](troubleshooting.md#sfm-registers-few-or-no-images)).
+
 Studio turntable sets taken with a very long lens (a field of view of a few
 degrees) defeat COLMAP, which starts far from the true focal length and places
 only a handful of the photos, or (on a single level ring) all of them in the

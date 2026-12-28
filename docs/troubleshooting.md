@@ -44,8 +44,17 @@ Lower the rays per batch in the `train` sub-command, for example:
 
 ## SfM registers few or no images
 
-With COLMAP or GLOMAP, `sfm` reacts by itself when under half of the photos get a pose, and when a studio turntable set
-(ordered file names, one plain backdrop colour around every photo) gets poses that are not a turntable's: a camera off
+When COLMAP places under half of the photos, `sfm` first maps the same matches once more with the lens distortion held
+at zero. This helps a small object in front of a blank backdrop, where the mapper can fit a wildly distorted lens to its
+first two photos and then place no other. The second model is taken only if it holds at least 90% of the photos, its
+mean reprojection error is at most 1.5 px (at 800 px images, more for larger ones), its focal lengths across and down
+differ by no more than 5% and the object is not several times deeper than wide (a studio turntable set, see below, must
+also turn as a turntable does). Its lens distortion is then adjusted on the finished model, but its principal point
+stays in the centre, whatever `--refine_principal_point` says. `--fallback none` and `always` and `--use_glomap` skip
+this.
+
+With COLMAP or GLOMAP, `sfm` also reacts by itself when under half of the photos get a pose, and when a studio turntable
+set (ordered file names, one plain backdrop colour around every photo) gets poses that are not a turntable's: a camera off
 its step or under the object, the object several times deeper than wide, or focal lengths across and down that differ by
 more than 5% (one camera up to twice the step tolerance is let through for the later camera check). It maps the matches
 again with the focal length fixed at 5 and 8 times the longer image side (studio turntable sets are often shot with a

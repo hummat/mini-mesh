@@ -3,8 +3,9 @@
 A studio turntable set taken with a very long lens (field of view of a few degrees) defeats
 COLMAP's initial guess of the focal length: it registers a handful of photos, or, on a single level
 ring, all of them with wrong poses. When the finished model holds under half of the photos (sfm.sh
-decides), or when it is wrong for a studio turntable set (`--verify`: file names in turntable order
-and a plain backdrop), this script, using the matches COLMAP already has,
+decides, after a second mapping without lens distortion, which `--accept` checks), or when it is
+wrong for a studio turntable set (`--verify`: file names in turntable order and a plain backdrop),
+this script, using the matches COLMAP already has,
 
 1. maps them again with the focal length fixed at several long values, registering the photos the
    mapper left out against its model, and
@@ -143,6 +144,12 @@ def model_faults(model: SparseModel, layout: Layout) -> list[str]:
     with a long lens COLMAP can tilt the turntable and pull the object far apart in depth, which
     leaves the turns consistent."""
     faults = turntable_faults({image.name: image.c2w for image in model.images}, layout)
+    return faults + shape_faults(model)
+
+
+def shape_faults(model: SparseModel) -> list[str]:
+    """The `model_faults` that need no turntable order."""
+    faults = []
     for camera in model.cameras.values():
         fx, fy = camera.intrinsics()[:2]
         if max(fx, fy) > MAX_FOCAL_ASPECT * min(fx, fy):
@@ -867,6 +874,28 @@ def verify(database: Path, images: Path, sparse: Path) -> int:
     return run(database, images, sparse, wrong)
 
 
+def accept(database: Path, images: Path, sparse: Path) -> int:
+    """Whether sfm.sh may take its second mapping (no lens distortion) in SPARSE: 0, or 1 and why
+    not. The mapper's own registration is no proof, so it must pass the checks of a fallback result,
+    and for a studio turntable set the turntable's too."""
+    found = find_model(sparse)
+    assert found is not None  # sfm.sh made it
+    model = read_model(found)
+    camera = database_camera(database)
+    scale = max(1.0, max(camera.width, camera.height) / 800)
+    share = len(model.images) / len(image_names(database))
+    faults = refusals(share, model_error(found), scale) + shape_faults(model)
+    files = sorted(p for p in images.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES)
+    layout = ring_layout([p.name for p in files])
+    if layout is not None and plain_backdrop(files):
+        faults += turntable_faults({image.name: image.c2w for image in model.images}, layout)
+    if faults:
+        print(f"[WARN]: Not taking the second mapping: {'; '.join(faults)}")
+        return 1
+    print(f"[INFO]: Taking the second mapping, with {len(model.images)} photos")
+    return 0
+
+
 def run(database: Path, images: Path, sparse: Path, wrong: str | None = None) -> int:
     """Replace the model in SPARSE with acceptable turntable poses (0), or remove it (1). WRONG:
     what seems wrong with a model that placed enough photos, which stays if nothing better is
@@ -921,11 +950,15 @@ def main() -> None:
     parser.add_argument("database", type=Path)
     parser.add_argument("images", type=Path)
     parser.add_argument("sparse", type=Path)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--verify", action="store_true", help="act only on a wrong model of a studio turntable set"
     )
+    mode.add_argument(
+        "--accept", action="store_true", help="only check the model of sfm.sh's second mapping"
+    )
     args = parser.parse_args()
-    command = verify if args.verify else run
+    command = verify if args.verify else accept if args.accept else run
     sys.exit(command(args.database, args.images, args.sparse))
 
 
