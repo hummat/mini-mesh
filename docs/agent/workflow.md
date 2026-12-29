@@ -108,7 +108,10 @@ Area labels are auto-applied by `issue-labeler.yml` based on issue form dropdown
 
 ## Project Board
 
-Cross-repo project board: [3D Reconstruction Pipeline](https://github.com/users/hummat/projects/4)
+The [project board](https://github.com/users/hummat/projects/4) is the roadmap for mini-mesh and its forks. Every open
+issue is on it with a priority label:
 
-Covers mini-mesh, sdfstudio, and pipeline dependencies (nerfstudio, vggsfm, hloc-cli).
-All issues should be added to the project board and assigned a priority label.
+- **Next**: planned for a version. The issue gets that version's milestone.
+- **Later**: everything else, research above all. No milestone, since it doesn't end with a version.
+
+`gh project` needs a token with the `project` scope.
