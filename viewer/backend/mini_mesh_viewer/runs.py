@@ -220,9 +220,11 @@ def project_dir(path: Path) -> Path:
 
 
 def _photos(folder: Path) -> bool:
-    """Whether FOLDER holds photos; camera_check.jpg is the pipeline's."""
+    """Whether FOLDER holds photos; camera_check.jpg and prep.jpg are the pipeline's."""
     return any(
-        f.suffix.lower() in IMAGES and f.name != "camera_check.jpg" and f.is_file()
+        f.suffix.lower() in IMAGES
+        and f.name not in ("camera_check.jpg", "prep.jpg")
+        and f.is_file()
         for f in folder.iterdir()
     )
 

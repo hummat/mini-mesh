@@ -157,8 +157,12 @@ same name fails.
 
 ## Checking before training, sharing after
 
-Before you train, open `prep.html` in the input directory, which `process` writes.
-It shows the camera poses and SfM points and, on masked data, the hull the masks
+Before you train, look at `prep.jpg` in the input directory, which `process` writes: the cameras from above and from
+the side, and up to 48 photos with their masks, those with a problem first. `train --skip export --skip` stops the run
+there.
+
+`prep.html` beside it is the same check to turn and click through in the browser. It
+shows the camera poses and SfM points and, on masked data, the hull the masks
 carve, with every frame's mask against the hull's outline and the frames that
 disagree first. If the masks drop a thin staff in most frames, you see it there
 instead of in the finished mesh. To write it for an existing dataset, run

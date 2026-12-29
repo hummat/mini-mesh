@@ -17,9 +17,11 @@ mask and the hull's projected outline, worst first. An image can carry these fla
 - `unposed`: SfM could not place it, so training leaves it out.
 
 Writes prep.json, its arrays and thumbnails into OUT. `mini-mesh-viewer export DATA -o prep.html
---inputs-only` makes one HTML file of them that opens anywhere. Needs numpy and Pillow.
+--inputs-only` makes one HTML file of them that opens anywhere. `--picture` draws the check as one
+image, for whoever has no browser at hand. Needs numpy and Pillow.
 
     python3 scripts/prep_viewer.py DATA/transforms.json --out-dir OUT
+    python3 scripts/prep_viewer.py DATA/transforms.json --picture DATA/prep.jpg
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ import json
 import os
 import re
 import sys
+import textwrap
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -39,7 +42,7 @@ from typing import TypeVar
 import numpy as np
 from mesh_frame import project
 from object_bound import MIN_VIEWS, View, camera, carve_object, make_view, object_bound
-from PIL import Image
+from PIL import Image, ImageDraw
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "viewer" / "backend"))
 from mini_mesh_viewer.paths import allowed  # noqa: E402
@@ -55,6 +58,8 @@ MAX_POINTS = 40_000  # SfM points shown
 MAX_VOXELS = 30_000  # hull surface voxels shown
 OBJECT_RADIUS = 0.8  # radius in the fork's unit sphere that the object's bound is scaled to
 FLAGS = ("empty", "hull", "border", "unposed")  # worst first
+COLUMNS, SHOWN = 8, 48  # photos in the picture: a row's, and at most
+MAP = 512  # side of the picture's two camera maps, in pixels
 FRAME = re.compile(r"frame_(\d+)$")
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp"}
 
@@ -96,8 +101,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--out-dir",
         type=Path,
-        required=True,
         help="directory for prep.json and the arrays and thumbnails it names",
+    )
+    parser.add_argument(
+        "--picture",
+        type=Path,
+        help="one JPEG: the cameras from above and from the side, and the photos with their masks, "
+        "flagged ones first",
     )
     parser.add_argument(
         "--root",
@@ -106,7 +116,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="read nothing outside this directory (repeatable; default: read whatever "
         "transforms.json names); the viewer passes its own",
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if not (args.out_dir or args.picture):
+        parser.error("give --out-dir, --picture or both")
+    return args
 
 
 def number(name: str) -> int | None:
@@ -555,15 +568,118 @@ def write_dir(data: dict, out: Path) -> None:
     (out / "prep.json").write_text(json.dumps(scene), encoding="utf-8")
 
 
+def camera_map(data: dict, across: np.ndarray, down: np.ndarray, label: str) -> Image.Image:
+    """The cameras seen along ACROSS x DOWN, joined in input order from blue to red, over the SfM
+    points in grey and the object's bound in white."""
+    page = Image.new("RGB", (MAP, MAP), (18, 21, 30))
+    draw = ImageDraw.Draw(page)
+    centre = np.array(data["centre"])
+    posed = sorted((r for r in data["frames"] if r["camera"]), key=lambda r: r["name"])
+    poses = np.array([r["camera"]["c2w"] for r in posed]).reshape(-1, 4, 4)
+
+    def flat(points: np.ndarray) -> np.ndarray:
+        local = points - centre
+        return np.stack([local @ across, local @ down], -1)
+
+    eyes = flat(poses[:, :3, 3])
+    extent = max(np.abs(eyes).max(initial=0), 1e-9)
+    scale = MAP * 0.44 / extent
+    if data["points"] is not None:
+        at = np.rint(flat(data["points"]) * scale + MAP / 2)
+        for x, y in at[((at >= 0) & (at < MAP)).all(1)].astype(int):
+            page.putpixel((int(x), int(y)), (95, 100, 115))
+    if data["bound"]:
+        r = data["bound"]["radius"] * scale
+        draw.ellipse([MAP / 2 - r, MAP / 2 - r, MAP / 2 + r, MAP / 2 + r], outline="white")
+    looks = poses[:, :3, 2] @ np.stack([across, down], -1) * extent * 0.08
+    xy = eyes * scale + MAP / 2
+    draw.line([tuple(p) for p in xy], fill=(70, 78, 100))
+    for i, (record, eye, look) in enumerate(zip(posed, xy, looks * scale, strict=True)):
+        t = i / max(len(posed) - 1, 1)
+        colour = (round(60 + 195 * t), 120, round(255 - 195 * t))
+        draw.line([tuple(eye), tuple(eye + look)], fill=colour, width=2)
+        r = 6 if record["flags"] else 4
+        draw.ellipse([*(eye - r), *(eye + r)], fill="yellow" if record["flags"] else colour)
+    draw.text((8, 6), label, fill="white", font_size=18)
+    return page
+
+
+def shown(records: list[dict]) -> list[dict]:
+    """The photos for the picture: the flagged ones first, then others evenly spread."""
+    flagged = [r for r in records if r["flags"]]
+    fine = sorted((r for r in records if not r["flags"]), key=lambda r: r["name"])
+    if len(records) > SHOWN:
+        flagged = flagged[: SHOWN // 2 if fine else SHOWN]
+        room = min(SHOWN - len(flagged), len(fine))
+        fine = [fine[i * len(fine) // room] for i in range(room)]
+    return flagged + fine
+
+
+def picture(data: dict) -> Image.Image:
+    """DATA as one image: what was found, the cameras, and the photos with their masks."""
+    records = shown(data["frames"])
+    thumbs = [Image.open(io.BytesIO(r["thumb"])) if r["thumb"] else None for r in records]
+    rows = -(-len(records) // COLUMNS)
+    label = 22
+    row = label + max((t.height for t in thumbs if t), default=0)
+    page = Image.new("RGB", (COLUMNS * THUMB, MAP + rows * row), (30, 34, 46))
+    draw = ImageDraw.Draw(page)
+
+    above = np.array(data["up"])
+    across = np.cross(above, np.eye(3)[np.argmin(np.abs(above))])
+    across /= np.linalg.norm(across)
+    page.paste(camera_map(data, across, np.cross(across, above), "cameras from above"), (0, 0))
+    page.paste(camera_map(data, across, -above, "from the side"), (MAP + 4, 0))
+
+    summary = data["summary"]
+    lines = [f"{summary['posed']} of {summary['inputs']} photos have a camera."]
+    if summary["masked"] is None:
+        lines.append("No masks.")
+    lines += data["warnings"] or ["Nothing stands out."]
+    lines += [
+        "",
+        "Cameras: joined in the order of the photos, first blue, last red; flagged ones yellow. "
+        "Walked round once, they form one ring without jumps.",
+    ]
+    if summary["masked"] is not None:
+        lines.append(
+            "Photos: what the mask leaves out is grey. Yellow line: the shape all masks agree on. "
+            "Magenta: in this mask, but cut away by the others."
+        )
+    if len(records) < len(data["frames"]):
+        lines.append(f"{len(records)} of {len(data['frames'])} photos shown.")
+    text = "\n".join(part for line in lines for part in (textwrap.wrap(line, 100) or [""]))
+    draw.multiline_text((2 * MAP + 24, 16), text, fill="white", font_size=19, spacing=7)
+
+    for i, (record, thumb) in enumerate(zip(records, thumbs, strict=True)):
+        x, y = i % COLUMNS * THUMB, MAP + i // COLUMNS * row
+        name = " ".join([record["name"], *record["flags"]])[:30]
+        colour = "yellow" if record["flags"] else "white"
+        draw.text((x + 4, y + 2), name, fill=colour, font_size=15)
+        if thumb:
+            page.paste(thumb, (x + (THUMB - thumb.width) // 2, y + label))
+    return page
+
+
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     data = build(args.transforms, args.root)
-    write_dir(data, args.out_dir)
-    flagged = sum(bool(r["flags"]) for r in data["frames"])
-    print(
-        f"[INFO]: data preview -> {args.out_dir} ({flagged} of {len(data['frames'])} input images "
-        f"flagged, {len(data['warnings'])} warnings)"
-    )
+    if args.picture:
+        picture(data).save(args.picture, quality=90)
+        posed, total = data["summary"]["posed"], data["summary"]["inputs"]
+        if posed < total:
+            print(
+                f"[WARN]: {total - posed} of {total} photos have no camera and are not used. If "
+                "they show a side that no other photo shows, it will be wrong on the model."
+            )
+        print(f"[INFO]: Check the masks and cameras before training -> {args.picture}")
+    if args.out_dir:
+        write_dir(data, args.out_dir)
+        flagged = sum(bool(r["flags"]) for r in data["frames"])
+        print(
+            f"[INFO]: data preview -> {args.out_dir} ({flagged} of {len(data['frames'])} input "
+            f"images flagged, {len(data['warnings'])} warnings)"
+        )
 
 
 if __name__ == "__main__":

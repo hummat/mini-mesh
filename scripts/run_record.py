@@ -82,7 +82,7 @@ UNDISTORTED = ["images_distorted", "sparse_distorted", "masks_distorted", ".undi
 PRIORS = ["normals-moge3", "normals-metric3d", "normals-marigold", "dense-points-roma"]
 PROCESSED = [
     *("images_unrepaired", "transforms.json", "transforms.all.json", "sparse_pc.ply"),
-    *("camera_check.json", "camera_check.jpg", "prep.html", *PRIORS),
+    *("camera_check.json", "camera_check.jpg", "prep.jpg", "prep.html", *PRIORS),
 ]
 
 CONFIGS = ["config.yml", "dataparser_transforms.json"]

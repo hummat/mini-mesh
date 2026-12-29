@@ -124,11 +124,11 @@ own_masks() {
   compgen -G "$input_dir/masks/*" >/dev/null && ! run_record mine "$input_dir" masks
 }
 
-# folder_photos DIR: the photos at the top of DIR, NUL separated; camera_check.jpg is the pipeline's.
+# folder_photos DIR: the photos at the top of DIR, NUL separated; camera_check.jpg and prep.jpg are the pipeline's.
 folder_photos() {
   find "$1" -maxdepth 1 -type f \
     \( -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.png" -o -iname "*.tif" -o -iname "*.tiff" \
-    -o -iname "*.bmp" -o -iname "*.webp" \) ! -name camera_check.jpg -print0
+    -o -iname "*.bmp" -o -iname "*.webp" \) ! -name camera_check.jpg ! -name prep.jpg -print0
 }
 
 # A folder of photos under any other name than images is a project of its own: its photos are
@@ -829,6 +829,10 @@ elif [ -d "$input_path" ]; then
         "$input_dir/images; for the photos move them to a folder of their own." >&2
       exit 1
     fi
+  elif [ ! -d "$input_dir/images" ] \
+    && [ -n "$(find "$input_dir" -maxdepth 1 -type f \( -iname "*.heic" -o -iname "*.heif" \) -print -quit)" ]; then
+    echo "[ERROR]: $input_dir holds HEIC photos, which mini-mesh cannot read: convert them to JPEG first." >&2
+    exit 1
   fi
 elif [ "${input_path##*/}" = images ] && [ -d "${input_path%/images}/images_orig" ]; then
   input_dir=$(cd "${input_path%/images}" && pwd) # a run was killed while it made images/ again
@@ -1640,8 +1644,11 @@ EOF
       fi
     fi
     offer transforms "$input_dir/transforms.json"
-    # The poses, SfM points, masks and their hull, to check before training: for the viewer that
-    # started this run, or as one HTML file.
+    # The poses, SfM points, masks and their hull, to check before training: as one picture, and for
+    # the viewer that started this run or as one HTML file.
+    if ! run_cmd python3 "$script_dir/prep_viewer.py" "$input_dir/transforms.json" --picture "$input_dir/prep.jpg"; then
+      echo "[WARN]: no picture of the masks and cameras; processing goes on without it"
+    fi
     if [ -n "${MINI_MESH_ATTEMPT_DIR:-}" ]; then
       prep_dir="$MINI_MESH_ATTEMPT_DIR/artifacts/prep"
       prep_cmd=(python3 "$script_dir/prep_viewer.py" "$input_dir/transforms.json" --out-dir "$prep_dir")
