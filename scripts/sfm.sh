@@ -157,7 +157,7 @@ function show_help {
   echo "  --database_path <str>             Path to the COLMAP database file (default: <path-to-images>/../database.db)"
   echo "  --camera_model <str>              Camera model: SIMPLE_PINHOLE, PINHOLE, SIMPLE_RADIAL, RADIAL, OPENCV, FISHEYE (default: OPENCV)"
   echo "  --matcher <str>                   Matching method: exhaustive, sequential, vocab_tree (default: exhaustive)"
-  echo "  --extra                           Set additional arguments for improved feature extraction and matching. No GPU support (slow)."
+  echo "  --extra                           Set additional arguments for improved feature extraction and matching. No GPU support (slow), so without SiftGPU, which is not for commercial use."
   echo "  --refine_principal_point <bool>   Run bundle adjustment with principal point refinement (default: true)"
   echo "  --convert_txt                     Convert the model to TXT format after reconstruction"
   echo "  --overwrite                       Overwrite existing sparse directory without confirmation"
