@@ -7,12 +7,18 @@
 1. **Discuss/plan** — clarify requirements, identify affected files
 2. **Create GitHub issue** — use the appropriate issue template (bug report or feature request)
 3. **Create branch** — `git checkout -b feat/<short-name>`
-4. **Implement** — follow Code Workflow in `AGENTS.md` (or `CLAUDE.md`/`GEMINI.md`, which are symlinks)
+4. **Implement** — follow Code Workflow in `AGENTS.md`
 5. **Create PR** — use the PR template, reference issue (`Closes #N`), fill out all sections
 
 ## Trivial Changes
 
 Skip issue for typos, small fixes, docs-only changes. Branch + PR is still recommended.
+
+## Open Work
+
+Open work lives in GitHub issues, one per topic; [#51](https://github.com/hummat/mini-mesh/issues/51) collects the
+research. Results and the reasons behind defaults go into `docs/`. When a test answers part of an issue, update its body
+and close it once nothing is left.
 
 ## Branch Naming
 

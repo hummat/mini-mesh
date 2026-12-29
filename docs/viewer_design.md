@@ -17,7 +17,7 @@ WebRTC; it is NVIDIA-only and the only place proprietary SDKs are allowed. Every
 static export stays for sharing results.
 
 The design is written against mini-mesh `main` at `013cd68`, the sdfstudio fork at v0.11.3, the nerfstudio fork pinned
-in `pyproject.toml` (`55a1f83`), and the preset consolidation in issue #53, which is still open. Line references point
+in `pyproject.toml` (`55a1f83`), and the preset consolidation of issue #53. Line references point
 into those versions. Claims about third-party projects link their source; where a claim needs a build or a GPU run to
 check, the text says so and the phase plan schedules a spike for it.
 

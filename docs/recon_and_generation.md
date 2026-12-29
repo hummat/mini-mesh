@@ -546,44 +546,8 @@ bounds what one run per variant can show.
 
 ### Later
 
-- Pinning TRELLIS.2 with a trained adapter. GenComplete conditions TRELLIS.2 on scans through LoRA
-  layers; our training-free pins hand over NeuS's errors, and only an oracle trust map lifted them
-  (item 8). An adapter trained on reconstructions and their references could learn which tokens to
-  keep.
-- Pixal3D as mini-mesh's fast path, for glossy objects, one-sided captures and previews. It needs a
-  registration of its mesh to the SfM cameras, so that a bake lands in the capture's frame (our
-  runs used the benchmark's cameras or a registration to the reference), and the DINOv3 licence
-  gates the weights of its image encoder.
-- IDArb in Pixal3D's material stage, so that the generated colour of unseen parts is de-lit like
-  the baked colour of the seen ones.
-- A hole fill gated on occupancy: fill the hollows no camera saw only where Pixal3D says the object
-  is solid, so that the thermoses close and the vase's neck stays open (item 7).
-- Transparent captures. TRELLIS.2 keeps an opacity channel (item 8), and NeuS has none; a capture
-  with glass and a reference would show what that is worth.
-- A normal metric for the mesh as it is shown. The benchmark samples the triangles and renders the
-  unlit base colour, so it sees neither the baked normal map nor its bumps. The metric would render
-  world-space shading normals from the held-out cameras, with the normal map and without it, and
-  report the mean angle to the ground truth, the share of pixels under 11.25 degrees and the share
-  it could score, so that deleting a difficult surface cannot improve the result. Unlike `NC`, it
-  keeps the sign of each normal.
-- Colour metrics the lit scenes still lack: a colour error that ignores brightness (CIEDE2000 after
-  matching intensity, following [MAW](https://arxiv.org/abs/2306.15662)) for the colour cast of
-  indoor light, and the difference between the albedos recovered under two lightings, as in
-  [Bi et al.](https://arxiv.org/abs/1807.11226).
-- A real tier with appearance ground truth: painted figures filmed twice under different room light,
-  close-ups of the brushwork held out for scoring, held-out frames localised against SfM from the
-  training frames alone, and scenes filmed a second time along a different path, as in Nerfbusters.
-- Object crops at the source resolution (item 4): the figure covers 4% of figure A's frames, and
-  crops would give it four times as many pixels.
-- Advice before training that names the side or detail a capture missed; a repair has to beat one
-  short extra pass in minutes and fidelity. Frame selection (the sharpest frame within each time
-  window) is how `video` picks by default; on one capture with a reference mesh it tied uniform frames
-  on geometry (F@0.1 mm +0.002, F@0.05 mm -0.002, 10k steps, one seed).
-- For Gaussian-splat scenes: a viewer that stays inside the region the training cameras covered,
-  splats no camera sees and transients marked for deletion in an editor instead of deleted, and
-  deblurring with Gaussian Splatting on the Move on blurred captures against frame selection.
-- [PGSR](https://arxiv.org/abs/2406.06521) as a surface backend, if the NeuS surface stays noisy.
-  Its licence allows only non-commercial use, so it would ship as an opt-in backend.
+The directions these experiments left open are GitHub issues now, collected in
+[#51](https://github.com/hummat/mini-mesh/issues/51).
 
 ### Not pursued
 
