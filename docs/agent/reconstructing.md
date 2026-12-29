@@ -11,6 +11,7 @@ below tell you, so open them with your image reader.
 |---|---|
 | Photos or a video all round an object | `docker/run.sh INPUT sfm --undistort process --mask rembg` |
 | The same of a painted miniature on a round base | `docker/run.sh INPUT sfm --undistort train --preset miniature export --base-diameter 25` (base width in mm) |
+| An edited video with cuts or changes of zoom, such as the end of a painting video | `docker/run.sh INPUT video --shots --time_slice START,END process --mask sam3 --mask-prompt "figurine" --mask-prompt "base"`, times in seconds ([shots](../usage.md#stage-options)) |
 | Many objects, one folder or video each | `scripts/batch.sh PARENT -- ` and the arguments from above ([batches](../usage.md#batch-processing)) |
 | A room or a place to look at | `docker/run.sh INPUT sfm --undistort train --preset splat export --method video`; `splat-web` for a small file on a web page |
 | A scene as a mesh, nothing to mask | `docker/run.sh INPUT` |
@@ -21,6 +22,12 @@ below tell you, so open them with your image reader.
 an NVIDIA card with 12 GB (6 GB at the least, with [fewer rays](../troubleshooting.md#cuda-out-of-memory)); a local
 install takes the same arguments with `scripts/run.sh`.
 
+**Put the data where the user's app looks.** The app has no default folder: it shows what lies under the `--root` it was
+started with. If one is running, `pgrep -af mini_mesh_viewer` prints that folder. Make a folder for the new object in it
+and work there, for `create.py` projects too; the gallery then lists the result by itself. If none is running, ask which
+folder the user keeps scans in before you start another app on a new one. Don't use the folder with your experiments as
+a root, since every trial in it becomes a scan in the gallery.
+
 Three things change the route, so settle them before you start:
 
 - **Commercial use.** The default camera step uses SiftGPU, which is for research and non-profit use only. Add `--extra`
@@ -28,6 +35,8 @@ Three things change the route, so settle them before you start:
   `sam3`, and with `--normal-prior marigold`. Leave out `moge3`, `metric3d`, `--delight idarb`, `--method hloc` or
   `vggsfm`, and Pixal3D. [Licences](../licences.md) has the terms.
 - **Money.** Only `create.py photo`, `views --draw` and `--backend tripo` cost anything. Name the price and get a yes.
+  With the yes you can order yourself: `--max-usd PRICE` confirms the amount without a terminal, and the key goes in as
+  `FAL_KEY`. If that is empty, the user may keep it under another name; ask before you say it can't be done.
 - **SAM 3.** `process --mask sam3 --mask-prompt "coffee pot"` keeps what you name, but the user has to accept its licence
   at Hugging Face and set `HF_TOKEN`. `rembg` needs no login and is the place to start.
 
@@ -105,6 +114,7 @@ for a video or an `images/` folder. The last lines of the log name the finished 
 | A part is in `mesh.glb` but not in `mesh.clean.glb` | `export --overwrite --no-mask-trim`, or `--no-clean` |
 | Dents where highlights burn out | `train --preset glossy --name glossy` |
 | A block or a wall in front of a white backdrop | `train --pipeline.model.fg-mask-loss-mult 0.01 --name trimmed` (`miniature` has it) |
+| Black walls or a black box in front of a black backdrop | `train --pipeline.model.hull-init True --pipeline.model.fg-mask-loss-mult 0.1 --name hull`, after a look at the masks ([why](../troubleshooting.md#the-object-sits-inside-a-box-or-behind-walls)) |
 | An open or hollow object came out closed, and nobody needs material maps | `train --pipeline.model.sdf-field.appearance radiance --name radiance` |
 | Right, but soft | `object-best`, then the final settings above |
 

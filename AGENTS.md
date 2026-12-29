@@ -19,6 +19,8 @@ Read relevant `docs/agent/` files before proceeding:
 - `dependencies.md` — read before changing dependencies, forks, or Docker builds
 - `testing_patterns.md` — read before writing tests
 - `releases.md` — read before releasing (conventional commits, git-cliff)
+- `reconstructing.md` — **read before turning photos, a video or a picture into a model for the user** (route, checks,
+  where the result goes so that the app shows it)
 
 ---
 
