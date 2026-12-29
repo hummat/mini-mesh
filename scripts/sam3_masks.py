@@ -4,9 +4,11 @@
 The first prompt names the object, any further ones parts it holds (a
 miniature's staff or sword, which the object's own mask often leaves out).
 SAM 3 detects every instance of each prompt in the first frames and tracks them
-through the rest of the folder as a video. Each output is an RGBA PNG with the
-same stem as its frame: RGB is the full-resolution frame, alpha is the union of
-the object's instances and of the pieces of parts that touch them in that frame,
+through the rest of the folder as a video. If the frames are named by shot
+(shots.py), each shot is a video of its own, since a track does not survive a cut.
+Each output is an RGBA PNG with the same stem as its frame: RGB is the
+full-resolution frame, alpha is the union of the object's instances and of the
+pieces of parts that touch them in that frame,
 so the same kind of thing lying elsewhere in the scene stays out, and so does
 whatever a part's track spreads onto away from the object. This is the layout
 `rembg p` writes, so `sdf-process-data` reads either without changes.
@@ -121,6 +123,7 @@ def main(argv: list[str] | None = None) -> int:
         return check_access("facebook/sam3")
 
     import events
+    import shots
     import torch
     from transformers import Sam3VideoModel, Sam3VideoProcessor
 
@@ -132,10 +135,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ERROR]: No images found in {args.images}", file=sys.stderr)
         return 1
 
-    frames = [model_frame(path) for path in paths]
-    height, width = frames[0].shape[:2]
+    groups = list(shots.by_shot(path.name for path in paths).values())
+    paths = [args.images / name for names in groups for name in names]
     print(
-        f"SAM 3 ({args.model}) masking {len(paths)} frames at {width}x{height} "
+        f"SAM 3 ({args.model}) masking {len(paths)} frames in {len(groups)} shot(s) "
         f"on {device}, object {obj_prompt!r}, held parts {args.prompt[1:]}",
         flush=True,
     )
@@ -143,47 +146,51 @@ def main(argv: list[str] | None = None) -> int:
     dtype = torch.bfloat16 if device.startswith("cuda") else torch.float32
     model = Sam3VideoModel.from_pretrained(args.model, dtype=dtype).to(device).eval()
     processor = Sam3VideoProcessor.from_pretrained(args.model)
-    session = processor.init_video_session(
-        video=frames,
-        inference_device=device,
-        processing_device="cpu",
-        video_storage_device="cpu",
-        dtype=dtype,
-    )
-    del frames
-    processor.add_text_prompt(inference_session=session, text=list(args.prompt))
 
-    # Frame index -> (object mask, part masks, object instance scores). A track starts only on a
-    # confident detection, so frames before the first one stay empty in the forward pass; a reverse
-    # pass from that frame tracks the object back to them.
+    # Index in paths -> (object mask, part masks, object instance scores).
     found: dict[int, tuple[np.ndarray, list[np.ndarray], list[float]]] = {}
 
-    def collect(output) -> None:
-        result = processor.postprocess_outputs(session, output)
-        obj_ids = set(result["prompt_to_obj_ids"].get(obj_prompt, []))
-        obj = np.zeros((height, width), dtype=bool)
-        parts: list[np.ndarray] = []
-        scores: list[float] = []
-        for obj_id, mask, score in zip(
-            result["object_ids"].tolist(),
-            result["masks"].cpu().numpy(),
-            result["scores"].tolist(),
-            strict=True,
-        ):
-            if obj_id in obj_ids:
-                obj |= mask
-                scores.append(float(score))
-            else:
-                parts.append(mask)
-        found[output.frame_idx] = (obj, parts, scores)
+    def track(start: int, shot: list[Path]) -> None:
+        """Fill `found` for the frames of SHOT, the first of which is paths[START]. A track starts
+        only on a confident detection, so frames before the first one stay empty in the forward
+        pass; a reverse pass from that frame tracks the object back to them."""
+        frames = [model_frame(path) for path in shot]
+        height, width = frames[0].shape[:2]
+        session = processor.init_video_session(
+            video=frames,
+            inference_device=device,
+            processing_device="cpu",
+            video_storage_device="cpu",
+            dtype=dtype,
+        )
+        del frames
+        processor.add_text_prompt(inference_session=session, text=list(args.prompt))
 
-    with torch.inference_mode():
+        def collect(output) -> None:
+            result = processor.postprocess_outputs(session, output)
+            obj_ids = set(result["prompt_to_obj_ids"].get(obj_prompt, []))
+            obj = np.zeros((height, width), dtype=bool)
+            parts: list[np.ndarray] = []
+            scores: list[float] = []
+            for obj_id, mask, score in zip(
+                result["object_ids"].tolist(),
+                result["masks"].cpu().numpy(),
+                result["scores"].tolist(),
+                strict=True,
+            ):
+                if obj_id in obj_ids:
+                    obj |= mask
+                    scores.append(float(score))
+                else:
+                    parts.append(mask)
+            found[start + output.frame_idx] = (obj, parts, scores)
+
         for output in model.propagate_in_video_iterator(inference_session=session):
             collect(output)
             events.progress("process", "sam3.track", len(found), len(paths), "frames")
-        first = next((i for i in sorted(found) if found[i][0].any()), 0)
+        first = next((i for i in range(len(shot)) if found[start + i][0].any()), 0)
         if first > 0:
-            print(f"tracking back from {paths[first].name} to the frames before it", flush=True)
+            print(f"tracking back from {shot[first].name} to the frames before it", flush=True)
             for output in model.propagate_in_video_iterator(
                 inference_session=session, start_frame_idx=first, reverse=True
             ):
@@ -191,6 +198,12 @@ def main(argv: list[str] | None = None) -> int:
                     collect(output)
                     tracked = first - output.frame_idx
                     events.progress("process", "sam3.track_back", tracked, first, "frames")
+
+    with torch.inference_mode():
+        start = 0
+        for names in groups:
+            track(start, paths[start : start + len(names)])
+            start += len(names)
 
     args.output.mkdir(parents=True, exist_ok=True)
     empty: list[str] = []

@@ -1173,7 +1173,7 @@ class Card(Model):
     problem: str | None
     created: int  # ms; a found result: when its file was written
     duration_s: float | None  # of the ended attempts
-    preset: str | None
+    preset: str | None  # of a created model: the generator
     settings: SettingsState
     # The geometry artifact among the run's, or else the dataset's, artifacts.
     artifact: str | None

@@ -347,6 +347,11 @@ test.describe("the gallery", () => {
     await page.getByRole("button", { name: /^Unfinished/ }).click();
     await expect(page.getByRole("article")).toHaveCount(1);
     await expect(page.getByRole("article").getByText("Failed at Shape")).toBeVisible();
+    await page.getByRole("button", { name: /^From pictures/ }).click();
+    await expect(page.getByRole("article")).toHaveCount(1);
+    await page.getByRole("button", { name: "How rider was made" }).click();
+    await expect(page.getByRole("row", { name: /^Generator/ })).toContainText("Tripo");
+    await expect(page.getByText("Parts no picture shows are invented")).toBeVisible();
     await page.getByRole("button", { name: /^All/ }).click();
 
     await page.getByRole("button", { name: "How mesh.glb was made" }).click();
@@ -378,11 +383,11 @@ test.describe("the gallery", () => {
     page.on("request", (r) => r.method() === "PUT" && stored.push(r.url()));
     await open(page, service, "#/");
     const pictures = page.locator(".strip");
-    await expect(pictures).toHaveCount(3); // two found results and the run of this machine
-    expect(new Set(stored).size).toBe(3);
+    await expect(pictures).toHaveCount(4); // two found results, a created one and the run of this machine
+    expect(new Set(stored).size).toBe(4);
     await page.reload();
-    await expect(pictures).toHaveCount(3);
-    expect(stored).toHaveLength(3);
+    await expect(pictures).toHaveCount(4);
+    expect(stored).toHaveLength(4);
   });
 });
 

@@ -4,10 +4,12 @@ The move is one rename, so it is whole or not at all. Nothing is copied, deleted
 
 from __future__ import annotations
 
+import fcntl
 import logging
 import os
 import secrets
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
@@ -74,6 +76,22 @@ def _move(source: Path, removed: Path) -> Path:
     raise AssertionError("unreachable")
 
 
+@contextmanager
+def _no_order(source: Path) -> Iterator[None]:
+    """Hold off the paid steps of scripts/create.py in the project SOURCE, which take this lock."""
+    if not (source / "create.json").is_file():
+        yield
+        return
+    with (source / ".lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise _refused(
+                "A model or drawing is being ordered here. Try again when it is done."
+            ) from None
+        yield
+
+
 class Removals:
     """What this process took out of the gallery, and can put back. Its methods block."""
 
@@ -89,7 +107,7 @@ class Removals:
             self._check_place(dataset)
             removed = root / REMOVED
             # A lock on each side: no run starts, and no preview is begun, until the scan is gone.
-            with runs.at_rest(source), service.library.lock:
+            with runs.at_rest(source), service.library.lock, _no_order(source):
                 if service.used[id]:
                     raise _refused(
                         "An export is being made from this scan. Try again when it is done."

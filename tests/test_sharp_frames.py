@@ -88,6 +88,16 @@ def test_a_blurred_window_is_left_out_and_reported(monkeypatch, capsys) -> None:
     assert "Dropped 1 of the 40" in err
 
 
+def test_shots_split_at_cuts_only_and_transitions_give_no_frames() -> None:
+    change = np.full(300, 4.0)  # a slow orbit at 25 fps
+    change[100] = 40.0  # a hard cut
+    change[200:206:2] = 50.0  # a glitch: three cuts within a fifth of a second
+    pan = np.r_[np.full(50, 4.0), np.linspace(4, 45, 10), np.full(50, 45.0)]
+
+    assert sharp_frames.shot_ranges(change, 25) == [(0, 100), (100, 200), (204, 300)]
+    assert sharp_frames.shot_ranges(pan, 25) == [(0, 110)], "a fast pan is no cut"
+
+
 def test_a_small_sharp_object_outscores_background_noise() -> None:
     """The object covers a tenth of the scored centre; the rest is defocused background whose
     sensor noise changes between frames, as in dim light. The frame with the sharp object wins

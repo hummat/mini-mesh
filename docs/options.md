@@ -30,7 +30,7 @@ settings](choosing_settings.md) gives the numbers behind each preset.
 
 With at most 20 photos, the `object` family starts the surface from the visual hull of the masks instead of a sphere,
 since from a sphere it often never finds the whole object. The log says so, and `train --pipeline.model.hull-init False`
-turns it off (`True` turns it on for more photos). With an sdfstudio fork of
+turns it off (`True` turns it on for more photos; in the app it is **Start from mask outlines**). With an sdfstudio fork of
 `v0.12.0` or older the run warns and starts from the sphere.
 
 The same happens, with any number of photos, when they are all one low ring: taken from one height (elevation about

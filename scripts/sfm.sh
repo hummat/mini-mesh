@@ -10,6 +10,7 @@ source "$script_dir/colmap_model.sh"
 source "$script_dir/events.sh"
 
 CAMERA_MODEL="OPENCV"
+CAMERAS=auto
 MATCHER="exhaustive"
 EXTRA=false
 REFINE_PRINCIPAL_POINT=true
@@ -156,6 +157,10 @@ function show_help {
   echo "Options:"
   echo "  --database_path <str>             Path to the COLMAP database file (default: <path-to-images>/../database.db)"
   echo "  --camera_model <str>              Camera model: SIMPLE_PINHOLE, PINHOLE, SIMPLE_RADIAL, RADIAL, OPENCV, FISHEYE (default: OPENCV)"
+  echo "  --cameras <str>                   single: all images share one camera (zoom and lens). per-shot: one camera for"
+  echo "                                    each shot or video, by file name (s01_0001.jpg from video --shots,"
+  echo "                                    0001_clip_0001.jpg from scene.sh); without --fallback, which needs one camera."
+  echo "                                    auto: per-shot for the frames of video --shots, else single (default)"
   echo "  --matcher <str>                   Matching method: exhaustive, sequential, vocab_tree (default: exhaustive)"
   echo "  --extra                           Set additional arguments for improved feature extraction and matching. No GPU support (slow), so without SiftGPU, which is not for commercial use."
   echo "  --refine_principal_point <bool>   Run bundle adjustment with principal point refinement (default: true)"
@@ -221,6 +226,10 @@ while [[ $# -gt 0 ]]; do
     ;;
     --camera_model)
       CAMERA_MODEL="$2"
+      shift 2
+    ;;
+    --cameras)
+      CAMERAS="$2"
       shift 2
     ;;
     --matcher)
@@ -299,6 +308,14 @@ case "$FALLBACK" in
   ;;
 esac
 
+case "$CAMERAS" in
+  auto|single|per-shot) ;;
+  *)
+    echo "[ERROR]: Unknown cameras: $CAMERAS (auto, single or per-shot)" >&2
+    exit 1
+  ;;
+esac
+
 if [ "$CHECK_OPTIONS" = true ]; then
   exit 0
 fi
@@ -334,6 +351,23 @@ if [ "$USE_GLOMAP" = true ]; then
   fi
 fi
 
+# One list of images per camera; none when all share one.
+camera_lists=()
+if [ "$CAMERAS" != single ]; then
+  lists_dir="$(dirname "$DB")/.cameras.$$"
+  trap 'rm -rf "$lists_dir"' EXIT
+  python3 "$script_dir/shots.py" "$IMAGES" "$lists_dir" --cameras "$CAMERAS" || exit 1
+  if [ -d "$lists_dir" ]; then
+    camera_lists=("$lists_dir"/*.txt)
+    echo "[INFO]: ${#camera_lists[@]} shots, each with its own camera (--cameras single: one for all)"
+    if [ "$FALLBACK" = always ]; then
+      echo "[ERROR]: --fallback always needs all photos from one camera (--cameras single)" >&2
+      exit 1
+    fi
+    FALLBACK=none
+  fi
+fi
+
 SPARSE="$(dirname "$DB")/sparse"
 if [ -d "$SPARSE" ]; then
   if [ "$OVERWRITE" != true ]; then
@@ -353,15 +387,27 @@ fi
 echo "[INFO]: Using $NUM_THREADS threads for feature extraction and matching."
 
 image_count=$(find "$IMAGES" -maxdepth 1 -type f | wc -l)
-watched colmap features -- colmap feature_extractor \
-  --database_path "$DB" \
-  --image_path "$IMAGES" \
-  --ImageReader.camera_model "$CAMERA_MODEL" \
-  --ImageReader.single_camera=true \
-  --SiftExtraction.estimate_affine_shape="$EXTRA" \
-  --SiftExtraction.domain_size_pooling="$EXTRA" \
-  --FeatureExtraction.use_gpu="$USE_GPU" \
-  --FeatureExtraction.num_threads="$NUM_THREADS"
+# Every call with single_camera adds one camera to the database, for the images it reads.
+extract_features() {
+  watched colmap features -- colmap feature_extractor \
+    --database_path "$DB" \
+    --image_path "$IMAGES" \
+    --ImageReader.camera_model "$CAMERA_MODEL" \
+    --ImageReader.single_camera=true \
+    --SiftExtraction.estimate_affine_shape="$EXTRA" \
+    --SiftExtraction.domain_size_pooling="$EXTRA" \
+    --FeatureExtraction.use_gpu="$USE_GPU" \
+    --FeatureExtraction.num_threads="$NUM_THREADS" \
+    "$@"
+}
+if [ ${#camera_lists[@]} -eq 0 ]; then
+  extract_features
+else
+  for list in "${camera_lists[@]}"; do
+    extract_features --image_list_path "$list"
+  done
+  rm -rf "$lists_dir"
+fi
 
 watched colmap matching -- colmap "${MATCHER}_matcher" \
   --database_path "$DB" \
@@ -387,13 +433,20 @@ if [[ -n "${MINI_MESH_ATTEMPT_DIR:-}" && "$USE_GLOMAP" != true ]] \
   )
   watch_args=(--snapshots "$snapshot_dir")
 fi
+# A shot has few photos to tell its lens distortion from, and COLMAP's mapper lets it run away: on six
+# shots of a miniature it placed 10 of 108 photos, and all with the distortion held at zero. The bundle
+# adjustment below frees it on the finished model.
+held_args=()
+if [ ${#camera_lists[@]} -gt 0 ] && [ "$USE_GLOMAP" != true ]; then
+  held_args=(--Mapper.ba_refine_extra_params 0)
+fi
 mapper_status=0
 # shellcheck disable=SC2086  # MAPPER_CMD is two words
 watched colmap mapping --total "$image_count" "${watch_args[@]}" -- $MAPPER_CMD \
   --database_path "$DB" \
   --image_path "$IMAGES" \
   --output_path "$SPARSE" \
-  "${snapshot_args[@]}" || mapper_status=$?
+  "${snapshot_args[@]}" "${held_args[@]}" || mapper_status=$?
 
 # The mapper fails when it finds no first image pair, which the fallback can still repair.
 replaced=false
@@ -457,8 +510,8 @@ if [ "$replaced" = false ]; then
     --output_path "$SPARSE"
 
   # A set that needed the second mapping does not determine the principal point: freeing it turned
-  # the cameras of two rendered figures by 1 to 4 degrees.
-  if [ "$REFINE_PRINCIPAL_POINT" = true ] && [ "$retried" = false ]; then
+  # the cameras of two rendered figures by 1 to 4 degrees. Nor do the few photos of one shot.
+  if [ "$REFINE_PRINCIPAL_POINT" = true ] && [ "$retried" = false ] && [ ${#camera_lists[@]} -eq 0 ]; then
     colmap bundle_adjuster \
       --input_path "$SPARSE" \
       --output_path "$SPARSE" \

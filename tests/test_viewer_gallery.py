@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import io
 import sys
 from pathlib import Path
@@ -71,7 +72,7 @@ def found_splat(client: TestClient) -> dict:
 
 def test_the_listing_groups_runs_and_results_by_capture(client: TestClient) -> None:
     found = captures(client)
-    assert set(found) == {"statue", "bust", "unscanned", "comparison"}
+    assert set(found) == {"statue", "bust", "unscanned", "comparison", "rider"}
     assert found["comparison"]["kind"] == "comparison"
     assert found["unscanned"]["runs"] == []
     assert client.get(found["unscanned"]["photo"]).headers["content-type"] == "image/jpeg"
@@ -90,6 +91,26 @@ def test_the_listing_groups_runs_and_results_by_capture(client: TestClient) -> N
     assert by_name["mesh.glb"]["settings"] == "unknown"
     # The run's own experiment is not listed a second time as a found result.
     assert [c["run"] for c in found["statue"]["runs"] if c["kind"] == "mesh"].count(None) == 0
+
+
+def test_a_model_made_from_pictures_is_listed_and_opens(client: TestClient, root: Path) -> None:
+    capture = captures(client)["rider"]
+    (card,) = capture["runs"]  # neither raw.glb nor the record's folder is a result of its own
+    assert (card["route"], card["kind"], card["preset"]) == ("created", "mesh", "Tripo")
+    with Image.open(io.BytesIO(client.get(capture["photo"]).content)) as photo:
+        red, green, _ = photo.convert("RGB").getpixel((32, 32))  # type: ignore[misc]
+    assert green > red + 50, "the front stands for the project"
+    detail = client.get(f"/api/datasets/{capture['dataset']}").json()
+    (model,) = [a for a in detail["artifacts"] if a["role"] == "mesh"]
+    assert (model["id"], model["status"]) == (card["artifact"], "ok")
+
+    remove = f"/api/datasets/{capture['dataset']}/remove"
+    with (root / "rider" / ".lock").open("a") as lock:  # as create.py holds it while it orders
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert client.post(remove).status_code == 409
+    assert (root / "rider" / "create.json").is_file()
+    assert client.post(remove).status_code == 200
+    assert "rider" not in captures(client)
 
 
 def test_settings_and_their_differences(client: TestClient) -> None:
