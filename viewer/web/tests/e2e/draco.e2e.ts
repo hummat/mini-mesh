@@ -9,11 +9,12 @@ import { expect, test } from "@playwright/test";
 const REPO = resolve(import.meta.dirname, "../../../..");
 const MESH = resolve(REPO, "viewer/fixture/data/statue/train/statue/neus-facto/run/mesh.clean.glb");
 
-/** A scan NAME below ROOT whose finished model is the fixture's, compressed by glTF Transform's COMMAND. */
-function scan(root: string, name: string, command: "draco" | "meshopt"): void {
-  const run = join(root, name, "train", name, "neus-grid", "run");
+/** A scan NAME below ROOT whose finished model, trained as EXPERIMENT, is the fixture's, compressed by glTF
+ * Transform's COMMAND. */
+function scan(root: string, name: string, command: "draco" | "meshopt", experiment = name): void {
+  const run = join(root, name, "train", experiment, "neus-grid", "run");
   mkdirSync(run, { recursive: true });
-  mkdirSync(join(root, name, ".mini-mesh"));
+  mkdirSync(join(root, name, ".mini-mesh"), { recursive: true });
   writeFileSync(join(run, "config.yml"), "method_name: neus-grid\n");
   cpSync(MESH, join(run, "mesh.glb"));
   const tool = resolve(import.meta.dirname, "../../node_modules/.bin/gltf-transform");
@@ -21,7 +22,9 @@ function scan(root: string, name: string, command: "draco" | "meshopt"): void {
   rmSync(join(run, "mesh.glb"));
 }
 
-test("Draco and Meshopt models open, and only Draco fetches its decoder", async ({ page }) => {
+test("compressed models open, only Draco fetches its decoder, and a scan's results switch", async ({
+  page,
+}) => {
   const root = mkdtempSync(join(tmpdir(), "mini-mesh-draco-"));
   scan(root, "packed", "meshopt");
   const env = { ...process.env, XDG_CACHE_HOME: join(root, "cache"), XDG_STATE_HOME: join(root, "state") };
@@ -58,6 +61,14 @@ test("Draco and Meshopt models open, and only Draco fetches its decoder", async 
     scan(root, "squeezed", "draco");
     await open("squeezed");
     expect(decoder).not.toEqual([]);
+    // From one result to another of the same scan, without a detour over another scan.
+    scan(root, "packed", "meshopt", "again");
+    await page.goto(`${new URL(address).origin}/#/`);
+    await page.getByRole("main").getByRole("link", { name: "packed, again" }).click();
+    const shown = page.locator("button[aria-current=true]", { hasText: "mesh.clean.glb" });
+    await expect(shown).toContainText("again / neus-grid");
+    await page.locator('a.scan[aria-label^="packed,"]:not([aria-label*="again"])').click();
+    await expect(shown).toContainText("packed / neus-grid");
     expect(problems).toEqual([]);
   } finally {
     service.kill("SIGTERM");

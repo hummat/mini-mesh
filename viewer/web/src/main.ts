@@ -99,8 +99,9 @@ function blank(...content: Node[]): Page {
 
 async function navigate(): Promise<void> {
   const { kind, id, view, other } = route();
-  const key = kind === "compare" || kind === "one" ? `${kind}/${id}/${other}` : `${kind}/${id}`;
-  if (key === current) {
+  const key = other || kind === "one" ? `${kind}/${id}/${other}` : `${kind}/${id}`;
+  // An address without a file is about the scan that is open, whichever of its files is on show.
+  if (key === current || current.startsWith(`${key}/`)) {
     if (view) workspace?.visit(view);
     return;
   }
