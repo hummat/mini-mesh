@@ -42,7 +42,7 @@ SKIPPED = re.compile(
     r"^(\..*|images.*|masks.*|sparse.*|train|colmap|hloc|normals-.*|node_modules"
     r"|mini_mesh_kept|previous_export|previous_training|.*\.previous)$"
 )
-SIDE_FILES = {"sparse_pc.ply"}
+SIDE_FILES = {"sparse_pc.ply", "raw.glb"}  # raw.glb: what a generator made, before the clean-up
 EXPORTS = {".glb": "mesh", ".gltf": "mesh", ".obj": "mesh", ".sog": "splat", ".ply": None}
 # What a parser raises on a file that is not what its name says.
 MALFORMED = (OSError, ValueError, LookupError, TypeError, AttributeError, RuntimeError)
@@ -90,6 +90,8 @@ def kind_of(folder: Path) -> str | None:
     if (folder / "transforms.json").is_file() or any(
         (folder / name).is_dir() for name in ("sparse", "images", ".mini-mesh")
     ):
+        return "dataset"
+    if (folder / "create.json").is_file() and created_dirs(folder):
         return "dataset"
     return None
 
@@ -269,7 +271,7 @@ class Library:
     def _exports(self, dataset: Dataset) -> list[Served]:
         root = dataset.path
         served = []
-        for folder in [root, *experiment_dirs(root)]:
+        for folder in [root, *experiment_dirs(root), *created_dirs(root)]:
             for main in sorted(p for p in folder.iterdir() if p.is_file()):
                 if main.suffix.lower() not in EXPORTS or main.name in SIDE_FILES:
                     continue
@@ -397,6 +399,11 @@ def experiment_dirs(root: Path) -> list[Path]:
     return sorted(
         p.parent for depth in ("*/*", "*/*/run") for p in root.glob(f"train/{depth}/config.yml")
     )
+
+
+def created_dirs(root: Path) -> list[Path]:
+    """Directories of the finished models that scripts/create.py generated in the project ROOT."""
+    return sorted({p.parent for p in root.glob("models/[0-9]*/*.generated.json")})
 
 
 def find_experiments(root: Path, roots: Sequence[Path], repo: Path) -> list[Experiment]:

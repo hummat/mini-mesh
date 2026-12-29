@@ -87,5 +87,4 @@ has to gain first:
 - run `create.py` under the supervisor that runs `run.sh`, so that one lock covers both and a create run can be stopped;
 - stages for a create run (`pictures`, `views`, `model`, `clean`) next to the six of a scan in `protocol.py`, and
   records from `create.py` and `generate.py` through `events.py`;
-- list `*.generated.json` in the gallery with `route: "created"`, which the protocol has already;
 - accept a picture upload into `views/`, and serve masked pictures, proposals and rejected pictures.

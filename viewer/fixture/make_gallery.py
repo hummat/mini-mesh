@@ -6,8 +6,8 @@
 
 It holds the fixture, and besides its run of `statue` one that differs in a setting and has a score,
 and one that failed; the splat result without a run record; `bust`, a mesh of which no settings are
-known; and `unscanned`, photos that nothing has processed. `live.py --gallery --running` serves it
-with a run in progress.
+known; `unscanned`, photos that nothing has processed; and `rider`, a model `create.py` generated
+from pictures. `live.py --gallery --running` serves it with a run in progress.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from mini_mesh_viewer.protocol import (
     RunSpec,
     dump,
 )
+from PIL import Image
 
 FIRST = "20261221T120000Z-0f1c7e5a"  # the fixture's run
 SCORED = "20261221T130000Z-1a2b3c4d"
@@ -130,8 +131,24 @@ def own(root: Path, run: str) -> None:
     registry.save(registry.Launch.model_validate(fields))
 
 
+def write_created(project: Path) -> None:
+    """A project of scripts/create.py with one finished model."""
+    made = project / "models" / "001"
+    made.mkdir(parents=True)
+    (project / "pictures").mkdir()
+    for side, colour in (("back", (60, 60, 60)), ("front", (40, 130, 60))):
+        Image.new("RGB", (64, 64), colour).save(project / "pictures" / f"{side}.png")
+    for folder in (project, made):
+        (folder / "create.json").write_text('{"views": []}')
+    for name in ("raw.glb", "rider.generated.glb"):
+        write_glb(made / name, (BLOCK, TOWER), TO_TRAIN)
+    record = {"generated": True, "backend": "tripo", "times": {"total_s": 420.0}}
+    (made / "rider.generated.json").write_text(json.dumps(record))
+
+
 def write_gallery(out: Path) -> None:
     shutil.copytree(HERE / "data", out, dirs_exist_ok=True)
+    write_created(out / "rider")
     statue = out / "statue"
     # The fixture's run names a preset that is none and an input run.sh would refuse.
     run_dir = statue / ".mini-mesh" / "runs" / FIRST

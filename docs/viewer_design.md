@@ -252,9 +252,11 @@ shipped, so old run directories stay readable, and rejects live peers with anoth
 **Gallery.** It reads the files runs write; there is no database, and what it keeps in memory (each attempt's
 journal without scalars, until the journal changes) only saves reading again. A result without a run record has
 only what its trainer's `config.yml` states (method, steps, checkpoint interval), marked `partial`, or nothing,
-marked `unknown`. A picture is named after the size and time of the result file it shows, so a rewritten result
-has none. It is stored in the run's directory, or in the user's cache for a result without a record; a run that
-was started elsewhere takes none. `viewer/fixture/make_gallery.py` writes a root to develop against.
+marked `unknown`. A project of `create.py` is listed once it has a finished model, each `models/*/*.generated.json` as
+a card with `route: "created"` and the generator in place of the preset. A picture is named after the size and time
+of the result file it shows, so a rewritten result has none. It is stored in the run's directory, or in the user's
+cache for a result without a record; a run that was started elsewhere takes none. `viewer/fixture/make_gallery.py`
+writes a root to develop against.
 
 **Removing a scan.** The gallery page moves a scan's folder to `<root>/.removed/<name>`, with a number if the name is
 taken, by one rename. Nothing is copied or deleted, and there is no move to another file system: if the rename fails,
@@ -266,7 +268,8 @@ A removal is refused:
 - for a root itself, or a scan with another root in it;
 - for a scan that holds another scan or lies inside one;
 - while a run uses the scan, as its dataset or as the scene to score on, until its supervisor has written the end;
-- while an export or the data preview is being made from it.
+- while an export or the data preview is being made from it;
+- while `create.py` holds a project's `.lock` to order something.
 
 Starts and removals share the launch lock, and a start looks for its input again under it. Only this app's runs,
 exports and previews are known: a `run.sh` or `mini-mesh-viewer export` started from a shell is not.

@@ -32,6 +32,7 @@ from .datasets import (
     Dataset,
     artifact_id,
     cache_dir,
+    created_dirs,
     experiment,
     experiment_dirs,
 )
@@ -55,6 +56,7 @@ from .service import Problem, Service
 
 PHOTO_SIDE = 512  # pixels
 SCORES_LIMIT = 16 << 20  # bytes of a metrics.json
+GENERATORS = {"tripo": "Tripo", "pixal3d": "Pixal3D"}
 STATES: dict[AttemptStatus, RunState] = {
     "starting": "queued",
     "running": "running",
@@ -139,7 +141,8 @@ class Catalog:
             if dataset.kind != "dataset":
                 continue
             try:
-                for card, result in self._found(dataset, claimed.get(dataset.path, set())):
+                found = self._found(dataset, claimed.get(dataset.path, set()))
+                for card, result in [*found, *self._created(dataset)]:
                     cards[dataset.id].append(card)
                     index.results[card.result] = result
             except OSError as error:
@@ -426,6 +429,46 @@ class Catalog:
             found.append((card, result))
         return found
 
+    def _created(self, dataset: Dataset) -> list[tuple[Card, Result]]:
+        """The models scripts/create.py generated from pictures, by the record beside each."""
+        roots = list(self.service.roots.values())
+        made = []
+        for folder in created_dirs(dataset.path):
+            export = self._exports(dataset, folder)
+            if export is None:
+                continue
+            try:
+                path = allowed(next(folder.glob("*.generated.json")), roots)
+                record = json.loads(path.read_text(encoding="utf-8"))
+                backend, seconds = record["backend"], float(record["times"]["total_s"])
+            except (Outside, *MALFORMED) as error:
+                log.warning("skipping %s: %s", folder, error)
+                continue
+            relpath = folder.relative_to(dataset.path).as_posix()
+            id = hashlib.sha256(f"result:{dataset.id}/{relpath}".encode()).hexdigest()[:20]
+            result = Result(dataset, export.main, folder=folder, upload=True)
+            card = Card(
+                run=None,
+                result=id,
+                name=dataset.summary().title,
+                kind=export.kind,
+                route="created",
+                status="done",
+                stage=None,
+                progress=None,
+                problem=None,
+                created=export.main.stat().st_mtime_ns // 1_000_000,
+                duration_s=seconds,
+                preset=GENERATORS.get(backend, str(backend)),
+                settings="unknown",
+                artifact=export.artifact,
+                scores={},
+                upload=True,
+                **self._picture(id, result),
+            )
+            made.append((card, result))
+        return made
+
     # ---- pictures and photos ----
 
     def _picture(self, id: str, result: Result) -> dict:
@@ -489,13 +532,17 @@ class Catalog:
         """One input photo of DATASET, by name; None if it has none inside the roots."""
         if dataset.kind != "dataset":
             return None
-        for name in ("images_orig", "images"):
+        for name in ("images_orig", "images", "pictures"):
             folder = dataset.path / name
             try:
                 with os.scandir(folder) as entries:
-                    first = min(
-                        (e.name for e in entries if e.name.lower().endswith(IMAGES)), default=None
-                    )
+                    found = [e.name for e in entries if e.name.lower().endswith(IMAGES)]
+                # create.py names its pictures after the side they show
+                first = min(
+                    found,
+                    key=lambda n: (name == "pictures" and Path(n).stem != "front", n),
+                    default=None,
+                )
             except (FileNotFoundError, NotADirectoryError, PermissionError):
                 continue
             if (
