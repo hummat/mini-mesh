@@ -180,6 +180,18 @@ OVERRIDES: list[dict[str, Any]] = [
     },
     {
         "context": "video",
+        "name": "shots",
+        "label": "Edited video with cuts",
+        "flag": "--shots",
+        "type": "bool",
+        "default": False,
+        "excludes": ["uniform"],
+        "help": "Finds the cuts of an edited video, takes photos from every shot and lets each shot"
+        " have its own zoom. Pieces shorter than half a second are left out. Leave it off for a"
+        " video filmed in one go.",
+    },
+    {
+        "context": "video",
         "name": "hdr",
         "label": "Convert HDR video",
         "flag": "--hdr",
@@ -207,6 +219,18 @@ OVERRIDES: list[dict[str, Any]] = [
         "help": "Finds where each photo was taken. If not set, COLMAP does it for up to 150 "
         "photos and GLOMAP for more. Try another one when many photos are left without a camera. "
         "vggsfm, and hloc as configured, are for non-commercial use only.",
+    },
+    {
+        "context": "sfm",
+        "name": "cameras",
+        "label": "Zoom settings",
+        "flag": "--cameras",
+        "type": "choice",
+        "choices": ["auto", "single", "per-shot"],
+        "default": "auto",
+        "help": "How many zoom and lens settings the photos were taken with. auto gives each shot"
+        " of an edited video its own and treats all else as one; per-shot also does so for each"
+        " video of a scene made from several. Works with colmap and glomap.",
     },
     {
         "context": "sfm",
@@ -300,7 +324,22 @@ OVERRIDES: list[dict[str, Any]] = [
         "max": 1,
         "default": 0,
         "help": "Holds the surface inside the masks. 0.01 stopped white gaps and a white block "
-        "under a figure photographed against white. 0.1 gouged two test objects.",
+        "under a figure photographed against white. 0.1 gouged two test objects; try it only when "
+        "a black backdrop turns into walls, together with a start from the mask outlines.",
+    },
+    {
+        "context": "train",
+        "name": "hull_init",
+        "label": "Start from mask outlines",
+        "flag": "--pipeline.model.hull-init",
+        "type": "choice",
+        "trainers": ["sdf"],
+        "masked": True,
+        "choices": ["True", "False"],
+        "help": "Starts the surface from the shape that all mask outlines allow instead of a "
+        "sphere. Left empty, this happens with at most 20 photos, with a single low ring of "
+        "photos, and when a training turns to fog. Try True when walls form around an object on "
+        "black. A side no photo shows starts too thick, and so does a hollow.",
     },
     {
         "context": "train",

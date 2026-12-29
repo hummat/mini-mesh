@@ -96,6 +96,28 @@ fewer than you asked for. Scoring decodes the video once more at up to 1600 px
 time step; [Choosing settings](choosing_settings.md#capture) has the
 numbers.
 
+Use `video --shots` for an edited video, such as the closing shots of a painting video. It finds the
+cuts, shares the frames out among the shots by length and names them by shot (`s01_0001.jpg`). `sfm`
+then gives each shot its own camera, since the zoom often changes at a cut, and `process --mask sam3`
+looks for the object afresh in every shot. Pieces under half a second are left out: they belong to
+transitions. Pick the part that shows the finished object with `--time_slice`:
+
+```bash
+docker/run.sh video.mp4 video --shots --time_slice 1225,1246.8 --fps 5 \
+  process --mask sam3 --mask-prompt "figurine" --mask-prompt "base" --mask-prompt "tree" train --skip export --skip
+```
+
+Look at the masks in `prep.html` before you train. SAM 3 may count the base as part of the figurine in one shot and
+not in the next, so name every part you want to keep.
+
+On the six closing shots of a miniature video (108 frames, two zoom settings), one camera per shot brought the
+reprojection error from 0.66 to 0.53 px. A single camera also placed all frames, at a focal length between the two
+real ones. We have not measured what this does to the mesh.
+
+A crossfade has no single frame at which the picture changes, so `--shots` does not find it. One
+camera per shot rules out the turntable fallback, which needs all photos from one camera.
+`sfm --cameras single` goes back to one camera. `hloc` and `vggsfm` ignore the shots.
+
 `sfm --undistort` turns the frames into pinhole frames after SfM
 (`scripts/undistort.sh`), so masks, the object bound, crops, `transforms.json`,
 training and the texture bake all see one camera model. Without it, the
@@ -270,9 +292,9 @@ scripts/scene.sh --runner docker --work-dir /path/to/scene \
 
 The optional `video ...` context is used only for frame extraction and is not
 forwarded to `run.sh`. Use `--overwrite` before `--` to rebuild the assembled
-frames and rerun the downstream pipeline with overwrite enabled. If the videos
-come from different cameras or zoom settings, pass `sfm --camera_model ...`
-carefully; the default SfM path assumes one shared camera.
+frames and rerun the downstream pipeline with overwrite enabled. By default all
+videos share one camera. If they come from different cameras or zoom settings,
+pass `sfm --cameras per-shot`, which gives each video its own.
 
 ## Visualization
 

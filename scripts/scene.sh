@@ -197,7 +197,6 @@ assemble_images() {
   local video_stem
   local safe_stem
   local video_index=0
-  local frame_index
   local temp_dir
   local frame_path
   local output_name
@@ -222,10 +221,8 @@ assemble_images() {
     mapfile -d '' frames < <(find "$temp_dir" -maxdepth 1 -type f -name '*.jpg' -print0 | sort -z)
     [[ ${#frames[@]} -gt 0 ]] || die "No frames extracted from $video_path"
 
-    frame_index=0
     for frame_path in "${frames[@]}"; do
-      frame_index=$((frame_index + 1))
-      printf -v output_name "%04d_%s_%04d.jpg" "$video_index" "$safe_stem" "$frame_index"
+      printf -v output_name "%04d_%s_%s" "$video_index" "$safe_stem" "$(basename "$frame_path")"
       output_path="$images_dir/$output_name"
       cp -p "$frame_path" "$output_path"
       printf "%s\t%s\t%s\n" "$output_name" "$video_path" "$(basename "$frame_path")" >> "$manifest"

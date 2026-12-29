@@ -232,7 +232,9 @@ apply_sfm_auto_defaults() {
   fi
 
   if ! sfm_args_have_option "--matcher"; then
-    if (( image_count > 500 )) && [ -f "$input_path" ] && ! sfm_args_have_option "--pair-prior"; then
+    # Sequential matching would not connect the shots of an edited video (video --shots).
+    if (( image_count > 500 )) && [ -f "$input_path" ] && ! sfm_args_have_option "--pair-prior" \
+      && ! compgen -G "$input_dir/images/s[0-9][0-9]*_*" > /dev/null; then
       sfm_args+=("--matcher" "sequential")
     else
       sfm_args+=("--matcher" "exhaustive")
@@ -669,11 +671,16 @@ function help_text {
   echo "                       --uniform                              One frame per fixed time step. Default: the"
   echo "                                                              sharpest frame of each 1/fps window, clearly"
   echo "                                                              blurred ones dropped while 32 remain"
+  echo "                       --shots                                For an edited video: split it at its cuts and"
+  echo "                                                              give each shot its own camera"
   echo "  sfm [...args]      Additional arguments for sfm.sh. Call sfm.sh --help for details."
   echo "                       --method <str>                         SfM method: colmap, glomap, hloc, vggsfm"
   echo "                                                              (vggsfm, and hloc as configured: non-commercial)"
   echo "                     default auto: <=150 colmap exhaustive, >150 glomap exhaustive"
   echo "                                   video inputs with >500 frames use glomap sequential"
+  echo "                       --cameras <str>                        colmap and glomap: single, per-shot (one zoom per"
+  echo "                                                              shot or video) or auto (per-shot for the frames"
+  echo "                                                              of video --shots; default)"
   echo "                       --fallback <str>                       Long focal lengths and a turntable fit: auto (when"
   echo "                                                              under half of the photos get a pose, or a studio"
   echo "                                                              turntable set gets wrong ones; default), always,"

@@ -21,6 +21,7 @@
 │   ├── score_run.sh          # run bound to a benchmark scene: pipeline, then benchmark.py score
 │   ├── batch.sh              # sequential batch wrapper around run.sh/docker/run.sh
 │   ├── scene.sh              # multi-video same-scene assembler around run.sh/docker/run.sh
+│   ├── shots.py              # which shot a frame belongs to, by name: cameras per shot, SAM 3 per shot
 │   └── lint.sh               # runs all checks (shellcheck/ruff/pyright/pytest)
 ├── config/                   # training presets
 │   ├── defaults.sh           # base defaults for all model types

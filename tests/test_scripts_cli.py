@@ -171,6 +171,30 @@ class TestFfmpegScript:
         assert result.returncode == 0, result.stderr
         assert len(list((tmp_path / "images").iterdir())) == 150
 
+    @pytest.mark.skipif(
+        shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None, reason="needs ffmpeg"
+    )
+    def test_ffmpeg_shots_names_the_frames_by_shot(self, tmp_path: Path) -> None:
+        """A red shot of two seconds and a white one of one share six frames as 4 and 2."""
+        repo_root = Path(__file__).resolve().parents[1]
+        video_path = tmp_path / "video.mp4"
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=red:s=64x64:r=10:d=2"]
+            + ["-f", "lavfi", "-i", "color=white:s=64x64:r=10:d=1", "-filter_complex", "concat"]
+            + ["-pix_fmt", "yuv420p", str(video_path)],
+            check=True,
+        )
+
+        result = _run_script(
+            repo_root, "scripts/ffmpeg.sh", [str(video_path), "--fps", "2", "--shots"]
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert sorted(path.name for path in (tmp_path / "images").iterdir()) == [
+            *(f"s01_{i:04d}.jpg" for i in range(1, 5)),
+            *(f"s02_{i:04d}.jpg" for i in range(1, 3)),
+        ]
+
     def test_ffmpeg_frames_target_uses_video_duration(self, tmp_path: Path) -> None:
         """--frames should convert a target frame count to an ffmpeg fps filter."""
         repo_root = Path(__file__).resolve().parents[1]
@@ -1141,6 +1165,34 @@ esac
         assert "colmap exhaustive_matcher" in log
         assert "colmap mapper" in log
         assert "colmap bundle_adjuster" in log
+
+    def test_sfm_gives_each_shot_a_camera_and_holds_its_distortion(self, tmp_path: Path) -> None:
+        """COLMAP adds one camera per feature_extractor call. With the distortion free, its mapper
+        placed 10 of 108 real photos; the turntable fallback cannot read several cameras."""
+        repo_root = Path(__file__).resolve().parents[1]
+        images_dir = tmp_path / "images"
+        images_dir.mkdir()
+        for name in ("s01_0001.jpg", "s01_0002.jpg", "s02_0001.jpg"):
+            (images_dir / name).touch()
+        log_path = tmp_path / "stub_colmap.log"
+        bin_dir = tmp_path / "bin"
+        self._make_colmap_multimodel_stub(bin_dir, log_path, merge_writes_model=True)
+
+        result = _run_script(
+            repo_root,
+            "scripts/sfm.sh",
+            [str(images_dir)],
+            {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"},
+        )
+
+        assert result.returncode == 0, result.stderr
+        calls = log_path.read_text(encoding="utf-8").splitlines()
+        lists = [c.split("--image_list_path ")[1] for c in calls if "feature_extractor" in c]
+        assert [Path(path).name for path in lists] == ["0001.txt", "0002.txt"]
+        (mapping,) = (call for call in calls if "colmap mapper" in call)
+        assert "ba_refine_extra_params 0" in mapping
+        assert not any("refine_principal_point" in call for call in calls)
+        assert not list(tmp_path.glob(".cameras*"))
 
     def test_sfm_pair_prior_filters_pairs_before_the_final_mapping(self, tmp_path: Path) -> None:
         """--pair-prior maps the gated pairs first, then the pairs that agree with that model."""

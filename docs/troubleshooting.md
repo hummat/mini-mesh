@@ -166,6 +166,18 @@ the backdrop. This is fixed since version 0.8. With version 0.7, train again wit
 lower learning rate for the background, which made it worse. [Choosing settings](choosing_settings.md#objects) has the
 counts.
 
+A pure black backdrop can still do it, since black walls look just like it. On 97 frames from a painting video,
+`object-best` with `--normal-prior moge3` and a mask loss of 0.01 ended as a black box around the figure. The mask loss
+cannot take down a wall that is already opaque, so keep it from forming: start from the masks' visual hull and raise the
+loss. That gave a clean model on the same masks after 5,000 steps, and again after 20,000 once we had corrected the
+masks (one run each):
+
+```bash
+docker/run.sh /path/to/input train --name hull --pipeline.model.hull-init True --pipeline.model.fg-mask-loss-mult 0.1
+```
+
+A loss this high also cuts away what the masks miss, so check them first.
+
 ## The object is tiny, huge or cut off
 
 Masked runs scale the object from its mask hull to radius 0.8 of the SDF sphere (`train --object-radius`);

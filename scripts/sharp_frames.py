@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Pick the sharpest frame of each time window of a video, for `video` (scripts/ffmpeg.sh).
 
-    python3 scripts/sharp_frames.py VIDEO --windows N [--time_slice START,END] [--scores FILE]
+    python3 scripts/sharp_frames.py VIDEO --windows N [--time_slice START,END] [--shots]
+        [--scores FILE]
 
 ffmpeg decodes every frame of the video, or of the slice between START and END seconds, as a grey
 image at most 1600 px on its long side. The frames split into N windows of consecutive frames,
@@ -13,6 +14,10 @@ sharpest one loses no coverage.
 A window can be blurred from end to end. A pick is left out if its score falls below DIP of its
 neighbours' and blurring it once more changes little (`smear`; a plain side of an object also
 scores low, but its edges are still sharp), as long as KEEP picks remain and never two in a row.
+
+`--shots` splits an edited video at its cuts (`shot_ranges`) and shares the N windows out among the
+shots by length, so that no window spans a cut. Each printed index is then followed by the number
+of its shot, from 1.
 
 `--scores` writes every frame's score, the windows, the picks kept and the picks dropped as JSON,
 and offers the file to the viewer.
@@ -44,6 +49,14 @@ REACH = 3  # picks on each side that a pick is compared with
 DIP = 0.5
 SMEAR = 0.6
 KEEP = 32  # about as many sharp photos all round an object as a model needs
+
+# The rule for a cut. A frame's change is its mean grey difference from the frame before it. On an
+# edited 20 minute video and its zoomed reveal shots, cuts jumped by 17 or more to over 3 times the
+# change around them; two hand-held phone videos stayed under 10, or under 3 times.
+JUMP = 12.0  # grey levels by which the change must rise (or fall) from one frame to the next
+TIMES = 2.5  # the median change around it that a cut must exceed
+AROUND = 0.5  # seconds on each side that "around it" means
+MIN_SHOT = 0.5  # seconds; a shorter piece is part of a transition and gives no frames
 
 
 def _centre(gray: np.ndarray) -> np.ndarray:
@@ -134,6 +147,25 @@ def choose_dropped(blurred: dict[int, float], picks: int) -> set[int]:
     return dropped
 
 
+def shot_ranges(changes: Sequence[float], fps: float) -> list[tuple[int, int]]:
+    """The [start, end) frames of each shot, given every frame's change from the one before it.
+
+    Fast motion changes many frames in a row by much, a cut only one, so a cut has to stand out
+    from the frames around it. Pieces shorter than MIN_SHOT are left out.
+    """
+    change = np.asarray(changes, dtype=float)
+    jump = np.minimum(change, np.abs(np.diff(change, prepend=0.0)))
+    reach = max(1, round(AROUND * fps))
+    bounds = [0]
+    for i in np.flatnonzero(jump > JUMP):
+        near = np.concatenate([change[max(0, i - reach) : i], change[i + 1 : i + 1 + reach]])
+        if change[i] > TIMES * np.median(near):
+            bounds.append(int(i))
+    bounds.append(len(change))
+    shots = [(a, b) for a, b in pairwise(bounds) if b - a >= MIN_SHOT * fps]
+    return shots or [(0, len(change))]
+
+
 def frame_rate(video: str) -> float | None:
     """The average frame rate of VIDEO, if ffprobe can tell."""
     command = ["ffprobe", "-v", "error", "-select_streams", "v:0"]
@@ -187,9 +219,20 @@ def decode(video: str, time_slice: tuple[float, float] | None) -> Iterator[np.nd
         raise SystemExit(f"[ERROR]: ffmpeg failed to decode {video} (exit {proc.returncode})")
 
 
-def frame_scores(video: str, time_slice: tuple[float, float] | None) -> list[float]:
-    """Sharpness of every frame `decode` gives."""
-    return [sharpness(frame) for frame in decode(video, time_slice)]
+def frame_scores(
+    video: str, time_slice: tuple[float, float] | None, changes: list[float] | None = None
+) -> list[float]:
+    """Sharpness of every frame `decode` gives; CHANGES, if given, receives each frame's mean grey
+    difference from the frame before it."""
+    scores = []
+    before = None
+    for frame in decode(video, time_slice):
+        scores.append(sharpness(frame))
+        if changes is not None:
+            now = frame[::4, ::4].astype(np.int16)
+            changes.append(0.0 if before is None else float(np.abs(now - before).mean()))
+            before = now
+    return scores
 
 
 def frame_smears(
@@ -206,32 +249,48 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("video")
     parser.add_argument("--windows", type=int, required=True, help="frames to pick")
     parser.add_argument("--time_slice", help="START,END in seconds")
+    parser.add_argument("--shots", action="store_true", help="split the video at its cuts")
     parser.add_argument("--scores", type=Path, help="write the scores, windows and picks here")
     args = parser.parse_args(argv)
     time_slice = None
     if args.time_slice:
         start, end = (float(v) for v in args.time_slice.split(","))
         time_slice = (start, end)
-    scores = frame_scores(args.video, time_slice)
+    changes: list[float] | None = [] if args.shots else None
+    scores = frame_scores(args.video, time_slice, changes)
     if not scores:
         raise SystemExit(f"[ERROR]: no frames decoded from {args.video}")
-    picked = pick_sharpest(scores, args.windows)
-    short = dips([scores[i] for i in picked]) if len(picked) > KEEP else {}
+    shots = [(0, len(scores))]
+    if changes is not None:
+        shots = shot_ranges(changes, frame_rate(args.video) or 30.0)
+    picked: list[int] = []
+    windows: list[list[int]] = []
+    shot_of: dict[int, int] = {}
+    short: dict[int, float] = {}
+    for number, (start, end) in enumerate(shots, 1):
+        share = max(1, round(args.windows * (end - start) / len(scores)))
+        picks = [start + i for i in pick_sharpest(scores[start:end], share)]
+        # A pick is compared only with picks of its own shot.
+        short |= {len(picked) + i: s for i, s in dips([scores[i] for i in picks]).items()}
+        edges = np.linspace(start, end, len(picks) + 1).round().astype(int)
+        windows += [[int(a), int(b)] for a, b in pairwise(edges)]
+        shot_of |= dict.fromkeys(picks, number)
+        picked += picks
+    if len(picked) <= KEEP:
+        short = {}
     if short:
         smears = frame_smears(args.video, time_slice, {picked[i] for i in short})
         short = {i: share for i, share in short.items() if smears[picked[i]] > SMEAR}
     out = choose_dropped(short, len(picked))
     kept = [frame for i, frame in enumerate(picked) if i not in out]
-    # The window's middle frame stands for the frame a fixed time step would have taken.
-    edges = np.linspace(0, len(scores), len(picked) + 1).round().astype(int)
     if args.scores is not None:
         args.scores.parent.mkdir(parents=True, exist_ok=True)
-        windows = [[int(a), int(b)] for a, b in pairwise(edges)]
         found = {"fps": frame_rate(args.video), "scores": scores, "windows": windows}
         found |= {"picks": kept, "dropped": [picked[i] for i in sorted(out)]}
         args.scores.write_text(json.dumps(found), encoding="utf-8")
         events.offer("sharpness", [args.scores])
-    middle = np.array([scores[(a + b - 1) // 2] for a, b in pairwise(edges)])
+    # The window's middle frame stands for the frame a fixed time step would have taken.
+    middle = np.array([scores[(a + b - 1) // 2] for a, b in windows])
     best = np.array([scores[i] for i in picked])
     ratio = middle / np.maximum(best, 1e-12)
     print(
@@ -246,7 +305,12 @@ def main(argv: list[str] | None = None) -> None:
         f" (at least {KEEP} stay, never two in a row)",
         file=sys.stderr,
     )
-    print("\n".join(str(i) for i in kept))
+    if args.shots:
+        fps = frame_rate(args.video) or 30.0
+        begin = time_slice[0] if time_slice else 0.0
+        listed = ", ".join(f"{begin + a / fps:.1f}-{begin + b / fps:.1f} s" for a, b in shots)
+        print(f"[INFO]: Found {len(shots)} shots: {listed}", file=sys.stderr)
+    print("\n".join(f"{i} {shot_of[i]}" if args.shots else str(i) for i in kept))
 
 
 if __name__ == "__main__":
