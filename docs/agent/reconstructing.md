@@ -1,0 +1,141 @@
+# Reconstructing something for a user
+
+For an agent asked to turn photos, a video or a picture into a 3D model. You need no other file in `docs/agent/`, and
+you change no code. Work in this order: choose the route, check the input, check masks and cameras, train, check the
+result. `SUCCESS` at the end of a run means that every stage finished. Whether the model is any good, only the pictures
+below tell you, so open them with your image reader.
+
+## 1. Choose the route
+
+| The user has | Run |
+|---|---|
+| Photos or a video all round an object | `docker/run.sh INPUT sfm --undistort process --mask rembg` |
+| The same of a painted miniature on a round base | `docker/run.sh INPUT sfm --undistort train --preset miniature export --base-diameter 25` (base width in mm) |
+| Many objects, one folder or video each | `scripts/batch.sh PARENT -- ` and the arguments from above ([batches](../usage.md#batch-processing)) |
+| A room or a place to look at | `docker/run.sh INPUT sfm --undistort train --preset splat export --method video`; `splat-web` for a small file on a web page |
+| A scene as a mesh, nothing to mask | `docker/run.sh INPUT` |
+| One or a few pictures, and no way to take more | [Creating a model from pictures](../create.md): Tripo costs money, Pixal3D is free but not meant for the EU or commercial use. Everything unseen is invented |
+
+`INPUT` is a video or a folder of JPEG, PNG, TIFF, BMP or WebP photos. Convert HEIC photos first:
+`mkdir jpg && magick mogrify -path jpg -format jpg -auto-orient -quality 95 *.HEIC`. `docker/run.sh` needs Docker and
+an NVIDIA card with 12 GB (6 GB at the least, with [fewer rays](../troubleshooting.md#cuda-out-of-memory)); a local
+install takes the same arguments with `scripts/run.sh`.
+
+Three things change the route, so settle them before you start:
+
+- **Commercial use.** The default camera step uses SiftGPU, which is for research and non-profit use only. Add `--extra`
+  to every `sfm` below, reruns too: it finds the cameras on the CPU and takes much longer. Stay with `--mask rembg` or
+  `sam3`, and with `--normal-prior marigold`. Leave out `moge3`, `metric3d`, `--delight idarb`, `--method hloc` or
+  `vggsfm`, and Pixal3D. [Licences](../licences.md) has the terms.
+- **Money.** Only `create.py photo`, `views --draw` and `--backend tripo` cost anything. Name the price and get a yes.
+- **SAM 3.** `process --mask sam3 --mask-prompt "coffee pot"` keeps what you name, but the user has to accept its licence
+  at Hugging Face and set `HF_TOKEN`. `rembg` needs no login and is the place to start.
+
+## 2. Check the input
+
+Make a contact sheet of the photos, or of 24 frames of the video (`ffmpeg`), and look at it. You want at least 32 sharp
+photos, spread evenly all round at two or three heights, with the whole object in each. With fewer, or with one side
+missing, go on if the user can't take more, and say what will suffer. Glass, clear plastic and mirrors won't work.
+Polished metal can, in soft light and with the normals from step 4, but expect dents and reflections in the colour.
+Washable matte spray helps with all of them, at the price of the real look.
+
+## 3. Masks and cameras, before any training
+
+Most bad models come from bad masks or cameras, and this check costs minutes where a training costs half an hour. Stop
+the pipeline before training:
+
+```bash
+docker/run.sh INPUT sfm --undistort process --mask rembg train --skip export --skip > prep.log 2>&1
+```
+
+Keep the `--preset` of step 1 if it has one (`train --preset miniature --skip`), since a preset also decides how photos
+are masked and cropped; for a place leave out `process --mask rembg`.
+
+Then open `prep.jpg`. It lies in the data folder, which is the folder of photos itself, or the folder that holds the
+video or `images/`. It shows the cameras from above and from the side, and up to 48 photos with their masks, those with
+a problem first. Read the lines with `[WARN]` in the log too. If there is a `camera_check.jpg`, it shows in red what
+some masks cut away.
+
+| You see | Do |
+|---|---|
+| Every mask keeps the whole object, base and thin parts too, and the cameras run round it in order | Go on |
+| A part is missing from masks, or the table is in them | `process --overwrite --mask sam3 --mask-prompt "the object" --mask-prompt "the part"`, or correct the RGBA files in `masks/` and use `--mask true` |
+| Under 90% of the photos have a camera, or a side has none | `sfm --overwrite --undistort --method glomap`, or `--method colmap` for more than 150 photos, whose default is GLOMAP; then `--extra` ([more](../troubleshooting.md#sfm-registers-few-or-no-images)) |
+| Cameras bunch up on one side, or the line jumps to and fro, though the user walked round once | The object repeats around its axis: `sfm --overwrite --undistort --pair-prior mapanything`, with at most 60 photos on a 12 GB card ([why](../troubleshooting.md#all-frames-register-but-the-cameras-stack-up-on-one-side)) |
+| Studio turntable photos with wrong cameras or some without one | Name them `HH-AA.jpg` (ring and step), then `sfm --overwrite --fallback always` |
+
+Look through all masks once, not only the flagged ones: a handle that nearly every mask drops raises no flag. After two
+failed tries, ask the user for better photos.
+
+## 4. Train
+
+Run the command from step 1 again without the `--skip`s. It keeps the finished stages. If step 3 changed an option, take
+the changed one. The defaults are the best settings we measured, so change one only for a reason below or in
+[Choosing settings](../choosing_settings.md).
+
+| Case | Add |
+|---|---|
+| Polished metal, dark or glossy | `train --normal-prior marigold`, or `moge3` if the model is not for commercial use |
+| The final model of an object, twice the time | `train --preset object-best --name final` |
+| The final model of a miniature, for close-ups | `train --preset miniature --steps 20000 --name final export --base-diameter 25 --photo-detail --target-num-faces 100000 --num-pixels-per-side 4096` |
+| The same miniature for printing as well | Copy the finished files out of the run folder, since the next export replaces them. Then the same command with `export --overwrite --base-diameter 25 --target-num-faces 0`, which keeps every triangle |
+| A game asset | `train --preset asset-pbr export --target-num-faces 200000` |
+| A walk round the object in steady room or daylight, and the colour matters | `train --fixed-light`; not for metal, a turntable, a flash or a light that moved |
+
+You don't need to handle small photo sets or a surface that stays soft: mini-mesh adds normals or starts again by itself
+and says so in the log. Training and export took 27 minutes for 84 photos on an RTX 4070. Run it in the background with
+its output in a file, one training at a time on a card, and check `nvidia-smi` first.
+
+## 5. Check the result
+
+The run folder is `train/<name>/<model>/run/`. `<name>` is `--name`, or the data folder's name; in Docker it is `data`
+for a video or an `images/` folder. The last lines of the log name the finished model and its picture sheet.
+
+- **Mesh:** open `mesh.clean*.sheet.jpg`. It shows two photos beside the model from the same cameras, three more sides
+  and a view from above. Compare the outline, thin parts, holes and the base. For fine detail, crop the sheet or render
+  the model larger.
+- **Splats, NeRF:** `export --method video` also writes `camera_path.mp4`, a flight along the photos. Take a few frames
+  out with `ffmpeg` and hold them against photos from the same places. For a splat from any other spot:
+  `npx -y @playcanvas/splat-transform splat.ply -r -90,0,0 view.webp --camera-pos 0,0.4,-1.2 --camera-target 0,0,0`.
+
+| You see | Do |
+|---|---|
+| The last line warns that the surface came apart, or the model is a torn or shapeless block | Check step 3 again. If it is fine: `train --overwrite --normal-prior marigold`, or more photos |
+| A part is missing | It was missing from the masks. Fix those, then train again |
+| A part is in `mesh.glb` but not in `mesh.clean.glb` | `export --overwrite --no-mask-trim`, or `--no-clean` |
+| Dents where highlights burn out | `train --preset glossy --name glossy` |
+| A block or a wall in front of a white backdrop | `train --pipeline.model.fg-mask-loss-mult 0.01 --name trimmed` (`miniature` has it) |
+| An open or hollow object came out closed, and nobody needs material maps | `train --pipeline.model.sdf-field.appearance radiance --name radiance` |
+| Right, but soft | `object-best`, then the final settings above |
+
+Change one thing at a time, under a new `--name`, and compare the sheets. The same command twice does no work twice, and
+an earlier result stays until the new one is complete. [Results and reruns](../usage.md#results-and-reruns) has the
+rules. Don't delete `sparse/`, `masks/`, `transforms.json` or the `mini_mesh_*` files: the next run needs them.
+
+## 6. Hand over
+
+- `mesh.clean.glb` is the full model, `mesh.clean.web.glb` the small copy for web pages (Meshopt, so not for Blender).
+  Further steps add to the name: `.photo` for `--photo-detail`, `.round` for the exact base, `.lod40000` for `--lod`.
+  Take the one the log names last.
+- **A splat on a web page:** `npx -y @playcanvas/splat-transform splat.ply -r -90,0,0 room.html` makes one page with a
+  viewer in it; the rotation sets the scene upright. Have the user open it, as a browser without a screen may show
+  nothing.
+- **Up is +z.** glTF viewers expect +y, so the model lies on its side until you turn it by -90° about x
+  (three.js: `model.rotation.x = -Math.PI / 2`; [Blender](../blender.md#textured-meshes)).
+- **Size** is arbitrary unless `--base-diameter` set it; then the file is in metres.
+- **Printing** needs an STL in millimetres, which mini-mesh doesn't write. Convert the finished GLB:
+
+  ```bash
+  uv run --no-project --with trimesh --with scipy --with networkx --with pillow python -c '
+  import sys, trimesh
+  mesh = trimesh.load(sys.argv[1]).to_geometry()
+  mesh.apply_scale(1000)
+  mesh.merge_vertices(merge_tex=True, merge_norm=True)
+  mesh.export(sys.argv[2])
+  print(mesh.extents, "mm, watertight:", mesh.is_watertight)' MODEL.glb MODEL.stl
+  ```
+
+  It is usually not watertight, so have the slicer repair it.
+
+Tell the user where the files are, what you ran, what the pictures show, weak spots included, and what is invented or
+not allowed commercially. If a result isn't good enough, say what would help most; more or better photos usually do.

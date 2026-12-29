@@ -32,6 +32,9 @@ of its own: its photos are linked into `images/` inside it (copied where a link 
 stay as they are, and all results go into the folder (the model into `myphotos/train/myphotos/neus-grid/run/`). A folder
 named `images` counts as the images of the folder around it, which gets the results.
 
+A coding agent can do all this for you: start it in this folder and tell it where your photos are and what the model is
+for. It follows [this guide](docs/agent/reconstructing.md).
+
 ## The app
 
 The browser app runs the same pipeline and shows each step while it goes. It needs [uv](https://docs.astral.sh/uv/) and

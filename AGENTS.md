@@ -1,7 +1,14 @@
 # Repository Guidelines
 
-This file is the single source of truth for agent instructions in this repo.
-`CLAUDE.md` is a symlink to this file.
+This file is the single source of truth for agent instructions in this repo. Claude Code reads it from version 2.1.277
+on; for an older one put `@AGENTS.md` into a `CLAUDE.md`, which git ignores.
+
+## Which job is it?
+
+- **Turn photos, a video or a picture into a 3D model:** read `docs/agent/reconstructing.md` and follow it. It covers
+  every kind of input, the pictures to check at each step and the fix for each fault. The rest of this file is about
+  changing the code.
+- **Change mini-mesh:** go on here.
 
 ## Conventions
 
@@ -39,7 +46,7 @@ Pipeline orchestrated by Bash scripts (`scripts/`). Configuration in `config/*.s
 - `scripts/sam3_masks.py` — SAM 3 text-prompted background masks (`process --mask sam3`)
 - `scripts/object_bound.py` — masked `process`: carves the visual hull from the masks and writes `object_bound` into `transforms.json` (the fork scales the object by it; `train --object-radius`)
 - `scripts/one_ring.py` — `train` with an object preset: all photos at one low height, all the way round (elevation, its spread and the widest azimuth gap about the object bound's centre), then the surface starts from the visual hull
-- `scripts/prep_viewer.py` — end of `process`: the data behind the app's Prep view and `prep.html` (poses, SfM points, mask hull, per-frame masks against the hull, flagged frames first). `mini-mesh-viewer export --inputs-only` writes `prep.html` next to `transforms.json`; a failure only warns
+- `scripts/prep_viewer.py` — end of `process`: the data behind the app's Prep view and `prep.html` (poses, SfM points, mask hull, per-frame masks against the hull, flagged frames first), and `prep.jpg`, the same check as one picture (`--picture`). `mini-mesh-viewer export --inputs-only` writes `prep.html` next to `transforms.json`; a failure only warns
 - `scripts/create.py` — models from one or a few pictures (`docs/create.md`, formats in `docs/create_design.md`): project state, review of missing sides, call of the generator, clean-up, label, and the one-photo recipe (`photo`: drawn sides, then Tripo); `create_cameras.py` places the pictures; `generators/<name>/` installs and runs a generator outside mini-mesh's environment, and its weights and code are never bundled
 - `scripts/benchmark_viewer.py` — lays scored benchmark runs out for the app's Compare view
 

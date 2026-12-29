@@ -10,7 +10,7 @@ usage() {
 Usage: docker/run.sh <input_path> [pipeline args...]
 
 Environment:
-  MINI_MESH_IMAGE        Docker image to use (default: local image if present, else hummat/mini-mesh:latest)
+  MINI_MESH_IMAGE        Docker image to use (default: hummat/mini-mesh:latest)
   MINI_MESH_DOCKER_APP  repo or image (default: repo)
   MINI_MESH_DOCKER_TTY  auto, on, or off (default: auto)
   MINI_MESH_DOCKER_X11  auto, on, or off (default: off, on with --show)

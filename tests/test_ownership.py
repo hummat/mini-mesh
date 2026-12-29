@@ -21,7 +21,7 @@ def checkpoints(run: Path) -> list[str]:
     return sorted(path.name for path in run.rglob("step-*.ckpt"))
 
 
-@pytest.mark.parametrize("name", ["images_distorted", "camera_check.jpg"])
+@pytest.mark.parametrize("name", ["images_distorted", "camera_check.jpg", "prep.jpg"])
 def test_a_photo_folder_keeps_what_mini_mesh_did_not_make(tmp_path: Path, name: str) -> None:
     data = Dataset(tmp_path)
     for photo in (data.path / "images").iterdir():

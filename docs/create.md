@@ -149,7 +149,7 @@ The command shows the licences and waits for your yes. In short:
   no such condition, and the authors have still marked their weights as not meant for EU users. mini-mesh can't settle
   that for you.
 - **No commercial use as installed.** Pixal3D's code and weights are MIT. nvdiffrast, which bakes the texture, is for
-  research and evaluation only. (Scans use it as well.)
+  research and evaluation only.
 - **DINOv3**, the network that reads the pictures, allows commercial use but no military, nuclear, espionage or
   weapons use. The weights come from the copy that Pixal3D's code names. Meta's own page asks for your contact details
   first.

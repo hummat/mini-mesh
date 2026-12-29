@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 from mini_mesh_viewer.protocol import PrepScene
 from PIL import Image
 
@@ -56,7 +57,7 @@ def test_thumbnails_of_cropped_frames_show_the_frames_own_pixels(tmp_path: Path)
 DROPS_PART, UNPOSED, EMPTY = 4, 7, 12
 
 
-def test_flags_the_bad_frames_first(tmp_path: Path) -> None:
+def test_flags_the_bad_frames_first(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     points = _surface()
     (tmp_path / "images").mkdir()
     frames = []
@@ -104,6 +105,15 @@ def test_flags_the_bad_frames_first(tmp_path: Path) -> None:
     assert flags[f"frame_{DROPS_PART:05d}"] == ["hull"]
     assert flags[f"frame_{EMPTY:05d}"] == ["empty"]
     assert [r["flags"] for r in data["frames"][3:]] == [[]] * (len(views) - 3)
+
+    # The picture shows every photo that has a file, without the viewer's folder.
+    prep_viewer.main([str(path), "--picture", str(tmp_path / "prep.jpg")])
+    assert f"1 of {len(views)} photos have no camera" in capsys.readouterr().out
+    with Image.open(tmp_path / "prep.jpg") as page:
+        rows = page.height - prep_viewer.MAP
+        assert page.width == prep_viewer.COLUMNS * prep_viewer.THUMB
+        assert rows > 0 and rows % -(-len(views) // prep_viewer.COLUMNS) == 0
+    assert not (tmp_path / "prep").exists()
 
     # The viewer's files carry the same frames, points and thumbnails.
     prep_viewer.write_dir(data, tmp_path / "prep")

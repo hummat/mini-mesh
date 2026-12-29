@@ -19,7 +19,8 @@ knight.
 | Photos or a video of a painted miniature on a round base | `train --preset miniature export --base-diameter 25` (the width of the base in mm) |
 | A first look before a long run | `train --preset preview` |
 | An asset for a game engine or renderer, with material maps | `train --preset asset-pbr` |
-| A dark, shiny or metallic object, or a warning about a soft surface | add `train --normal-prior moge3`, or `marigold` for commercial use; a masked `neus-grid` training that stays soft starts again with `marigold` by itself (`none` turns that off) |
+| A model you will sell | add `sfm --extra`: the default camera step uses SiftGPU, which is not for commercial use ([licences](licences.md)) |
+| A dark, shiny or metallic object, or a warning about a soft surface | add `train --normal-prior moge3`, or `marigold`, whose licence allows commercial use; a masked `neus-grid` training that stays soft starts again with `marigold` by itself (`none` turns that off) |
 | A glossy or partly metallic object with blown highlights | `train --preset glossy` |
 | A camera walked round the object under room light or daylight | add `train --fixed-light` |
 | A scene or object you cannot mask | no `process --mask` (trains `unmasked`) |
