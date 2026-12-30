@@ -318,7 +318,12 @@ were halved and then enlarged, it lowered the surface error by 0.3 to 0.6 degree
 gained nothing at 10,000. On a real figure in 48 photos of 309 x 788 pixels, one run each, hand, knees and belt came
 out crisper at 20,000 steps and a little more so at 30,000, while 30,000 steps on the original photos only added noise.
 The gain shows close up and in a mesh of 100,000 triangles or more; at 40,000 we saw none. Rings of 12 photos work too.
-Single-image upscalers gained nothing visible.
+On a smooth object (a thermos, one run each) it changed nothing: 14.52 degrees before, 14.45 after. Single-image
+upscalers gained nothing visible.
+
+`train --normal-prior moge3` adds a little on top: with enlarged photos at 30,000 steps the surface error fell from 10.94
+to 10.60 degrees on tarian and from 6.42 to 6.30 on warrior-horseback (one run each), and on a real figure it closed
+holes in a chest that an arm and a pole hide from most photos.
 
 It needs an NVIDIA GPU with 8 GB and time: 48 photos of 309 x 788 take about 12 minutes on an RTX 4070, of
 596 x 632 about 45. Peak GPU memory is 4 GB and 6 GB. `images_2/` and smaller keep the photos at their former sizes.

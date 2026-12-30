@@ -128,7 +128,7 @@ the changed one. The defaults are the best settings we measured, so change one o
 |---|---|
 | Polished metal, dark or glossy | `train --normal-prior marigold`, or `moge3` if the model is not for commercial use |
 | The final model of an object, twice the time | `train --preset object-best --name final` |
-| The final model of a miniature, for close-ups | `train --preset miniature --steps 20000 --name final export --base-diameter 25 --photo-detail --target-num-faces 100000 --num-pixels-per-side 4096` |
+| The final model of a miniature, for close-ups | `process --overwrite --enlarge auto train --preset miniature --steps 30000 --normal-prior moge3 --name final export --base-diameter 25 --photo-detail --target-num-faces 100000 --num-pixels-per-side 4096`, with the `--mask` of step 1 after `process` if it had one. MoGe-3 is for non-commercial use, and the upscaler states no licence; leave out `--normal-prior` or `--enlarge` where that matters |
 | The same miniature for printing as well | Copy the finished files out of the run folder, since the next export replaces them. Then the same command with `export --overwrite --base-diameter 25 --target-num-faces 0`, which keeps every triangle |
 | A game asset | `train --preset asset-pbr export --target-num-faces 200000` |
 | A walk round the object in steady room or daylight, and the colour matters | `train --fixed-light`; not for metal, a turntable, a flash or a light that moved |
