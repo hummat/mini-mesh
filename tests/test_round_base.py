@@ -183,19 +183,29 @@ def test_a_base_the_photos_show_smaller_still_gets_the_old_rim_colour(
     assert (np.hypot(old[:, 0], old[:, 1]) <= done.base.radius(old[:, 2]) + 1e-3).all()
 
 
-def test_a_base_measured_slightly_tilted_keeps_its_size(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("degrees", "higher"), [(1.4, 0), (3.5, 0), (0, 0.03)], ids=["tilted", "very", "cameras low"]
+)
+def test_a_base_seen_almost_level_keeps_its_size_and_stands_upright(
+    tmp_path: Path, degrees: float, higher: float
+) -> None:
+    """Measured at a tilt of DEGREES, and photographed from a little HIGHER than the cameras say."""
     ring = np.linspace(0, 2 * np.pi, 180, endpoint=False)
     circle = np.stack([np.cos(ring), np.sin(ring), 0 * ring], 1)
     rims = np.vstack([LOWER * circle, UPPER * circle + [0, 0, HEIGHT]])
+
+    def pose(turn: float, up: float) -> list[list[float]]:
+        back = np.array([np.cos(turn), np.sin(turn), up]) / np.hypot(1, up)
+        right = np.array([-np.sin(turn), np.cos(turn), 0.0])
+        return np.stack([right, np.cross(back, right), back, 30 * back], 1).tolist()
+
     frames = []
     for i, turn in enumerate(np.linspace(0, 2 * np.pi, 24, endpoint=False)):
         # almost level with the base, where a tilt looks most like another size
-        back = np.array([np.cos(turn), np.sin(turn), 0.03]) / np.hypot(1, 0.03)
-        right = np.array([-np.sin(turn), np.cos(turn), 0.0])
-        c2w = np.stack([right, np.cross(back, right), back, 30 * back], 1)
-        camera = {"c2w": c2w.tolist(), "fx": 4500, "fy": 4500, "cx": 200, "cy": 150}
+        camera = {"c2w": pose(turn, 0.03), "fx": 4500, "fy": 4500, "cx": 200, "cy": 150}
         camera["distortion"] = [0.0] * 6
-        uv = round_base.mesh_frame.project(rims, camera)[0]
+        seen = {**camera, "c2w": pose(turn, 0.03 + higher)}
+        uv = round_base.mesh_frame.project(rims, seen)[0]
         outline = uv[round_base.ConvexHull(uv).vertices]
         picture = Image.new("L", (400, 300))
         ImageDraw.Draw(picture).polygon([tuple(p) for p in outline], fill=255)
@@ -203,11 +213,14 @@ def test_a_base_measured_slightly_tilted_keeps_its_size(tmp_path: Path) -> None:
         frames.append({**camera, "mask": str(tmp_path / f"{i}.png")})
     frame = tmp_path / "mesh_frame.json"
     frame.write_text(json.dumps({"frames": frames}), encoding="utf-8")
-    tilt = np.radians(1.4)
+    tilt = np.radians(degrees)
     axis = np.array([np.sin(tilt), 0, np.cos(tilt)])
     base = round_base.Base(axis, np.zeros(3), HEIGHT, LOWER, UPPER, 1.0, 0.0)
 
-    assert round_base.refine(base, frame).lower == LOWER, "the tilt was read as another size"
+    found = round_base.refine(base, frame)
+
+    assert found.lower == LOWER, "the tilt or the deeper bow was read as another size"
+    assert np.degrees(np.arccos(min(1.0, found.axis[2]))) < 0.5, "the base was left tilted"
 
 
 def test_rim_colour_is_read_through_integer_uvs(tmp_path: Path) -> None:

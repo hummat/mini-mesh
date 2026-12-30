@@ -62,6 +62,8 @@ ROUNDING = 0.07  # radius of the new base's edges, share of its height
 # ground however far it dips; the closures of the cuts lie just below it, unseen.
 FLOOR, CLOSURE = 0.1, 0.08
 WALL_TOL = 0.03  # of the radius: how far outside the cone still counts as old wall
+# Tilt against the photos, rise over run: straightened from one degree, not believed over six.
+MIN_TILT, MAX_TILT = 0.0175, 0.105
 AXES = {s + n: (-1 if s else 1) * np.eye(3)[i] for i, n in enumerate("xyz") for s in ("", "-")}
 
 
@@ -575,7 +577,8 @@ def edge_offsets(
 ) -> tuple[np.ndarray, np.ndarray] | None:
     """For points of the base's lower edge on its outline in CAMERA: how many pixels outward the
     mask's edge lies, and how that moves per unit of lower radius, of underside height, of a
-    sideways shift (2) and of a tilt (2, as the rise at the edge)."""
+    sideways shift (2), of a tilt (2, as the rise at the edge) and of the rise of the edge towards
+    the camera."""
     angle = np.linspace(0, 2 * np.pi, 180, endpoint=False)
     basis = plane_basis(base.axis)
     ring = np.outer(np.cos(angle), basis[0]) + np.outer(np.sin(angle), basis[1])
@@ -607,6 +610,8 @@ def edge_offsets(
     offset = steps[first_out[ok]] - 0.25
     delta = 0.01 * base.lower
     along = ring[index] @ basis.T
+    towards = basis @ (mesh_frame.camera_centre(camera) - base.centre)
+    towards /= max(float(np.linalg.norm(towards)), 1e-20)
     directions = [
         ring[index],
         base.axis,
@@ -614,16 +619,18 @@ def edge_offsets(
         basis[1],
         along[:, :1] * base.axis,
         along[:, 1:] * base.axis,
+        (along @ towards)[:, None] * base.axis,
     ]
     moved = [mesh_frame.project(bottom[index] + delta * d, camera)[0] for d in directions]
     moves = np.stack([((m - pixel[index]) * normal[index]).sum(1) / delta for m in moved], 1)
     return offset, moves
 
 
-def silhouette_error(base: Base, frame_path: Path) -> tuple[float, float] | None:
-    """By how much the photos' masks move the lower radius and the underside height of BASE. A
-    shift and a tilt are fitted too: left out, a base measured one degree off looks like a wrong
-    size. They are not applied, the mesh knows its own pose."""
+def silhouette_error(base: Base, frame_path: Path) -> tuple[float, float, np.ndarray] | None:
+    """By how much the photos' masks move the lower radius and the underside height of BASE, and
+    the tilt they see (2, as the rise at the edge over the radius). A shift is fitted too, and how
+    deep the edge bows towards the camera: left out, a base seen almost level looks like a wrong
+    size when its worn edge or the camera's height bows it a little more."""
     offsets, moves = [], []
     for camera in mesh_frame.load(frame_path)["frames"]:
         path = mask_path(camera, frame_path)
@@ -636,27 +643,32 @@ def silhouette_error(base: Base, frame_path: Path) -> tuple[float, float] | None
     if sum(map(len, offsets)) < 100:  # too few edge points to say anything
         return None
     offset, move = np.concatenate(offsets), np.concatenate(moves)
-    x = least_squares(lambda x: move @ x - offset, np.zeros(6), loss="cauchy", f_scale=1.0).x
-    return float(x[0]), float(x[1])
+    x = least_squares(
+        lambda x: move @ x - offset, np.zeros(move.shape[1]), loss="cauchy", f_scale=1.0
+    ).x
+    return float(x[0]), float(x[1]), x[4:6]
 
 
 def refine(base: Base, frame_path: Path) -> Base:
-    """BASE, with the size the silhouettes show where the mesh disagrees with them."""
+    """BASE, with the size and the tilt the silhouettes show where the mesh disagrees with them."""
     found = base
-    for step in range(3):  # the mask edge is searched near the outline: a large error takes steps
+    for _ in range(4):  # the mask edge is searched near the outline: a large error takes steps
         error = silhouette_error(found, frame_path)
         if error is None:
             print("[WARN]: no usable masks; the size comes from the mesh alone")
             return base
-        dr, dz = error
+        dr, dz, rise = error
+        if np.linalg.norm(rise) > MIN_TILT * found.lower:
+            axis = found.axis - rise @ plane_basis(found.axis) / found.lower
+            found = replace(found, axis=axis / np.linalg.norm(axis))
+            continue  # the size is read on the straight base
         # the photos override the mesh from 1.5% of the radius or 8% of the height
         if abs(dr) < 0.015 * base.lower and abs(dz) < 0.08 * base.height:
-            if not step:
+            if found is base:
                 print(
                     f"[INFO]: the photos agree with the mesh (radius {dr / base.lower:+.1%}, "
                     f"underside {dz / base.height:+.0%} of the height)"
                 )
-                return base
             break
         height, lower = found.height - dz, found.lower + dr
         taper = float(np.clip((found.upper - lower) / height, MIN_TAPER, MAX_TAPER))
@@ -667,12 +679,19 @@ def refine(base: Base, frame_path: Path) -> Base:
             lower=lower,
             upper=lower + taper * height,
         )
+    if found is base:
+        return base
     dr, dz = found.lower - base.lower, base.height - found.height
-    note = f"radius {dr / base.lower:+.1%}, underside {dz / base.height:+.0%} of the height"
-    if abs(dr) > 0.15 * base.lower or not -0.3 * base.height < dz < 0.6 * base.height:
+    tilt = float(np.linalg.norm(np.cross(found.axis, base.axis)))
+    note = (
+        f"radius {dr / base.lower:+.1%}, underside {dz / base.height:+.0%} of the height, "
+        f"straightened by {np.degrees(np.arcsin(tilt)):.1f} degrees"
+    )
+    off = abs(dr) > 0.15 * base.lower or not -0.3 * base.height < dz < 0.6 * base.height
+    if off or tilt > MAX_TILT:
         print(f"[WARN]: the photos are too far off the mesh to be trusted ({note}); ignored")
         return base
-    print(f"[INFO]: size taken from the photos: {note}")
+    print(f"[INFO]: size and tilt taken from the photos: {note}")
     return found
 
 
