@@ -24,6 +24,13 @@ Read relevant `docs/agent/` files before proceeding:
 
 ---
 
+## Check what is known first
+
+Before you propose, benchmark or build a reconstruction setting, or call one untested, search the measured results:
+`docs/choosing_settings.md`, `docs/recon_and_generation.md`, `docs/options.md`, `docs/benchmark.md`, and the issues,
+closed ones too (`gh issue list --state all --search "..."`). Say what they show, for or against, with the numbers, and
+run only what is still open.
+
 ## This repository is public
 
 So are its issues, pull requests, releases, images and project page. Put in only what is ours to show: own objects and
