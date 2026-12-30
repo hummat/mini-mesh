@@ -34,17 +34,26 @@ Works on the textured `mesh.glb` that `sdf-texture-mesh` writes and the run's
    that see it have it in the object mask, against 0 to 0.61 of them for the films measured.
 3. Cut. NeuS closes the object's open bottom with a surface that sags below
    the table. The table is the largest RANSAC plane among the SfM points around
-   the mesh (and off it) that has most of the mesh and nearly every camera
-   above it (nobody photographs through a table) and most of its points
-   outside the object's footprint: a table shows around the object,
-   while stray points near the surface can line up in a plane through it (26
-   of them cut a strip off the base plate of a NeRF lego, which has no table).
-   With masks, a plane is not the table either when the photos show the object
-   under it: of the surface more than BELOW under the plane, at most
-   TABLE_OBJECT of the area may be seen by MIN_SUPPORT views that mostly have
-   it in the object mask. What NeuS closes under a table is hidden, and table
-   left around the object lies outside the masks; without this, 11 stray points
-   cut the base off a figure photographed on a turntable.
+   the mesh (and off it) that has nearly every camera above it (nobody
+   photographs through a table) and most of its points outside the object's
+   footprint: a table shows around the object, while stray points near the
+   surface can line up in a plane through it (26 of them cut a strip off the
+   base plate of a NeRF lego, which has no table). The object stands on it, too.
+   With masks, the photos tell which surface is the object: of the surface that
+   at least MIN_SUPPORT views see and mostly have in the object mask, at most
+   SINK_SHARE may lie more than SINK under the plane; without this, 11 stray
+   points cut the base off a figure photographed on a turntable. What else lies
+   below doesn't count: a floor slab that NeuS built is hidden or outside the
+   masks. Without masks, at most BELOW_SHARE of the mesh may lie more than
+   BELOW under the plane.
+   A plain table has few SfM points, and those on the object or on a cable can
+   line up in a plane instead. So with masks, when no plane among the points
+   passes, the table is looked for in the mesh itself, in the surface that the
+   photos show outside the masks: a RANSAC plane through at least TABLE_AREA of
+   the surface, with the cameras above it, the object standing on it, this
+   surface all around the object (in TABLE_SECTORS of SECTORS directions) and at
+   least TOP_SHARE of it facing up, its normal within FACING of the plane's: a
+   table shows its top, while the bowl that NeuS closes a base with faces down.
    Everything below the plane goes. The trimmed pieces and everything below the
    plane are cut away together: marching cubes over the cut signed-distance field
    gives the cap that closes the hole, simplified to triangles about as large as
@@ -61,6 +70,11 @@ Works on the textured `mesh.glb` that `sdf-texture-mesh` writes and the run's
    what is left, up to CARVE_PASSES times. The vote stays inside the band
    because above the base a part the masks miss, such as a sword hilt, would
    go with it.
+
+5. Loose parts (masked runs). The cut and the carve leave flakes of table that
+   no longer hang together with the object. The rule of step 1 runs again on
+   what is left, and a part of the cap goes unless it touches a kept part
+   (within CAP_TOUCH).
 
 The kept faces keep their UVs, normals and material. The cap gets its own UV
 chart whose texels copy the textures at the closest point of the kept mesh.
@@ -99,12 +113,19 @@ FILM_OBJECT = 0.7  # of the views that see a patch
 H_MIN, PAD, MAX_VOXELS = 0.002, 0.02, 30e6
 TABLE_TOL, FOOTPRINT_MARGIN, OBJECT_GAP = 0.005, 0.25, 0.02
 BELOW, BELOW_SHARE = 0.02, 0.25  # a table has under 25% of the mesh more than this below it
-# and the photos show under 15% of the surface down there as the object; measured up to 8% for
-# true tables, 27% for a base cut off
-TABLE_OBJECT = 0.15
+# and under 0.5% of what the photos show as the object more than 1% of the diagonal below it;
+# measured up to 0.02% for true tables, over 2% for planes through a base
+SINK, SINK_SHARE = 0.01, 0.005
+SURFACE_SAMPLES = 100_000  # points that the masks are asked about
+TABLE_AREA = 0.01  # of the surface, a table in the mesh shows at least this much outside the masks
+# and at least a tenth of it faces up, within FACING degrees: measured 25% for a table NeuS built
+# only a narrow rim of, none for the bowl under a base
+TOP_SHARE, FACING = 0.1, 45
+SECTORS, TABLE_SECTORS = 8, 6
 AROUND_SHARE = 0.5  # and at least half its points outside the object's footprint on it
 EYES_SHARE = 0.9  # and nine in ten cameras above it, which leaves room for a few wrong poses
 CARVE_BAND, CARVE_SHARE, CARVE_PASSES = 0.03, 0.5, 4
+CAP_TOUCH = 0.006  # three voxels of the cut
 PLANE_TRIES, RANSAC_ITERATIONS, RANSAC_BATCH = 5, 2000, 250
 GROW_VOXELS = 2
 CAP_TEXTURE = 1024
@@ -189,19 +210,24 @@ def fit_plane(
     return n, float(-n @ centre), best
 
 
+def sunk(shown: np.ndarray, n: np.ndarray, d: float, unit: float) -> float:
+    """The share of the points SHOWN, the object by its masks, more than SINK under the plane."""
+    return float(np.mean(shown @ n + d < -SINK * unit)) if len(shown) else 0.0
+
+
 def table_plane(
     xyz: np.ndarray,
     eyes: np.ndarray,
     kept: np.ndarray,
     unit: float,
-    object_below: Callable[[np.ndarray, float], float] | None = None,
+    shown: np.ndarray | None = None,
     seed: int = 0,
 ) -> tuple[np.ndarray, float, int] | None:
     """Unit normal N (toward the cameras at EYES), offset D and inlier count of the plane under the
     mesh vertices KEPT: of the SfM points XYZ (already off the mesh), the largest RANSAC plane with
-    most of the mesh and nearly every camera above it, most of its points around the mesh rather
-    than within its footprint and, by OBJECT_BELOW (see seen_below), at most TABLE_OBJECT of what
-    lies under it showing as the object. None when there is no such plane."""
+    nearly every camera above it, most of its points around the mesh rather than within its
+    footprint and the object on it: at most SINK_SHARE of the points SHOWN in the masks under it,
+    or, without masks, BELOW_SHARE of KEPT. None when there is no such plane."""
     rng = np.random.default_rng(seed)
     for _ in range(PLANE_TRIES):
         if len(xyz) < 3:
@@ -210,18 +236,63 @@ def table_plane(
         if np.median(eyes @ n + d) < 0:
             n, d = -n, -d
         if (
-            np.mean(kept @ n + d < -BELOW * unit) < BELOW_SHARE
+            (shown is not None or np.mean(kept @ n + d < -BELOW * unit) < BELOW_SHARE)
             and np.mean(eyes @ n + d > 0) >= EYES_SHARE
             and np.mean(outside_footprint(xyz[inliers], kept, n)) >= AROUND_SHARE
         ):
-            share = 0.0 if object_below is None else object_below(n, d)
-            if share <= TABLE_OBJECT:
+            share = 0.0 if shown is None else sunk(shown, n, d, unit)
+            if share <= SINK_SHARE:
                 return n, d, len(inliers)
             print(
                 f"[INFO]: a plane through {len(inliers)} SfM points is no table: "
-                f"{share:.0%} of the surface under it shows in the masks"
+                f"{share:.1%} of the object in the masks lies under it"
             )
         xyz = np.delete(xyz, inliers, 0)
+    return None
+
+
+def all_around(points: np.ndarray, centre: np.ndarray, n: np.ndarray) -> bool:
+    """Whether POINTS lie in TABLE_SECTORS of the SECTORS directions round CENTRE, seen along the
+    unit normal N; a direction counts with a fair share of the points, 1 in 100."""
+    a = np.cross(n, [1.0, 0.0, 0.0] if abs(n[0]) < 0.9 else [0.0, 1.0, 0.0])
+    a /= np.linalg.norm(a)
+    rel = points - centre
+    angle = np.arctan2(rel @ np.cross(n, a), rel @ a)
+    sector = ((angle + np.pi) / (2 * np.pi) * SECTORS).astype(int) % SECTORS
+    return (np.bincount(sector, minlength=SECTORS) >= 0.01 * len(points)).sum() >= TABLE_SECTORS
+
+
+def surface_table(
+    bare: np.ndarray,
+    normals: np.ndarray,
+    shown: np.ndarray,
+    eyes: np.ndarray,
+    unit: float,
+    seed: int = 0,
+) -> tuple[np.ndarray, float, int] | None:
+    """table_plane's result from the mesh's own surface (see mask_votes): the largest RANSAC plane
+    through the points BARE, which the photos show outside the masks, with at least TABLE_AREA of
+    all the surface on it, nearly every camera above it, the object in the masks (SHOWN) on it,
+    BARE's points on it all around the object and TOP_SHARE of their surface NORMALS facing up.
+    None when there is no such plane."""
+    rng = np.random.default_rng(seed)
+    least = TABLE_AREA * SURFACE_SAMPLES
+    for _ in range(PLANE_TRIES):
+        if len(bare) < least or not len(shown):
+            return None
+        n, d, inliers = fit_plane(bare, TABLE_TOL * unit, rng)
+        if len(inliers) < least:
+            return None
+        if np.median(eyes @ n + d) < 0:
+            n, d = -n, -d
+        if (
+            np.mean(eyes @ n + d > 0) >= EYES_SHARE
+            and np.mean(normals[inliers] @ n > np.cos(np.radians(FACING))) >= TOP_SHARE
+            and sunk(shown, n, d, unit) <= SINK_SHARE
+            and all_around(bare[inliers], shown.mean(0), n)
+        ):
+            return n, d, len(inliers)
+        bare, normals = np.delete(bare, inliers, 0), np.delete(normals, inliers, 0)
     return None
 
 
@@ -255,30 +326,25 @@ def raycaster(v: np.ndarray, f: np.ndarray):
     return scene
 
 
-def seen_below(
-    v: np.ndarray,
-    f: np.ndarray,
-    n: np.ndarray,
-    d: float,
-    frames: list[dict],
-    unit: float,
-) -> float:
-    """Of the surface (V, F) more than BELOW under the plane n.x + d = 0, the share of the area that
-    the photos show as the object: seen by at least MIN_SUPPORT views, inside the object mask in
-    most of them."""
-    centre = v[f].mean(1)
-    deep = np.flatnonzero(centre @ n + d < -BELOW * unit)
-    if not len(deep):
-        return 0.0
+def mask_votes(
+    v: np.ndarray, f: np.ndarray, frames: list[dict], unit: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Of SURFACE_SAMPLES points spread over the area of (V, F), those that at least MIN_SUPPORT
+    views see: the ones most of them have in the object mask, then the others and the surface's
+    normals there."""
+    import open3d as o3d
+
+    pts = sample_surface(v, f, SURFACE_SAMPLES)
     scene = raycaster(v, f)
-    seen, inside = np.zeros(len(deep), int), np.zeros(len(deep), int)
+    seen, inside = np.zeros(len(pts), int), np.zeros(len(pts), int)
     for camera in frames:
-        ok, hit = seen_in_mask(scene, centre[deep], camera, unit)
+        ok, hit = seen_in_mask(scene, pts, camera, unit)
         seen[ok] += 1
         inside[ok] += hit
-    areas = face_areas(v, f[deep])
     shown = (seen >= MIN_SUPPORT) & (inside > 0.5 * seen)
-    return float(areas[shown].sum() / max(areas.sum(), 1e-20))
+    bare = pts[(seen >= MIN_SUPPORT) & ~shown]
+    near = scene.compute_closest_points(o3d.core.Tensor(bare.astype(np.float32)))
+    return pts[shown], bare, near["primitive_normals"].numpy()
 
 
 def mask_support(
@@ -307,6 +373,34 @@ def mask_support(
         seeing += sees
         support += sees & (n_in >= INSIDE_SHARE * n_seen)
     return seeing, support
+
+
+def kept_parts(
+    v: np.ndarray, f: np.ndarray, frames: list[dict] | None
+) -> tuple[np.ndarray, int, int]:
+    """Which faces of (V, F) are in a part that stays (step 1 of the module docstring; FRAMES None:
+    no masks), the number of small parts and how many of those stay."""
+    label = components(v, f)
+    area = np.bincount(label, weights=face_areas(v, f))
+    big = area >= KEEP_SHARE * area.sum()
+    small = np.flatnonzero(~big & (area > 0))
+    keep = big.copy()
+    if len(small) and frames is not None:
+        unit = float(np.linalg.norm(np.ptp(v[np.unique(f[big[label]])], axis=0)))
+        seeing, support = mask_support(v, f, label, small, frames, unit)
+        keep[small[rescued(area[small] / area[big].sum(), seeing, support)]] = True
+    return keep[label], len(small), int(keep[small].sum())
+
+
+def touching(
+    cv: np.ndarray, cf: np.ndarray, v: np.ndarray, f: np.ndarray, reach: float
+) -> np.ndarray:
+    """Which faces of the cap (CV, CF) are in a part of it that comes within REACH of (V, F)."""
+    import open3d as o3d
+
+    near = raycaster(v, f).compute_distance(o3d.core.Tensor(cv.astype(np.float32))).numpy() < reach
+    label = components(cv, cf)
+    return (np.bincount(label, weights=near[cf].any(1)) > 0)[label]
 
 
 def seen_in_mask(
@@ -746,24 +840,13 @@ def clean(
     src = geometries[0]
     v, f = np.asarray(src.vertices), np.asarray(src.faces, np.int64)
 
-    label = components(v, f)
-    area = np.bincount(label, weights=face_areas(v, f))
-    big = area >= KEEP_SHARE * area.sum()
-    small = np.flatnonzero(~big & (area > 0))
-    big_verts = v[np.unique(f[big[label]])]
-    unit = float(np.linalg.norm(big_verts.max(0) - big_verts.min(0)))
-    keep_component = big.copy()
-    if len(small) and frame["masked"]:
-        seeing, support = mask_support(v, f, label, small, frames, unit)
-        keep_component[small[rescued(area[small] / area[big].sum(), seeing, support)]] = True
-    elif len(small):
+    keep, small, saved = kept_parts(v, f, frames if frame["masked"] else None)
+    if small and not frame["masked"]:
         print("[WARN]: the run has no masks; dropping every part under 5% of the area")
-    kept_faces = np.flatnonzero(keep_component[label])
+    fk = f[keep]
     print(
-        f"[INFO]: {len(small)} small parts, kept {int(keep_component[small].sum())}; "
-        f"{len(f) - len(kept_faces)} of {len(f)} faces dropped"
+        f"[INFO]: {small} small parts, kept {saved}; {len(f) - len(fk)} of {len(f)} faces dropped"
     )
-    fk = f[kept_faces]
     kept = v[np.unique(fk)]
     kunit = float(np.linalg.norm(kept.max(0) - kept.min(0)))
 
@@ -793,7 +876,7 @@ def clean(
                     "that the masks rule out"
                 )
 
-    plane = None
+    plane, source = None, "SfM points"
     if sparse is None or not sparse.is_dir():
         print("[WARN]: no SfM model; skipping the table cut")
     else:
@@ -804,10 +887,15 @@ def clean(
             gap = raycaster(v, fk).compute_distance(o3d.core.Tensor(xyz.astype(np.float32)))
             xyz = xyz[gap.numpy() > OBJECT_GAP * kunit]
         eyes = np.array([mesh_frame.camera_centre(c) for c in frames])
-        below = (lambda n, d: seen_below(v, fk, n, d, frames, kunit)) if frame["masked"] else None
-        plane = table_plane(xyz, eyes, kept, kunit, below)
+        votes = mask_votes(v, fk, frames, kunit) if frame["masked"] else None
+        plane = table_plane(xyz, eyes, kept, kunit, None if votes is None else votes[0])
+        if plane is None and votes is not None:
+            shown, bare, normals = votes
+            plane = surface_table(bare, normals, shown, eyes, kunit)
+            source = "points on the mesh outside the masks"
         if plane is None:
-            print("[WARN]: no table plane around the mesh in the SfM points; skipping the cut")
+            where = "in the SfM points" if votes is None else "in the SfM points or on the mesh"
+            print(f"[WARN]: no table plane around the mesh {where}; skipping the cut")
     parts = {}
     heights = [] if trim is None else [trim]
     if plane is not None:
@@ -833,7 +921,7 @@ def clean(
     if plane is not None:
         below = (v[fk].mean(1) @ n + d < 0) & ~trimmed
         print(
-            f"[INFO]: table plane from {inliers} SfM points; cut {int(below.sum())} faces, "
+            f"[INFO]: table plane from {inliers} {source}; cut {int(below.sum())} faces, "
             f"cap {len(cf)} faces"
         )
         if frame["masked"]:
@@ -856,6 +944,14 @@ def clean(
         if film.any():
             faces = faces[~film]
             print(f"[INFO]: removed {int(film.sum())} faces of backdrop film in gaps")
+    if heights and frame["masked"]:
+        keep, small, saved = kept_parts(points, faces, frames)
+        if len(cf):
+            cf = cf[touching(cv, cf, points, faces[keep], CAP_TOUCH * kunit)]
+            used, cf = np.unique(cf, return_inverse=True)
+            cv, cf = cv[used], cf.reshape(-1, 3)
+        faces = faces[keep]
+        print(f"[INFO]: after the cut {small} loose parts, kept {saved}")
     used, faces = np.unique(faces, return_inverse=True)
     normals = split(src.vertex_normals)[used]
     normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)

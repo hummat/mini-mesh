@@ -366,11 +366,21 @@ def test_clean_keeps_a_base_that_stray_points_would_cut_off(tmp_path: Path) -> N
     show the object under that plane, so it is no table and nothing is cut."""
     pytest.importorskip("open3d")
     pytest.importorskip("scipy")
-    trimesh = pytest.importorskip("trimesh")
-    image = pytest.importorskip("PIL.Image")
     body, rod, frames = _standing_object(tmp_path, mask_drops_below=None)
     body, rod = body.subdivide().subdivide().subdivide(), rod.subdivide().subdivide()
-    mesh = trimesh.util.concatenate([body, rod])
+    angle = np.linspace(0, 2 * np.pi, 40, endpoint=False)
+    stray = np.c_[0.8 * np.cos(angle), 0.8 * np.sin(angle), np.full(40, 0.15)]
+
+    out = _cleaned(tmp_path, [body, rod], frames, stray)
+
+    assert out.vertices[:, 2].min() < 0.01
+
+
+def _cleaned(tmp_path: Path, parts: list, frames: list[dict], points: np.ndarray, **options):
+    """What clean makes of the mesh of PARTS, seen by the masked FRAMES, with the SfM POINTS."""
+    trimesh = pytest.importorskip("trimesh")
+    image = pytest.importorskip("PIL.Image")
+    mesh = trimesh.util.concatenate(parts)
     mesh.visual = trimesh.visual.TextureVisuals(
         uv=np.zeros((len(mesh.vertices), 2)),
         material=trimesh.visual.material.PBRMaterial(
@@ -381,19 +391,103 @@ def test_clean_keeps_a_base_that_stray_points_would_cut_off(tmp_path: Path) -> N
     identity = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]
     frame = {"transform": identity, "scale_factor": 1, "masked": True, "frames": frames}
     (tmp_path / "mesh_frame.json").write_text(json.dumps(frame), encoding="utf-8")
-    angle = np.linspace(0, 2 * np.pi, 40, endpoint=False)
-    stray = np.c_[0.8 * np.cos(angle), 0.8 * np.sin(angle), np.full(40, 0.15)]
     (tmp_path / "points3D.txt").write_text(
-        "".join(f"{i} {x} {y} {z} 0 0 0 0.5\n" for i, (x, y, z) in enumerate(stray, 1)),
+        "".join(f"{i} {x} {y} {z} 0 0 0 0.5\n" for i, (x, y, z) in enumerate(points, 1)),
         encoding="utf-8",
     )
-
     clean_mesh.clean(
-        tmp_path / "mesh.glb", tmp_path / "mesh_frame.json", tmp_path, tmp_path / "out.glb"
+        tmp_path / "mesh.glb",
+        tmp_path / "mesh_frame.json",
+        tmp_path,
+        tmp_path / "out.glb",
+        **options,
     )
+    return trimesh.load(tmp_path / "out.glb", force="mesh")
 
-    out = trimesh.load(tmp_path / "out.glb", force="mesh")
-    assert out.vertices[:, 2].min() < 0.01
+
+def _on_floor(tmp_path: Path, width: float, depth: float):
+    """The standing box and rod on a floor slab WIDTH across and DEPTH thick below z = 0, which no
+    mask covers."""
+    trimesh = pytest.importorskip("trimesh")
+    body, rod, frames = _standing_object(tmp_path, mask_drops_below=None)
+    floor = trimesh.creation.box(extents=[width, width, depth])
+    floor.apply_translation([0.0, 0.0, -depth / 2])
+    parts = [
+        body.subdivide().subdivide().subdivide(),
+        rod.subdivide().subdivide(),
+        floor.subdivide().subdivide().subdivide().subdivide(),
+    ]
+    return parts, frames
+
+
+def test_clean_cuts_a_floor_that_neus_built_thick(tmp_path: Path) -> None:
+    """The floor under an object comes out as a slab with much of the mesh below its top; it is the
+    table all the same, since none of that is in the masks."""
+    pytest.importorskip("open3d")
+    pytest.importorskip("scipy")
+    pytest.importorskip("skimage")
+    pytest.importorskip("xatlas")
+    parts, frames = _on_floor(tmp_path, width=2.0, depth=0.3)
+    angle = np.linspace(0, 2 * np.pi, 40, endpoint=False)
+    floor = np.c_[1.5 * np.cos(angle), 1.5 * np.sin(angle), np.zeros(40)]
+
+    out = _cleaned(tmp_path, parts, frames, floor, trim_masks=False)
+
+    assert out.vertices[:, 2].min() > -0.02, "the slab goes"
+    assert out.vertices[:, 2].max() == pytest.approx(0.6, abs=0.01), "the object stays"
+
+
+def test_clean_finds_a_plain_table_in_the_mesh(tmp_path: Path) -> None:
+    """A plain table has no SfM points; those on the object line up in a tilted plane through its
+    base. The table is the surface around the object outside the masks."""
+    pytest.importorskip("open3d")
+    pytest.importorskip("scipy")
+    pytest.importorskip("skimage")
+    pytest.importorskip("xatlas")
+    parts, frames = _on_floor(tmp_path, width=1.6, depth=0.1)
+    angle = np.linspace(0, 2 * np.pi, 40, endpoint=False)
+    tilted = np.c_[np.cos(angle), np.sin(angle), 0.2 + 0.15 * np.cos(angle)]
+
+    out = _cleaned(tmp_path, parts, frames, tilted, trim_masks=False)
+
+    z = out.vertices[:, 2]
+    assert z.min() > -0.02, "the table goes"
+    assert z.min() < 0.02, "and the object's base stays whole"
+
+
+def test_clean_drops_a_flake_of_table_that_the_cut_sets_loose(tmp_path: Path) -> None:
+    """A lump of the table stands above the cut and the carve's band; without the table it hangs
+    in the air, outside every mask. The rod, a part of its own that the masks show, stays."""
+    pytest.importorskip("open3d")
+    pytest.importorskip("scipy")
+    pytest.importorskip("skimage")
+    pytest.importorskip("xatlas")
+    parts, frames = _on_floor(tmp_path, width=2.0, depth=0.3)
+    floor = parts[-1]
+    lump = np.linalg.norm(floor.vertices[:, :2] - [0.75, 0.75], axis=1) < 0.1  # one grid node
+    floor.vertices[lump & (floor.vertices[:, 2] > -0.01), 2] = 0.4  # its faces clear the band
+    angle = np.linspace(0, 2 * np.pi, 40, endpoint=False)
+    ring = np.c_[1.5 * np.cos(angle), 1.5 * np.sin(angle), np.zeros(40)]
+
+    out = _cleaned(tmp_path, parts, frames, ring, trim_masks=False)
+
+    assert not (out.vertices[:, :2] > 0.55).all(1).any(), "the lump goes"
+    assert out.vertices[:, 0].max() == pytest.approx(1.1, abs=0.01), "the rod stays"
+
+
+@pytest.mark.parametrize("facing", [1.0, -1.0], ids=["table top", "bowl under a base"])
+def test_surface_table_takes_a_surface_that_faces_up(facing: float) -> None:
+    """NeuS closes a base with a bowl that shows outside the masks; its flat parts face down."""
+    pytest.importorskip("scipy")
+    rng = np.random.default_rng(0)
+    bare = np.c_[rng.uniform(-1, 1, (4000, 2)), np.zeros(4000)]
+    normals = np.tile([0.0, 0.0, facing], (4000, 1))
+    shown = np.c_[rng.uniform(-0.3, 0.3, (1000, 2)), rng.uniform(0.0, 1.0, 1000)]
+    eyes = np.array([[0.0, -2.0, 3.0], [2.0, 0.0, 3.2], [-2.0, 0.0, 3.1]])
+
+    plane = clean_mesh.surface_table(bare, normals, shown, eyes, unit=1.0)
+
+    assert (plane is not None) == (facing > 0)
 
 
 def _camera(**extra: object) -> dict:
