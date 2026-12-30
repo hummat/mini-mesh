@@ -1193,6 +1193,51 @@ The proposed experiment, in order:
    than a full synthetic benchmark, and it needs its own subjective scores to be
    worth anything, which is the expensive part.
 
+## Removing floaters
+
+A splat export removes a Gaussian that paints at most 0.01% of the pixels of every training photo's view and over
+0.3% of some view beside the photos (half the cameras' median distance from their centre to the left, right, up or
+back, from 32 of the cameras). The shares count occlusion, so what a photo hides paints nothing. Measured in
+December 2026 on splatfacto exports, at the photo cameras, before and after. PSNR, SSIM and LPIPS (AlexNet) are
+means over 57 to 157 photos of each scene, and the worst view is the largest PSNR loss on one of them. The first six are
+`splat-web` exports of 250k, the last three splatfacto-mcmc exports of about 1M whose photos render at low PSNR,
+so treat their scores as relative only.
+
+| Scene | Gaussians | Removed | PSNR before / after | SSIM | LPIPS | Worst view |
+|---|---|---|---|---|---|---|
+| car-under-tree | 249,151 | 15 (0.006%) | 19.742 / 19.742 | 0.4491 / 0.4491 | 0.3561 / 0.3561 | -0.00 dB |
+| door-knocker | 249,771 | 24 (0.010%) | 27.914 / 27.912 | 0.7989 / 0.7989 | 0.1441 / 0.1441 | -0.04 dB |
+| mosaic-dragon | 245,546 | 35 (0.014%) | 16.505 / 16.505 | 0.3571 / 0.3571 | 0.5020 / 0.5020 | -0.01 dB |
+| office | 245,860 | 1 | 27.714 / 27.714 | 0.8875 / 0.8875 | 0.1316 / 0.1316 | -0.03 dB |
+| plane-wreck | 248,674 | 121 (0.049%) | 18.611 / 18.606 | 0.4719 / 0.4717 | 0.3816 / 0.3817 | -0.02 dB |
+| seaplane-dock | 244,151 | 300 (0.123%) | 20.041 / 20.028 | 0.6249 / 0.6245 | 0.2799 / 0.2801 | -0.13 dB |
+| firebrigade, mcmc | 739,358 | 223 (0.030%) | 12.356 / 12.355 | 0.5159 / 0.5157 | 0.4407 / 0.4408 | -0.01 dB |
+| gramophone, mcmc | 955,516 | 14 (0.001%) | 17.901 / 17.900 | 0.7842 / 0.7842 | 0.2230 / 0.2230 | -0.02 dB |
+| gaudi_phone, mcmc | 848,966 | 29 (0.003%) | 19.583 / 19.583 | 0.9027 / 0.9027 | 0.2083 / 0.2083 | -0.00 dB |
+
+On 63 further research splats of 40k to 980k Gaussians the rule removed at most 0.07%, moved the mean PSNR of no
+scene by more than 0.017 dB and the PSNR of no single view by more than 0.17 dB. The share does not grow with the
+Gaussian count.
+
+It is a mild filter. In novel views it takes out some streaks and smears, and no loss of twigs, struts, wires or
+edges showed in the crops with the largest change. It leaves the obvious haze of `car-under-tree` and long streaks
+that some photo shows: those Gaussians explain glare or background in that photo, and removing them costs more.
+
+What was tried and dropped, on the six `splat-web` scenes (PSNR change of the worst scene):
+
+| Rule | Removed | PSNR, worst scene |
+|---|---|---|
+| Longest over shortest axis above 20 | 46 to 64% | -9.5 dB |
+| Longest axis above the 0.999 quantile | 0.08 to 0.10% | -8.3 dB |
+| Statistical outliers over centres (16 neighbours, 2 sigma) | 0.03 to 0.47% | -8.6 dB |
+| Longest over middle axis above 8 and over 10% of a photo's width | 0.11 to 0.64% | -0.40 dB |
+| Close to the cameras, or few neighbours | 0.001 to 2.8% | -3.1 dB |
+| 15% or 40% in front of the rendered depth in most photos | 0.04 to 11% | -1.1 dB |
+| The same, only where a BiRefNet object mask covers it (three scenes) | 0.002 to 0.5% | -0.007 dB |
+
+The masked depth rule passed the photo limit but took no visible floater beyond the rule above, so it does not
+justify a mask model in the splat export. Its removals came from the object's surface and thin struts.
+
 ## Caveats
 
 The correlations above are pooled across content, and our comparisons are not.

@@ -1294,7 +1294,7 @@ class TestExportScriptNerfWorkflow:
         assert "--obb-scale 7 8 9" in log
 
     def _run_splat_export_with_cleanup(
-        self, tmp_path: Path, extra_args: list[str]
+        self, tmp_path: Path, extra_args: list[str], *, photos: bool = False
     ) -> tuple[subprocess.CompletedProcess[str], str]:
         """Export a splat again, over the one that is there."""
         repo_root = Path(__file__).resolve().parents[1]
@@ -1302,6 +1302,8 @@ class TestExportScriptNerfWorkflow:
         exp_path.mkdir(parents=True, exist_ok=True)
         (exp_path / "config.yml").write_text("dummy: true\n", encoding="utf-8")
         (exp_path / "splat.ply").write_text("ply\n", encoding="utf-8")
+        if photos:
+            (tmp_path / "train" / "scene" / "transforms.json").write_text("{}", encoding="utf-8")
 
         log_path = tmp_path / "stub.log"
         bin_dir = tmp_path / "bin"
@@ -1321,8 +1323,17 @@ class TestExportScriptNerfWorkflow:
         log = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
         return result, log
 
-    def test_splat_export_keeps_every_gaussian_by_default(self, tmp_path: Path) -> None:
-        """Pruning can show, and an old filtered copy must not pass as this export."""
+    def test_splat_export_removes_floaters_by_default(self, tmp_path: Path) -> None:
+        """With the training photos there, the export cleans without being asked."""
+        result, log = self._run_splat_export_with_cleanup(tmp_path, [], photos=True)
+        assert result.returncode == 0, result.stderr
+        cleanup = [line for line in log.splitlines() if "clean_splat.py" in line]
+        assert len(cleanup) == 1
+        assert f"--floaters {tmp_path / 'train' / 'scene'}" in cleanup[0]
+        assert "--opacity" not in cleanup[0]
+
+    def test_splat_export_without_photos_keeps_every_gaussian(self, tmp_path: Path) -> None:
+        """Nothing to judge floaters by, and an old filtered copy must not pass as this export."""
         stale = tmp_path / "train" / "scene" / "splatfacto" / "run" / "splat.clean.ply"
         stale.parent.mkdir(parents=True)
         stale.write_text("old", encoding="utf-8")
@@ -1331,9 +1342,24 @@ class TestExportScriptNerfWorkflow:
         assert "clean_splat.py" not in log
         assert not stale.exists()
 
+    def test_a_failed_web_copy_leaves_the_splat(self, tmp_path: Path) -> None:
+        """The converter once crashed after writing, and the finished splat went with its copy."""
+        converter = tmp_path / "bin" / "splat-transform"
+        converter.parent.mkdir()
+        converter.write_text(
+            '#!/usr/bin/env bash\necho half >"${@: -1}"\nexit 139\n', encoding="utf-8"
+        )
+        converter.chmod(0o755)
+        result, _ = self._run_splat_export_with_cleanup(tmp_path, ["--sog"])
+        run = tmp_path / "train" / "scene" / "splatfacto" / "run"
+        assert result.returncode == 0, result.stderr
+        assert (run / "splat.ply").read_text(encoding="utf-8") == "ply\n"
+        assert not (run / "splat.sog").exists(), "half a file must not pass as the web copy"
+        assert "web copy (.sog) failed" in result.stdout
+
     def test_no_clean_skips_the_cleanup_step(self, tmp_path: Path) -> None:
         """--no-clean should leave the exported splat exactly as nerfstudio wrote it."""
-        result, log = self._run_splat_export_with_cleanup(tmp_path, ["--no-clean"])
+        result, log = self._run_splat_export_with_cleanup(tmp_path, ["--no-clean"], photos=True)
         assert result.returncode == 0, result.stderr
         assert "ns-export gaussian-splat" in log
         assert "clean_splat.py" not in log
@@ -1341,13 +1367,13 @@ class TestExportScriptNerfWorkflow:
     def test_clean_flags_are_forwarded_without_their_prefix(self, tmp_path: Path) -> None:
         """--clean-opacity is the export-level spelling of clean_splat.py's --opacity."""
         result, log = self._run_splat_export_with_cleanup(
-            tmp_path, ["--clean-opacity", "0.1", "--clean-sor"]
+            tmp_path, ["--clean-opacity", "0.1", "--clean-crop-quantile", "0.9"]
         )
         assert result.returncode == 0, result.stderr
         cleanup = [line for line in log.splitlines() if "clean_splat.py" in line]
         assert len(cleanup) == 1
         assert "--opacity 0.1" in cleanup[0]
-        assert "--sor" in cleanup[0]
+        assert "--crop-quantile 0.9" in cleanup[0]
         assert "--clean-" not in cleanup[0]
 
     def test_mesh_export_does_not_run_the_splat_cleanup(self, tmp_path: Path) -> None:

@@ -52,7 +52,7 @@ Pipeline orchestrated by Bash scripts (`scripts/`). Configuration in `config/*.s
 - `viewer/` — the app in the browser (`mini-mesh-viewer`): `backend/mini_mesh_viewer/runs.py` turns a preset and its overrides into a run.sh command, `supervise.py` owns the process and writes the journal, `viewer/web/` is the TypeScript client; design in `docs/viewer_design.md`
 - `scripts/events.{py,sh}` — records the pipeline writes for the app when `MINI_MESH_ATTEMPT_DIR` is set, nothing otherwise
 - `docker/run.sh` — Docker wrapper for run.sh; `docker/common.sh` holds the shared defaults (X11 off unless `--show`, viewer port on 127.0.0.1, only the model caches mounted, tokens forwarded per feature). Keep them least-privilege
-- `scripts/clean_splat.py` — post-export splat filter (opacity, size, anisotropy, outliers)
+- `scripts/clean_splat.py` — post-export splat filter (floaters off the photo path; opacity and crop when asked)
 - `scripts/mesh_frame.py` — writes `mesh_frame.json` (training cameras, masks, SfM transform in the SDF mesh frame)
 - `scripts/clean_mesh.py` — SDF mesh cleanup: drops small parts the masks don't support, trims solid pieces they rule out, cuts at the table plane, caps the cut (`mesh.clean.glb`)
 - `scripts/web_copy.py` — compressed copy of the final mesh for web pages (`*.web.glb`); keeps every triangle, so never call `gltf-transform optimize` for it. Shared with the app's preview export (`viewer/backend/mini_mesh_viewer/web_copy.py`)
@@ -73,7 +73,7 @@ Key flows:
 - `sfm` → structure from motion (COLMAP/GLOMAP/HLoc/VGGSfM)
 - `process` → prepare data for training
 - `train` → neural surface reconstruction (sdfstudio)
-- `export` → extract and texture mesh (`--retopo instant`: quad remesh to `mesh_retopo.ply` first, off by default; `--target-num-faces 0` = keep every triangle, the default); splat exports are filtered by `clean_splat.py` when a `--clean-*` flag asks for it, SDF meshes cleaned by `clean_mesh.py` (`--no-clean` skips both)
+- `export` → extract and texture mesh (`--retopo instant`: quad remesh to `mesh_retopo.ply` first, off by default; `--target-num-faces 0` = keep every triangle, the default); splat exports lose their floaters in `clean_splat.py` (plus what `--clean-*` flags ask for), SDF meshes are cleaned by `clean_mesh.py` (`--no-clean` skips both)
 
 ## Commands
 

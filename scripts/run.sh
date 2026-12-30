@@ -811,10 +811,9 @@ function help_text {
   echo "                       --round-base, --no-round-base              SDF only: exact rim and underside for a miniature's round base"
   echo "                       --base-diameter <mm>                       SDF only: real size of the round base; implies --round-base"
   echo "                       --matte, --no-matte                        SDF only: plain matt paint instead of the trained metalness"
-  echo "                       --no-clean                                 Skip splat cleanup and SDF mesh cleanup after export"
+  echo "                       --no-clean                                 Skip splat cleanup (floaters) and SDF mesh cleanup after export"
   echo "                       --no-mask-trim                             SDF only: keep solid pieces the masks rule out"
   echo "                       --clean-opacity <float>                    Drop Gaussians below this opacity, e.g. 0.05 (default: off)"
-  echo "                       --clean-sor                                Statistical outlier removal on splat centres"
   echo "                       --data <path>                              Override data path (for Docker/local portability)"
   echo
   echo "Examples:"

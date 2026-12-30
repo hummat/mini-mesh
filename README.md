@@ -64,7 +64,7 @@ are `video`, `sfm`, `process`, `train` and `export` on the command line.
 | Object: Shiny or partly metal | `glossy` | `neus-grid`, 10k | Glossy or partly metallic objects with blown highlights |
 | Place: Mesh with background | `unmasked` | `neus-facto`, 20k | A capture without masks, background and all (default without masks) |
 | Place: Splats | `splat` | `splatfacto-mcmc`, 30k | Gaussian splats as a PLY any splat viewer renders |
-| Place: Splats for a web page | `splat-web` | `splatfacto-mcmc`, 30k | Splats for a web page, capped at 250k Gaussians and also written as SOG |
+| Place: Splats for a web page | `splat-web` | `splatfacto-mcmc`, 30k | Splats for a web page, capped at 500k Gaussians and also written as SOG |
 | Place: NeRF | `nerf` | `nerfacto`, 30k | A NeRF with a video along the camera path; `splat` gives the better picture |
 
 [Choosing settings](docs/choosing_settings.md) explains which preset and options to pick, with the measurements, and

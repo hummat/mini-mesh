@@ -69,7 +69,7 @@ PRESETS: dict[str, dict[str, str]] = {
     },
     "splat-web": {
         "label": "Splats for a web page",
-        "help": "At most 250,000 Gaussians, also saved as a small SOG file. They look right only "
+        "help": "At most 500,000 Gaussians, also saved as a small SOG file. They look right only "
         "in splat viewers that support antialiased splats, such as Spark.",
     },
     "nerf": {
@@ -592,8 +592,8 @@ OVERRIDES: list[dict[str, Any]] = [
         "type": "bool",
         "trainers": ["sdf", "splat"],
         "default": False,
-        "help": "Keeps the result as trained, with loose parts and what is left of the table. "
-        "Turn it on when cleaning removed something you need.",
+        "help": "Keeps the result as trained, with loose parts, what is left of the table, or a "
+        "splat's floaters. Turn it on when cleaning removed something you need.",
     },
     {
         "context": "export",

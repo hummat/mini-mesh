@@ -130,6 +130,17 @@ On the one scene we measured, this placed all 424 frames where COLMAP and GLOMAP
 ([comparison](methods_and_models.md#a-walkthrough-that-loses-half-of-its-frames)). If frames are still missing, extract
 more frames per second (`video --fps`), or film the passage again more slowly.
 
+## A new run with old cameras is blurred everywhere
+
+Cameras fit only the very frames they were solved from. Frames extracted again from the same video look alike, but
+another frame rate, ffmpeg version or sharpness pick takes slightly different moments, so each photo sits beside its
+camera. SfM's own numbers stay good, and the training ends without a warning: on a mosaic dragon it cost all fine
+detail, and three changes of the settings did not bring it back.
+
+When you reuse `sparse/` or `transforms.json`, copy the pictures of that run too (`images_orig/` if there is one). To
+find out whether they belong together, compare a frame with the one of the same name in the old run: they must be the
+same picture, not just a similar one.
+
 ## All frames register, but the cameras stack up on one side
 
 Objects whose pattern or shape repeats around their axis (vases, cans, round bases) can look the same from different

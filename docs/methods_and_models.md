@@ -447,7 +447,7 @@ Sizing guide for `max-gs-num`:
 - > 3M: only worth it with scene partitioning and LoD viewers; otherwise viewer perf and file size dominate.
 
 For mini-mesh you can pass `--pipeline.model.max-gs-num <N>` after `train --preset splat`, or copy the preset to a
-file of your own if you run the same budget repeatedly. `splat` keeps the 1M default and `splat-web` caps at 250k.
+file of your own if you run the same budget repeatedly. `splat` keeps the 1M default and `splat-web` caps at 500k.
 
 ### 6.3 `rasterize_mode` and viewer compatibility
 

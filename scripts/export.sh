@@ -98,13 +98,23 @@ nerfstudio_python() {
 clean_splat_output() {
   local output_path="$1"
   local clean_path="${output_path%.ply}.clean.ply"
-  if [ "$clean_splat" != true ] || [ "${#clean_splat_args[@]}" -eq 0 ] || [ ! -f "$output_path" ]; then
+  if [ "$clean_splat" != true ] || [ ! -f "$output_path" ]; then
+    return 0
+  fi
+  local args=("${clean_splat_args[@]}")
+  # Floaters are judged against the training cameras.
+  if [ -n "$data_path" ] && [ -f "$data_path/transforms.json" ]; then
+    args+=(--floaters "$data_path")
+  else
+    echo "[WARN]: no data directory with transforms.json for $output_path; keeping its floaters"
+  fi
+  if [ "${#args[@]}" -eq 0 ]; then
     return 0
   fi
   # Never touch the raw checkpoint: removed Gaussians cannot be recovered, so
   # the cleaned result goes to a sibling file and splat.ply stays pristine.
   run_cmd "$(nerfstudio_python)" "$script_dir/clean_splat.py" "$output_path" \
-    -o "$clean_path" "${clean_splat_args[@]}"
+    -o "$clean_path" "${args[@]}"
 }
 
 sog_output() {
@@ -122,7 +132,11 @@ sog_output() {
   if command -v splat-transform >/dev/null; then
     tool=(splat-transform) # the image has no npx
   fi
-  run_cmd "${tool[@]}" --sog-version 2 -w "$source_path" "${ply_path%.ply}.sog"
+  if ! run_cmd "${tool[@]}" --sog-version 2 -w "$source_path" "${ply_path%.ply}.sog"; then
+    # The converter needs WebGPU, which some rented machines lack; the splat took an hour to train and stays.
+    rm -f "${ply_path%.ply}.sog"
+    echo "[WARN]: The web copy (.sog) failed, $ply_path is fine. export --sog --overwrite makes both again."
+  fi
 }
 
 # run_record.py keeps what each output was made from and with, and how outputs replace each other.
@@ -682,17 +696,12 @@ function show_help {
   echo "                              --base-diameter <mm>                      SDF only: scale so the round base is this wide; implies --round-base"
   echo "                              --matte, --no-matte                       SDF only: metalness 0 and roughness 0.72 on the final mesh, or"
   echo "                                                                        the trained values back (default: as trained)"
-  echo "                              --no-clean                                Skip SDF mesh cleanup (mesh.clean.glb) and any --clean-* splat filter after export"
+  echo "                              --no-clean                                Skip SDF mesh cleanup (mesh.clean.glb) and splat cleanup (floaters, --clean-*)"
   echo "                              --no-mask-trim                            SDF only: keep solid pieces that the masks rule out"
   echo "                              --clean-opacity <float>                   Drop Gaussians below this opacity, e.g. 0.05 (default: off)"
   echo "                              --clean-crop-quantile <float>             Keep Gaussians within this distance quantile of the subject (default: off)"
   echo "                              --clean-crop-radius <float>               Explicit crop radius, overrides the quantile"
   echo "                              --clean-crop-centre <x,y,z>               Explicit crop centre (default: median of visible Gaussians)"
-  echo "                              --clean-max-scale-quantile <float>        Drop Gaussians above this size quantile (default: off)"
-  echo "                              --clean-max-anisotropy <float>            Drop Gaussians above this axis ratio (default: off)"
-  echo "                              --clean-sor                               Statistical outlier removal on centres (needs scipy)"
-  echo "                              --clean-sor-neighbours <int>              Neighbours per outlier test (default: 16)"
-  echo "                              --clean-sor-std-ratio <float>             Outlier cut in std devs (default: 2.0)"
   echo "                              --sog                                     Also write a compressed .sog web asset next to the splat PLY"
   echo "                              --mesh-only                               Extract mesh but skip texturing (SDF only)"
   echo "                              --texture-only                            Texture existing mesh, skip extraction (SDF only)"
@@ -976,14 +985,10 @@ while [ $i -lt ${#export_args[@]} ]; do
       fi
       i=$((i+2))
       ;;
-    --clean-opacity|--clean-max-scale-quantile|--clean-max-anisotropy|--clean-crop-quantile|--clean-crop-radius|--clean-crop-centre|--clean-sor-neighbours|--clean-sor-std-ratio)
+    --clean-opacity|--clean-crop-quantile|--clean-crop-radius|--clean-crop-centre)
       require_args "${export_args[$i]}" 1 "$remaining"
       clean_splat_args+=("${export_args[$i]/--clean-/--}" "${export_args[$((i+1))]}")
       i=$((i+2))
-      ;;
-    --clean-sor)
-      clean_splat_args+=("--sor")
-      i=$((i+1))
       ;;
     --sog)
       sog_requested=true
@@ -1099,6 +1104,8 @@ if [ -f "$exp_path/config.yml" ]; then
       splat_options=("${nerf_obb_args[@]}" "${splatfactow_args[@]}" "${nerf_args[@]}")
       if [ "$clean_splat" = true ]; then
         splat_options+=("${clean_splat_args[@]/#--/--clean-}")
+      else
+        splat_options+=(--no-clean)
       fi
       if [ "$sog_requested" = true ]; then
         splat_options+=(--sog)

@@ -1,26 +1,22 @@
 #!/usr/bin/env python3
 """Filter a 3D Gaussian Splatting PLY down to what is worth shipping.
 
-A trained splat carries a large tail of Gaussians that contribute almost nothing
-to a rendered view: near-transparent blobs, a few enormous ones covering half the
-scene, and needle-shaped slivers. They cost file size and viewer performance
-without earning it back in quality.
+``--floaters`` removes the Gaussians that no training photo shows much of and a view beside the
+photo path does: streaks and blobs that only turn up once the viewer leaves the path. It renders
+the splat with gsplat from every photo camera and from places next to some of them, so it needs
+the data directory, the run directory and a GPU. ``export`` turns it on. A Gaussian goes only if
+it never paints more than 0.01% of any photo and paints over 0.3% of one of the other views;
+docs/evaluation.md has the measurements.
 
-Every stage is off by default. The opacity stage was on at 0.05 until a blind
-comparison showed its cost: on a scene where it removed 62% of the Gaussians the
-unpruned splat won the video and both stills. On two scenes that lost 5% and 28%
-the videos looked the same. One viewer judged three scenes; docs/evaluation.md
-has the table and the metrics measured before it.
+The other stages are off by default. The opacity stage was on at 0.05 until a blind comparison
+showed its cost: on a scene where it removed 62% of the Gaussians the unpruned splat won the
+video and both stills (docs/evaluation.md).
 
-The scale, anisotropy and outlier stages are implemented but have not been
-measured; see hummat/mini-mesh#30.
-
-The crop stage has not been measured either. It exists for object-centric captures, where a shell of
+The crop stage has not been measured. It exists for object-centric captures, where a shell of
 background and reconstruction noise is as opaque and as compact as the subject,
 so no per-Gaussian statistic separates the two and a spatial crop is the only
 stage that removes the shell. The stage masks are each computed on the
-unfiltered population and combined with AND, so the quantile stages always
-describe the whole capture; only the crop's cut has a spatial meaning.
+unfiltered population and combined with AND; only the crop's cut has a spatial meaning.
 
 The output is always binary_little_endian, whatever the input was.
 """
@@ -28,6 +24,7 @@ The output is always binary_little_endian, whatever the input was.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -68,6 +65,15 @@ PLY_NAMES = {
 }
 
 SCALE_FIELDS = ("scale_0", "scale_1", "scale_2")
+ROTATION_FIELDS = ("rot_0", "rot_1", "rot_2", "rot_3")
+CENTRE_FIELDS = ("x", "y", "z")
+
+# Shares of an image's pixels that a Gaussian paints, occlusion included.
+PHOTO_SHARE = 1e-4  # a floater never paints more than this of any photo
+OFF_PATH_SHARE = 3e-3  # and paints more than this of some view beside the photos
+OFF_PATH_CAMERAS = 32  # photo cameras the views beside the path start from
+OFF_PATH_STEP = 0.5  # of the cameras' median distance from their centre
+RENDER_SIDE = 640  # longer image side of the renders; the shares hardly depend on it
 
 
 class PlyError(RuntimeError):
@@ -173,25 +179,6 @@ def opacity_keep(data: np.ndarray, names: list[str], threshold: float) -> np.nda
     return 1.0 / (1.0 + np.exp(-data["opacity"].astype(np.float64))) >= threshold
 
 
-def extents(data: np.ndarray) -> np.ndarray:
-    """Per-Gaussian scales in world units; the PLY stores their logarithms."""
-    return np.exp(np.stack([data[name].astype(np.float64) for name in SCALE_FIELDS], axis=1))
-
-
-def scale_keep(data: np.ndarray, names: list[str], quantile: float) -> np.ndarray:
-    """Drop the largest Gaussians by longest axis, cut at a quantile of the population.
-
-    An absolute threshold cannot be shared between scenes because scene scale is
-    arbitrary, so the cut is relative to this splat's own distribution.
-    """
-    require(names, SCALE_FIELDS, "scale filter")
-    longest = extents(data).max(axis=1)
-    return longest <= np.quantile(longest, quantile)
-
-
-CENTRE_FIELDS = ("x", "y", "z")
-
-
 def centres(data: np.ndarray) -> np.ndarray:
     """Per-Gaussian centres as an (N, 3) float64 array."""
     return np.stack([data[name].astype(np.float64) for name in CENTRE_FIELDS], axis=1)
@@ -234,34 +221,105 @@ def crop_keep(
     return distances <= cut, origin, cut
 
 
-def anisotropy_keep(data: np.ndarray, names: list[str], ratio: float) -> np.ndarray:
-    """Drop needles: Gaussians whose longest axis exceeds the shortest by `ratio`."""
-    require(names, SCALE_FIELDS, "anisotropy filter")
-    axes = extents(data)
-    shortest = np.maximum(axes.min(axis=1), np.finfo(np.float64).tiny)
-    return axes.max(axis=1) / shortest <= ratio
+def photo_cameras(data_dir: Path, run_dir: Path) -> list[dict] | None:
+    """The training cameras in the splat's frame, scaled to the size they are rendered at.
 
-
-def outlier_keep(
-    data: np.ndarray, names: list[str], neighbours: int, std_ratio: float
-) -> np.ndarray:
-    """Statistical outlier removal over Gaussian centres.
-
-    Drops points whose mean distance to their k nearest neighbours is more than
-    `std_ratio` standard deviations above the population mean, which is the usual
-    way to strip the sparse halo of floaters around a reconstruction.
+    None for a lens that a pinhole render cannot stand in for.
     """
-    require(names, ("x", "y", "z"), "outlier filter")
-    try:
-        from scipy.spatial import cKDTree
-    except ModuleNotFoundError as exc:  # optional: the other stages need no scipy
-        raise PlyError("--sor needs scipy; install it or drop the flag") from exc
+    from camera_path import nerfstudio_cameras
 
-    points = np.stack([data[axis].astype(np.float64) for axis in ("x", "y", "z")], axis=1)
-    # The first neighbour of a point is itself, so ask for one extra and drop it.
-    distances, _ = cKDTree(points).query(points, k=neighbours + 1, workers=-1)
-    mean_distance = distances[:, 1:].mean(axis=1)
-    return mean_distance <= mean_distance.mean() + std_ratio * mean_distance.std()
+    transforms = data_dir / "transforms.json"
+    model = str(json.loads(transforms.read_text(encoding="utf-8")).get("camera_model", ""))
+    if "FISHEYE" in model or "EQUIRECT" in model:
+        return None
+    cameras = []
+    for camera in nerfstudio_cameras(run_dir / "dataparser_transforms.json", transforms):
+        scale = min(1.0, RENDER_SIDE / max(camera["w"], camera["h"]))
+        c2w = np.eye(4)
+        c2w[:3] = np.asarray(camera["c2w"], dtype=np.float64)[:3]
+        c2w[:3, 1:3] *= -1  # Nerfstudio looks down -z with y up, gsplat down +z with y down
+        intrinsics = np.array(
+            [[camera["fx"], 0, camera["cx"]], [0, camera["fy"], camera["cy"]], [0, 0, 1]],
+            dtype=np.float64,
+        )
+        intrinsics[:2] *= scale
+        cameras.append(
+            {
+                "c2w": c2w,
+                "K": intrinsics,
+                "w": round(camera["w"] * scale),
+                "h": round(camera["h"] * scale),
+            }
+        )
+    return cameras
+
+
+def off_path_views(cameras: list[dict]) -> list[dict]:
+    """Views left of, right of, above and behind some of the photo cameras, looking the same way.
+
+    The step is a fraction of the cameras' own spread, so the scene's scale does not matter.
+    """
+    positions = np.array([camera["c2w"][:3, 3] for camera in cameras])
+    spread = np.median(np.linalg.norm(positions - np.median(positions, axis=0), axis=1))
+    views = []
+    for camera in cameras[:: max(1, len(cameras) // OFF_PATH_CAMERAS)]:
+        right, down, forward = camera["c2w"][:3, :3].T
+        for direction in (right, -right, -down, -forward):
+            c2w = camera["c2w"].copy()
+            c2w[:3, 3] += OFF_PATH_STEP * spread * direction
+            views.append({**camera, "c2w": c2w})
+    return views
+
+
+def painted_share(
+    data: np.ndarray, names: list[str], views: list[dict], antialiased: bool
+) -> np.ndarray:
+    """For each Gaussian, the largest share of any view's pixels that it paints.
+
+    The share is the sum of its blending weights over the image, so a hidden Gaussian paints
+    nothing. Rendering a value of one per Gaussian and differentiating the image sum gives all
+    the sums in one backward pass.
+    """
+    require(names, CENTRE_FIELDS + SCALE_FIELDS + ROTATION_FIELDS + ("opacity",), "floaters")
+    try:
+        import torch
+        from gsplat import rasterization
+    except ModuleNotFoundError as exc:
+        raise PlyError(f"--floaters needs {exc.name}; run it where splatfacto trains") from exc
+
+    def tensor(fields: tuple[str, ...]):
+        stacked = np.stack([data[name].astype(np.float32) for name in fields], axis=1)
+        return torch.from_numpy(stacked).cuda()
+
+    means, quats = tensor(CENTRE_FIELDS), tensor(ROTATION_FIELDS)
+    scales, opacities = tensor(SCALE_FIELDS).exp(), tensor(("opacity",))[:, 0].sigmoid()
+    largest = torch.zeros(len(data), device="cuda")
+    for view in views:
+        value = torch.zeros(len(data), 1, device="cuda", requires_grad=True)
+        image = rasterization(
+            means,
+            quats,
+            scales,
+            opacities,
+            value,
+            torch.tensor(np.linalg.inv(view["c2w"]), dtype=torch.float32, device="cuda")[None],
+            torch.tensor(view["K"], dtype=torch.float32, device="cuda")[None],
+            view["w"],
+            view["h"],
+            rasterize_mode="antialiased" if antialiased else "classic",
+        )[0]
+        image.sum().backward()
+        largest = torch.maximum(largest, value.grad[:, 0] / (view["w"] * view["h"]))
+    return largest.cpu().numpy()
+
+
+def floater_keep(
+    data: np.ndarray, names: list[str], cameras: list[dict], antialiased: bool
+) -> np.ndarray:
+    """Keep what a photo shows, and what stays small from beside the photos."""
+    shown = painted_share(data, names, cameras, antialiased) >= PHOTO_SHARE
+    off_path = painted_share(data, names, off_path_views(cameras), antialiased)
+    return shown | (off_path <= OFF_PATH_SHARE)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -301,25 +359,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="drop Gaussians below this opacity, e.g. 0.05 (default: off)",
     )
     parser.add_argument(
-        "--max-scale-quantile",
-        type=float,
+        "--floaters",
+        type=Path,
         default=None,
-        help="drop Gaussians whose longest axis is above this quantile, e.g. 0.999 (default: off)",
+        metavar="DATA_DIR",
+        help="remove floaters, judged against the photo cameras of this data directory",
     )
     parser.add_argument(
-        "--max-anisotropy",
-        type=float,
+        "--run-dir",
+        type=Path,
         default=None,
-        help="drop Gaussians whose axis ratio exceeds this, e.g. 20 (default: off)",
-    )
-    parser.add_argument(
-        "--sor", action="store_true", help="statistical outlier removal over centres (needs scipy)"
-    )
-    parser.add_argument(
-        "--sor-neighbours", type=int, default=16, help="neighbours for --sor (default: 16)"
-    )
-    parser.add_argument(
-        "--sor-std-ratio", type=float, default=2.0, help="std multiplier for --sor (default: 2.0)"
+        help="run directory with dataparser_transforms.json and config.yml "
+        "(default: the input's directory)",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="report what would be removed and write nothing"
@@ -362,28 +413,16 @@ def main(argv: list[str] | None = None) -> int:
             )
         if args.opacity > 0.0:
             stages.append((f"opacity < {args.opacity}", opacity_keep(data, names, args.opacity)))
-        if args.max_scale_quantile is not None:
-            stages.append(
-                (
-                    f"scale > q{args.max_scale_quantile}",
-                    scale_keep(data, names, args.max_scale_quantile),
-                )
-            )
-        if args.max_anisotropy is not None:
-            stages.append(
-                (
-                    f"anisotropy > {args.max_anisotropy}",
-                    anisotropy_keep(data, names, args.max_anisotropy),
-                )
-            )
-        if args.sor:
-            stages.append(
-                (
-                    f"outliers (k={args.sor_neighbours}, {args.sor_std_ratio} sigma)",
-                    outlier_keep(data, names, args.sor_neighbours, args.sor_std_ratio),
-                )
-            )
-    except PlyError as exc:
+        if args.floaters is not None:
+            run_dir = args.run_dir or args.input.parent
+            cameras = photo_cameras(args.floaters, run_dir)
+            if cameras is None:
+                print("[clean]: floaters are kept: the stage needs a perspective lens")
+            else:
+                config = (run_dir / "config.yml").read_text(encoding="utf-8")
+                antialiased = "rasterize_mode: antialiased" in config
+                stages.append(("floaters", floater_keep(data, names, cameras, antialiased)))
+    except (PlyError, OSError) as exc:
         print(f"[ERROR]: {exc}", file=sys.stderr)
         return 1
 

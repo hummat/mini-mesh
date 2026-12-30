@@ -169,22 +169,27 @@ ignores a partial triplet, so one flag has to supply all three. The box spans ±
 frame the dataparser produced by auto-scaling the cameras, which is not a frame you can guess: pick the numbers by
 looking at the result rather than by reasoning about the capture.
 
-**Splat cleanup:** an exported splat keeps all its Gaussians unless you ask for a filter. `--clean-opacity 0.05`
-drops the nearly transparent ones and writes `splat.clean.ply` next to the untouched `splat.ply`; a SOG file is then
-made from the filtered splat. Across 15 splatfacto-mcmc exports 0.05 removed between 4.9% and 62% of the Gaussians,
+**Splat cleanup:** a splat export removes floaters and writes `splat.clean.ply` next to the untouched `splat.ply`; a
+SOG file is then made from the cleaned splat. A floater is a Gaussian that never paints more than 0.01% of any
+training photo's view but paints over 0.3% of a view from beside, above or behind the photo cameras. The export
+renders the splat to find them, so it needs the data directory with `transforms.json`; without it, and for fisheye
+captures, the floaters stay. The rule is deliberately mild: on the measured scenes it removed at most 0.2% of the
+Gaussians. It does not remove haze or large streaks that some photo shows, such as sun glare a splat has learned
+([evaluation.md](evaluation.md)). `--no-clean` exports the splat as trained.
+
+`--clean-opacity 0.05` also drops the nearly transparent ones. It is off by default:
+across 15 splatfacto-mcmc exports 0.05 removed between 4.9% and 62% of the Gaussians,
 median 28%. It was the default until a blind comparison on three scenes. On the scene that lost 62% the unpruned
 splat looked better in the video and both stills. On the two that lost 5% and 28% the videos looked the same. At 0.1
 the loss showed on two of the three. So use it when file size matters, and look at the result. The numbers are in
 [evaluation.md](evaluation.md).
 
-`--clean-max-scale-quantile <q>`, `--clean-max-anisotropy <ratio>` and `--clean-sor` switch on the size, needle, and
-outlier filters. Nobody has measured those three, and the needle filter in particular is not the
-free win it looks like: an axis ratio of 20 would take 46% of the Gaussians out of one export, and a thin
-Gaussian is how a splat represents thin structure. The script also works on an existing PLY, so you can try settings
-without re-exporting:
+The script also works on an existing PLY, so you can try settings without re-exporting. `--floaters` takes the data
+directory; the run directory, with `dataparser_transforms.json` and `config.yml`, is the PLY's own unless `--run-dir`
+names another:
 
 ```bash
-scripts/clean_splat.py splat.ply --dry-run --sor          # report what each stage would remove
+scripts/clean_splat.py run/splat.ply --floaters data/myscene --dry-run    # report what each stage would remove
 scripts/clean_splat.py splat.ply -o splat_clean.ply --opacity 0.1
 ```
 

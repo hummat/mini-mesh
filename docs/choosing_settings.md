@@ -395,14 +395,25 @@ never ran without masks, so nothing here says they would do better or worse.
 `splat` trains `splatfacto-mcmc` for 30k steps. MCMC densification beat the default on both scenes tried
 (LPIPS 0.184 against 0.197 and 0.036 against 0.037). 30k steps instead of 10k bought 0.105 LPIPS on a cluttered
 scene, and 100k nothing more. Per-image appearance embeddings (Splatfacto-W) brought no gain. `splat-web` caps
-the count at 250k Gaussians, trains antialiased and writes SOG next to the PLY: one 224k-Gaussian export took
+the count at 500k Gaussians, trains antialiased and writes SOG next to the PLY: one 224k-Gaussian export took
 55.6 MB as PLY and 2.6 MB as SOG. Antialiased splats render right only in viewers that compensate for it
 (Spark, Brush, PlayCanvas with `antiAlias`). [evaluation.md](evaluation.md) explains why image metrics
 undersell splat differences.
 
-`splat-web` gives up little on phone videos. Photos kept out of the training, 30k steps on an RTX 3090, PSNR / LPIPS
-after a small alignment, without a colour fit (the [benchmark](benchmark.md)'s scores; the warp and NeRF tables below also
-fit the colour, so compare within one table only). The files are about 240 MB against 5 to 6 MB:
+On two outdoor phone videos the cap decides how sharp the picture is, so it went from 250k to 500k. Photos kept out of the
+training, scored on the exported SOG without an alignment (30k steps, one seed, PSNR / LPIPS and file size):
+
+| Capture | 250k | 500k | 1M |
+|---|---|---|---|
+| car wreck at a roadside, 6 photos | 18.2 / 0.380, 5.9 MB | 17.9 / 0.333, 9.2 MB | 17.8 / 0.298, 15.7 MB |
+| seaplane and its surroundings, 16 photos | 19.7 / 0.298, 4.7 MB | 19.9 / 0.264, 8.3 MB | 19.7 / 0.234, 14.5 MB |
+
+For a large place, raise it with `train --preset splat-web --pipeline.model.max-gs-num 1000000`.
+
+A room or a single thing needs fewer: at the earlier cap of 250k, `splat-web` gave up little there. Photos kept out of
+the training, 30k steps on an RTX 3090, PSNR / LPIPS after a small alignment, without a colour fit (the
+[benchmark](benchmark.md)'s scores; the warp and NeRF tables below also fit the colour, so compare within one table
+only). The files are about 240 MB against 5 to 6 MB:
 
 | Capture | `splat` | `splat-web` |
 |---|---|---|
@@ -439,10 +450,11 @@ each photo's exposure and white balance and the camera's vignetting and response
 Near the filmed path it changed little on two drifting clips (LPIPS 0.084 to 0.082 and 0.203 to 0.215, two seeds each),
 and with constant light it cost nothing. Away from it, white veils became rarer: 0 and 9 of 168 views on one clip, 13
 and 49 without. It stays off by default: it takes about a quarter longer to train and about 0.5 GB of GPU memory per
-megapixel of photo. It assumes one camera for all photos. nerfstudio's older `use-bilateral-grid` thins veils as well
-but costs 0.5 to 1.7 dB, so prefer PPISP; the two cannot be combined.
+megapixel of photo. It assumes one camera for all photos. It does not remove glare that is in the photos: on a car
+filmed against the sun the haze stayed (LPIPS 0.306 to 0.296 on 6 photos, one seed). nerfstudio's older
+`use-bilateral-grid` thins veils as well but costs 0.5 to 1.7 dB, so prefer PPISP; the two cannot be combined.
 
-Haze varies a lot from seed to seed, so compare more than one run. We measured `splat` only, not the 250k cap of
+Haze varies a lot from seed to seed, so compare more than one run. We measured `splat` only, not the cap of
 `splat-web`. Starting from a dense PatchMatch cloud instead of the SfM points made an indoor scene worse (-1.3 dB, more
 haze). 200,000 extra points from the RoMa matcher made one scene worse with both seeds and changed nothing on another.
 Growing to a million splats and keeping the 250,000 that matter most helped one of three scenes and hurt the others away

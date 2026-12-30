@@ -42,9 +42,9 @@ def nerfstudio_cameras(dataparser_transforms: Path, transforms: Path) -> list[di
     for frame in meta["frames"]:
         c2w = to_run @ np.asarray(frame["transform_matrix"], dtype=float)
         c2w[:, 3] *= parser["scale"]
-        size = {k: frame.get(k, meta.get(k)) for k in ("w", "h")}
-        fy = frame.get("fl_y", meta.get("fl_y"))
-        cameras.append({"name": frame["file_path"], "c2w": c2w.tolist(), **size, "fy": fy})
+        keys = {"w": "w", "h": "h", "fx": "fl_x", "fy": "fl_y", "cx": "cx", "cy": "cy"}
+        lens = {name: frame.get(key, meta.get(key)) for name, key in keys.items()}
+        cameras.append({"name": frame["file_path"], "c2w": c2w.tolist(), **lens})
     return cameras
 
 

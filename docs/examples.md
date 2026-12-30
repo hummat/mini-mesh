@@ -72,7 +72,7 @@ scripts/run.sh /path/to/scene.mp4 video --fps 2 train --preset splat
 scripts/run.sh /path/to/scene.mp4 train --preset splat-web --name web
 ```
 
-`splat` writes a PLY that any splat viewer renders. `splat-web` caps the count at 250k Gaussians, trains
+`splat` writes a PLY that any splat viewer renders. `splat-web` caps the count at 500k Gaussians, trains
 antialiased and also writes a much smaller SOG file.
 
 ## A NeRF video

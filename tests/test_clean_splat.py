@@ -75,29 +75,11 @@ def test_opacity_filter_cuts_on_sigmoid_not_logit() -> None:
     assert keep.tolist() == [False, True]
 
 
-def test_anisotropy_filter_drops_needles() -> None:
-    scales = np.log(np.array([[1.0, 1.0, 1.0], [100.0, 1.0, 1.0]]))
-    data = _splat(np.zeros(2, dtype=np.float32), scales)
-
-    keep = clean_splat.anisotropy_keep(data, FIELDS, 20.0)
-
-    assert keep.tolist() == [True, False]
-
-
-def test_scale_filter_is_relative_to_the_population() -> None:
-    scales = np.log(np.tile(np.array([1.0, 2.0, 3.0, 400.0])[:, None], (1, 3)))
-    data = _splat(np.zeros(4, dtype=np.float32), scales)
-
-    keep = clean_splat.scale_keep(data, FIELDS, 0.75)
-
-    assert keep.tolist() == [True, True, True, False]
-
-
 def test_missing_property_is_reported_not_ignored() -> None:
     data = _splat(np.zeros(2, dtype=np.float32))
 
-    with pytest.raises(clean_splat.PlyError, match="scale_0"):
-        clean_splat.anisotropy_keep(data, ["x", "y", "z", "opacity"], 20.0)
+    with pytest.raises(clean_splat.PlyError, match="absent from this PLY: opacity"):
+        clean_splat.opacity_keep(data, ["x", "y", "z"], 0.1)
 
 
 def test_stages_compose_and_write_a_smaller_file(tmp_path: Path) -> None:
