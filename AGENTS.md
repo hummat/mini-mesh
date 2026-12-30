@@ -24,6 +24,12 @@ Read relevant `docs/agent/` files before proceeding:
 
 ---
 
+## This repository is public
+
+So are its issues, pull requests, releases, images and project page. Put in only what is ours to show: own objects and
+places, made-up test data, or models with an open licence and their credit. No names, photos, scans or generated models
+of commercial miniatures, games or films, no frames of other people's videos, and no local paths.
+
 ## Project Overview
 
 - **Type:** Video-to-3D mesh reconstruction pipeline
