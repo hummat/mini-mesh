@@ -70,6 +70,8 @@ BACKDROP_TOLERANCE = 16  # grey levels around the backdrop colour
 MIN_FRAME_OBSERVATIONS = 20
 MIN_TRACKS = 100
 MATCH_SPAN_DEG = 60.0  # ring fit: use matches of frames at most this far apart on the turntable
+# Ring fit, degrees: a ring above this is also tried this far past straight above (or short of it).
+NEAR_POLE, PAST_POLE = 80.0, 3.0
 PINHOLE_MODELS = {"SIMPLE_PINHOLE", "PINHOLE"}
 RING_MODELS = PINHOLE_MODELS | {"SIMPLE_RADIAL", "RADIAL", "OPENCV", "FULL_OPENCV"}
 
@@ -457,6 +459,18 @@ def fit_ring(
     p = fit(rig, p, obs, ((20, 2, 40, fixed_k1),))
     if p is None:
         return None
+    # A camera that looks nearly straight down has a second minimum across the pole, a few degrees
+    # off, where the matches fit about as well but the outlines do not; no start leads over it.
+    elevations = np.degrees(p[2 : 2 + layout.rings])
+    high = np.flatnonzero(elevations > NEAR_POLE)
+    if len(high):
+        other = p.copy()
+        across = np.where(elevations[high] < 90, 90 + PAST_POLE, 90 - PAST_POLE)
+        other[2 + high] = np.radians(across)
+        other[2 + layout.rings + high] = 0  # looking at the origin again
+        other = fit(rig, other, obs, ((60, 8, 15, fixed_k1), (20, 2, 40, fixed_k1)))
+        if other is not None and score(rig, other) < score(rig, p):
+            p = other
     points = rig.triangulate(p, obs)
     inlier = np.linalg.norm(rig.residuals(p, points, obs), axis=1) < 4 * scale
     if not inlier.any():
@@ -772,7 +786,8 @@ def ring_fit_model(
     if fit is None:
         return None, f"{label}: no ring explains the matches"
     supported = int(fit.supported.sum())
-    faults = refusals(supported / len(ids), fit.error, max(1.0, max(size) / 800), fit.inlier_share)
+    scale = max(1.0, max(size) / 800)
+    faults = refusals(supported / len(ids), fit.error, scale, fit.inlier_share)
     rotations, _ = ring_cameras(fit.params, layout, frames, fit.sign)
     decided = fit.margin >= MIN_DIRECTION_MARGIN
     faults += turntable_faults({names[i]: rotations[k] for k, i in enumerate(ids)}, layout, decided)
@@ -816,13 +831,16 @@ def ring_fit_model(
         binary,
     ):
         raise SystemExit(f"[ERROR]: COLMAP could not write the ring model:\n{log.read_text()}")
-    adjusted, note = adjust_ring_model(work, binary, layout, decided)
+    adjusted, note = adjust_ring_model(work, binary, layout, decided, scale)
     return adjusted, f"{label}: {figures}; accepted, {note}"
 
 
-def adjust_ring_model(work: Path, model: Path, layout: Layout, decided: bool) -> tuple[Path, str]:
+def adjust_ring_model(
+    work: Path, model: Path, layout: Layout, decided: bool, scale: float
+) -> tuple[Path, str]:
     """Free every camera of the ring MODEL in a bundle adjustment, focal length and lens held: a
-    real turntable is not exact. The result replaces the model unless it breaks the turntable."""
+    real turntable is not exact. The result replaces the model unless the adjustment diverged or
+    it breaks the turntable."""
     adjusted = work / "ring-adjusted"
     adjusted.mkdir()
     if colmap(
@@ -838,12 +856,15 @@ def adjust_ring_model(work: Path, model: Path, layout: Layout, decided: bool) ->
         "0",
     ):
         return model, "bundle adjustment failed, ring model kept"
+    error = model_error(adjusted)
+    if refusals(1.0, error, scale):
+        return model, f"bundle adjustment diverged ({error:.3g} px), ring model kept"
     poses = {image.name: image.c2w for image in read_model(adjusted).images}
     faults = turntable_faults(poses, layout, decided)
     if faults:
         why = "; ".join(faults)
         return model, f"the freed cameras leave the turntable ({why}), ring model kept"
-    return adjusted, f"cameras freed, reprojection error {model_error(adjusted):.2f} px"
+    return adjusted, f"cameras freed, reprojection error {error:.2f} px"
 
 
 ADVICE = """What you can do:

@@ -94,6 +94,39 @@ def test_ring_fit_refuses_photos_named_out_of_order() -> None:
 
 
 @pytest.mark.slow
+def test_ring_fit_finds_a_top_ring_past_straight_above() -> None:
+    """A top ring a little beyond the vertical, with few matches down to the ring below, has a
+    second minimum at straight above, where the fit from the starts below ends."""
+    names = _names(2, 12)
+    layout = fallback.ring_layout(names)
+    frames = np.array([layout.frames[name] for name in names])
+    rng = np.random.default_rng(3)
+    elevations = (62.0, 92.0)
+    # Both rings aim a little below the turntable's centre.
+    params = np.r_[np.log(8000.0), 0.0, np.radians(elevations), -0.02, -0.02, np.zeros(4)]
+    cloud, point, frame = [], [], []
+    # Tracks of each ring alone, and a few across both, each over three neighbouring steps.
+    for rings, count in (([0], 60), ([0, 1], 10), ([1], 60)):
+        for _ in range(count):
+            first = rng.integers(0, 12)
+            near = (frames[:, 1] - first) % 12 < 3
+            seen = np.flatnonzero(np.isin(frames[:, 0], rings) & near)
+            point += [len(cloud)] * len(seen)
+            frame += seen.tolist()
+            cloud.append(rng.uniform(-300 / 8000, 300 / 8000, 3) * [1, 1, 0.3])
+    point, frame = np.array(point), np.array(frame)
+    rig = fallback.Rig(layout, frames, 1, np.array([400.0, 400.0]))
+    keypoint = np.arange(len(point))
+    blank = fallback.Observations(frame, point, np.zeros((len(point), 2)), keypoint)
+    uv = rig.residuals(params, np.array(cloud), blank) + rng.normal(0, 0.7, (len(point), 2))
+
+    obs = fallback.Observations(frame, point, uv, keypoint)
+    fit = fallback.fit_ring(obs, layout, frames, SIZE, distortion=False)
+
+    np.testing.assert_allclose(np.degrees(fit.params[2:4]), elevations, atol=1)
+
+
+@pytest.mark.slow
 @pytest.mark.parametrize("sign", [1, -1])
 def test_ring_fit_takes_the_direction_seen_from_above_on_a_level_ring(sign: int) -> None:
     """A long lens cannot tell one level ring from its mirror image, turning the other way with
