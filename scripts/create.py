@@ -50,6 +50,7 @@ import licences  # noqa: E402
 from matte import edit_glb  # noqa: E402
 from matte import matte as matte_paint  # noqa: E402
 from matte import opaque  # noqa: E402
+from smooth_normals import smooth_normals  # noqa: E402
 
 SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
@@ -1184,6 +1185,8 @@ def make_model(args: argparse.Namespace) -> None:
         result["settings"]["round_base"] = round_the_base(args, final)
     if args.backend in SERVICES:
         edit_glb(final, opaque)
+        if args.faces:
+            smooth_normals(final)
     matte = args.backend in SERVICES if args.matte is None else args.matte
     if matte:
         edit_glb(final, matte_paint)

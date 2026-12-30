@@ -95,7 +95,9 @@ that out, as enlarging did not help.
   in mm (`--round-base` alone leaves the size). Without a round base it warns and keeps the figure's own.
 - **Size.** Tripo's model has about 5 million triangles in a file of 165 MB, so a compressed web copy with every
   triangle is written beside it (needs Node and glTF Transform; `--no-web-copy` skips it). For fewer triangles, give
-  `--faces 300000` when you order; we haven't compared how that looks.
+  `--faces 300000` when you order. Round parts then come as flat patches: a bell looked cut like a gem. mini-mesh evens
+  out their shading (`scripts/smooth_normals.py`); on a telephone and a fire engine that removed the patches and kept
+  the edges.
 - **Picture sheet.** `<model>.sheet.jpg` shows your pictures beside the model; for a local model also turned and from
   above (`--no-sheet` skips it).
 
