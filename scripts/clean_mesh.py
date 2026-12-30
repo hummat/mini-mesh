@@ -30,7 +30,8 @@ Works on the textured `mesh.glb` that `sdf-texture-mesh` writes and the run's
    connected patch of faces within FILM_TINT of its colour goes when at least MIN_SUPPORT views
    see, behind FILM_SHARE of it, backdrop that the object encloses, after the steps below. A pale
    part that is a little too thick, such as a blade's tip, has its excess on the open backdrop and
-   stays.
+   stays. So does a highlight that a few masks have a hole in: at least FILM_OBJECT of the views
+   that see it have it in the object mask, against 0 to 0.61 of them for the films measured.
 3. Cut. NeuS closes the object's open bottom with a surface that sags below
    the table. The table is the largest RANSAC plane among the SfM points around
    the mesh (and off it) that has most of the mesh and nearly every camera
@@ -94,6 +95,7 @@ TRIM_SHARE, TRIM_MARGIN, TRIM_DEPTH = 0.2, 0.005, 0.025
 TRIM_VOXEL, TRIM_MOST = 0.004, 0.5
 TRIM_BACKDROP, TRIM_FLAT_PX = 8, 2  # of 255, the largest channel difference; pixels around
 FILM_TINT, FILM_BRIGHT, FILM_SHARE = 30, 200, 0.15  # of 255, of 255, of a patch's area
+FILM_OBJECT = 0.7  # of the views that see a patch
 H_MIN, PAD, MAX_VOXELS = 0.002, 0.02, 30e6
 TABLE_TOL, FOOTPRINT_MARGIN, OBJECT_GAP = 0.005, 0.25, 0.02
 BELOW, BELOW_SHARE = 0.02, 0.25  # a table has under 25% of the mesh more than this below it
@@ -385,7 +387,7 @@ def enclosed(mask: np.ndarray) -> np.ndarray:
 
 
 def backdrop_film(
-    v: np.ndarray, f: np.ndarray, uv: np.ndarray, texture, frames: list[dict]
+    v: np.ndarray, f: np.ndarray, uv: np.ndarray, texture, frames: list[dict], unit: float
 ) -> np.ndarray:
     """Which faces of (V, F), textured by TEXTURE at the vertex UVs, are a film of backdrop in a
     gap (see the module docstring)."""
@@ -420,7 +422,13 @@ def backdrop_film(
     votes = np.zeros(len(total), int)
     for i in range(len(frames)):
         votes += np.bincount(patch, areas * hole_behind[pale, i]) >= FILM_SHARE * total
-    out[pale] = (votes >= MIN_SUPPORT)[patch]
+    film = votes >= MIN_SUPPORT
+    if film.any():
+        label = np.full(len(f), -1)
+        label[pale] = patch
+        seeing, support = mask_support(v, f, label, np.flatnonzero(film), frames, unit)
+        film[film] = (seeing == 0) | (support < FILM_OBJECT * seeing)
+    out[pale] = film[patch]
     return out
 
 
@@ -843,7 +851,8 @@ def clean(
             print(f"[INFO]: carved {int(out.sum())} faces of table outside the masks")
     uv = split(src.visual.uv)
     if trim_masks and frame["masked"]:
-        film = backdrop_film(points, faces, uv, src.visual.material.baseColorTexture, frames)
+        texture = src.visual.material.baseColorTexture
+        film = backdrop_film(points, faces, uv, texture, frames, kunit)
         if film.any():
             faces = faces[~film]
             print(f"[INFO]: removed {int(film.sum())} faces of backdrop film in gaps")

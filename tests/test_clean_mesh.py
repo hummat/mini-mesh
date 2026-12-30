@@ -317,9 +317,11 @@ def test_mask_trim_keeps_a_base_the_masks_dropped(tmp_path: Path) -> None:
 
 
 def test_backdrop_film_removes_a_white_film_in_a_gap_only(tmp_path: Path) -> None:
-    """Two photos look through the hole of a square frame on white. A white film across it goes; a
-    grey part in the same hole and a white part standing out past the frame stay."""
+    """Photos look through the hole of a square frame on white. A white film across it goes; a grey
+    part in the same hole, a white part standing out past the frame and a highlight on the frame
+    that two of the masks have a hole in stay."""
     cv2 = pytest.importorskip("cv2")
+    pytest.importorskip("open3d")
     pytest.importorskip("scipy")
     image = pytest.importorskip("PIL.Image")
 
@@ -327,13 +329,17 @@ def test_backdrop_film_removes_a_white_film_in_a_gap_only(tmp_path: Path) -> Non
         return np.array([[x0, y0, 0], [x1, y0, 0], [x1, y1, 0], [x0, y1, 0]])
 
     frames = []
-    for i, x in enumerate((0.0, 0.2)):
+    highlight = square(0.27, 0.43, -0.08, 0.08)
+    for i, x in enumerate(np.linspace(0.0, 0.2, 8)):
         c2w = [[1, 0, 0, x], [0, 1, 0, 0], [0, 0, 1, 4]]
         camera = _camera(c2w=c2w, fx=600.0, fy=600.0, cx=200.0, cy=200.0, w=400, h=400)
         mask = np.zeros((400, 400), np.uint8)
         for half, value in ((0.5, 255), (0.2, 0)):
             uv, _ = mesh_frame.project(square(-half, half, -half, half), camera)
             cv2.fillConvexPoly(mask, uv.round().astype(np.int32), value)
+        if i < 2:
+            uv, _ = mesh_frame.project(highlight, camera)
+            cv2.fillConvexPoly(mask, uv.round().astype(np.int32), 0)
         camera["image"], camera["mask"] = str(tmp_path / f"{i}.png"), str(tmp_path / f"{i}m.png")
         cv2.imwrite(camera["image"], np.where(mask > 0, 60, 255).astype(np.uint8))
         cv2.imwrite(camera["mask"], mask)
@@ -342,6 +348,7 @@ def test_backdrop_film_removes_a_white_film_in_a_gap_only(tmp_path: Path) -> Non
         (square(-0.2, 0.0, -0.2, 0.2), 0.25),  # white film in the left half of the hole
         (square(0.05, 0.2, -0.2, 0.2), 0.75),  # grey part in the right half
         (square(0.7, 0.8, -0.05, 0.05), 0.25),  # white, on the open backdrop
+        (highlight, 0.25),
     ]
     v = np.vstack([corners for corners, _ in parts])
     uv = np.vstack([np.tile([u, 0.5], (4, 1)) for _, u in parts])
@@ -349,9 +356,9 @@ def test_backdrop_film_removes_a_white_film_in_a_gap_only(tmp_path: Path) -> Non
     f = np.vstack([quad + 4 * i for i in range(len(parts))])
     texture = image.fromarray(np.array([[255, 90]], np.uint8))
 
-    film = clean_mesh.backdrop_film(v, f, uv, texture, frames)
+    film = clean_mesh.backdrop_film(v, f, uv, texture, frames, unit=1.0)
 
-    assert film.tolist() == [True, True, False, False, False, False]
+    assert film.tolist() == [True, True, False, False, False, False, False, False]
 
 
 def test_clean_keeps_a_base_that_stray_points_would_cut_off(tmp_path: Path) -> None:
