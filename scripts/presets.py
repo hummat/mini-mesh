@@ -306,9 +306,9 @@ OVERRIDES: list[dict[str, Any]] = [
         "default": "off",
         "help": "Makes the photos twice as large with the video upscaler PSRT before training; "
         "auto only if the object is under 800 pixels in them. Close up, the surface and paint of "
-        "a real figure came out a little crisper; train with 30000 steps when it is on. Not yet "
-        "benchmarked. Adds minutes to half an hour (48 photos, GPU). PSRT's code and weights "
-        "state no licence; the first use downloads 830 MB.",
+        "a real figure came out a little crisper; train with 30000 steps when it is on, as 10000 "
+        "gain nothing, and a smooth object gains nothing either. Adds minutes to half an hour (48 "
+        "photos, GPU). PSRT's code and weights state no licence; the first use downloads 830 MB.",
     },
     {
         "context": "train",

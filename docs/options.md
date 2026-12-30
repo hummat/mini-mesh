@@ -299,7 +299,8 @@ wrongly.
   part, such as a rock under a figure, cannot be drawn back whole and is left as it is.
 - `--enlarge <off|on|auto>` — Make the processed photos twice as large before training, with the video upscaler
   [PSRT](https://github.com/XPixelGroup/RethinkVSRAlignment). **Train with 30,000 steps when it is on**
-  (`train --steps 30000`). Off by default until it has been benchmarked. See [Enlarging small photos](#enlarging-small-photos).
+  (`train --steps 30000`). Off by default: it gains nothing at 10,000 steps or on a smooth object. See
+  [Enlarging small photos](#enlarging-small-photos).
 - `--min-match-ratio <float>` — Fail if fewer than this fraction of images get poses (default: 0.5)
 - `--crop-factor <top bot left right>` — Crop images before processing, or `auto` with masks: cut each
   frame to a window around its mask, all the size of the largest mask box plus 10% a side. Every frame
