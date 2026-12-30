@@ -672,6 +672,40 @@ after the slash, how far the true object's points land from their true pixels wh
 
 Synthetic scenes from one renderer say little about blurred, badly lit or incomplete captures.
 
+### A walkthrough that loses half of its frames
+
+One real capture breaks most of the methods: two videos of a crashed aircraft in a forest, 424 frames at 1920x1080
+(380 from a 134 s walk, 44 from a second clip), where the walk pushes through bushes halfway. Each row is one run of
+`sfm` in the 0.10.0 image on a rented RTX 3090; hosts differed, so the minutes are rough. "Placed" counts the frames of
+the largest model (long video / second clip). Models that were compared against the full one agree with it unless the
+notes say otherwise.
+
+| `sfm` arguments | placed | models | error | minutes | peak VRAM | result |
+| --- | --- | --- | --- | --- | --- | --- |
+| `--method colmap --matcher exhaustive` | 173 / 44 | 3 | 1.25 px | 63 | 1.9 GB | second half only |
+| `--method colmap --matcher vocab_tree` | 173 / 44 | 3 | 1.26 px | 44 | 1.9 GB | second half only |
+| `--method colmap --matcher sequential` | 173 / 44 | 3 | 1.21 px | 66 | 1.9 GB | second half, camera path broken |
+| `--method glomap --matcher exhaustive` (the default here) | 173 / 44 | 1 | 1.38 px | 20 | 1.9 GB | second half only |
+| `--method colmap --matcher exhaustive --extra` | none | | | over 60 | | stopped |
+| `--method hloc --matcher sequential` (SuperPoint + SuperGlue) | 227 / 0 | 2 | 1.45 px | 39 | 2.1 GB | first half, slightly bent |
+| `--method hloc --hloc_feature disk --hloc_matcher disk+lightglue --matcher sequential` | 173 / 44 | 4 | 1.42 px | 43 | 5.1 GB | second half |
+| `--method hloc --hloc_feature aliked-n16 --hloc_matcher aliked+lightglue --matcher sequential` | **380 / 44** | **1** | 1.45 px | 54 | 5.9 GB | **all frames** |
+| `--method vggsfm --matcher sequential`, 424 frames, and 78 around the gap | none | | | 19, 11 | 17 GB | bundle adjustment failed |
+| `--method vggsfm --matcher exhaustive`, 78 around the gap | 56 / 22 | 1 | | 7 | 17 GB | all placed, poses wrong |
+| `--method colmap --matcher exhaustive --pair-prior mapanything`, 59 around the gap | none | | | 5 | 9.5 GB | 23 placed, then failed |
+
+- With HLoc, `--matcher sequential` pairs each frame with its 50 most similar frames by NetVLAD retrieval, not with its
+  neighbours in time.
+- HLoc's default is exhaustive matching with SuperGlue. That is 90,000 pairs here and was not run.
+- ALIKED (BSD-3-Clause) and LightGlue (Apache-2.0) are free for commercial use, unlike HLoc's default SuperPoint and
+  SuperGlue. The NetVLAD weights that retrieval downloads have terms of their own.
+- GLOMAP agreed with the ALIKED model to 0.4° on the frames both placed, so the half it solved was right and merely
+  incomplete. COLMAP's three models share no frames, so `model_merger` has nothing to join them with.
+- Frames of the walk seen from far away agree with the close-up frames from 250 frames earlier, although the two share
+  almost no tracks: the model is not folded.
+- This is one scene and one run per row. It shows that learned features can carry a walk that SIFT loses, not that
+  ALIKED is better in general: see the folded and failed orbits above.
+
 ## References
 
 1. [NeuS: Learning Neural Implicit Surfaces by Volume Rendering](https://arxiv.org/abs/2106.10689)

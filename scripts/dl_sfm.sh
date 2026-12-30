@@ -211,3 +211,6 @@ else
   echo "[ERROR]: Unknown method: $METHOD. Supported methods are: hloc, vggsfm"
   exit 1
 fi
+
+python3 "$script_dir/sfm_coverage.py" "$IMAGES" "$DIR/sparse" \
+  || echo "[WARN]: Counting the photos without a pose did not finish" >&2

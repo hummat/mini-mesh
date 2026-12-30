@@ -103,6 +103,33 @@ instead of failing):
 4. `--method hloc` (deep-learning features; [non-commercial](licences.md) as configured)
 5. `--method vggsfm` (learning-based SfM; [non-commercial](licences.md))
 
+## Part of a walkthrough is missing
+
+`SfM placed 217 of 424 photos (51%)` means the model holds only part of the capture. This happens when a walk passes
+through something that hides the scene, such as bushes, a doorway or a fast turn: the chain of matches breaks, and each
+side of the break becomes a model of its own. `sfm` keeps the largest one and goes on to train it, so read the warning
+before you spend time on training. The warning names the frames without a pose.
+
+Run `sfm` again with learned features and retrieval pairs, which find frames that show the same thing wherever they lie
+in the video:
+
+```bash
+scripts/run.sh <dir> sfm --overwrite --method hloc --hloc_feature aliked-n16 \
+  --hloc_matcher aliked+lightglue --matcher sequential --undistort
+```
+
+For a video and a second clip of the same scene, assemble both into one set first:
+
+```bash
+scripts/scene.sh --work-dir <dir> walk.mp4 extra.mp4 -- video --fps 3 \
+  sfm --method hloc --hloc_feature aliked-n16 --hloc_matcher aliked+lightglue --matcher sequential --undistort \
+  train --preset splat-web
+```
+
+On the one scene we measured, this placed all 424 frames where COLMAP and GLOMAP placed 217
+([comparison](methods_and_models.md#a-walkthrough-that-loses-half-of-its-frames)). If frames are still missing, extract
+more frames per second (`video --fps`), or film the passage again more slowly.
+
 ## All frames register, but the cameras stack up on one side
 
 Objects whose pattern or shape repeats around their axis (vases, cans, round bases) can look the same from different

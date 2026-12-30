@@ -872,8 +872,10 @@ ADVICE = """What you can do:
   circle in equal steps, level with the object or above it, against a plain backdrop, at least 8
   photos per ring with the same zoom; name them HH-AA (ring-step, e.g. 02-07.jpg) or number one ring
   in shooting order (01.jpg, 02.jpg, ...).
-  Other captures: more overlap between neighbouring photos, sharp images and a textured object;
-  see docs/troubleshooting.md. `sfm --fallback none` keeps COLMAP's own result."""
+  Other captures: more overlap between neighbouring photos, sharp images and a textured object, or
+  learned features with `sfm --method hloc --hloc_feature aliked-n16 --hloc_matcher aliked+lightglue
+  --matcher sequential`; see docs/troubleshooting.md. `sfm --fallback none` keeps COLMAP's own
+  result."""
 
 
 def verify(database: Path, images: Path, sparse: Path) -> int:

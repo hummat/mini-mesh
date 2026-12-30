@@ -533,6 +533,9 @@ if [ "$FALLBACK" != none ]; then
     || echo "[WARN]: Placing the left-out turntable photos did not finish; keeping the model" >&2
 fi
 
+python3 "$script_dir/sfm_coverage.py" "$IMAGES" "$SPARSE" \
+  || echo "[WARN]: Counting the photos without a pose did not finish" >&2
+
 if [ "$CONVERT_TXT" = true ]; then
   colmap model_converter \
     --input_path "$SPARSE" \
