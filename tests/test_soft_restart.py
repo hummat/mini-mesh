@@ -9,6 +9,8 @@ import pytest
 from tests.test_rerun import Dataset, add_fork
 from tests.test_soft_surface import write_events
 
+pytestmark = pytest.mark.slow
+
 TRAIN = "process --mask rembg train --preset object --steps 200"
 HULL = "--pipeline.model.hull-init True"
 

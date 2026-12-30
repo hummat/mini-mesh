@@ -57,6 +57,7 @@ def test_thumbnails_of_cropped_frames_show_the_frames_own_pixels(tmp_path: Path)
 DROPS_PART, UNPOSED, EMPTY = 4, 7, 12
 
 
+@pytest.mark.slow
 def test_flags_the_bad_frames_first(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     points = _surface()
     (tmp_path / "images").mkdir()

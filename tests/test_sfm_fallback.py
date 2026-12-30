@@ -67,6 +67,7 @@ def _poses(rotations: np.ndarray) -> dict[str, np.ndarray]:
     return dict(zip(_names(2, 12), rotations, strict=True))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("sign", [1, -1])
 def test_ring_fit_recovers_the_turntable_in_either_direction(sign: int) -> None:
     layout, frames, obs, rotations = _turntable(sign)
@@ -92,6 +93,7 @@ def test_ring_fit_refuses_photos_named_out_of_order() -> None:
     assert fit is None or fallback.refusals(fit.supported.mean(), fit.error, 1.0, fit.inlier_share)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("sign", [1, -1])
 def test_ring_fit_takes_the_direction_seen_from_above_on_a_level_ring(sign: int) -> None:
     """A long lens cannot tell one level ring from its mirror image, turning the other way with

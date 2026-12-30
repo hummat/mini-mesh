@@ -1602,6 +1602,7 @@ class TestExportScriptSdfPostprocessing:
         assert len(texture) == 1 and f"--input-mesh-filename {quads}" in texture[0]
         assert "--target-num-faces None" in texture[0] and "9000" not in texture[0]
 
+    @pytest.mark.slow
     def test_every_triangle_is_kept_unless_a_number_is_given(self, tmp_path: Path) -> None:
         header = "ply\nformat binary_little_endian 1.0\nelement face 1658674\nend_header\n"
         for flags, passed, said in (
@@ -1638,6 +1639,7 @@ class TestExportScriptSdfPostprocessing:
             source, out = f"{exp_path}/{final}.glb", f"{exp_path}/{final}.web.glb"
             assert calls == ([f"{source} --output {out}"] if final else [])
 
+    @pytest.mark.slow
     def test_round_base_runs_on_the_final_mesh_and_feeds_the_web_copy(self, tmp_path: Path) -> None:
         exp_path = tmp_path / "train" / "scene" / "neus-facto"
         exp_path.mkdir(parents=True)
@@ -1658,6 +1660,7 @@ class TestExportScriptSdfPostprocessing:
             web = next(line for line in lines if "web_copy.py" in line)
             assert f"web_copy.py {source} " in web
 
+    @pytest.mark.slow
     def test_round_base_is_made_again_for_another_diameter_and_removed_on_request(
         self, tmp_path: Path
     ) -> None:
@@ -1684,6 +1687,7 @@ class TestExportScriptSdfPostprocessing:
         assert result.returncode == 0, result.stderr
         assert not rounded.exists()
 
+    @pytest.mark.slow
     def test_the_picture_sheet_is_drawn_of_the_final_mesh(self, tmp_path: Path) -> None:
         exp_path = tmp_path / "train" / "scene" / "neus-facto"
         exp_path.mkdir(parents=True)
@@ -1732,6 +1736,7 @@ class TestExportScriptSdfPostprocessing:
         assert not any(path.exists() for path in old)
         assert (exp_path / "mesh.clean.glb").exists()
 
+    @pytest.mark.slow
     def test_the_final_mesh_is_named_for_the_scorer(self, tmp_path: Path) -> None:
         exp_path = tmp_path / "train" / "scene" / "neus-facto"
         exp_path.mkdir(parents=True)
@@ -1745,6 +1750,7 @@ class TestExportScriptSdfPostprocessing:
             assert result.returncode == 0, result.stderr
             assert (exp_path / "final_mesh.txt").read_text(encoding="utf-8") == f"{final}\n"
 
+    @pytest.mark.slow
     def test_retopo_retextures_an_already_exported_run_once(self, tmp_path: Path) -> None:
         """mesh.obj from a plain export is not the retopologised one; a second run reuses both."""
         exp_path = tmp_path / "train" / "scene" / "neus-facto"

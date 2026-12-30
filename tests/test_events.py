@@ -83,6 +83,7 @@ def test_records_survive_a_torn_line_and_keep_their_numbers(tmp_path: Path) -> N
     assert (last.pseq, last.type, last.data.model_dump()) == (2, "exit", {"code": 3})
 
 
+@pytest.mark.slow
 def test_run_sh_reports_every_stage_and_ends_with_the_exit_code(tmp_path: Path) -> None:
     attempt = _attempt(tmp_path / "scene")
     args = ["train", "--model", "neus-facto", "export", "--mesh-only"]
@@ -99,6 +100,7 @@ def test_run_sh_reports_every_stage_and_ends_with_the_exit_code(tmp_path: Path) 
     assert any(r.type == "artifact" and r.data.role == "transforms" for r in records)
 
 
+@pytest.mark.slow
 def test_a_warning_reaches_the_result_until_a_run_without_the_problem(tmp_path: Path) -> None:
     scene = tmp_path / "scene"
     args = ["train", "--model", "neus-facto", "export", "--mesh-only"]
@@ -118,6 +120,7 @@ def test_a_warning_reaches_the_result_until_a_run_without_the_problem(tmp_path: 
     assert rerun(2, []) == []
 
 
+@pytest.mark.slow
 def test_run_sh_names_the_stage_that_failed(tmp_path: Path) -> None:
     attempt = _attempt(tmp_path / "scene")
     result = _pipeline(tmp_path, attempt, "train", "--model", "neus-facto", "--resume")
@@ -127,6 +130,7 @@ def test_run_sh_names_the_stage_that_failed(tmp_path: Path) -> None:
     assert (last.type, last.data.code) == ("exit", result.returncode)
 
 
+@pytest.mark.slow
 def test_run_sh_that_refuses_its_arguments_fails_without_a_stage(tmp_path: Path) -> None:
     attempt = _attempt(tmp_path / "scene")
     result = _pipeline(tmp_path, attempt, "train", "--preset", "no-such-preset")
@@ -135,6 +139,7 @@ def test_run_sh_that_refuses_its_arguments_fails_without_a_stage(tmp_path: Path)
     assert last.data.code == result.returncode != 0
 
 
+@pytest.mark.slow
 def test_the_viewer_changes_nothing_about_the_commands_run(tmp_path: Path) -> None:
     """Without the viewer nothing is written; with it the tools get the same arguments."""
     args = ["train", "--model", "neus-facto", "export", "--mesh-only"]

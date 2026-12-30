@@ -110,6 +110,7 @@ dev = [
     "ruff>=0.14.0",
     "pyright>=1.1.0",
     "scipy>=1.11",  # scripts/sam3_masks.py, whose tests run without the sam3 extra
+    "pytest-xdist>=3.6",
 ]
 
 [tool.uv]
@@ -138,14 +139,9 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
-addopts = [
-    "--strict-markers",
-    "--strict-config",
-    "--cov=mini_mesh_viewer",
-    "--cov-report=term-missing",
-    "--cov-report=html",
-]
-markers = ["unit: Unit tests", "integration: Integration tests"]
+# Coverage is asked for by `make test-all` and scripts/lint.sh: a part of the tests cannot reach the gate.
+addopts = ["--strict-markers", "--strict-config"]
+markers = ["slow: starts the whole pipeline script or takes over about 1 s; left out of `make test`"]
 
 [tool.coverage.run]
 source = ["."]

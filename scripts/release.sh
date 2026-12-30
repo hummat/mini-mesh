@@ -11,8 +11,8 @@ Usage:
 Notes:
   - VERSION is optional; if provided, it must match pyproject.toml.
   - Requires: git, uv.
-  - Runs: make check (which modifies no sources), creates/pushes tag. An existing tag
-    must point at HEAD. CI handles GitHub release with git-cliff.
+  - Runs: make check with all tests (which modifies no sources), creates/pushes tag. An
+    existing tag must point at HEAD. CI handles GitHub release with git-cliff.
 EOF
   exit 0
 fi
@@ -73,7 +73,7 @@ fi
 
 echo "Release: $TAG"
 echo "Running checks..."
-make check
+make check CHECK_TESTS=test-all
 # The checks must not have changed anything the tag would then miss.
 require_clean_git
 

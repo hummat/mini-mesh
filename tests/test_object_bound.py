@@ -9,6 +9,7 @@ from pathlib import Path
 from types import ModuleType
 
 import numpy as np
+import pytest
 from PIL import Image
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -90,6 +91,7 @@ def _render(points: np.ndarray, c2w: np.ndarray) -> np.ndarray:
     return mask
 
 
+@pytest.mark.slow
 def test_bound_holds_an_off_centre_object_with_a_thin_rod(tmp_path: Path) -> None:
     points = _surface()
     (tmp_path / "images").mkdir()

@@ -13,6 +13,8 @@ from tests.test_rerun import REPO, Dataset, add_fork, add_mesh_tools
 from tests.test_scripts_cli import TestBatchScript as BatchScript
 from tests.test_scripts_cli import _run_script
 
+pytestmark = pytest.mark.slow
+
 TRAIN = "process --mask rembg train --preset object --steps 200"
 EXPORT = "export --no-clean --no-sheet --no-web-copy"
 

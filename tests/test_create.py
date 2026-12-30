@@ -502,6 +502,7 @@ def test_photo_refuses_views_tripo_cannot_take_before_anything_is_paid(
     assert not fal and not (project / "costs.jsonl").exists()
 
 
+@pytest.mark.slow
 def test_cameras_fit_pictures_of_different_framing(tmp_path: Path) -> None:
     """Pictures with the object off their middle end up around one object of the right size."""
     sides = [0, 90, 180, 270]

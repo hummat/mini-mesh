@@ -2205,6 +2205,7 @@ class TestTrainScript:
         assert "TORCH_COMPILE_DISABLE=1" not in log
 
 
+@pytest.mark.slow
 class TestRunScript:
     """Tests for scripts/run.sh with stubbed pipeline tools."""
 
@@ -3903,6 +3904,7 @@ class _StubRun:
         return ["--pipeline.model.hull-init True" in " ".join(args) for args in calls]
 
 
+@pytest.mark.slow
 class TestFogRestart:
     """A neus-grid run from a sphere that stays fog trains once more, from the visual hull."""
 
@@ -3972,6 +3974,7 @@ class TestFogRestart:
         assert stub.hull_starts() == [False]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize(
     ("masked", "model", "options", "added"),
     [
@@ -3990,6 +3993,7 @@ def test_neus_grid_without_masks_draws_no_foreground_rays(
     assert ("train-fg-sample-fraction" in stub.calls_path.read_text()) == added
 
 
+@pytest.mark.slow
 class TestTrainOverwrite:
     """train --overwrite replaces the old run only once the trainer has accepted its options."""
 

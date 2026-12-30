@@ -1,4 +1,7 @@
-.PHONY: help deps build web web-check protocol protocol-check fmt fmt-check lint type test check clean release
+.PHONY: help deps build web web-check protocol protocol-check fmt fmt-check lint type test test-all check clean release
+
+# The tests `make check` runs: `test`, or `test-all` for a release.
+CHECK_TESTS ?= test
 
 help:
 	@echo "Targets:"
@@ -11,7 +14,8 @@ help:
 	@echo "  fmt-check Check formatting without changing files (ruff)"
 	@echo "  lint    Lint (shellcheck + ruff)"
 	@echo "  type    Type check (pyright)"
-	@echo "  test    Tests (pytest)"
+	@echo "  test    Quick tests, without those marked slow (pytest)"
+	@echo "  test-all All tests, with the coverage gate (pytest)"
 	@echo "  check   fmt-check + lint + type + web-check + protocol-check + test (modifies no files)"
 	@echo "  release Run checks and push release tag (VERSION optional)"
 
@@ -54,9 +58,12 @@ type:
 	@uv run pyright
 
 test:
-	@uv run pytest
+	@uv run pytest -m 'not slow' -n auto --no-cov
 
-check: fmt-check lint type web-check protocol-check test
+test-all:
+	@uv run pytest -n auto --cov=mini_mesh_viewer --cov-report=term-missing --cov-report=html
+
+check: fmt-check lint type web-check protocol-check $(CHECK_TESTS)
 
 clean:
 	@rm -rf dist/ htmlcov/ .pytest_cache/ .ruff_cache/

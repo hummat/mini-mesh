@@ -95,6 +95,7 @@ def _read(path: Path) -> dict:
     return {p.name: p for p in round_base.parts_of(*round_base.read_glb(path))}
 
 
+@pytest.mark.slow
 def test_torn_rim_is_replaced_and_what_hangs_over_it_stays(tmp_path: Path) -> None:
     hanging = _figure(tmp_path / "in.glb")
 
@@ -160,6 +161,7 @@ def test_ground_that_dips_inside_the_rim_stays_on_top_and_its_holes_stay_closed(
     assert 0 < _highest(tmp_path / "out.glb", 0.4, 0.01) < 0.5 * low
 
 
+@pytest.mark.slow
 def test_a_base_the_photos_show_smaller_still_gets_the_old_rim_colour(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -223,6 +225,7 @@ def test_a_base_seen_almost_level_keeps_its_size_and_stands_upright(
     assert np.degrees(np.arccos(min(1.0, found.axis[2]))) < 0.5, "the base was left tilted"
 
 
+@pytest.mark.slow
 def test_rim_colour_is_read_through_integer_uvs(tmp_path: Path) -> None:
     _figure(tmp_path / "in.glb")
     doc, blob = round_base.read_glb(tmp_path / "in.glb")
@@ -256,6 +259,7 @@ def test_rim_colour_is_read_through_integer_uvs(tmp_path: Path) -> None:
     assert out["plinth"].attributes["TEXCOORD_0"].dtype == np.uint16
 
 
+@pytest.mark.slow
 def test_diameter_gives_the_base_its_real_size(tmp_path: Path) -> None:
     _figure(tmp_path / "in.glb")
 
@@ -270,6 +274,7 @@ def test_diameter_gives_the_base_its_real_size(tmp_path: Path) -> None:
     assert abs(np.ptp(after[:, 1]) / scale - np.ptp(before[:, 1])) < 0.1 * np.ptp(before[:, 1])
 
 
+@pytest.mark.slow
 def test_a_model_without_a_round_base_is_left_alone(tmp_path: Path) -> None:
     v, f = _revolve([(np.sin(a), 1 - np.cos(a)) for a in np.linspace(0.01, np.pi - 0.01, 40)])
     ball = _part("ball", v, f, None)

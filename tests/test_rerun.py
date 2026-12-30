@@ -13,6 +13,8 @@ from PIL import Image
 from tests.test_scripts_cli import TestRunScript as RunScript
 from tests.test_scripts_cli import _run_script
 
+pytestmark = pytest.mark.slow
+
 REPO = Path(__file__).resolve().parents[1]
 BASE = "process --mask rembg train --preset object --steps 200 export --skip"
 

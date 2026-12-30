@@ -657,6 +657,7 @@ def _coverage(poly: np.ndarray, w: int, h: int, ss: int = 8) -> np.ndarray:
     return inside.reshape(h, ss, w, ss).mean(axis=(1, 3))
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(shutil.which("blender") is None, reason="Blender not on PATH")
 def test_blender_render_matches_pinhole_projection(tmp_path: Path) -> None:
     """A cube's silhouette is the convex hull of its projected corners, so the render must match

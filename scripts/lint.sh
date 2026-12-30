@@ -24,7 +24,7 @@ echo "== pyright (type checking) =="
 uv run pyright || status=$?
 
 echo
-echo "== pytest (unit tests) =="
-uv run pytest || status=$?
+echo "== pytest (all tests, with coverage) =="
+uv run pytest -n auto --cov=mini_mesh_viewer --cov-report=term-missing --cov-report=html || status=$?
 
 exit "$status"

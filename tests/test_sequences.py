@@ -27,6 +27,8 @@ import pytest
 
 from tests.test_rerun import REMBG, REPO, Dataset, add_fork
 
+pytestmark = pytest.mark.slow
+
 TOOL = """import json, os, shutil, sys, time, uuid, zipfile
 from pathlib import Path
 

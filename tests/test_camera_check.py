@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 pytest.importorskip("scipy")
 import camera_check  # noqa: E402
 
+pytestmark = pytest.mark.slow
+
 SIZE, FOCAL, DISTANCE = 200, 420.0, 4.0
 # an off-centre ball and box, so a wrong camera shows
 BALL = (np.array([0.0, 0.0, -0.2]), 0.45)

@@ -7,7 +7,7 @@
 - **Lint**: ruff
 - **Shell**: shellcheck
 - **Package manager**: uv
-- **All-in-one**: `make check` (runs format, lint, type checking, and tests; CI uses `scripts/lint.sh`)
+- **All-in-one**: `make check` (format, lint, type checking and the quick tests; CI uses `scripts/lint.sh`)
 
 ## Commands
 ```bash
@@ -16,7 +16,8 @@ make check       # fmt + lint + type + test (all-in-one)
 make fmt         # format code (ruff)
 make lint        # lint (shellcheck + ruff)
 make type        # type check (pyright)
-make test        # run tests (pytest)
+make test        # quick tests (pytest, without those marked slow)
+make test-all    # all tests, with the coverage gate
 
 # Direct uv commands (when you need specific options)
 uv run pytest tests/ -v               # verbose output
@@ -24,6 +25,15 @@ uv run pytest tests/ -k test_name     # run specific tests
 uv run pytest tests/ --cov-report=term-missing
 npm test --prefix viewer/web           # the app's web client
 ```
+
+## Quick and Slow Tests
+`make test` and `make check` run the quick set, every test without the `slow` marker, in parallel and without
+coverage. All tests run with the 80% coverage gate in `make test-all`, in `scripts/lint.sh` (what CI runs) and in
+`make release`. A plain `uv run pytest` runs what you select, without coverage.
+
+Mark a test `slow` when it starts the whole pipeline script (`scripts/run.sh`), even against stub tools, or takes
+more than about 1 s on an idle machine. Use `pytestmark = pytest.mark.slow` when that holds for a whole file.
+After changing what a slow test covers, run it by name or run `make test-all`.
 
 ## Package Management
 ```bash

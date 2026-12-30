@@ -27,8 +27,11 @@ make check       # or: scripts/lint.sh
 ### Running Tests
 
 ```bash
-# Run all tests with coverage
-make test        # or: uv run pytest
+# Run the quick tests
+make test
+
+# Run all tests, as CI does
+make test-all
 
 # Run specific test
 uv run pytest tests/ -k test_name -v

@@ -22,6 +22,8 @@ from mini_mesh_viewer.journal import read_events, read_log, snapshot
 from mini_mesh_viewer.protocol import Preset, RunSpec
 from mini_mesh_viewer.service import Service
 
+pytestmark = pytest.mark.slow
+
 REPO = Path(__file__).resolve().parents[1]
 STAGES = ("video", "sfm", "process", "train", "export")
 

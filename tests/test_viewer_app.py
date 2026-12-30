@@ -234,6 +234,7 @@ def test_only_the_start_up_token_opens_a_session(client: TestClient, access: web
 # ---- what is shown ----
 
 
+@pytest.mark.slow
 def test_index_run_and_datasets(client: TestClient) -> None:
     index = client.get("/api/runs").json()
     assert [r["id"] for r in index["runs"]] == [RUN]
@@ -603,6 +604,7 @@ def test_a_linked_sfm_model_is_not_converted(root: Path, client: TestClient, sec
     assert artifact.status == "broken" and "points3D.bin" in (artifact.problem or "")
 
 
+@pytest.mark.slow
 def test_narrower_roots_hide_what_wider_ones_converted(root: Path, client: TestClient) -> None:
     photo = root / "statue" / "images" / sorted(os.listdir(root / "statue" / "images"))[0]
     elsewhere = root.parent / "elsewhere"

@@ -50,6 +50,7 @@ def document(glb: Path) -> dict:
     return json.loads(data[20 : 20 + struct.unpack_from("<I", data, 12)[0]])
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(TOOL is None, reason="needs Node and glTF Transform (npm ci in viewer/web)")
 def test_a_flat_dense_mesh_keeps_every_triangle(tmp_path: Path) -> None:
     """Flat, so that any simplifier would take it down to a handful of triangles."""

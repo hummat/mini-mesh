@@ -16,6 +16,8 @@ from starlette.testclient import TestClient
 
 from tests.test_sequences import REPO, Project
 
+pytestmark = pytest.mark.slow
+
 ORIGIN = "http://127.0.0.1:8008"
 NO_EXPORT = "export --skip"
 TRAIN = "train --preset object --steps 200 --name scan"
