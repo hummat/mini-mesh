@@ -297,6 +297,20 @@ OVERRIDES: list[dict[str, Any]] = [
         "the others then fit far better. off only warns.",
     },
     {
+        "context": "process",
+        "name": "enlarge",
+        "label": "Enlarge small photos",
+        "flag": "--enlarge",
+        "type": "choice",
+        "choices": ["off", "on", "auto"],
+        "default": "off",
+        "help": "Makes the photos twice as large with the video upscaler PSRT before training; "
+        "auto only if the object is under 800 pixels in them. Close up, the surface and paint of "
+        "a real figure came out a little crisper; train with 30000 steps when it is on. Not yet "
+        "benchmarked. Adds minutes to half an hour (48 photos, GPU). PSRT's code and weights "
+        "state no licence; the first use downloads 830 MB.",
+    },
+    {
         "context": "train",
         "name": "normal_prior",
         "label": "Normal prior",

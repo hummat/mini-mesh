@@ -704,6 +704,11 @@ function help_text {
   echo "                                                              a few photos lost (default: auto)"
   echo "                       --camera-repair <auto|off>             With masks: leave out photos whose outlines do not fit the"
   echo "                                                              others, at most a third (default: auto)"
+  echo "                       --enlarge <off|on|auto>                Make the processed photos twice as large with the"
+  echo "                                                              video upscaler PSRT (code and weights state no"
+  echo "                                                              licence; GPU; minutes to half an hour). auto: only"
+  echo "                                                              if the masks' box is under 800 pixels (default: off)."
+  echo "                                                              Train with --steps 30000"
   echo "                       --min-match-ratio <float>              Fraction of photos that must get a camera pose,"
   echo "                                                              0 to 1 (default: 0.5)"
   echo "                       --crop-factor <top bot left rgt>       Crop ratio for images, or auto: cut each frame to a window"
@@ -871,6 +876,8 @@ camera_repair=auto
 camera_repair_given=false
 mask_repair=auto
 mask_repair_given=false
+enlarge=off
+enlarge_given=false
 model=""
 preset=""
 steps=""
@@ -987,6 +994,19 @@ while [ $# -gt 0 ]; do
       fi
       mask_repair="$2"
       mask_repair_given=true
+      shift 2
+      ;;
+    --enlarge)
+      if [ "$current_context" != "process" ]; then
+        echo "Error: --enlarge can only be used with the process context"
+        exit 1
+      fi
+      if [ "$2" != off ] && [ "$2" != on ] && [ "$2" != auto ]; then
+        echo "Error: --enlarge needs off, on or auto, got '$2'"
+        exit 1
+      fi
+      enlarge="$2"
+      enlarge_given=true
       shift 2
       ;;
     --camera-repair)
@@ -1178,6 +1198,7 @@ fi
 process_record="$input_dir/mini_mesh_process.json"
 recorded_done="" recorded_sfm_done="" recorded_video_done="" recorded_mask="" recorded_camera_repair=""
 recorded_mask_repair="" recorded_mask_prompts=() recorded_user_process_args=() recorded_process_args=()
+recorded_enlarge=""
 recorded_sfm=()
 eval "$(run_record read "$process_record")"
 video_redo=false
@@ -1215,6 +1236,7 @@ if [ "$data_stale" = true ] && [ "$process_skip" != true ]; then
   if [ -n "$recorded_mask" ]; then
     [ "$camera_repair_given" = true ] || camera_repair=${recorded_camera_repair:-$camera_repair}
     [ "$mask_repair_given" = true ] || mask_repair=${recorded_mask_repair:-$mask_repair}
+    [ "$enlarge_given" = true ] || enlarge=${recorded_enlarge:-$enlarge}
     if [ ${#process_args[@]} -eq 0 ]; then
       # With no preset or model asked, processing gets exactly what it got, the preset's included.
       if [ -z "$preset$model" ]; then
@@ -1573,7 +1595,7 @@ else
       echo "Process args: ${process_args[*]}"
     fi
     run_record begin "$process_record" process --mask="$mask" "${mask_prompts[@]/#/--prompt=}" \
-      --camera-repair="$camera_repair" --mask-repair="$mask_repair" --preset="$preset" \
+      --camera-repair="$camera_repair" --mask-repair="$mask_repair" --enlarge="$enlarge" --preset="$preset" \
       "${user_process_args[@]/#/--user=}" -- "${process_args[@]}"
     run_record clear "$input_dir" process --scales "$scales"
 
@@ -1650,6 +1672,10 @@ EOF
         --repair "$camera_repair" --mask-repair "$([ "$mask" = rembg ] && echo "$mask_repair" || echo off)"; then
         echo "[WARN]: camera check failed; processing goes on without it"
       fi
+    fi
+    # Last on the data: the masks and cameras are checked on the photos as they are.
+    if [ "$enlarge" != off ]; then
+      run_cmd python3 "$script_dir/enlarge.py" "$input_dir/transforms.json" --mode "$enlarge"
     fi
     offer transforms "$input_dir/transforms.json"
     # The poses, SfM points, masks and their hull, to check before training: as one picture, and for

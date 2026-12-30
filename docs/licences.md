@@ -22,10 +22,11 @@ libraries where upstream is stale or we need faster iteration.
 | **Marigold** | [prs-eth/Marigold](https://github.com/prs-eth/Marigold) | — | `train --normal-prior marigold` ([weights](https://huggingface.co/prs-eth/marigold-normals-v1-1)) | CreativeML Open RAIL++-M (commercial use allowed, with use restrictions) |
 | **RoMa v2** | [Parskatt/RoMaV2](https://github.com/Parskatt/RoMaV2) | — | `train --dense-points roma` | Code MIT; DINOv3 License for its backbone (commercial use allowed, with use restrictions) |
 | **MapAnything** | [facebookresearch/map-anything](https://github.com/facebookresearch/map-anything) | — | `sfm --pair-prior mapanything` (`facebook/map-anything-apache` weights) | Apache-2.0, code and these weights |
+| **PSRT** | [XPixelGroup/RethinkVSRAlignment](https://github.com/XPixelGroup/RethinkVSRAlignment) | — | `process --enlarge`: the authors' model files and weights, downloaded on first use. SpyNet and flow warping from [BasicSR](https://github.com/XPixelGroup/BasicSR) (`scripts/psrt_basicsr.py`, Apache-2.0) | **Code and weights state no licence** |
 | **SuperPoint, SuperGlue** | [magicleap/SuperGluePretrainedNetwork](https://github.com/magicleap/SuperGluePretrainedNetwork) | — | HLoc's default feature and matcher (`sfm --method hloc`) | **Non-commercial research only** |
 | **R2D2** | [naver/r2d2](https://github.com/naver/r2d2) | — | `sfm --method hloc --hloc_feature r2d2` | **CC BY-NC-SA 3.0, non-commercial** |
 | **Pixal3D** | [TencentARC/Pixal3D](https://github.com/TencentARC/Pixal3D) | — | `create.py model`, installed separately ([docs](create.md)) | MIT, code and weights. **Non-commercial as installed**, because of nvdiffrast |
 
-Licences as read on 2026-12-27; no legal advice. Choosing a model for non-commercial use, or one whose weights state no
-licence, logs a warning. Neither the image nor the local build installs SuperPoint, SuperGlue, R2D2 or VGGSfM:
-choosing one fetches it, which needs the network once, into `~/.cache/torch/mini-mesh`.
+Licences as read on 2026-12-27 (PSRT: 2026-12-30); no legal advice. Choosing a model for non-commercial use, or one whose
+weights state no licence, logs a warning. Neither the image nor the local build installs SuperPoint, SuperGlue, R2D2,
+VGGSfM or PSRT: choosing one fetches it, which needs the network once, into `~/.cache/torch/mini-mesh`.

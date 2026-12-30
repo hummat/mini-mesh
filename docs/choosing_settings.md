@@ -137,7 +137,9 @@ degrees, lower is better; differences below 0.3 are noise:
 
 Smaller photos save memory but no time, since the steps and rays set that. Photos of twice the resolution lowered the
 error by another 1.6 at 30k steps (one figure, one run). Enlarging photos with an AI upscaler (SwinIR) made no
-visible difference, and Lanczos made half-size photos worse. A finer hash grid alone gained nothing at 30k steps, and
+visible difference, and Lanczos made half-size photos worse. A video upscaler over the photos in turntable order lowered
+the error of half-size photos by 0.3 to 0.6 at 30k steps (two figures, three runs) and by nothing at 10k
+([`process --enlarge`](options.md#enlarging-small-photos)). A finer hash grid alone gained nothing at 30k steps, and
 extracting the mesh at 2048³ instead of 1024³ only added noise.
 
 ## Objects

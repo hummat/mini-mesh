@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
-"""Fetch the non-commercial code and weights that mini-mesh does not ship, once one is chosen.
+"""Fetch the code and weights that mini-mesh does not ship, once one is chosen: those for
+non-commercial use only, and those without a licence.
 
     python3 fetch_models.py NAME...
 
-SuperPoint, SuperGlue and R2D2 go where the installed HLoc imports them from, VGGSfM into its own
-folder, whose path is printed. Names that need nothing are ignored. Downloads are kept beside
-torch.hub's, in $TORCH_HOME/mini-mesh (~/.cache/torch/mini-mesh), which docker/run.sh mounts from
-the host.
+SuperPoint, SuperGlue and R2D2 go where the installed HLoc imports them from, VGGSfM and PSRT into
+folders of their own, whose paths are printed. Names that need nothing are ignored. Downloads are
+kept beside torch.hub's, in $TORCH_HOME/mini-mesh (~/.cache/torch/mini-mesh), which docker/run.sh
+mounts from the host.
 """
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
@@ -35,6 +38,24 @@ HLOC_NEEDS = {
     "superglue": "SuperGluePretrainedNetwork",
     "r2d2": "r2d2",
 }
+
+
+# PSRT, the video upscaler behind process --enlarge: the authors' model files at one commit and
+# their weights from the folder their README links. Neither states a licence.
+PSRT = (
+    "https://github.com/XPixelGroup/RethinkVSRAlignment",
+    "835fd3f1cd2442f053fb9ec07191233958235521",
+)
+PSRT_CODE = {
+    "psrt_recurrent_arch.py": "930b50c9aa6e85e47de66c84494a40b8dbf7b9cb86c8174069a7393ee8a0a76e",
+    "psrt_sliding_arch.py": "3629d25c1527f390acecb4dc78bbce1c271bb780d30698dff0e6826045d68f7b",
+}
+PSRT_WEIGHTS = (
+    "https://drive.usercontent.google.com/download?id=1UpGdtDlVRBGpTfF2G7SZReNlmH0ZjuWf"
+    "&export=download&confirm=t",
+    "37b7889aaf79f493f95473af05be43561f3b30d740691a2d4534ba09d653658d",
+)
+PSRT_REBUILT = ("attn_mask", "relative_position_index")  # the model computes these itself
 
 
 def models_dir() -> Path:
@@ -81,6 +102,41 @@ def install(url: str, commit: str, folder: Path) -> None:
         )
 
 
+def download(url: str, target: Path, sha256: str) -> None:
+    digest = hashlib.sha256()
+    with urllib.request.urlopen(url) as response, target.open("wb") as out:
+        while chunk := response.read(1 << 20):
+            digest.update(chunk)
+            out.write(chunk)
+    if digest.hexdigest() != sha256:
+        sys.exit(f"[ERROR]: {url} gave another file than expected (sha256 {digest.hexdigest()})")
+
+
+def fetch_psrt(folder: Path) -> None:
+    url, commit = PSRT
+    raw = url.replace("github.com", "raw.githubusercontent.com")
+    (folder / "psrt_arch").mkdir()
+    for name, sha256 in PSRT_CODE.items():
+        download(f"{raw}/{commit}/archs/{name}", folder / "psrt_arch" / name, sha256)
+    # The authors' __init__.py imports all of BasicSR.
+    (folder / "psrt_arch" / "__init__.py").touch()
+    print("[INFO]: PSRT's weights are 830 MB, of which 54 MB stay", file=sys.stderr, flush=True)
+    full = folder / "full.pth"
+    download(PSRT_WEIGHTS[0], full, PSRT_WEIGHTS[1])
+    import torch
+
+    # The file also holds an averaged copy of the model, and tables that the model computes.
+    params = torch.load(full, map_location="cpu", weights_only=True)["params"]
+    slim = {k: v.clone() for k, v in params.items() if not k.endswith(PSRT_REBUILT)}
+    torch.save({"params": slim}, folder / "PSRT_Vimeo.pth")
+    full.unlink()
+
+
+def psrt() -> Path:
+    """The folder with PSRT's model files (psrt_arch/) and weights (PSRT_Vimeo.pth)."""
+    return fetched("psrt", *PSRT, fetch_psrt)
+
+
 def link_into_hloc(folder: str) -> None:
     spec = importlib.util.find_spec("hloc")
     if spec is None or spec.origin is None:
@@ -104,6 +160,8 @@ def main(names: list[str]) -> None:
     if "vggsfm" in names:
         url, commit = VGGSFM
         print(fetched("vggsfm", url, commit, lambda partial: install(url, commit, partial)))
+    if "psrt" in names:
+        print(psrt())
 
 
 if __name__ == "__main__":

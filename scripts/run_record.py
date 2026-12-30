@@ -1045,7 +1045,7 @@ def shell(**values: object) -> None:
 def read(path: Path) -> None:
     record = load(path)
     lists = ("mask_prompts", "user_process_args", "process_args", "sfm")
-    texts = ("done", "sfm_done", "video_done", "mask", "camera_repair", "mask_repair")
+    texts = ("done", "sfm_done", "video_done", "mask", "camera_repair", "mask_repair", "enlarge")
     shell(
         **{f"recorded_{name}": record.get(name) or [] for name in lists},
         **{f"recorded_{name}": record.get(name, "") for name in texts},
@@ -1060,7 +1060,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("path", type=Path)
     parser.add_argument("values", nargs="*")
     parser.add_argument("--data", type=Path)
-    for name in ("--preset", "--model", "--steps", "--mask", "--camera-repair", "--mask-repair"):
+    flags = ("--preset", "--model", "--steps", "--mask", "--camera-repair", "--mask-repair")
+    for name in (*flags, "--enlarge"):
         parser.add_argument(name, default="")
     for name in ("--user", "--prompt"):
         parser.add_argument(name, action="append", default=[])
@@ -1087,6 +1088,7 @@ def main(argv: list[str]) -> int:
                     "mask_prompts": given.prompt,
                     "camera_repair": given.camera_repair,
                     "mask_repair": given.mask_repair,
+                    "enlarge": given.enlarge,
                     "preset": preset_name(given.preset),
                     "user_process_args": given.user,
                     "process_args": args,

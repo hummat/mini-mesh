@@ -290,6 +290,9 @@ wrongly.
   part, `auto` (the default) draws the part into those masks from where the other photos show it, and keeps the change
   only if the check then passes. The log names the photos and `images_unrepaired/` keeps them as they were. A broad
   part, such as a rock under a figure, cannot be drawn back whole and is left as it is.
+- `--enlarge <off|on|auto>` — Make the processed photos twice as large before training, with the video upscaler
+  [PSRT](https://github.com/XPixelGroup/RethinkVSRAlignment). **Train with 30,000 steps when it is on**
+  (`train --steps 30000`). Off by default until it has been benchmarked. See [Enlarging small photos](#enlarging-small-photos).
 - `--min-match-ratio <float>` — Fail if fewer than this fraction of images get poses (default: 0.5)
 - `--crop-factor <top bot left right>` — Crop images before processing, or `auto` with masks: cut each
   frame to a window around its mask, all the size of the largest mask box plus 10% a side. Every frame
@@ -300,3 +303,26 @@ gated: accept the license on the model page, then run `hf auth login` or export 
 stops before its first stage. `--mask rembg` needs no login.
 With `--mask sam3`, `docker/run.sh` forwards `HF_TOKEN`; it always mounts the Hugging Face cache
 (including a stored login) from the host's `~/.cache/huggingface`.
+
+### Enlarging small photos
+
+In shop turntable photos a miniature is often only 250 to 700 pixels tall, and the surface cannot show more than the
+photos do. `process --enlarge on` enlarges the processed photos 2x with PSRT, run over them ring by ring in turntable
+order as [Sequence Matters](https://arxiv.org/abs/2412.11525) does, enlarges the masks to match and doubles the focal
+lengths and principal points in `transforms.json`. Training and `export --photo-detail` then use the enlarged photos.
+`--enlarge auto` does so only if the object is small: the median long side of the box around the masks is under 800
+pixels. It needs masks. Run `process --overwrite --enlarge off` to get the photos back as they were.
+
+What has been measured ([issue 66](https://github.com/hummat/mini-mesh/issues/66)): on two rendered figures, whose photos
+were halved and then enlarged, it lowered the surface error by 0.3 to 0.6 degrees in three runs at 30,000 steps, and
+gained nothing at 10,000. On a real figure in 48 photos of 309 x 788 pixels, one run each, hand, knees and belt came
+out crisper at 20,000 steps and a little more so at 30,000, while 30,000 steps on the original photos only added noise.
+The gain shows close up and in a mesh of 100,000 triangles or more; at 40,000 we saw none. Rings of 12 photos work too.
+Single-image upscalers gained nothing visible.
+
+It needs an NVIDIA GPU with 8 GB and time: 48 photos of 309 x 788 take about 12 minutes on an RTX 4070, of
+596 x 632 about 45. Peak GPU memory is 4 GB and 6 GB. `images_2/` and smaller keep the photos at their former sizes.
+
+The model's two files and its weights are the authors' own, downloaded on first use (830 MB, of which 54 MB stay)
+into `~/.cache/torch/mini-mesh`, which needs the network once. Neither the [repository](https://github.com/XPixelGroup/RethinkVSRAlignment)
+nor the weights it links state a licence or any terms of use, so nothing grants commercial use.

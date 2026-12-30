@@ -29,6 +29,8 @@ mini-mesh (scripts/, viewer/)
 ├── Parskatt/RoMaV2 ............ dense matches between frames (train --dense-points, via the fork's dense_points.py)
 │   └── source at ROMAV2_REF in /opt/git/RoMaV2, full image only, run by the main environment's Python; weights and DINOv3 code from torch.hub
 ├── rembg ...................... automatic background removal (process --mask rembg, BiRefNet general)
+├── XPixelGroup/RethinkVSRAlignment  PSRT video upscaler (process --enlarge, scripts/enlarge.py, psrt.py), no licence:
+│   └── model files and weights fetched on first use (scripts/fetch_models.py, pinned and checksummed), never bundled
 ├── Instant Meshes ............. quad-dominant remeshing (export --retopo instant), prebuilt binary
 ├── glTF Transform ............. compressed web copy of a mesh (export), with Node from NODE_IMAGE
 ├── splat-transform ............ SOG file of a splat (export --sog), on the GPU through Vulkan

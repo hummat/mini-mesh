@@ -28,6 +28,8 @@ NON_COMMERCIAL = {
     "metric3d": "Metric3D's weights state no licence, so nothing grants commercial use",
     # export --delight
     "idarb": "IDArb's weights state no licence, so nothing grants commercial use",
+    # process --enlarge
+    "psrt": "PSRT's code and weights state no licence, so nothing grants commercial use",
     # create.py model --backend
     "pixal3d": "Pixal3D bakes its textures with nvdiffrast, which is for non-commercial use only",
 }
