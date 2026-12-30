@@ -58,12 +58,11 @@ import fcntl
 import json
 import os
 import re
-import shlex
-import shutil
 import sys
 import time
-import uuid
-import zipfile
+
+# shlex, shutil, uuid and zipfile are imported where they are used: run.sh calls this some twenty
+# times a run, and most calls need none of them.
 from contextlib import suppress
 from fnmatch import fnmatch
 from pathlib import Path
@@ -147,6 +146,8 @@ def there(path: Path) -> bool:
 
 def remove(path: Path) -> None:
     if path.is_dir() and not path.is_symlink():
+        import shutil
+
         shutil.rmtree(path)
     else:
         path.unlink(missing_ok=True)
@@ -325,6 +326,8 @@ class Made:
     def keep_copy(self, name: str) -> None:
         kept = free(self.kept / name)
         kept.parent.mkdir(parents=True, exist_ok=True)
+        import shutil
+
         shutil.copy2(self.folder / name, kept, follow_symlinks=False)
         # export.sh reads the names that `export-paint` prints.
         print(f"[INFO]: {kept} is a copy of {name}, which this run may replace", file=sys.stderr)
@@ -560,6 +563,8 @@ def training_files(run: Path) -> list[str]:
 
 def steps(run: Path) -> list[int]:
     """The steps whose checkpoint is complete: it is a zip archive, whose directory comes last."""
+    import zipfile
+
     found = ((re.fullmatch(r"step-(\d+)\.ckpt", p.name), p) for p in run.glob("*_models/*"))
     return sorted(int(match[1]) for match, path in found if match and zipfile.is_zipfile(path))
 
@@ -1027,6 +1032,8 @@ def result(run: Path) -> str:
 
 def shell(**values: object) -> None:
     """Print VALUES as shell assignments."""
+    import shlex
+
     for name, value in values.items():
         if isinstance(value, list):
             print(f"{name}=({shlex.join(map(str, value))})")
@@ -1088,6 +1095,8 @@ def main(argv: list[str]) -> int:
         case "clear":
             clear(path, first, given.fresh, given.restore, given.scales)
         case "end":
+            import uuid
+
             ended = {"done": True, "id": uuid.uuid4().hex}
             Made(path.parent).settle()
             write(path, load(path) | (ended if first == "process" else {f"{first}_done": True}))

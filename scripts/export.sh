@@ -127,7 +127,7 @@ sog_output() {
 
 # run_record.py keeps what each output was made from and with, and how outputs replace each other.
 run_record() {
-  python3 -I "$script_dir/run_record.py" "$@"
+  python3 -I -S "$script_dir/run_record.py" "$@"
 }
 
 # Options shape an export only when it is made: a finished output is kept whatever a later run asks for,

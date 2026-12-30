@@ -51,7 +51,7 @@ finish_script() {
   if [ "$exit_code" -eq 0 ] && [ -f "${input_dir:-}/camera_check.json" ]; then
     while IFS= read -r warning; do
       [ -z "$warning" ] || emit notice "text=$warning"
-    done < <(python3 -c 'import json, sys
+    done < <(python3 -I -S -c 'import json, sys
 print(*json.load(open(sys.argv[1])).get("notices", []), sep="\n")' "$input_dir/camera_check.json")
   fi
   if [ "$exit_code" -ne 0 ] && ! [ -e "${MINI_MESH_ATTEMPT_DIR:-}/stop" ]; then
@@ -107,9 +107,10 @@ trap 'stopped_by=INT; exit 130' INT
 trap 'stopped_by=TERM; exit 143' TERM
 
 # What mini-mesh made and from what: the rules for deleting, keeping and reusing are in run_record.py.
-# -I: the sitecustomize that env.sh puts on PYTHONPATH imports torch, a second per call.
+# -I: the sitecustomize that env.sh puts on PYTHONPATH imports torch, a second per call. -S: it needs no
+# packages.
 run_record() {
-  python3 -I "$script_dir/run_record.py" "$@"
+  python3 -I -S "$script_dir/run_record.py" "$@"
 }
 
 # SfM ran to its end, undistortion included. Without a record its model tells: it is written last.
@@ -1630,7 +1631,7 @@ else
     if [ "$mask" != none ]; then
       # Masked images carry the object in alpha; the sdfstudio fork's dataparser reads this key
       # to load alpha as the foreground-mask label (older fork versions ignore it).
-      run_cmd python3 - "$input_dir/transforms.json" <<'EOF'
+      run_cmd python3 -I -S - "$input_dir/transforms.json" <<'EOF'
 import json
 import sys
 

@@ -8,7 +8,6 @@ An ordinary photo has no border that white, so its mask stays as it is.
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import binary_dilation, label, maximum_filter, minimum_filter
 
 WHITE = 250  # the lowest channel of a clipped backdrop
 NEARLY_ALL = 0.95  # of the border; a turntable set leaves a faint shade along one side
@@ -39,6 +38,9 @@ def repaired(photo: Image.Image, alpha: Image.Image) -> np.ndarray | None:
     full = np.asarray(photo)
     if not _on_white(full):
         return None
+    # here, not at the top: scipy takes most of a second to load, and most photos end above
+    from scipy.ndimage import binary_dilation, label, maximum_filter, minimum_filter
+
     lowest = full.min(axis=2)
     before = np.asarray(alpha) > 127
     reach = round(RIM * max(1.0, max(photo.size) / SIDE))

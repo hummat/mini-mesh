@@ -25,8 +25,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from scipy.optimize import least_squares
-from scipy.spatial.transform import Rotation
+
+# scipy is imported where it is used: it takes most of a second to load, and a set that is no
+# turntable, or has no photo left out, ends before that.
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import object_bound  # noqa: E402
@@ -49,6 +50,8 @@ class Turntable:
     """The axis and ring places that the fitting cameras give."""
 
     def __init__(self, poses: dict[str, np.ndarray], layout: sfm_fallback.Layout) -> None:
+        from scipy.spatial.transform import Rotation
+
         self.layout = layout
         rings: dict[int, list[str]] = {}
         for name in poses:
@@ -85,6 +88,8 @@ class Turntable:
         return float(np.angle(np.exp(2j * np.pi * steps / self.layout.steps)))
 
     def turn(self, step: int) -> np.ndarray:
+        from scipy.spatial.transform import Rotation
+
         return Rotation.from_rotvec(self.axis * 2 * np.pi * step / self.layout.steps).as_matrix()
 
     def base(self, name: str, pose: np.ndarray) -> np.ndarray:
@@ -104,6 +109,8 @@ class Turntable:
 
     @staticmethod
     def mean(bases: list[np.ndarray]) -> np.ndarray:
+        from scipy.spatial.transform import Rotation
+
         middle = np.eye(4)
         turns = Rotation.from_matrix(np.stack([b[:3, :3] for b in bases]))
         middle[:3, :3] = turns.mean().as_matrix()
@@ -111,6 +118,8 @@ class Turntable:
         return middle
 
     def agrees(self, base: np.ndarray, ring: np.ndarray) -> bool:
+        from scipy.spatial.transform import Rotation
+
         turn = Rotation.from_matrix(base[:3, :3] @ ring[:3, :3].T).magnitude()
         distance = np.linalg.norm(ring[:3, 3] - self.point)
         shift = np.linalg.norm(base[:3, 3] - ring[:3, 3])
@@ -126,6 +135,8 @@ class Turntable:
 
     def starts(self, name: str) -> list[np.ndarray]:
         """Poses to solve from: the ring's place, and the other rings' tilted up and down."""
+        from scipy.spatial.transform import Rotation
+
         ring = self.layout.frames[name][0]
         found = [self.pose(name, self.rings[ring])] if ring in self.rings else []
         for other in sorted(self.rings, key=lambda r: abs(r - ring)):
@@ -168,6 +179,9 @@ def solve(
 ) -> np.ndarray | None:
     """The pose that most of the 2D-3D matches agree on, started from each of STARTS. XY and PX,
     the size of a pixel of an 800 px photo, are in normalised image coordinates."""
+    from scipy.optimize import least_squares
+    from scipy.spatial.transform import Rotation
+
     best, count = None, MIN_INLIERS - 1
     for start in starts:
 

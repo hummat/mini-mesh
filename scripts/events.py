@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import argparse
 import fcntl
-import importlib.metadata
 import json
 import os
 import re
@@ -171,6 +170,8 @@ def offer_model(
 
 def versions() -> dict[str, str | None]:
     """The versions of the programs the stages run, in this environment."""
+    import importlib.metadata  # here: it doubles the time every other record takes to start
+
     found: dict[str, str | None] = {}
     for package in ("sdfstudio", "nerfstudio"):
         try:
