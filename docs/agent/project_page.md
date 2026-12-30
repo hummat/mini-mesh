@@ -17,6 +17,10 @@ npm run site upload remote:bucket/folder    # rclone: upload what is listed, del
 npm run site build -- --assets https://example.com/folder/   # the pages to publish
 ```
 
+The live site has its models in `r2:hummat-assets/mini-mesh`, served from `https://assets.hummat.com/mini-mesh/`. Its
+pages are the content of `site-dist/`, built with that address, on the branch `gh-pages`. Upload the models first, then
+push the pages, so that no page asks for a file that is not there yet.
+
 `add` makes the small copy for the web, the preview pictures and the twelve views of the gallery card. It needs `uv`,
 a graphics card and Playwright's Chromium (`npx playwright install chromium`). It reads one file per model:
 
