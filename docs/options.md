@@ -325,7 +325,7 @@ upscalers gained nothing visible.
 to 10.60 degrees on tarian and from 6.42 to 6.30 on warrior-horseback (one run each), and on a real figure it closed
 holes in a chest that an arm and a pole hide from most photos.
 
-It needs an NVIDIA GPU with 8 GB and time: 48 photos of 309 x 788 take about 12 minutes on an RTX 4070, of
+Enlarging needs an NVIDIA GPU with 8 GB, and time: 48 photos of 309 x 788 take about 12 minutes on an RTX 4070, of
 596 x 632 about 45. Peak GPU memory is 4 GB and 6 GB. `images_2/` and smaller keep the photos at their former sizes.
 
 The model's two files and its weights are the authors' own, downloaded on first use (830 MB, of which 54 MB stay)
