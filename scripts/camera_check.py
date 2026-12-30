@@ -21,11 +21,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+
+# The projections are small matrix products, run from a thread pool: OpenBLAS's own threads only
+# spin there, at several times the CPU time of the product. run.sh has set it to all cores.
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
 
 import numpy as np
 from PIL import Image
@@ -47,6 +52,7 @@ import object_bound  # noqa: E402
 
 SIDE = 640  # the masks are checked at this longest side
 EVERY = 2  # of the outline's pixels
+STRIDE = 16  # of the points along the outline's rays, tried ahead of the others
 KEEP = 0.9  # share of the other masks that must hold a point, as the object bound asks
 # A part that this share of the other masks hold, and the rest lack, carves the hull above without
 # a camera being wrong. A wrong camera's outline stands free of this looser hull too.
@@ -144,6 +150,33 @@ def holds(view: View, points: np.ndarray) -> np.ndarray:
     return held
 
 
+def count_misses(
+    views: list[View],
+    others: list[int],
+    points: np.ndarray,
+    alive: np.ndarray,
+    limit: int | np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Those of POINTS[ALIVE] that at most LIMIT (one number, or one for each) of the views OTHERS
+    do not hold, and how many do not."""
+    candidates, limit = points[alive], np.broadcast_to(limit, alive.shape)
+    missed = np.zeros(len(alive), np.int16)
+    for j in others:
+        if not len(alive):
+            break
+        missed += ~holds(views[j], candidates)
+        keep = missed <= limit
+        if not keep.all():
+            alive, candidates = alive[keep], candidates[keep]
+            missed, limit = missed[keep], limit[keep]
+    return alive, missed
+
+
+def other_views(n: int, i: int) -> list[int]:
+    """The N views but I, neighbours last: they leave out the least, so start a quarter turn off."""
+    return [j for j in ((i + k + n // 4) % n for k in range(n)) if j != i]
+
+
 def outline_gaps(
     views: list[View], i: int, centre: np.ndarray, half: np.ndarray, keep: float
 ) -> np.ndarray:
@@ -152,17 +185,14 @@ def outline_gaps(
     view = views[i]
     points, ray = ray_points(view, centre, half)
     allowed = int((1 - keep) * (len(views) - 1))
-    alive = np.arange(len(points))
-    missed = np.zeros(len(points), np.int16)
-    for k in range(len(views)):  # neighbours leave out the least, so start a quarter turn off
-        j = (i + k + len(views) // 4) % len(views)
-        if j == i or not len(alive):
-            continue
-        out = ~holds(views[j], points[alive])
-        missed[alive[out]] += 1
-        alive = alive[missed[alive] <= allowed]
+    others = other_views(len(views), i)
     reached = np.zeros(len(view.outline), bool)
-    reached[ray[alive]] = True
+    # One point of a ray in the hull is enough for its pixel, so a few of every ray go first and
+    # the rest only of the rays that are still out.
+    first = np.arange(len(points)) % STRIDE == 0
+    for batch in (np.flatnonzero(first), np.flatnonzero(~first)):
+        alive, _ = count_misses(views, others, points, batch[~reached[ray[batch]]], allowed)
+        reached[ray[alive]] = True
     hit = np.zeros(view.grown.shape, bool)
     u, v = view.outline[:, 0], view.outline[:, 1]
     hit[v[reached], u[reached]] = True
@@ -498,22 +528,36 @@ def carved_points(
     """For every view, the points in space that its mask carves away although the outlines of the
     WORST views reach them, and how many such points there are in all."""
     allowed = int((1 - KEEP) * (len(views) - 1))
+    most = len(views) // 2  # of the masks that may carve a point that still counts
+
+    def of_view(i: int) -> np.ndarray:
+        """Of every ray of view I, the point that most masks hold, where the outline's part most
+        likely is, unless the hull holds it or more than MOST masks carve it."""
+        points, ray = ray_points(views[i], centre, half)
+        others = other_views(len(views), i)
+        first = np.arange(len(points)) % STRIDE == 0
+        sample, missed = count_misses(views, others, points, np.flatnonzero(first), most)
+        # A point that more masks carve than one of its ray's sample cannot be that ray's, and a
+        # ray with a sampled point in the hull has none.
+        fewest = np.full(len(views[i].outline), most)
+        np.minimum.at(fewest, ray[sample], missed)
+        rest = np.flatnonzero(~first)
+        rest = rest[fewest[ray[rest]] > allowed]
+        rest, more = count_misses(views, others, points, rest, fewest[ray[rest]])
+        alive, misses = np.concatenate([sample, rest]), np.concatenate([missed, more])
+        order = np.lexsort((alive, misses, ray[alive]))
+        best = order[np.unique(ray[alive[order]], return_index=True)[1]]
+        return points[alive[best[misses[best] > allowed]]]
+
     carved: list[list[np.ndarray]] = [[] for _ in views]
     total = 0
-    for i in np.argsort(-error)[: min(worst, off_views(error))]:
-        points, ray = ray_points(views[i], centre, half)
-        if not len(points):
-            continue
-        others = [j for j in range(len(views)) if j != i]
-        out = np.stack([~holds(views[j], points) for j in others])
-        misses = out.sum(0)
-        # Of every ray, the point that most masks hold: where the outline's part most likely is.
-        order = np.lexsort((misses, ray))
-        best = order[np.unique(ray[order], return_index=True)[1]]
-        best = best[(misses[best] > allowed) & (misses[best] <= len(views) // 2)]
-        total += len(best)
-        for k, j in enumerate(others):
-            carved[j].append(points[best[out[k, best]]])
+    with ThreadPoolExecutor(4) as pool:
+        chosen = np.argsort(-error)[: min(worst, off_views(error))]
+        for i, best in zip(chosen, pool.map(of_view, chosen), strict=True):
+            total += len(best)
+            for j in range(len(views)):
+                if j != i:
+                    carved[j].append(best[~holds(views[j], best)])
     return [(j, np.concatenate(p)) for j, p in enumerate(carved) if p], total
 
 
@@ -581,8 +625,8 @@ def drawn_into(mask: np.ndarray, part: np.ndarray, camera: dict) -> np.ndarray:
 
 
 def repair_masks(meta: dict, root: Path, part: np.ndarray) -> list[Path]:
-    """Add PART to the masks that lack it, in images and its downscaled copies; the masked images
-    as they were go to images_unrepaired. The images changed."""
+    """Add PART to the masks of the images that lack it (not their downscaled copies); the masked
+    images as they were go to images_unrepaired. The images changed."""
 
     def one(frame: dict) -> Path | None:
         path = root / frame["file_path"]
@@ -599,7 +643,6 @@ def repair_masks(meta: dict, root: Path, part: np.ndarray) -> list[Path]:
         shutil.copy2(path, backup)
         rgba[add, 3] = 255
         Image.fromarray(rgba).save(path)
-        downscaled(root, path, Image.fromarray(rgba[..., 3]))
         return path
 
     with ThreadPoolExecutor(8) as pool:
@@ -633,12 +676,18 @@ def repaired(
         views = list(pool.map(lambda f: load_view(new, root, f), new["frames"]))
     centre, half = (np.array(new["object_bound"][k]) for k in ("center", "half_extents"))
     after = errors(views, centre, half)
-    if passes(after):
-        return changed, new, after
-    for path in changed:
-        shutil.move(root / BACKUP / path.name, path)
+    keep = passes(after)
+
+    def settle(path: Path) -> None:
+        if not keep:
+            shutil.move(root / BACKUP / path.name, path)
         with Image.open(path) as image:
             downscaled(root, path, image.getchannel("A"))
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(settle, changed))
+    if keep:
+        return changed, new, after
     (root / BACKUP).rmdir()
     return None
 

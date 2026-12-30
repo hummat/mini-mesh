@@ -20,7 +20,7 @@ USE_GLOMAP=false
 PAIR_PRIOR=none
 FALLBACK=auto
 
-NUM_THREADS=$(nproc --all)
+NUM_THREADS=$(nproc)
 
 promote_colmap_model() {
   local source_path="$1"

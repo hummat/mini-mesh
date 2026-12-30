@@ -1,7 +1,18 @@
 #!/usr/bin/env bash
 set -e
 
-NUM_THREADS=$(nproc --all)
+# A container on a rented machine sees every core of the host but may use only a share of them. Programs start one
+# thread per core they see, and the kernel then halts all of them most of the time (GLOMAP: 227 threads on 26 cores).
+# So keep to as many cores as the share is; from a random one on, since other containers do the same.
+if read -r quota period 2>/dev/null </sys/fs/cgroup/cpu.max && [ "$quota" != max ]; then
+  cores=$((quota / period > 0 ? quota / period : 1))
+  spare=$(($(nproc --all) - cores))
+  if [ "$spare" -gt 0 ]; then
+    first=$((RANDOM % (spare + 1)))
+    taskset -cp "$first-$((first + cores - 1))" $$ >/dev/null 2>&1 || true
+  fi
+fi
+NUM_THREADS=$(nproc)
 export NUM_THREADS OPENBLAS_NUM_THREADS="$NUM_THREADS" MKL_NUM_THREADS="$NUM_THREADS" \
        OMP_NUM_THREADS="$NUM_THREADS" TBB_NUM_THREADS="$NUM_THREADS"
 

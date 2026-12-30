@@ -172,7 +172,7 @@ if [ "$METHOD" = hloc ]; then
   if [ "$MATCHER" != exhaustive ]; then
     MATCHER=retrieval
   fi
-  NUM_THREADS=$(nproc --all)
+  NUM_THREADS=$(nproc)
 
   python3 "$script_dir/licences.py" "$HLOC_FEATURE" "$HLOC_MATCHER"
   python3 "$script_dir/fetch_models.py" "$HLOC_FEATURE" "$HLOC_MATCHER"
