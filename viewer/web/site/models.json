@@ -1,0 +1,1037 @@
+{
+  "stage": [
+    "coffee-machine",
+    "car-under-tree",
+    "flight-helmet",
+    "gaudi-armchair",
+    "scifi-helmet",
+    "fire-engine",
+    "mosaic-dragon"
+  ],
+  "steps": {
+    "slug": "coffee-machine",
+    "frame": "36",
+    "photo": "coffee-machine-step-photo.cadd2fe776.webp",
+    "shape": "coffee-machine-step-shape.37e32fb8ee.webp",
+    "normals": "coffee-machine-step-normals.f5943236a6.webp",
+    "model": "coffee-machine-step-model.66a827c3a5.webp"
+  },
+  "models": [
+    {
+      "slug": "coffee-machine",
+      "title": "Coffee machine",
+      "about": "An espresso machine filmed on a table with a phone.",
+      "source": "video",
+      "pictures": 128,
+      "colour": "#4c5e60",
+      "up": "z",
+      "view": 30,
+      "download": true,
+      "file": "coffee-machine.a45d5fd7ac.glb",
+      "size": 2518632,
+      "count": 299995,
+      "inputs": [
+        "coffee-machine-input-1.e1d5db61e2.webp",
+        "coffee-machine-input-2.c9bdc2a382.webp",
+        "coffee-machine-input-3.747b29ea49.webp",
+        "coffee-machine-input-4.78fbf2f7bc.webp"
+      ],
+      "card": "coffee-machine-card.e8165ba5f6.jpg",
+      "poster": "coffee-machine-poster.b3bbc196f3.webp",
+      "strip": "coffee-machine-strip.cbf64a8023.webp",
+      "thing": "coffee-machine",
+      "command": "docker/run.sh capture.mp4 sfm --undistort process --mask rembg \\\n  train --preset object-best --normal-prior moge3"
+    },
+    {
+      "slug": "fire-engine",
+      "title": "Fire engine",
+      "about": "A vintage fire engine in its hall, as splats.",
+      "source": "photos",
+      "pictures": 233,
+      "colour": "#3f3a38",
+      "up": "z",
+      "view": {
+        "eye": [
+          -0.8163,
+          0.1429,
+          0.6087
+        ],
+        "target": [
+          0.075,
+          -0.0839,
+          -0.2273
+        ],
+        "limits": {
+          "polar": [
+            0.862,
+            1.437
+          ],
+          "distance": [
+            0.2394,
+            1.3673000000000002
+          ]
+        },
+        "clear": 0.537
+      },
+      "download": true,
+      "file": "fire-engine.b0f3cbc51d.sog",
+      "size": 16182578,
+      "count": 968690,
+      "inputs": [
+        "fire-engine-input-1.3f58cf62c7.webp",
+        "fire-engine-input-2.d7586f70ef.webp",
+        "fire-engine-input-3.8bca4a3727.webp",
+        "fire-engine-input-4.b66af04612.webp"
+      ],
+      "card": "fire-engine-card.1c74cfbbc2.jpg",
+      "poster": "fire-engine-poster.0105345802.webp",
+      "strip": "fire-engine-strip.0c3bca929b.webp",
+      "thing": "fire-engine",
+      "command": "docker/run.sh photos/ sfm \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "where": "Coal Harbour, Vancouver Island, Canada"
+    },
+    {
+      "slug": "gaudi-armchair",
+      "title": "Gaudí armchair",
+      "about": "An armchair by Antoni Gaudí that could only be filmed from the front.",
+      "source": "video",
+      "pictures": 4,
+      "colour": "#4a5a52",
+      "up": "y",
+      "view": 35,
+      "download": true,
+      "generated": {
+        "by": "Tripo H3.5",
+        "invented": "the back and both sides",
+        "drawings": {
+          "by": "Nano Banana 3",
+          "files": [
+            "gaudi-armchair-drawn-1.4ff2ec62d0.webp",
+            "gaudi-armchair-drawn-2.38f4046b4a.webp",
+            "gaudi-armchair-drawn-3.f6b17970d2.webp"
+          ]
+        }
+      },
+      "file": "gaudi-armchair.420f013117.glb",
+      "size": 2368152,
+      "count": 288864,
+      "inputs": [
+        "gaudi-armchair-input-1.fb2276bd0f.webp",
+        "gaudi-armchair-input-2.511aa5e7a9.webp",
+        "gaudi-armchair-input-3.cc19ed263a.webp",
+        "gaudi-armchair-input-4.1a6b812cfe.webp"
+      ],
+      "card": "gaudi-armchair-card.04d86314b4.jpg",
+      "poster": "gaudi-armchair-poster.42b90ec751.webp",
+      "strip": "gaudi-armchair-strip.b2e10c8bb2.webp",
+      "command": "uv run scripts/create.py new gaudi-armchair front=1.jpg\nuv run scripts/create.py views gaudi-armchair --draw\nuv run scripts/create.py model gaudi-armchair --backend tripo",
+      "where": "Casa Milà, Barcelona, Spain"
+    },
+    {
+      "slug": "flight-helmet",
+      "title": "Flight helmet",
+      "about": "A leather flying helmet with goggles and oxygen mask on a wooden stand.",
+      "source": "renders",
+      "pictures": 84,
+      "colour": "#4a6272",
+      "up": "z",
+      "view": -20,
+      "download": true,
+      "credit": {
+        "title": "Flight Helmet",
+        "by": "Gary Hsu",
+        "licence": "CC0",
+        "url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/FlightHelmet"
+      },
+      "file": "flight-helmet.4592ba0a9c.glb",
+      "size": 2812544,
+      "count": 299995,
+      "inputs": [
+        "flight-helmet-input-1.f5b89eef3a.webp",
+        "flight-helmet-input-2.201f9c255b.webp",
+        "flight-helmet-input-3.b2969a3ba6.webp",
+        "flight-helmet-input-4.f21a1b38f2.webp"
+      ],
+      "card": "flight-helmet-card.b8055d8717.jpg",
+      "poster": "flight-helmet-poster.52b64a4f50.webp",
+      "strip": "flight-helmet-strip.90c367bdba.webp",
+      "command": "docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3"
+    },
+    {
+      "slug": "car-under-tree",
+      "title": "Car wreck",
+      "about": "A car under a fallen tree at a roadside, covered in stickers.",
+      "source": "video",
+      "pictures": 124,
+      "colour": "#4c4a3c",
+      "up": "z",
+      "view": {
+        "eye": [
+          -0.6941,
+          0.0798,
+          -0.5745
+        ],
+        "target": [
+          0.0021,
+          0.0586,
+          0.0501
+        ],
+        "limits": {
+          "polar": [
+            1.359,
+            1.705
+          ],
+          "distance": [
+            0.2958,
+            1.1033
+          ],
+          "azimuth": [
+            -2.452,
+            0.347
+          ]
+        },
+        "clear": 0.5
+      },
+      "download": true,
+      "file": "car-under-tree.1581d43510.sog",
+      "size": 15656294,
+      "count": 987445,
+      "inputs": [
+        "car-under-tree-input-1.7dd02ac422.webp",
+        "car-under-tree-input-2.e7e5c9ecff.webp",
+        "car-under-tree-input-3.4e3735e93c.webp",
+        "car-under-tree-input-4.321fd87508.webp"
+      ],
+      "card": "car-under-tree-card.c1868def00.jpg",
+      "poster": "car-under-tree-poster.5f111c064a.webp",
+      "strip": "car-under-tree-strip.46b7965ed8.webp",
+      "command": "docker/run.sh capture.mp4 video --fps 3 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "where": "Holberg Road, Vancouver Island, Canada"
+    },
+    {
+      "slug": "scifi-helmet",
+      "title": "Sci-fi helmet",
+      "about": "A battered space helmet with breathing hoses, rebuilt from rendered pictures.",
+      "source": "renders",
+      "pictures": 84,
+      "colour": "#5a4f3c",
+      "up": "z",
+      "view": 40,
+      "download": true,
+      "credit": {
+        "title": "SciFiHelmet",
+        "by": "Michael Pavlovic and Norbert Nopper",
+        "licence": "CC0",
+        "url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SciFiHelmet"
+      },
+      "file": "scifi-helmet.868a0db90e.glb",
+      "size": 2853704,
+      "count": 299996,
+      "inputs": [
+        "scifi-helmet-input-1.54267568d1.webp",
+        "scifi-helmet-input-2.58c195b80b.webp",
+        "scifi-helmet-input-3.2541db25eb.webp",
+        "scifi-helmet-input-4.a129b8881a.webp"
+      ],
+      "card": "scifi-helmet-card.41b6f34fef.jpg",
+      "poster": "scifi-helmet-poster.3aff55ac4c.webp",
+      "strip": "scifi-helmet-strip.2dc7032157.webp",
+      "command": "docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3"
+    },
+    {
+      "slug": "plane-wreck",
+      "title": "Plane wreck",
+      "about": "The wreck of Dakota 576, a transport plane that crashed in the forest, put together from two videos.",
+      "source": "video",
+      "pictures": 424,
+      "colour": "#454b3a",
+      "up": "z",
+      "view": {
+        "eye": [
+          -0.6097,
+          0.211,
+          0.0452
+        ],
+        "target": [
+          -0.0686,
+          0.067,
+          -0.0372
+        ],
+        "limits": {
+          "polar": [
+            1.264,
+            1.68
+          ],
+          "distance": [
+            0.1182,
+            1.1539
+          ],
+          "azimuth": [
+            -2.376,
+            0.467
+          ]
+        },
+        "clear": 0.972
+      },
+      "download": true,
+      "file": "plane-wreck.1ed1777c57.sog",
+      "size": 16071555,
+      "count": 973748,
+      "inputs": [
+        "plane-wreck-input-1.07755263fe.webp",
+        "plane-wreck-input-2.ba8f08cff3.webp",
+        "plane-wreck-input-3.ba1e1f0e1f.webp",
+        "plane-wreck-input-4.c814129bc5.webp"
+      ],
+      "card": "plane-wreck-card.342b21bdd6.jpg",
+      "poster": "plane-wreck-poster.488f911326.webp",
+      "strip": "plane-wreck-strip.ea7345edbe.webp",
+      "command": "docker/run.sh frames/ sfm --method hloc --hloc_feature aliked-n16 \\\n  --hloc_matcher aliked+lightglue --matcher sequential --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "besides": "The frames come from two videos. Learned features (ALIKED) placed all 424; the usual SIFT features found only half. The cameras were then refined once more in COLMAP.",
+      "where": "the forest near Port Hardy, Vancouver Island, Canada"
+    },
+    {
+      "slug": "teapot",
+      "title": "Teapot",
+      "about": "A cast-iron teapot with a wire handle, filmed on a garden stool with a phone.",
+      "source": "video",
+      "pictures": 142,
+      "colour": "#6a5f4b",
+      "up": "z",
+      "view": 35,
+      "download": true,
+      "file": "teapot.99bee5d0fc.glb",
+      "size": 2484880,
+      "count": 300000,
+      "inputs": [
+        "teapot-input-1.249e792a34.webp",
+        "teapot-input-2.c11099dabe.webp",
+        "teapot-input-3.5548b74aec.webp",
+        "teapot-input-4.b086ef1704.webp"
+      ],
+      "card": "teapot-card.cea4e8b4ab.jpg",
+      "poster": "teapot-poster.07849a7f1d.webp",
+      "strip": "teapot-strip.b9301a0d63.webp",
+      "thing": "teapot",
+      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort process --mask sam3 --mask-prompt teapot \\\n  train --preset object-best --normal-prior moge3"
+    },
+    {
+      "slug": "mosaic-dragon",
+      "title": "Mosaic dragon",
+      "about": "The tiled dragon on the stairs of Park Güell in Barcelona, filmed among its visitors.",
+      "source": "video",
+      "pictures": 228,
+      "colour": "#3d5a6b",
+      "up": "z",
+      "view": {
+        "eye": [
+          0.3375,
+          0.1446,
+          0.9233
+        ],
+        "target": [
+          0.0947,
+          0.1481,
+          0.3151
+        ],
+        "limits": {
+          "polar": [
+            0.993,
+            1.628
+          ],
+          "distance": [
+            0.26039999999999996,
+            1.3838000000000001
+          ]
+        },
+        "clear": 0.464
+      },
+      "download": true,
+      "file": "mosaic-dragon.05492973ae.sog",
+      "size": 15521851,
+      "count": 983149,
+      "inputs": [
+        "mosaic-dragon-input-1.403cfc8069.webp",
+        "mosaic-dragon-input-2.8eb06b5bf4.webp",
+        "mosaic-dragon-input-3.b7107ea601.webp",
+        "mosaic-dragon-input-4.963e205ac3.webp"
+      ],
+      "card": "mosaic-dragon-card.6c911c02fd.jpg",
+      "poster": "mosaic-dragon-poster.3ac9b3408d.webp",
+      "strip": "mosaic-dragon-strip.569f01c4f5.webp",
+      "command": "docker/run.sh capture.mp4 sfm \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "where": "Park Güell, Barcelona, Spain"
+    },
+    {
+      "slug": "gramophone",
+      "title": "Gramophone",
+      "about": "A gramophone in a sitting room, as splats.",
+      "source": "photos",
+      "pictures": 66,
+      "colour": "#4d4638",
+      "up": "z",
+      "view": {
+        "eye": [
+          -0.8156,
+          0.3532,
+          0.106
+        ],
+        "target": [
+          -0.1203,
+          0.2266,
+          0.0258
+        ],
+        "limits": {
+          "polar": [
+            1.313,
+            1.464
+          ],
+          "distance": [
+            0.32280000000000003,
+            1.1132000000000002
+          ],
+          "azimuth": [
+            -1.975,
+            -0.116
+          ]
+        },
+        "clear": 0.51
+      },
+      "download": true,
+      "file": "gramophone.48e131f627.sog",
+      "size": 15274153,
+      "count": 970839,
+      "inputs": [
+        "gramophone-input-1.11241baccc.webp",
+        "gramophone-input-2.860516747f.webp",
+        "gramophone-input-3.3570f1fc4b.webp",
+        "gramophone-input-4.05e35308f1.webp"
+      ],
+      "card": "gramophone-card.f42388246c.jpg",
+      "poster": "gramophone-poster.7aa2f692d9.webp",
+      "strip": "gramophone-strip.aa75ec9ab9.webp",
+      "command": "docker/run.sh photos/ sfm \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "where": "Casa Milà, Barcelona, Spain"
+    },
+    {
+      "slug": "brass-goblets",
+      "title": "Brass goblets",
+      "about": "Three old brass goblets, open to the bottom, rebuilt from rendered pictures.",
+      "source": "renders",
+      "pictures": 84,
+      "colour": "#3f4a55",
+      "up": "z",
+      "view": 70,
+      "download": true,
+      "credit": {
+        "title": "Brass Goblets",
+        "by": "Tina",
+        "licence": "CC0",
+        "url": "https://polyhaven.com/a/brass_goblets"
+      },
+      "file": "brass-goblets.188a6ba0dd.glb",
+      "size": 1905284,
+      "count": 299998,
+      "inputs": [
+        "brass-goblets-input-1.470bca049e.webp",
+        "brass-goblets-input-2.a759dc42f8.webp",
+        "brass-goblets-input-3.cc1ac6652e.webp",
+        "brass-goblets-input-4.d872cc5191.webp"
+      ],
+      "card": "brass-goblets-card.a70ece5786.jpg",
+      "poster": "brass-goblets-poster.d5e2c506e1.webp",
+      "strip": "brass-goblets-strip.0a28d0da99.webp",
+      "command": "docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.sdf-field.appearance radiance"
+    },
+    {
+      "slug": "seaplane-dock",
+      "title": "Seaplane at the dock",
+      "about": "A seaplane parked between its hangar and the water, filmed all the way round.",
+      "source": "video",
+      "pictures": 326,
+      "colour": "#3b5568",
+      "up": "z",
+      "view": {
+        "eye": [
+          0.1753,
+          -0.0799,
+          -0.799
+        ],
+        "target": [
+          0.1201,
+          -0.0128,
+          -0.2363
+        ],
+        "limits": {
+          "polar": [
+            1.471,
+            1.742
+          ],
+          "distance": [
+            0.207,
+            1.0384
+          ]
+        },
+        "clear": 0.464
+      },
+      "download": true,
+      "file": "seaplane-dock.ab921aba34.sog",
+      "size": 14504454,
+      "count": 943233,
+      "inputs": [
+        "seaplane-dock-input-1.1d6ea5fd62.webp",
+        "seaplane-dock-input-2.aa90d44808.webp",
+        "seaplane-dock-input-3.2841d748ae.webp",
+        "seaplane-dock-input-4.04131a57f1.webp"
+      ],
+      "card": "seaplane-dock-card.1623d4ff80.jpg",
+      "poster": "seaplane-dock-poster.be0609ce28.webp",
+      "strip": "seaplane-dock-strip.b0d0a8cbfa.webp",
+      "thing": "seaplane",
+      "command": "docker/run.sh capture.mp4 video --fps 3 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "where": "Coal Harbour, Vancouver Island, Canada"
+    },
+    {
+      "slug": "office",
+      "title": "Office",
+      "about": "A writing desk with its telephone, typewriter and inkwells in a Gaudí house.",
+      "source": "video",
+      "pictures": 72,
+      "colour": "#4a3a33",
+      "up": "z",
+      "view": {
+        "eye": [
+          -0.6782,
+          0.5441,
+          0.57
+        ],
+        "target": [
+          -0.0921,
+          0.2679,
+          0.203
+        ],
+        "limits": {
+          "polar": [
+            0.747,
+            1.397
+          ],
+          "distance": [
+            0.28319999999999995,
+            1.0472000000000001
+          ],
+          "azimuth": [
+            -1.801,
+            0.24
+          ]
+        },
+        "clear": 0.452
+      },
+      "download": true,
+      "file": "office.d755ab8af2.sog",
+      "size": 15068857,
+      "count": 959033,
+      "inputs": [
+        "office-input-1.915707a28f.webp",
+        "office-input-2.896bac213d.webp",
+        "office-input-3.95004d38f1.webp",
+        "office-input-4.2568aea7f1.webp"
+      ],
+      "card": "office-card.4867da641f.jpg",
+      "poster": "office-poster.f41017d207.webp",
+      "strip": "office-strip.bca8463f0b.webp",
+      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "where": "Casa Milà, Barcelona, Spain"
+    },
+    {
+      "slug": "gothic-statue",
+      "title": "Gothic statue",
+      "about": "A crowned figure in a long robe holding an open book, rebuilt from rendered pictures.",
+      "source": "renders",
+      "pictures": 84,
+      "colour": "#5d5a6e",
+      "up": "z",
+      "view": 215,
+      "download": true,
+      "credit": {
+        "title": "Gothic Statue",
+        "by": "Benny Weimer",
+        "licence": "CC0",
+        "url": "https://polyhaven.com/a/gothic_statue"
+      },
+      "file": "gothic-statue.ab9843733a.glb",
+      "size": 2418144,
+      "count": 299999,
+      "inputs": [
+        "gothic-statue-input-1.73aa17dfa9.webp",
+        "gothic-statue-input-2.4f1f9c2b77.webp",
+        "gothic-statue-input-3.89e99e1cb5.webp",
+        "gothic-statue-input-4.e0a05a5e0b.webp"
+      ],
+      "card": "gothic-statue-card.371d3d3fca.jpg",
+      "poster": "gothic-statue-poster.00eacf5c2a.webp",
+      "strip": "gothic-statue-strip.919bb03ab7.webp",
+      "command": "docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.sdf-field.appearance radiance"
+    },
+    {
+      "slug": "door-knocker",
+      "title": "Door knocker",
+      "about": "A grim face with a ring in its beard, on an old wooden door.",
+      "source": "video",
+      "pictures": 157,
+      "colour": "#3f5458",
+      "up": "z",
+      "view": {
+        "eye": [
+          -1.089,
+          0.1056,
+          0.8164
+        ],
+        "target": [
+          -0.1937,
+          0.0943,
+          0.0927
+        ],
+        "limits": {
+          "polar": [
+            0.696,
+            2.41
+          ],
+          "distance": [
+            0.4026,
+            1.2661000000000002
+          ],
+          "azimuth": [
+            -2.025,
+            0.327
+          ]
+        },
+        "clear": 0.548,
+        "up": [
+          -0.0597,
+          0.9942,
+          -0.0893
+        ]
+      },
+      "download": true,
+      "file": "door-knocker.460d5ad4f5.sog",
+      "size": 15561802,
+      "count": 994921,
+      "inputs": [
+        "door-knocker-input-1.ba6ce3da93.webp",
+        "door-knocker-input-2.e9f775e7d8.webp",
+        "door-knocker-input-3.1fabb43732.webp",
+        "door-knocker-input-4.ddc10d89ee.webp"
+      ],
+      "card": "door-knocker-card.c08a9501ab.jpg",
+      "poster": "door-knocker-poster.8806ca22ae.webp",
+      "strip": "door-knocker-strip.d33a41fcb0.webp",
+      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "where": "Trastevere, Rome, Italy"
+    },
+    {
+      "slug": "wall-telephone",
+      "title": "Wall telephone",
+      "about": "An old wooden wall telephone in a Gaudí house, as splats.",
+      "source": "photos",
+      "pictures": 57,
+      "colour": "#5b4636",
+      "up": "z",
+      "view": {
+        "eye": [
+          0.6816,
+          -0.0656,
+          0.9568
+        ],
+        "target": [
+          0.0473,
+          0.0531,
+          0.15
+        ],
+        "limits": {
+          "polar": [
+            1.262,
+            1.765
+          ],
+          "distance": [
+            0.2988,
+            1.1363
+          ],
+          "azimuth": [
+            -0.189,
+            1.631
+          ]
+        },
+        "clear": 0.456
+      },
+      "download": true,
+      "file": "wall-telephone.40888e7da1.sog",
+      "size": 13124926,
+      "count": 908273,
+      "inputs": [
+        "wall-telephone-input-1.b7021de027.webp",
+        "wall-telephone-input-2.3909fb48d1.webp",
+        "wall-telephone-input-3.0da34c6595.webp",
+        "wall-telephone-input-4.f922ee2588.webp"
+      ],
+      "card": "wall-telephone-card.88e8b1b39f.jpg",
+      "poster": "wall-telephone-poster.4047014c02.webp",
+      "strip": "wall-telephone-strip.493f66e73b.webp",
+      "thing": "wall-telephone",
+      "command": "docker/run.sh photos/ sfm \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "where": "Casa Milà, Barcelona, Spain"
+    },
+    {
+      "slug": "thermos",
+      "title": "Thermos",
+      "about": "A dented steel thermos in worn green paint, rebuilt from rendered pictures.",
+      "source": "renders",
+      "pictures": 84,
+      "colour": "#6b5a49",
+      "up": "z",
+      "view": 30,
+      "download": true,
+      "credit": {
+        "title": "Modified Thermos",
+        "by": "Alex Weber",
+        "licence": "CC0",
+        "url": "https://polyhaven.com/a/modified_thermos"
+      },
+      "file": "thermos.744a64bc63.glb",
+      "size": 2144748,
+      "count": 299997,
+      "inputs": [
+        "thermos-input-1.cb5272e708.webp",
+        "thermos-input-2.0c02351782.webp",
+        "thermos-input-3.89fce007ce.webp",
+        "thermos-input-4.c0fd52e61b.webp"
+      ],
+      "card": "thermos-card.18ca3552d5.jpg",
+      "poster": "thermos-poster.51d7af6076.webp",
+      "strip": "thermos-strip.ec4003172c.webp",
+      "thing": "thermos",
+      "command": "docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3"
+    },
+    {
+      "slug": "coffee-machine-splat",
+      "title": "Coffee machine",
+      "about": "The same video as Gaussian splats, with the office around the machine.",
+      "source": "video",
+      "pictures": 128,
+      "colour": "#5c5650",
+      "up": "z",
+      "view": {
+        "eye": [
+          0.7619,
+          0.0549,
+          0.803
+        ],
+        "target": [
+          -0.0329,
+          0.092,
+          0.0295
+        ],
+        "limits": {
+          "polar": [
+            0.711,
+            1.716
+          ],
+          "distance": [
+            0.42719999999999997,
+            1.2210000000000003
+          ]
+        },
+        "clear": 0.583
+      },
+      "download": true,
+      "file": "coffee-machine-splat.6a249f2ef5.sog",
+      "size": 12824022,
+      "count": 859775,
+      "inputs": [
+        "coffee-machine-splat-input-1.40fcbb468c.webp",
+        "coffee-machine-splat-input-2.016df2f153.webp",
+        "coffee-machine-splat-input-3.946b9be3a2.webp",
+        "coffee-machine-splat-input-4.e817d9548c.webp"
+      ],
+      "card": "coffee-machine-splat-card.f0de56a498.jpg",
+      "poster": "coffee-machine-splat-poster.7a4667b9a1.webp",
+      "strip": "coffee-machine-splat-strip.a4489cf819.webp",
+      "thing": "coffee-machine",
+      "command": "docker/run.sh capture.mp4 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000"
+    },
+    {
+      "slug": "teapot-splat",
+      "title": "Teapot",
+      "about": "A cast-iron teapot on a wooden stool in the garden, as splats.",
+      "source": "video",
+      "pictures": 142,
+      "colour": "#4b5748",
+      "up": "z",
+      "view": {
+        "eye": [
+          0.1391,
+          0.3849,
+          -0.831
+        ],
+        "target": [
+          0.0211,
+          0.1704,
+          -0.1373
+        ],
+        "limits": {
+          "polar": [
+            0.579,
+            1.447
+          ],
+          "distance": [
+            0.39840000000000003,
+            1.1649
+          ]
+        },
+        "clear": 0.6
+      },
+      "download": true,
+      "file": "teapot-splat.1aa033b4c7.sog",
+      "size": 15339858,
+      "count": 980897,
+      "inputs": [
+        "teapot-splat-input-1.aafad59bdd.webp",
+        "teapot-splat-input-2.9afd4992c4.webp",
+        "teapot-splat-input-3.0695712682.webp",
+        "teapot-splat-input-4.2b76cd6316.webp"
+      ],
+      "card": "teapot-splat-card.7af138c6c1.jpg",
+      "poster": "teapot-splat-poster.fa87d0083b.webp",
+      "strip": "teapot-splat-strip.0ada7b0602.webp",
+      "thing": "teapot",
+      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000"
+    },
+    {
+      "slug": "coffee-machine-nerf",
+      "title": "Coffee machine",
+      "about": "The same video as a neural radiance field, filmed again along the path of the phone.",
+      "source": "video",
+      "pictures": 128,
+      "colour": "#4b5748",
+      "up": "z",
+      "view": 40,
+      "download": false,
+      "file": "coffee-machine-nerf.6b879a046f.mp4",
+      "size": 2346141,
+      "count": 10,
+      "inputs": [
+        "coffee-machine-nerf-input-1.8f54a50979.webp",
+        "coffee-machine-nerf-input-2.df6bf7c2c3.webp",
+        "coffee-machine-nerf-input-3.38bd6481b3.webp",
+        "coffee-machine-nerf-input-4.60e6d7cab8.webp"
+      ],
+      "card": "coffee-machine-nerf-card.78641273c5.jpg",
+      "poster": "coffee-machine-nerf-poster.03a26f4f44.webp",
+      "strip": "coffee-machine-nerf-strip.9c7796e342.webp",
+      "thing": "coffee-machine",
+      "command": "docker/run.sh capture.mp4 sfm --undistort train --preset nerf"
+    },
+    {
+      "slug": "teapot-nerf",
+      "title": "Teapot",
+      "about": "The same video as a neural radiance field, filmed again along the path of the phone.",
+      "source": "video",
+      "pictures": 219,
+      "colour": "#4b5748",
+      "up": "z",
+      "view": 40,
+      "download": false,
+      "file": "teapot-nerf.9a00603ec4.mp4",
+      "size": 2227060,
+      "count": 10,
+      "inputs": [
+        "teapot-nerf-input-1.5e8669b3fb.webp",
+        "teapot-nerf-input-2.14b40d5e10.webp",
+        "teapot-nerf-input-3.0deb2d07ff.webp",
+        "teapot-nerf-input-4.6026f7fb9e.webp"
+      ],
+      "card": "teapot-nerf-card.c86e842af4.jpg",
+      "poster": "teapot-nerf-poster.7107cf0c89.webp",
+      "strip": "teapot-nerf-strip.b6187c16c5.webp",
+      "thing": "teapot",
+      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort train --preset nerf"
+    },
+    {
+      "slug": "coffee-machine-model",
+      "title": "Coffee machine",
+      "about": "The espresso machine again, generated from four frames of the same video.",
+      "source": "video",
+      "pictures": 4,
+      "colour": "#54605a",
+      "up": "y",
+      "view": 35,
+      "download": true,
+      "generated": {
+        "by": "Tripo H3.5",
+        "invented": "the underside and small lettering"
+      },
+      "file": "coffee-machine-model.142b7578fd.glb",
+      "size": 2581972,
+      "count": 280596,
+      "inputs": [
+        "coffee-machine-model-input-1.e1d5db61e2.webp",
+        "coffee-machine-model-input-2.c9bdc2a382.webp",
+        "coffee-machine-model-input-3.747b29ea49.webp",
+        "coffee-machine-model-input-4.78fbf2f7bc.webp"
+      ],
+      "card": "coffee-machine-model-card.30ef8f050b.jpg",
+      "poster": "coffee-machine-model-poster.c8754ee056.webp",
+      "strip": "coffee-machine-model-strip.cf1ae0bc5f.webp",
+      "thing": "coffee-machine",
+      "command": "uv run scripts/create.py new coffee-machine front=1.jpg left=2.jpg back=3.jpg right=4.jpg\nuv run scripts/create.py model coffee-machine --backend tripo"
+    },
+    {
+      "slug": "fire-engine-model",
+      "title": "Fire engine",
+      "about": "A vintage fire engine cut out of its hall: front and back are filmed, both sides are drawn.",
+      "source": "video",
+      "pictures": 9,
+      "colour": "#3d4f5c",
+      "up": "y",
+      "view": 35,
+      "download": true,
+      "generated": {
+        "by": "Tripo H3.5",
+        "invented": "both sides, the top and the lettering",
+        "drawings": {
+          "by": "Nano Banana 3",
+          "files": [
+            "fire-engine-model-drawn-1.c095b47fa4.webp",
+            "fire-engine-model-drawn-2.98957761ac.webp"
+          ]
+        }
+      },
+      "file": "fire-engine-model.43374ef2d1.glb",
+      "size": 3695352,
+      "count": 291908,
+      "inputs": [
+        "fire-engine-model-input-1.cdd5ce561d.webp",
+        "fire-engine-model-input-2.eb83ccc587.webp",
+        "fire-engine-model-input-3.03abc2c978.webp",
+        "fire-engine-model-input-4.0b18328b4a.webp"
+      ],
+      "card": "fire-engine-model-card.3785f8ba89.jpg",
+      "poster": "fire-engine-model-poster.16f5118a62.webp",
+      "strip": "fire-engine-model-strip.167d7586ab.webp",
+      "thing": "fire-engine",
+      "command": "uv run scripts/create.py new fire-engine front=1.jpg back=2.jpg\nuv run scripts/create.py views fire-engine --draw\nuv run scripts/create.py model fire-engine --backend tripo",
+      "where": "Coal Harbour, Vancouver Island, Canada"
+    },
+    {
+      "slug": "seaplane",
+      "title": "Seaplane",
+      "about": "A seaplane filmed from the dock and redrawn from all four sides.",
+      "source": "video",
+      "pictures": 6,
+      "colour": "#3a6276",
+      "up": "y",
+      "view": 35,
+      "download": true,
+      "generated": {
+        "by": "Tripo H3.5",
+        "invented": "every view was redrawn after the video",
+        "drawings": {
+          "by": "Nano Banana 3",
+          "files": [
+            "seaplane-drawn-1.0d52b1c2a0.webp",
+            "seaplane-drawn-2.a06527dcb5.webp",
+            "seaplane-drawn-3.5af85ac7cb.webp",
+            "seaplane-drawn-4.b201876c55.webp"
+          ]
+        }
+      },
+      "file": "seaplane.62085df2b9.glb",
+      "size": 3413000,
+      "count": 295240,
+      "inputs": [
+        "seaplane-input-1.933efbcbdc.webp",
+        "seaplane-input-2.3792533f27.webp",
+        "seaplane-input-3.c72a0dc603.webp",
+        "seaplane-input-4.6a4b9bc161.webp"
+      ],
+      "card": "seaplane-card.f1b74eb23c.jpg",
+      "poster": "seaplane-poster.2d4e4bd51e.webp",
+      "strip": "seaplane-strip.d3310e7b35.webp",
+      "thing": "seaplane",
+      "command": "uv run scripts/create.py new seaplane 70=1.jpg\nuv run scripts/create.py views seaplane --draw\nuv run scripts/create.py model seaplane --backend tripo",
+      "where": "Coal Harbour, Vancouver Island, Canada"
+    },
+    {
+      "slug": "wall-telephone-model",
+      "title": "Wall telephone",
+      "about": "An old wall telephone taken off its wall.",
+      "source": "video",
+      "pictures": 4,
+      "colour": "#66705f",
+      "up": "y",
+      "view": 35,
+      "download": true,
+      "generated": {
+        "by": "Tripo H3.5",
+        "invented": "the back and both sides",
+        "drawings": {
+          "by": "Nano Banana 3",
+          "files": [
+            "wall-telephone-model-drawn-1.a21e451a00.webp",
+            "wall-telephone-model-drawn-2.d6f0827e05.webp",
+            "wall-telephone-model-drawn-3.e4e5554281.webp"
+          ]
+        }
+      },
+      "file": "wall-telephone-model.c917b83778.glb",
+      "size": 2704920,
+      "count": 298252,
+      "inputs": [
+        "wall-telephone-model-input-1.97f77cc076.webp",
+        "wall-telephone-model-input-2.38f2360e6e.webp",
+        "wall-telephone-model-input-3.ee09c440f6.webp",
+        "wall-telephone-model-input-4.fd2ed81cb3.webp"
+      ],
+      "card": "wall-telephone-model-card.d684115a33.jpg",
+      "poster": "wall-telephone-model-poster.fd1c03ed15.webp",
+      "strip": "wall-telephone-model-strip.0d61916c4c.webp",
+      "thing": "wall-telephone",
+      "command": "uv run scripts/create.py new wall-telephone front=1.jpg\nuv run scripts/create.py views wall-telephone --draw\nuv run scripts/create.py model wall-telephone --backend tripo",
+      "where": "Casa Milà, Barcelona, Spain"
+    },
+    {
+      "slug": "thermos-model",
+      "title": "Thermos",
+      "about": "The same thermos, generated from four of its rendered pictures.",
+      "source": "renders",
+      "pictures": 4,
+      "colour": "#6b5a49",
+      "up": "y",
+      "view": 35,
+      "download": true,
+      "credit": {
+        "title": "Modified Thermos",
+        "by": "Alex Weber",
+        "licence": "CC0",
+        "url": "https://polyhaven.com/a/modified_thermos"
+      },
+      "generated": {
+        "by": "Tripo H3.5",
+        "invented": "the underside and small lettering"
+      },
+      "file": "thermos-model.22d677b5e3.glb",
+      "size": 2560332,
+      "count": 293544,
+      "inputs": [
+        "thermos-model-input-1.a5c7fc59b0.webp",
+        "thermos-model-input-2.9078aff84e.webp",
+        "thermos-model-input-3.728719cbdc.webp",
+        "thermos-model-input-4.41bfc800ad.webp"
+      ],
+      "card": "thermos-model-card.367356c37b.jpg",
+      "poster": "thermos-model-poster.6bdc71d168.webp",
+      "strip": "thermos-model-strip.b87b63be69.webp",
+      "thing": "thermos",
+      "command": "uv run scripts/create.py new thermos front=1.jpg left=2.jpg back=3.jpg right=4.jpg\nuv run scripts/create.py model thermos --backend tripo"
+    }
+  ]
+}

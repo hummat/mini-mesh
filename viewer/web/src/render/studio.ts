@@ -94,11 +94,11 @@ export class Studio {
     this.lamp(meshes, wide);
   }
 
-  /** What a view of the object has to hold whichever way it is turned, the axis it turns on in the middle. */
-  get extent(): { centre: THREE.Vector3; radius: number } {
+  /** The upright cylinder that holds the object whichever way it is turned. */
+  get extent(): { centre: THREE.Vector3; height: number; radius: number } {
     const centre = this.foot.clone();
     centre.y += this.height / 2;
-    return { centre, radius: 1.12 * Math.max(this.height / 2, this.reach) };
+    return { centre, height: this.height, radius: this.reach };
   }
 
   /** Whether the key lamp is on; without it only the environment lights the object. */

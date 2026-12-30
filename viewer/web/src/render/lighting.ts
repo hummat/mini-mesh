@@ -6,6 +6,8 @@ import * as THREE from "three/webgpu";
 // HDRIs: Poly Haven (polyhaven.com), CC0, 2k, loaded from its download server when chosen.
 const HDRI = (slug: string) => `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/${slug}_2k.hdr`;
 
+const BRIGHTEST = 5000;
+
 /** The key lamp of the studio: a big soft box in front, to the left and above. White, so that it tints no paint. */
 export const KEY = { power: 2.7, azimuth: -0.75, height: 0.85, size: 7, distance: 12.7 };
 
@@ -38,7 +40,14 @@ export type Light = keyof typeof LIGHTS;
 /** What LIGHT shines from: an equirectangular image, or a room of lamps to capture. */
 export async function lightSource(light: Light): Promise<THREE.DataTexture | THREE.Scene> {
   const { url } = LIGHTS[light];
-  if (url) return new HDRLoader().loadAsync(url);
+  if (url) {
+    const picture = await new HDRLoader().loadAsync(url);
+    // The sun is as bright as a half float can be; prefiltering it would overflow and turn every surface black.
+    const half = picture.image.data as Uint16Array;
+    const most = THREE.DataUtils.toHalfFloat(BRIGHTEST);
+    for (let i = 0; i < half.length; i++) if (half[i] > most) half[i] = most;
+    return picture;
+  }
   return light === "lamps" ? lampRoom(true) : new RoomEnvironment();
 }
 

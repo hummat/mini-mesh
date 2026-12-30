@@ -2,6 +2,7 @@ import { SparkRenderer, SplatFileType, SplatMesh } from "@sparkjsdev/spark";
 import * as THREE from "three";
 import { extent } from "./load";
 import { OrbitView } from "./orbit";
+import { SplatBlur } from "./splat_blur";
 
 /** A viewport that draws Gaussian splats, with overlays in the same scene. */
 export interface SplatLayer {
@@ -38,6 +39,7 @@ export class SparkLayer extends OrbitView implements SplatLayer {
   private readonly scene = new THREE.Scene();
   private readonly spark: SparkRenderer;
   private splats: SplatMesh | null = null;
+  private blur: SplatBlur | null = null;
   onLost: ((message: string) => void) | null = null;
   private readonly lost = () => this.onLost?.("The browser lost its connection to the graphics card.");
 
@@ -68,6 +70,12 @@ export class SparkLayer extends OrbitView implements SplatLayer {
     return { count, sh: splats.splats?.getNumSh() ?? 0, ...extent(centres) };
   }
 
+  /** Keep what lies within RADIUS of CENTRE sharp and blur the rest; for once, since it changes the shader. */
+  soften(centre: THREE.Vector3, radius: number): void {
+    this.blur = new SplatBlur(this.spark, centre, radius);
+    this.invalidate();
+  }
+
   /** Move the splats by MATRIX. */
   transform(matrix: THREE.Matrix4): void {
     this.splats?.applyMatrix4(matrix);
@@ -77,6 +85,7 @@ export class SparkLayer extends OrbitView implements SplatLayer {
   dispose(): void {
     this.unmount();
     this.clear();
+    this.blur?.dispose();
     this.spark.dispose();
     this.controls.dispose();
     this.renderer.dispose();
@@ -97,7 +106,8 @@ export class SparkLayer extends OrbitView implements SplatLayer {
   }
 
   protected override draw(): void {
-    this.renderer.render(this.scene, this.camera);
+    if (this.blur) this.blur.render(this.renderer, this.scene, this.camera);
+    else this.renderer.render(this.scene, this.camera);
   }
 
   protected override setSize(width: number, height: number, pixelRatio: number): void {

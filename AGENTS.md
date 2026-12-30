@@ -19,6 +19,7 @@ Read relevant `docs/agent/` files before proceeding:
 - `dependencies.md` — read before changing dependencies, forks, or Docker builds
 - `testing_patterns.md` — read before writing tests
 - `releases.md` — read before releasing (conventional commits, git-cliff)
+- `project_page.md` — read before changing the project page or adding a model to its gallery
 - `reconstructing.md` — **read before turning photos, a video or a picture into a model for the user** (route, checks,
   where the result goes so that the app shows it)
 
@@ -50,6 +51,7 @@ Pipeline orchestrated by Bash scripts (`scripts/`). Configuration in `config/*.s
 - `scripts/run.sh` — canonical pipeline entry point
 - `config/defaults.sh` — base defaults for all model types; the other `config/*.sh` are use-case presets (`scripts/preset.sh` loads them, `scripts/presets.py` lists them); `train --preset` resolves bare names in `config/` only, a custom file needs a path with `/`
 - `viewer/` — the app in the browser (`mini-mesh-viewer`): `backend/mini_mesh_viewer/runs.py` turns a preset and its overrides into a run.sh command, `supervise.py` owns the process and writes the journal, `viewer/web/` is the TypeScript client; design in `docs/viewer_design.md`
+- `viewer/web/site/` — the project page and gallery on GitHub Pages: `models.json` lists what is public, `cli.ts` adds, removes, builds and uploads; it draws with the app's own `viewer/web/src/render/` (`docs/agent/project_page.md`)
 - `scripts/events.{py,sh}` — records the pipeline writes for the app when `MINI_MESH_ATTEMPT_DIR` is set, nothing otherwise
 - `docker/run.sh` — Docker wrapper for run.sh; `docker/common.sh` holds the shared defaults (X11 off unless `--show`, viewer port on 127.0.0.1, only the model caches mounted, tokens forwarded per feature). Keep them least-privilege
 - `scripts/clean_splat.py` — post-export splat filter (floaters off the photo path; opacity and crop when asked)

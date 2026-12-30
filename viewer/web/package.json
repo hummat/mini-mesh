@@ -14,7 +14,8 @@
     "format": "biome check --write .",
     "test": "vitest run",
     "e2e": "playwright test",
-    "quality": "playwright test -c playwright.quality.config.ts"
+    "quality": "playwright test -c playwright.quality.config.ts",
+    "site": "node site/cli.ts"
   },
   "dependencies": {
     "@sparkjsdev/spark": "2.4.0",
@@ -32,6 +33,7 @@
     "@types/node": "26.6.12",
     "@types/three": "0.188.0",
     "json-schema-to-typescript": "16.0.0",
+    "sharp": "0.35.6",
     "typescript": "7.1.2",
     "vite": "8.4.5",
     "vite-plugin-singlefile": "2.3.4",
