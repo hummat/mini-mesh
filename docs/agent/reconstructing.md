@@ -11,7 +11,7 @@ below tell you, so open them with your image reader.
 |---|---|
 | Photos or a video all round an object | `docker/run.sh INPUT sfm --undistort process --mask rembg` |
 | The same of a painted miniature on a round base | `docker/run.sh INPUT sfm --undistort train --preset miniature export --base-diameter 25` (base width in mm) |
-| An edited video with cuts or changes of zoom, such as the end of a painting video | `docker/run.sh INPUT video --shots --time_slice START,END process --mask sam3 --mask-prompt "figurine" --mask-prompt "base"`, times in seconds ([shots](../usage.md#stage-options)) |
+| An edited video with cuts or changes of zoom, such as the end of a painting video | `docker/run.sh INPUT video --shots --time_slice START,END process --mask sam3 --mask-prompt "figurine" --mask-prompt "base"`, times in seconds. Follow [An edited or downloaded video](#an-edited-or-downloaded-video) |
 | Many objects, one folder or video each | `scripts/batch.sh PARENT -- ` and the arguments from above ([batches](../usage.md#batch-processing)) |
 | A room or a place to look at | `docker/run.sh INPUT sfm --undistort train --preset splat export --method video`; `splat-web` for a small file on a web page |
 | A scene as a mesh, nothing to mask | `docker/run.sh INPUT` |
@@ -47,6 +47,48 @@ photos, spread evenly all round at two or three heights, with the whole object i
 missing, go on if the user can't take more, and say what will suffer. Glass, clear plastic and mirrors won't work.
 Polished metal can, in soft light and with the normals from step 4, but expect dents and reflections in the colour.
 Washable matte spray helps with all of them, at the price of the real look.
+
+### An edited or downloaded video
+
+A painting video usually shows the finished figure in its last minute. That can be enough for a model, if the shots
+together go all the way round.
+
+1. **Download only that part**, in the best quality. Times are in seconds, and in the new file they start at 0 again:
+
+   ```bash
+   uvx yt-dlp@latest -f "bv*" --download-sections "*1200-1275" --force-keyframes-at-cuts -o "NAME/video.%(ext)s" URL
+   ```
+
+   Check the size with `ffprobe`. If it is smaller than the site offers, yt-dlp's warnings name what it is missing.
+2. **Split it into shots** and stop there:
+   `docker/run.sh NAME/video.mp4 video --shots --fps 5 sfm --skip process --skip train --skip export --skip`. The log
+   lists the shots with their times, and `NAME/images/` holds the frames, named by shot (`s03_0007.jpg`).
+3. **Delete the frames that don't help:** other objects, unpainted stages, titles, crossfades, hands over the figure,
+   and close-ups that show only a part of it. Use a contact sheet of each shot. The next run keeps what is left, as long
+   as you don't pass `--overwrite` to `video`.
+4. **Decide the route.** With 32 or more sharp frames from all sides, go on with step 3 below. If a side is missing or
+   there are only a few still shots, take one frame each of the front, left, back and right and make the model
+   [with Tripo](../create.md#online-with-tripo), for $0.65 after a yes. The frames should show the whole figure.
+5. **Mask with SAM 3** and name every part. The base may be there in one shot and gone in the next, and thin twigs go
+   first. Check cameras and masks as in step 3 below:
+
+   ```bash
+   docker/run.sh NAME/video.mp4 video --shots --fps 5 process --mask sam3 --mask-prompt "figurine" \
+     --mask-prompt "base" --mask-prompt "tree" train --skip export --skip
+   ```
+
+6. **On a black backdrop, train with the mask outlines from the start.** The defaults built a black box around the
+   figure. Run the command of point 5 again, with this in place of its `train --skip export --skip`:
+
+   ```bash
+   train --preset object-best --name final --normal-prior moge3 \
+     --pipeline.model.hull-init True --pipeline.model.fg-mask-loss-mult 0.1 export --matte
+   ```
+
+   For commercial use take `marigold` in place of `moge3`. The high mask loss cuts away whatever the masks miss.
+
+These settings gave a clean model of an orc from 97 frames of one video. They haven't been tried on a second one, so
+compare the result sheet with the frames as in step 5.
 
 ## 3. Masks and cameras, before any training
 
