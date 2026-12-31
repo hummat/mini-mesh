@@ -64,6 +64,7 @@ test("compressed models open, only Draco fetches its decoder, and a scan's resul
     // From one result to another of the same scan, without a detour over another scan.
     scan(root, "packed", "meshopt", "again");
     await page.goto(`${new URL(address).origin}/#/`);
+    await page.getByRole("button", { name: "All 2 results" }).click();
     await page.getByRole("main").getByRole("link", { name: "packed, again" }).click();
     const shown = page.locator("button[aria-current=true]", { hasText: "mesh.clean.glb" });
     await expect(shown).toContainText("again / neus-grid");

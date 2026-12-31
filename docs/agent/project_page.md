@@ -21,6 +21,9 @@ The live site has its models in `r2:hummat-assets/mini-mesh`, served from `https
 pages are the content of `site-dist/`, built with that address, on the branch `gh-pages`. Upload the models first, then
 push the pages, so that no page asks for a file that is not there yet.
 
+**A published page asks for scripts that are gone:** `rsync -a` skips a page whose size and time match the old one, and
+the hashes in the file names all have the same length. Copy `site-dist/` with `rsync -a --checksum --delete --exclude .git`.
+
 `add` makes the small copy for the web, the preview pictures and the twelve views of the gallery card. It needs `uv`,
 a graphics card and Playwright's Chromium (`npx playwright install chromium`). It reads one file per model:
 

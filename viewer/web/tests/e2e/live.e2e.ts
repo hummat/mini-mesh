@@ -340,6 +340,9 @@ test.describe("the gallery", () => {
 
   test("lists what was made, says how, and offers it for another run", async ({ page, service }) => {
     await open(page, service, "#/");
+    const cards = page.getByRole("article");
+    await expect(cards.filter({ hasText: "All 4 results" })).toHaveCount(1); // the statue's best stands for all
+    await page.getByRole("button", { name: "All 4 results" }).click();
     const statue = page.getByRole("region", { name: "statue" });
     await expect(statue.getByRole("article")).toHaveCount(4);
     await expect(page.getByRole("link", { name: /unscanned.*Not scanned yet/ })).toBeVisible();
@@ -347,7 +350,7 @@ test.describe("the gallery", () => {
     await page.getByRole("button", { name: /^Unfinished/ }).click();
     await expect(page.getByRole("article")).toHaveCount(1);
     await expect(page.getByRole("article").getByText("Failed at Shape")).toBeVisible();
-    await page.getByRole("button", { name: /^From pictures/ }).click();
+    await page.getByRole("button", { name: /^Generated/ }).click();
     await expect(page.getByRole("article")).toHaveCount(1);
     await page.getByRole("button", { name: "How rider was made" }).click();
     await expect(page.getByRole("row", { name: /^Generator/ })).toContainText("Tripo");
@@ -366,6 +369,7 @@ test.describe("the gallery", () => {
 
   test("shows two results side by side with only the settings that differ", async ({ page, service }) => {
     await open(page, service, "#/");
+    await page.getByRole("button", { name: "All 4 results" }).click();
     await page.getByRole("checkbox", { name: "Compare statue-b" }).check();
     // The splat no run of the app made goes by its scan's name.
     await page.getByRole("article").filter({ hasText: "Splats" }).getByRole("checkbox").check();
@@ -383,9 +387,12 @@ test.describe("the gallery", () => {
     page.on("request", (r) => r.method() === "PUT" && stored.push(r.url()));
     await open(page, service, "#/");
     const pictures = page.locator(".strip");
+    const all = page.getByRole("button", { name: "All 4 results" });
+    await all.click();
     await expect(pictures).toHaveCount(4); // two found results, a created one and the run of this machine
     expect(new Set(stored).size).toBe(4);
     await page.reload();
+    await all.click();
     await expect(pictures).toHaveCount(4);
     expect(stored).toHaveLength(4);
   });
