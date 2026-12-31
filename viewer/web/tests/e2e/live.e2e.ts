@@ -317,12 +317,18 @@ test("a model from one photo keeps what was typed through a poll that fails", as
     // A running job keeps the page asking.
     const job = { running: true, step: "mask", log: "", error: null };
     return route.fulfill({
-      json: { root: "root", name: "rider", job, views: [view], to_draw: 0, models: [] },
+      json: { root: "root", name: "rider", job, views: [view], to_draw: 3, can_redraw: true, models: [] },
     });
   });
   await open(page, service, "#/one/root/rider");
   const base = page.getByLabel("Base diameter (mm)");
   await base.fill("40");
+  // The redraw is off until asked for, and the price on the button includes it.
+  const sharper = page.getByRole("checkbox", { name: /Redraw the photo sharper/ });
+  await expect(sharper).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "Draw 3 sides for $1.50" })).toBeVisible();
+  await sharper.check();
+  await expect(page.getByRole("button", { name: "Draw 4 pictures for $2.00" })).toBeVisible();
 
   down = true;
   await expect(page.getByText("Trying again")).toBeVisible();
@@ -333,6 +339,7 @@ test("a model from one photo keeps what was typed through a poll that fails", as
   await expect.poll(() => polls).toBeGreaterThan(asked);
   await expect(page.getByText("Trying again")).toBeHidden();
   await expect(base).toHaveValue("40");
+  await expect(sharper).toBeChecked();
 });
 
 test.describe("the gallery", () => {

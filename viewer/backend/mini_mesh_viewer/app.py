@@ -487,7 +487,7 @@ async def photo_project(request: Request) -> Response:
 async def photo_draw(request: Request) -> Response:
     studio, root, name = photo_key(request)
     asked = await body(request, PhotoDraw)
-    await run_in_threadpool(studio.draw, root, name, asked.max_usd)
+    await run_in_threadpool(studio.draw, root, name, asked.max_usd, asked.redraw_front)
     return reply(PhotoRef(root=root, name=name), 202)
 
 

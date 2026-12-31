@@ -51,6 +51,13 @@ It asks before each payment: about $0.10 a drawing and $0.65 for the model, $0.9
 the amounts up front, but the drawings still wait for your yes. Without a terminal it stops after drawing (exit code
 0); accept each side with `review` and run the command again.
 
+**A small or soft figure.** `--redraw-front` also has Nano Banana 3 draw your photo of the front again at 2K, for about
+$0.10 more. In the app it is the box **Redraw the photo sharper too**. It helps when the figure is small or blurred in
+the photo. The redraw is a proposal like a drawn side, so compare it with your photo, above all the face and the mouth.
+`review minis/rider front accept` builds the model from it, `redo --note "..."` draws it again and `skip` keeps your
+photo. Your photo stays in the project either way. It needs a photo of the figure's front, so not `--shows mount-left`
+or `mount-right`. It is off by default. Step by step, it is `views minis/rider --redraw-front --draw`.
+
 A drawing that shows the wrong figure or side is worth another try before you pay for a model:
 
 ```bash
@@ -79,6 +86,11 @@ One person compared models of four painted miniatures blind, each made from one 
 | Tripo against Meshy 7.5 ($1.40 a model), both with the same drawn sides | Tripo 2 : 0 |
 | the photo enlarged by a paid upscaler first, against the photo as it was (two rounds) | better 1, worse 3, same 2 |
 
+The redraw of `--redraw-front` was tried on two miniatures. Each was built once from the photo and once from the redraw,
+with the same drawn sides, and one judge compared the two blind. For a figure 720 pixels tall the redraw won close up
+and was the same at game size. For one 340 pixels tall both were judged the same: sharper with the redraw, but with a
+slightly worse mouth. So it is off by default.
+
 The mannequin is there because image models rarely turn a figure far enough. For five more miniatures, 6 of 10 left and
 right sides came back half turned or showed the back. A note in words ("a full quarter turn, the face in profile") fixed 2
 of the 5 redrawn with one. With a picture of another figure seen from the wanted side, the last 3 came out right at once,
@@ -87,8 +99,8 @@ and with the mannequin the most stubborn of them did so without any note.
 Four figures and one judge are few, and nothing was tried on photos with a busy background, on other kinds of objects
 or on bare metal or unpainted figures. From one picture alone, Tripo painted the unseen back pale and flat. The study
 drew the sides through OpenRouter and was billed $0.06 to $0.11 a drawing; mini-mesh orders the same model from
-fal.ai, which charges by token. In its runs with drawn sides the front photo had been enlarged first; mini-mesh leaves
-that out, as enlarging did not help.
+fal.ai, which charges by token. In its runs with drawn sides the front photo had been enlarged by an upscaler first;
+mini-mesh leaves that out, as enlarging did not help.
 
 ### After the order
 

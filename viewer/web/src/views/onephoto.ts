@@ -18,7 +18,7 @@ const STEPS: Record<string, string> = {
   draw: "Drawing the sides",
   accept: "Taking the drawing",
   redo: "Dropping the drawing",
-  skip: "Leaving the side out",
+  skip: "Putting the drawing aside",
   order: "Making the model",
 };
 const CAPTIONS: Record<PhotoView["state"], string> = {
@@ -58,6 +58,7 @@ export class OnePhotoView implements Page {
     placeholder: "no round base",
   });
   private readonly notes = new Map<string, HTMLInputElement>();
+  private readonly sharper = h("input", { type: "checkbox", onchange: () => this.draw() });
   private lost = false;
   private index: PhotoIndex | null = null;
   private state: PhotoProject | null = null;
@@ -173,7 +174,8 @@ export class OnePhotoView implements Page {
     this.said.textContent = job?.log.trimEnd() ?? "";
     this.said.scrollTop = this.said.scrollHeight;
     const shown = { ...state, job: job ? { running: job.running } : null };
-    redraw(this.steps, JSON.stringify(shown) + prices.key_set, () => this.stepsOf(state));
+    const key = JSON.stringify(shown) + prices.key_set + this.sharper.checked;
+    redraw(this.steps, key, () => this.stepsOf(state));
   }
 
   private start(): Child[] {
@@ -244,11 +246,14 @@ export class OnePhotoView implements Page {
     const { root, name } = state;
     const url = (path: string) =>
       `/api/photo/${encodeURIComponent(root)}/${encodeURIComponent(name)}/files/${path}`;
-    const given = state.views.filter((v) => v.origin === "given");
+    const given = state.views.filter((v) => v.origin !== "generated");
     const drawn = state.views.filter((v) => v.origin === "generated");
+    const front = state.redraw;
     const decided =
       state.views.length > 0 &&
-      state.views.every((v) => v.state === "accepted" || v.state === "skipped") &&
+      [...state.views, ...(front ? [front] : [])].every(
+        (v) => v.state === "accepted" || v.state === "skipped",
+      ) &&
       state.to_draw === 0;
     if (given.length === 0) return [];
     const photos = () =>
@@ -273,7 +278,10 @@ export class OnePhotoView implements Page {
         ),
       ),
     ];
-    const drawCost = state.to_draw * prices.drawing.usd;
+    const sharpen = state.can_redraw && this.sharper.checked;
+    const count = state.to_draw + (sharpen ? 1 : 0);
+    const drawCost = count * prices.drawing.usd;
+    const what = sharpen || front?.state === "requested" ? "picture" : "side";
     sections.push(
       h(
         "section",
@@ -287,20 +295,32 @@ export class OnePhotoView implements Page {
             photos(),
             drawn.map((v) => this.drawing(v, url, idle)),
           ),
-        state.to_draw > 0 &&
+        front && this.redrawn(front, given, url, idle),
+        (state.to_draw > 0 || state.can_redraw) &&
           h(
             "div",
             { class: "order" },
+            state.can_redraw &&
+              h(
+                "label",
+                {
+                  class: "check",
+                  title:
+                    "Helps when the figure is small or blurred in the photo. Check the face of the redraw, above all the mouth.",
+                },
+                this.sharper,
+                `Redraw the photo sharper too (${dollars(prices.drawing.usd)} more)`,
+              ),
             h(
               "button",
               {
                 type: "button",
                 class: "primary",
-                disabled: !idle || !prices.key_set,
+                disabled: !idle || !prices.key_set || count === 0,
                 onclick: () =>
-                  void this.send(() => this.api.drawPhoto(root, name, Number(drawCost.toFixed(2)))),
+                  void this.send(() => this.api.drawPhoto(root, name, Number(drawCost.toFixed(2)), sharpen)),
               },
-              `Draw ${state.to_draw} side${state.to_draw > 1 ? "s" : ""} for ${dollars(drawCost)}`,
+              `Draw ${count} ${what}${count === 1 ? "" : "s"} for ${dollars(drawCost)}`,
             ),
             h(
               "p",
@@ -394,15 +414,34 @@ export class OnePhotoView implements Page {
     );
   }
 
+  /** The redrawn front beside the photo it would replace. */
+  private redrawn(view: PhotoView, given: PhotoView[], url: (path: string) => string, idle: boolean): Child {
+    const photo = given.find((v) => v.side === "front")!;
+    return h(
+      "div",
+      { class: "compare" },
+      h(
+        "figure",
+        null,
+        photo.masked ? maskedPhoto(url(photo.masked), "your photo of the front, to compare") : null,
+        h("figcaption", null, "your photo"),
+      ),
+      this.drawing(view, url, idle),
+    );
+  }
+
   private drawing(view: PhotoView, url: (path: string) => string, idle: boolean): Child {
     const { root, name } = this.project!;
+    const redrawn = view.origin === "redrawn";
+    const side = redrawn ? "redrawn front" : view.side;
+    const keep = redrawn ? "Keep my photo" : "Leave out";
     const note =
       this.notes.get(view.side) ??
       h("input", {
         type: "text",
         maxLength: 500,
         placeholder: "what is wrong with it",
-        "aria-label": `What is wrong with the ${view.side}`,
+        "aria-label": `What is wrong with the ${side}`,
       });
     this.notes.set(view.side, note);
     const review = (decision: "accept" | "redo" | "skip") => () =>
@@ -414,9 +453,17 @@ export class OnePhotoView implements Page {
       "figure",
       null,
       view.picture && (view.state === "accepted" || view.state === "proposed")
-        ? drawnSide(url(view.picture), `the ${view.side}, drawn`)
-        : h("div", { class: "side empty" }, view.state === "skipped" ? "left out" : "not drawn yet"),
-      h("figcaption", null, `${view.side}: ${CAPTIONS[view.state]}`),
+        ? drawnSide(url(view.picture), redrawn ? "the redrawn front" : `the ${view.side}, drawn`)
+        : h(
+            "div",
+            { class: "side empty" },
+            view.state !== "skipped" ? "not drawn yet" : redrawn ? "you keep your photo" : "left out",
+          ),
+      h(
+        "figcaption",
+        null,
+        `${side}: ${redrawn && view.state === "skipped" ? "not used" : CAPTIONS[view.state]}`,
+      ),
       view.looks_like_front && h("p", { class: "problem" }, "This looks like the front again."),
       view.state === "proposed" &&
         h(
@@ -431,13 +478,11 @@ export class OnePhotoView implements Page {
           { type: "button", class: "button", disabled: !idle, onclick: review("redo") },
           "Draw again",
         ),
-        view.state !== "skipped" &&
-          h(
-            "button",
-            { type: "button", class: "button", disabled: !idle, onclick: review("skip") },
-            "Leave out",
-          ),
       ],
+      // A photo to be redrawn can be kept before anything is drawn.
+      view.state !== "skipped" &&
+        (redrawn || view.state !== "requested") &&
+        h("button", { type: "button", class: "button", disabled: !idle, onclick: review("skip") }, keep),
     );
   }
 }

@@ -662,6 +662,7 @@ export interface OwnMasks {
 }
 export interface PhotoDraw {
   max_usd: number;
+  redraw_front: boolean;
 }
 export interface PhotoIndex {
   prices: PhotoPrices;
@@ -689,9 +690,11 @@ export interface PhotoOrder {
   max_usd: number;
 }
 export interface PhotoProject {
+  can_redraw: boolean;
   job: PhotoJob | null;
   models: PhotoModel[];
   name: string;
+  redraw: PhotoView | null;
   root: string;
   to_draw: number;
   views: PhotoView[];
@@ -712,7 +715,7 @@ export interface PhotoModel {
 export interface PhotoView {
   looks_like_front: boolean;
   masked: string | null;
-  origin: "given" | "generated";
+  origin: "given" | "generated" | "redrawn";
   picture: string | null;
   side: string;
   state: "accepted" | "proposed" | "requested" | "skipped";

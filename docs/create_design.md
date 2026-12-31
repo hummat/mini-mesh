@@ -10,8 +10,8 @@ page is for whoever extends the command or builds its screens in the app.
 | `install [BACKEND]` | shows the licences, asks, installs the generator | `.local/create/<backend>/` with `installed.json` (what was accepted, when) |
 | `photo PROJECT PICTURE` | `new`, `views --draw`, a look by the user, `review accept`, `model --backend tripo` | as those |
 | `new PROJECT [SIDE=]PICTURE...` | copies the pictures and masks the object | `pictures/`, `masked/`, `create.json` |
-| `views PROJECT [SIDE...]` | asks for the missing sides; `--draw` has them drawn | `views/<side>.txt` (the prompt), `views/requests.json` |
-| `review PROJECT SIDE accept\|redo\|replace\|skip` | takes or drops a picture of a missing side, or leaves the side out | the decision in `create.json`; dropped pictures in `views/rejected/` |
+| `views PROJECT [SIDE...]` | asks for the missing sides; `--draw` has them drawn; `--redraw-front` asks for the front photo again, sharp | `views/<side>.txt` (the prompt), `views/requests.json` |
+| `review PROJECT SIDE accept\|redo\|replace\|skip` | takes or drops a picture of a missing side or of a redrawn front, or leaves it out | the decision in `create.json`; dropped pictures in `views/rejected/` |
 | `model PROJECT` | cameras, generation, clean-up | `models/<n>/` |
 | `status PROJECT` | nothing | |
 
@@ -27,6 +27,15 @@ until someone puts `views/<side>.png` (or `.jpg`, `.webp`) there, which `status`
 after the review. `model` refuses to start while a picture waits for a decision, and builds without the sides that
 have none.
 
+`--redraw-front` (on `photo` and `views`) adds `redraw` to the front view, which must be a given photo: `side`,
+`azimuth`, `origin` (`redrawn`), `state` (`requested`, `accepted` or `skipped`), `prompt` (`views/front.txt`),
+`history` and `drawn`. It is drawn, listed in `views/requests.json` and reviewed like a side, from the photo alone, with
+the proposal in `views/front.png`. While it is `requested`, `model` refuses to start. Accepting it writes
+`pictures/front-redrawn.png` and `masked/front-redrawn.png`, sets the view's `picture`, `masked`, `sha256`, `by` and
+`origin` (`redrawn`) to those, and keeps the photo's own values under `photo`; `redo` and `skip` put them back. The
+record next to a model therefore says `redrawn` and the image model for the front. `photo` compares the picture it is
+given with `photo.sha256`. The sides are drawn from whichever front is accepted at that time.
+
 `scan` in `create.json` is the scan that the first picture is a photo of, relative to the project: the nearest folder
 above the picture with a `transforms.json` or `sparse/`. The app lists the model with the results of that scan.
 
@@ -37,7 +46,7 @@ from that side as the third picture (`views/turned/<side>.png`, copied when the 
 
 `--draw` does the same as such a person, with `scripts/generators/nano-banana/generate.py`. Its job in
 `views/orders/<n>/job.json` has `backend`, `prompt`, `images` (path and SHA-256, numbered as the prompt does; masked
-where there is a mask) and `output`, the proposal in `views/`.
+where there is a mask) and `output`, the proposal in `views/`. The drawer always makes 2K pictures.
 
 `models/<n>/` holds `job.json` (what the generator got), `mesh_frame.json` (the cameras, as a scan's export writes
 them), `raw.glb`, `log.txt`, `<project>.generated.glb` and `<project>.generated.json`: models with revisions, seed,

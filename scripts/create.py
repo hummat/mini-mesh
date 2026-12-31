@@ -8,7 +8,8 @@ or step by step:
     create.py install                             # once, for Pixal3D; shows the licences and asks
     create.py new minis/rider front=rider.jpg     # mask the pictures
     create.py views minis/rider                   # optional: ask for the sides no picture shows
-    create.py review minis/rider left accept      # decide about each of those
+    create.py review minis/rider left accept      # decide about each of those (and, with
+                                                  # --redraw-front, about the redrawn photo)
     create.py model minis/rider                   # build and clean the mesh
     create.py model minis/rider --backend tripo   # or have it built online, for money
     create.py status minis/rider
@@ -89,6 +90,18 @@ SAME = (
     "in the same hands; never mirror the figure. Only this one figure with its base, whole, "
     "centred, plain white background, no text."
 )
+# For --redraw-front: the given photo of the front again, sharp.
+REDRAW = (
+    "This is a product photograph of one painted tabletop miniature on its round base, on a plain "
+    "white background. Redraw this same photograph at high resolution. Change nothing: identical "
+    "pose, proportions, camera angle and framing, identical colours, paint strokes and "
+    "highlights, the same face with the same expression, the same trims, emblems, straps and "
+    "ornaments, the same base with its stones and grass. Do not add, remove, move, restyle or "
+    "smooth any detail. Only remove blur and compression noise so that what is already there is "
+    "crisp. Keep the background pure white."
+)
+# What a redrawn front replaces in its view; the view keeps these of the photo under `photo`.
+PHOTO_KEYS = ("picture", "masked", "sha256", "mask", "cropped", "fov")
 
 
 class Problem(Exception):
@@ -345,6 +358,12 @@ def entry(state: dict, side: str) -> dict:
         if view["side"] == side:
             return view
     raise Problem(f"The project has no view {side!r}")
+
+
+def drawable(state: dict) -> list[dict]:
+    """What can be drawn and decided on: the views, and in place of a photo that is to be redrawn
+    its `redraw`, which has a state, prompt and history like a drawn side."""
+    return [v.get("redraw", v) for v in state["views"]]
 
 
 def picture_problem(path: Path) -> str | None:
@@ -614,6 +633,9 @@ def attached(project: Path, state: dict, side: str) -> list[str]:
     """The pictures an image tool gets with the prompt for SIDE, as paths in the project."""
     views = {v["side"]: v for v in state["views"]}
     accepted = [v for v in state["views"] if v["state"] == "accepted"]
+    front = views.get("front", {})
+    if side == "front" and "redraw" in front:  # the photo to redraw, nothing else
+        return [front.get("photo", front)["picture"]]
     if (project / pose_of(side)).is_file():  # the picture to repaint comes first
         return [pose_of(side)] + [v["picture"] for v in accepted] + state.get("details", [])
     if halfway(state, side):
@@ -623,7 +645,7 @@ def attached(project: Path, state: dict, side: str) -> list[str]:
         flanks = [s for s in ("right", "left") if views.get(s, {}).get("state") != "skipped"]
         return [picture_of(project, views, s) for s in flanks]
     if side == "back":  # the sides are drawn after it
-        accepted = [v for v in accepted if v["origin"] == "given"]
+        accepted = [v for v in accepted if v["origin"] != "generated"]
     return [v["picture"] for v in accepted] + state.get("details", [])
 
 
@@ -689,7 +711,7 @@ def prompt_for(state: dict, side: str, hint: str | None, posed: bool = False) ->
             if v["side"] == "front"
             else f"a photograph of the figure, {v['side']} view"
             for v in state["views"]
-            if v["state"] == "accepted" and v["origin"] == "given"
+            if v["state"] == "accepted" and v["origin"] != "generated"
         ] + ["a close-up or another photograph of the same figure"] * len(state.get("details", []))
         lines = [
             "The attached pictures all show one painted tabletop miniature on its base"
@@ -735,7 +757,7 @@ def write_requests(project: Path, state: dict) -> None:
             "attach": attached(project, state, v["side"]),
             "save_as": f"views/{v['side']}.png",
         }
-        for v in state["views"]
+        for v in drawable(state)
         if v["state"] == "requested"
     ]
     write_json(project / "views" / "requests.json", wanted)
@@ -760,7 +782,7 @@ def draw(project: Path, state: dict, sides: list[str], limit: float | None) -> N
     like one a user put there."""
     missing = [
         v
-        for v in state["views"]
+        for v in drawable(state)
         if v["side"] in sides and v["state"] == "requested" and not proposed(project, v["side"])
     ]
     missing.sort(key=lambda v: draw_order(state, v["side"]))
@@ -836,11 +858,38 @@ def ask_for_views(args: argparse.Namespace) -> None:
                 shutil.copyfile(TURNED / f"{side}.png", project / example_of(side))
     if len(state["views"]) > MAX_VIEWS:
         raise Problem(f"A generator takes at most {MAX_VIEWS} pictures")
+    if args.redraw_front:
+        ask_for_redraw(project, state)
     save(project, state)
     if args.draw:
-        requested = [v["side"] for v in state["views"] if v["state"] == "requested"]
-        draw(project, state, [a[0] for a in asked] if args.sides else requested, args.max_usd)
+        sides = [a[0] for a in asked] + (["front"] if args.redraw_front else [])
+        if not args.sides:
+            sides = [v["side"] for v in drawable(state) if v["state"] == "requested"]
+        draw(project, state, sides, args.max_usd)
     write_requests(project, state)
+
+
+def ask_for_redraw(project: Path, state: dict) -> None:
+    """Ask for the given photo of the front to be redrawn, unless that has been asked before."""
+    front = next((v for v in state["views"] if v["side"] == "front"), None)
+    if front is None or front["origin"] == "generated":
+        raise Problem(
+            "--redraw-front redraws your photo of the figure's front, and this project has none "
+            "(a rider and mount photographed from the mount's side has no such photo)"
+        )
+    if "redraw" in front:
+        return
+    front["redraw"] = {
+        "side": "front",
+        "azimuth": front["azimuth"],
+        "origin": "redrawn",
+        "state": "requested",
+        "prompt": "views/front.txt",
+        "history": [],
+    }
+    about = state["about"].rstrip(".")
+    prompt = REDRAW + (f" The miniature is {about}." if about else "")
+    (project / front["redraw"]["prompt"]).write_text(prompt + "\n", encoding="utf-8")
 
 
 def render_poses(args: argparse.Namespace, asked: list[tuple[str, float]]) -> None:
@@ -915,7 +964,8 @@ def review(args: argparse.Namespace) -> None:
     project, state = args.project, load(args.project)
     side = side_of(args.side)[0]
     view = entry(state, side)
-    if view["origin"] == "given":
+    item = view.get("redraw", view)  # what is decided on: a redrawn photo, else the view
+    if item["origin"] == "given":
         raise Problem(f"{side} is your own picture; start a new project to change it")
     offered = proposed(project, side)
     if args.decision == "replace":
@@ -928,28 +978,37 @@ def review(args: argparse.Namespace) -> None:
             raise Problem(f"There is no picture for {side}; save one as {project}/views/{side}.png")
     note = {"time": now(), "decision": args.decision, "note": args.note, "by": args.by}
     if args.decision in ("redo", "skip"):
-        dropped = source or (project / view["picture"] if view.get("picture") else None)
-        if dropped is None and args.decision == "redo" and view["state"] != "skipped":
+        # Of a photo to be redrawn, the view holds the redrawn picture only once it was accepted.
+        held = view.get("picture") if item is view or "photo" in view else None
+        dropped = source or (project / held if held else None)
+        if dropped is None and args.decision == "redo" and item["state"] != "skipped":
             raise Problem(f"There is no picture for {side} to redo")
         if dropped is not None:
             old = project / "views" / "rejected"
             old.mkdir(exist_ok=True)
-            kept = old / f"{side}-{len(view['history']) + 1}{dropped.suffix}"
+            kept = old / f"{side}-{len(item['history']) + 1}{dropped.suffix}"
             dropped.rename(kept)
             note |= {"sha256": digest(kept), "picture": str(kept.relative_to(project))}
-        if view.get("masked"):
-            (project / view["masked"]).unlink(missing_ok=True)
-        for key in ("picture", "masked", "sha256", "by", "mask", "cropped", "fov", "drawn"):
-            view.pop(key, None)
+        if item is view:
+            if view.get("masked"):
+                (project / view["masked"]).unlink(missing_ok=True)
+            for key in (*PHOTO_KEYS, "by"):
+                view.pop(key, None)
+        elif "photo" in view:  # back to the photo, whose files were never touched
+            for key in ("picture", "masked"):
+                (project / view[key]).unlink(missing_ok=True)
+            view |= view.pop("photo") | {"origin": "given"}
+            view.pop("by")
+        item.pop("drawn", None)
         if args.decision == "skip" and side == "back":
             # The prompts of sides not drawn yet speak of the back: have them written again.
             for other in state["views"]:
                 undrawn = other["state"] == "requested" and not proposed(project, other["side"])
                 if undrawn and halfway(state, other["side"]):
                     (project / other["prompt"]).unlink(missing_ok=True)
-        view["state"] = "skipped" if args.decision == "skip" else "requested"
+        item["state"] = "skipped" if args.decision == "skip" else "requested"
         if args.note and args.decision == "redo":
-            with (project / view["prompt"]).open("a", encoding="utf-8") as file:
+            with (project / item["prompt"]).open("a", encoding="utf-8") as file:
                 file.write(f"Correct this from the last attempt: {args.note}\n")
     else:
         assert source is not None
@@ -960,9 +1019,11 @@ def review(args: argparse.Namespace) -> None:
         # An accepted picture stays as it is unless the new one gets a usable mask.
         old = [project / view[key] for key in ("picture", "masked") if view.get(key)]
         kept = {path: path.read_bytes() for path in old if path.is_file()}
+        # A redrawn photo gets files of its own, beside those of the photo.
+        new = view if item is view else {"side": f"{side}-redrawn", "origin": "redrawn"}
         try:
-            take_picture(project, view, source)
-            mask_pictures(project, [view], args.mask, args.mask_prompt)
+            take_picture(project, new, source)
+            mask_pictures(project, [new], args.mask, args.mask_prompt)
         except BaseException:
             if kept:
                 for key in ("picture", "masked"):
@@ -973,11 +1034,15 @@ def review(args: argparse.Namespace) -> None:
             raise
         if offered:
             offered.unlink()
-        drawn = view.get("drawn", {})
-        by = args.by or (drawn["by"] if drawn.get("sha256") == view["sha256"] else None)
-        note |= {"sha256": view["sha256"], "by": by}
-        view |= {"state": "accepted", "by": by}
-    view["history"].append(note)
+        drawn = item.get("drawn", {})
+        by = args.by or (drawn["by"] if drawn.get("sha256") == new["sha256"] else None)
+        note |= {"sha256": new["sha256"], "by": by}
+        if item is not view:
+            view.setdefault("photo", {key: view[key] for key in PHOTO_KEYS})
+            view |= {key: new[key] for key in (*PHOTO_KEYS, "origin")}
+        item["state"] = "accepted"
+        view["by"] = by
+    item["history"].append(note)
     save(project, state)
     write_requests(project, state)
 
@@ -1006,7 +1071,7 @@ def pose(
 ) -> tuple[list[dict], str, float | None]:
     """Cameras of the USED views, how they were found and how well they explain the MASKS. `auto`
     tries both ways on several photos and keeps the one whose outlines agree better."""
-    given = [v for v in used if v["origin"] == "given"]
+    given = [v for v in used if v["origin"] != "generated"]
     unnamed = [v["side"] for v in given if v["azimuth"] is None]
     if how == "sides" and unnamed:
         raise Problem(f"--cameras sides needs a side for every picture: {', '.join(unnamed)}")
@@ -1048,14 +1113,16 @@ def label(glb: Path, record: dict) -> None:
 
 def to_build_from(project: Path, state: dict, drop: list[str]) -> list[dict]:
     """The accepted views without those to DROP."""
+    # A side without a drawing is built without; a photo to be redrawn waits for its decision.
     waiting = [
         v["side"]
-        for v in state["views"]
-        if v["state"] == "requested" and proposed(project, v["side"]) is not None
+        for v in drawable(state)
+        if v["state"] == "requested"
+        and (v["origin"] == "redrawn" or proposed(project, v["side"]) is not None)
     ]
     if waiting:
         raise Problem(f"Decide first about {', '.join(waiting)}: create.py review {project} ...")
-    left_out = [v["side"] for v in state["views"] if v["state"] == "requested"]
+    left_out = [v["side"] for v in drawable(state) if v["state"] == "requested"]
     if left_out:
         names = ", ".join(left_out)
         print(f"[INFO]: No picture yet for {names}; building without", file=sys.stderr)
@@ -1291,9 +1358,9 @@ def extras(args: argparse.Namespace, out: Path, final: Path) -> None:
 def finished_model(project: Path) -> Path | None:
     """The newest Tripo model made of exactly the pictures PROJECT has accepted now, once each of
     the four sides is accepted or left out."""
-    views = load(project)["views"]
-    accepted = {v["side"]: v["sha256"] for v in views if v["state"] == "accepted"}
-    decided = {v["side"] for v in views if v["state"] in ("accepted", "skipped")}
+    state = load(project)
+    accepted = {v["side"]: v["sha256"] for v in state["views"] if v["state"] == "accepted"}
+    decided = {v["side"] for v in drawable(state) if v["state"] in ("accepted", "skipped")}
     if not set(MAIN_SIDES) <= decided:
         return None
     for path in sorted((project / "models").glob("[0-9]*/*.generated.json"), reverse=True):
@@ -1312,11 +1379,17 @@ def photo(args: argparse.Namespace) -> None:
     project, service = args.project, SERVICES["tripo"]
     started = (project / "create.json").exists()
     side = args.shows.removeprefix("mount-")
+    if args.redraw_front and args.shows != "front":
+        raise Problem("--redraw-front needs a photo of the figure's front")
+    redraw = None
     if started:
-        given = entry(load(project), side)["sha256"]
+        view = entry(load(project), side)
+        redraw = view.get("redraw")
+        given = view.get("photo", view)["sha256"]
         if not args.picture.is_file() or digest(args.picture) != given:
             raise Problem(f"{project} was started from another picture; choose another folder")
-        if done := finished_model(project):
+        new_redraw = args.redraw_front and not redraw
+        if not new_redraw and (done := finished_model(project)):
             print(
                 f"[INFO]: Nothing ordered: the model of these pictures is finished: {done}\n"
                 f"For a second try, a new order: create.py model {project} --backend tripo "
@@ -1324,7 +1397,8 @@ def photo(args: argparse.Namespace) -> None:
                 file=sys.stderr,
             )
             return
-    total = 3 * DRAWING.usd + service.usd
+    redrawn = redraw["state"] != "skipped" if redraw else args.redraw_front
+    total = (3 + redrawn) * DRAWING.usd + service.usd
     if args.max_usd is not None and total > args.max_usd:
         raise Problem(f"Nothing ordered: about ${total:.2f} is above --max-usd {args.max_usd:g}")
     need_key(service)
@@ -1351,7 +1425,7 @@ def draw_and_order(args: argparse.Namespace) -> None:
     views(argparse.Namespace(**vars(args), sides=[], hint=None, draw=True))
     offered = [
         (v["side"], found)
-        for v in load(project)["views"]
+        for v in drawable(load(project))
         if v["state"] == "requested" and (found := proposed(project, v["side"]))
     ]
     limit = args.max_usd
@@ -1365,6 +1439,10 @@ def draw_and_order(args: argparse.Namespace) -> None:
             f"`create.py review {project} SIDE redo --note ...` draws it again and "
             f"`... SIDE skip` leaves that side out"
         )
+        front = next((v for v in state["views"] if v["side"] == "front"), {})
+        redrawn = "front" in dict(offered) and "redraw" in front
+        if redrawn:
+            redo += " (`... front skip` keeps your photo)"
         if not sys.stdin.isatty():
             print(
                 f"[INFO]: Nothing built yet: look at the drawings first. `create.py review "
@@ -1372,6 +1450,8 @@ def draw_and_order(args: argparse.Namespace) -> None:
                 file=sys.stderr,
             )
             return
+        if redrawn:
+            print("Compare the redrawn front with your photo, above all the face.", file=sys.stderr)
         print(
             "Is each the same figure, seen from its side? Type yes to build the model from them "
             f"for about ${service.usd:.2f} ({service.title}; your masked pictures are uploaded): ",
@@ -1407,7 +1487,7 @@ def revision() -> str | None:
 def summary(project: Path) -> dict:
     """The project as the viewer reads it: create.json, what waits for a decision, the results."""
     state = load(project)
-    for view in state["views"]:
+    for view in drawable(state):
         if view["state"] == "requested" and (offered := proposed(project, view["side"])):
             view |= {"state": "proposed", "proposal": str(offered.relative_to(project))}
             view["looks_like_front"] = looks_like_front(project, state, view["side"])
@@ -1437,17 +1517,27 @@ def prices(args: argparse.Namespace) -> None:
 
 
 def show(state: dict, project: Path) -> None:
+    lines = []
     for view in state["views"]:
+        lines.append((view["side"], view))
+        if (redraw := view.get("redraw")) and redraw["state"] != "accepted":
+            lines.append(("front redraw", redraw))
+    for name, view in lines:
+        accepted = {
+            "given": "ready",
+            "generated": "generated, accepted",
+            "redrawn": f"your photo redrawn by {view.get('by') or 'an unnamed tool'}, accepted",
+        }
         text = {
-            "accepted": "ready" if view["origin"] == "given" else "generated, accepted",
+            "accepted": accepted[view["origin"]],
             "proposed": f"look at {view.get('proposal')}, then accept, redo, replace or skip it",
             "requested": f"wanted: prompt in {view.get('prompt')}, save the picture as "
             f"views/{view['side']}.png",
-            "skipped": "left out",
+            "skipped": "you keep your photo" if view["origin"] == "redrawn" else "left out",
         }[view["state"]]
         if view.get("looks_like_front"):
             text += f". {LIKE_FRONT}"
-        print(f"{view['side']:12} {text}")
+        print(f"{name:12} {text}")
     for result in state["models"]:
         times = result["times"]
         print(f"model        {project / result['file']} ({times['total_s'] / 60:.1f} min)")
@@ -1530,6 +1620,15 @@ def parser() -> argparse.ArgumentParser:
             "the maps of a real metal object. Default: matte with tripo",
         )
 
+    def redrawing(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument(
+            "--redraw-front",
+            action="store_true",
+            help="Also have your photo of the front redrawn sharp at 2K, for a figure that is "
+            f"small or blurred in it (one more drawing, about ${DRAWING.usd:.2f}). You decide "
+            "about it like about a drawn side: review PROJECT front",
+        )
+
     def describing(sub: argparse.ArgumentParser) -> None:
         sub.add_argument(
             "--about",
@@ -1552,6 +1651,7 @@ def parser() -> argparse.ArgumentParser:
     )
     sub.add_argument("project", type=Path)
     sub.add_argument("picture", type=Path, help="The photo, taken as --shows says")
+    redrawing(sub)
     sub.add_argument(
         "--shows",
         choices=("front", "mount-left", "mount-right"),
@@ -1599,10 +1699,16 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help=f"Have {DRAWING.title} draw them, about ${DRAWING.usd:.2f} each",
     )
+    redrawing(sub)
     posing(sub)
     ordering(sub)
 
-    sub = command("review", review, "Accept, redo, replace or leave out a missing side")
+    sub = command(
+        "review",
+        review,
+        "Accept, redo, replace or leave out a missing side; for a redrawn front, skip keeps the "
+        "photo",
+    )
     sub.add_argument("project", type=Path)
     sub.add_argument("side")
     sub.add_argument("decision", choices=("accept", "redo", "replace", "skip"))

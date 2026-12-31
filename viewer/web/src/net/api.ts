@@ -133,8 +133,8 @@ export class Api {
 
   photos = () => this.get<PhotoIndex>("/api/photo");
   photo = (root: string, name: string) => this.get<PhotoProject>(photoUrl(root, name));
-  drawPhoto = (root: string, name: string, max_usd: number) =>
-    this.post<PhotoRef>(`${photoUrl(root, name)}/draw`, { max_usd });
+  drawPhoto = (root: string, name: string, max_usd: number, redraw_front: boolean) =>
+    this.post<PhotoRef>(`${photoUrl(root, name)}/draw`, { max_usd, redraw_front });
   reviewPhoto = (
     root: string,
     name: string,

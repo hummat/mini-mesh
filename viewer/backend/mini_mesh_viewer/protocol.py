@@ -1045,7 +1045,7 @@ class PhotoView(Model):
     side: str
     state: Literal["accepted", "proposed", "requested", "skipped"]
     looks_like_front: bool = False  # a drawn side with the outline of the front or the back
-    origin: Literal["given", "generated"]
+    origin: Literal["given", "generated", "redrawn"]  # redrawn: the photo, drawn again sharp
     picture: str | None = None  # relative to the project
     masked: str | None = None
 
@@ -1070,12 +1070,15 @@ class PhotoProject(Model):
     name: str
     views: list[PhotoView]
     to_draw: int  # drawings the next draw orders
+    can_redraw: bool  # there is a photo of the front that has not been asked to be redrawn
+    redraw: PhotoView | None = None  # the redrawn front, to decide on like a drawn side
     job: PhotoJob | None = None
     models: list[PhotoModel]
 
 
 class PhotoDraw(Model):
     max_usd: float = Field(gt=0)  # the price the page showed
+    redraw_front: bool = False  # ask for the photo of the front redrawn as well
 
 
 class PhotoReview(Model):

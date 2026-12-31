@@ -297,6 +297,56 @@ def test_a_drawing_with_the_front_s_outline_is_pointed_out(
     assert views["left"]["looks_like_front"] and not views["right"]["looks_like_front"]
 
 
+@pytest.mark.parametrize("decision", ["accept", "skip"])
+def test_a_redrawn_front_replaces_the_photo_only_once_accepted(
+    tmp_path: Path,
+    generator: list[dict],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    decision: str,
+) -> None:
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
+    monkeypatch.setenv("FAL_KEY", "k")
+    project, photo = tmp_path / "block", _photo(tmp_path / "a.png", 0, shift=10)
+    command = ["photo", str(project), str(photo), "--redraw-front", "--max-usd"]
+    three = 3 * create.DRAWING.usd + create.SERVICES["tripo"].usd
+    assert create.main([*command, str(three)]) == 1  # the redraw costs extra
+    assert not generator
+
+    assert create.main([*command, "9"]) == 0  # draws four and waits for a look
+    front = next(j for j in generator if Path(j["output"]).stem == "front")
+    assert [Path(i["image"]).name for i in front["images"]] == ["front.png"]
+    redraw = create.digest(project / "views" / "front.png")
+    assert redraw != create.digest(photo)
+    for side in ("back", "left", "right"):
+        assert create.main(["review", str(project), side, "accept"]) == 0
+    model = ["model", str(project), "--backend", "tripo", "--max-usd", "9"]
+    assert create.main(model) == 1  # the front is undecided
+    assert _state(project, capsys)["views"][0]["redraw"]["state"] == "proposed"
+    assert len(generator) == 4
+
+    assert create.main(["review", str(project), "front", decision]) == 0
+    assert create.main([*command, "9"]) == 0
+    assert len(generator) == 5
+    assert (project / "pictures" / "front.png").read_bytes() == photo.read_bytes()
+    used = redraw if decision == "accept" else create.digest(photo)
+    assert create.digest(Path(generator[-1]["views"][0]["image"])) == used  # an own mask
+    origin, by = ("redrawn", "m@1") if decision == "accept" else ("given", None)
+    state = _state(project, capsys)
+    for front in (state["views"][0], state["models"][0]["views"][0]):
+        assert (front["origin"], front.get("by"), front["sha256"]) == (origin, by, used)
+    assert create.main([*command, "9"]) == 0  # finished: nothing more is bought
+    assert len(generator) == 5
+
+    if decision == "accept":  # keeping the photo after all brings it back
+        assert create.main(["review", str(project), "front", "skip"]) == 0
+        front = _state(project, capsys)["views"][0]
+        assert (front["origin"], front["sha256"]) == ("given", create.digest(photo))
+        assert (project / front["masked"]).is_file()
+    else:
+        assert create.main(["review", str(project), "front", "accept"]) == 1  # nothing to take
+
+
 @pytest.mark.parametrize("predicted, kept", [((0, 90), "estimate"), ((0, 40), "sides")])
 def test_photos_get_the_cameras_that_explain_their_outlines(
     tmp_path: Path,

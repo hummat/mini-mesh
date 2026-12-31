@@ -110,20 +110,32 @@ class Studio:
         state = {"views": [], "models": []}
         if (folder / "create.json").is_file():
             state = json.loads(self.ask("status", str(folder)))
-        views = [
-            PhotoView(
-                side=v["side"],
-                state=v["state"],
-                looks_like_front=v.get("looks_like_front", False),
-                origin=v["origin"],
-                picture=_dated(folder, v.get("proposal") or v.get("picture")),
-                masked=_dated(folder, v.get("masked")),
+        views, redraw, can_redraw = [], None, False
+        for v in state["views"]:
+            photo = v.get("photo", v)  # section 1 shows the photo, also once it is redrawn
+            views.append(
+                PhotoView(
+                    side=v["side"],
+                    state=v["state"],
+                    looks_like_front=v.get("looks_like_front", False),
+                    origin=v["origin"],
+                    picture=_dated(folder, v.get("proposal") or photo.get("picture")),
+                    masked=_dated(folder, photo.get("masked")),
+                )
             )
-            for v in state["views"]
-        ]
+            if asked := v.get("redraw"):
+                taken = v["picture"] if "photo" in v else None
+                redraw = PhotoView(
+                    side=v["side"],
+                    state=asked["state"],
+                    origin="redrawn",
+                    picture=_dated(folder, asked.get("proposal") or taken),
+                )
+            elif v["side"] == "front" and v["origin"] == "given":
+                can_redraw = True
         have = {v.side for v in views}
         to_draw = sum(s not in have for s in SIDES) if have else 0
-        to_draw += sum(v.state == "requested" for v in views)
+        to_draw += sum(v.state == "requested" for v in (*views, redraw) if v)
         models = []
         for result in state["models"]:
             glb = folder / result["file"]
@@ -145,6 +157,8 @@ class Studio:
             name=name,
             views=views,
             to_draw=to_draw,
+            can_redraw=can_redraw,
+            redraw=redraw,
             job=job.state() if job else None,
             models=models,
         )
@@ -194,9 +208,11 @@ class Studio:
         )
         return folder.name
 
-    def draw(self, root: str, name: str, max_usd: float) -> None:
+    def draw(self, root: str, name: str, max_usd: float, redraw_front: bool) -> None:
         folder = self.folder(root, name)
-        self.start(folder, "draw", "views", str(folder), "--draw", "--max-usd", f"{max_usd:.2f}")
+        extra = ["--redraw-front"] if redraw_front else []
+        args = ["views", str(folder), "--draw", *extra, "--max-usd", f"{max_usd:.2f}"]
+        self.start(folder, "draw", *args)
 
     def review(self, root: str, name: str, side: str, decision: str, note: str | None) -> None:
         folder = self.folder(root, name)
