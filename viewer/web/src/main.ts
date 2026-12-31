@@ -5,7 +5,7 @@ import { ServedFiles } from "./net/files";
 import type { DatasetDetail, RunDetail } from "./protocol.gen";
 import { Gpu } from "./render/gpu";
 import { type Page, Shell } from "./shell";
-import { Scans } from "./state/scans";
+import { type Item, Scans, versionsOf } from "./state/scans";
 import { Work } from "./state/work";
 import { dialog } from "./ui/dialog";
 import { fill, h } from "./ui/dom";
@@ -14,11 +14,11 @@ import { bytes } from "./ui/format";
 import { initTheme } from "./ui/theme";
 import { checkField, field, initTips, withDefault } from "./ui/tip";
 import { LauncherView } from "./views/launcher";
-import { hrefOf, LibraryPage, LibraryPanel, NowRunning } from "./views/library";
+import { comparable, hrefOf, LibraryPage, LibraryPanel, NowRunning } from "./views/library";
 import { OnePhotoView, photoHref } from "./views/onephoto";
 import { VersusView } from "./views/versus";
-import { notice, type ViewName } from "./views/view";
-import { type Actions, Workspace } from "./workspace";
+import { notice, type ViewContext, type ViewName } from "./views/view";
+import { type Actions, type Version, Workspace } from "./workspace";
 
 const POLL_MS = 2000;
 const app = document.getElementById("app")!;
@@ -59,6 +59,8 @@ let running: NowRunning;
 let close: () => void = () => {};
 let current = "";
 let workspace: Workspace | null = null;
+/** Where the camera stood in the work that was open last, for another result of the same scan. */
+let left: { dataset: string; stood: ViewContext["stood"] } | null = null;
 /** What was dropped among the scans, for the new scan that opens next. */
 let film: Chosen | null = null;
 /** The run that was started last here, with a picture of its video. */
@@ -81,6 +83,7 @@ function begin(): void {
   fill(app, shell.el);
   addEventListener("keydown", (e) => shell.key(e));
   addEventListener("hashchange", () => void navigate());
+  scans.watch(() => workspace?.update());
   void scans.refresh();
   void navigate();
 }
@@ -144,10 +147,13 @@ async function navigate(): Promise<void> {
 function leave(): void {
   close();
   close = () => {};
+  left = workspace && { dataset: datasetOf(workspace.work), stood: workspace.standing() };
   shell.close();
   workspace = null;
   gpu.onLost = null;
 }
+
+const datasetOf = ({ run, dataset }: Work): string => run?.summary.dataset_id ?? dataset?.dataset.id ?? "";
 
 async function openWork(
   kind: "run" | "dataset",
@@ -157,6 +163,7 @@ async function openWork(
   attempt?: number,
   asked = "",
 ) {
+  const before = left;
   shell.open(blank(notice("busy", "Opening")));
   let detail: RunDetail | DatasetDetail;
   try {
@@ -239,6 +246,7 @@ async function openWork(
   }
   const shown = new Workspace({
     work,
+    stood: before?.dataset === datasetOf(work) ? before.stood : null,
     files,
     gpu,
     api,
@@ -291,22 +299,46 @@ function actions(work: Work, reopen: (attempt?: number) => void): Actions {
         ? () => go(`#/new/${encodeURIComponent(run.summary.id)}`)
         : undefined,
     others: () => others(work),
+    versions: () => versions(work),
   };
+}
+
+/** The result that WORK shows, as the list of scans has it. */
+function itemOf(work: Work): Item | undefined {
+  const { id, other } = route();
+  const asked = scans.items.find(({ card }) => card?.dataset === id && card.artifact === other);
+  return (
+    scans.items.find(({ card }) => card?.run === work.id) ??
+    asked ??
+    scans.items.find(({ card }) => card?.dataset === work.id && card.artifact)
+  );
+}
+
+/** The forms that the capture of WORK was made into, with the way to the best result of each. */
+function versions(work: Work): Version[] {
+  const own = itemOf(work);
+  if (!own) return [];
+  const same = scans.items.filter(({ capture }) => capture === own.capture);
+  return versionsOf(same, own).map(({ form, item }) => ({
+    form,
+    // A run opens at its last step, which may be the comparison.
+    href: hrefOf(item.capture.dataset, item.card) + (item.card?.run ? "/result" : ""),
+    open: item === own,
+  }));
 }
 
 /** The other results that can stand beside the one of WORK, those of the same capture first. */
 function others(work: Work): { name: string; href: string }[] {
-  const done = scans.items.filter(({ card }) => card?.artifact);
-  const own =
-    done.find(({ card }) => card!.run === work.id) ?? done.find(({ capture }) => capture.dataset === work.id);
-  if (!own) return [];
-  const far = ({ capture }: (typeof done)[number]) => Number(capture !== own.capture);
+  const own = itemOf(work);
+  if (!comparable(own?.card ?? null)) return [];
+  const done = scans.items.filter(({ card }) => comparable(card));
+  const far = ({ capture }: Item) => Number(capture !== own!.capture);
   return done
     .filter((item) => item !== own)
     .sort((a, b) => far(a) - far(b))
     .map(({ capture, card }) => ({
       name: card!.name === capture.name ? card!.name : `${capture.name}, ${card!.name}`,
-      href: `#/compare/${encodeURIComponent(own.card!.result)}/${encodeURIComponent(card!.result)}`,
+      href: `#/compare/${encodeURIComponent(own!.card!.result)}/${encodeURIComponent(card!.result)}`,
     }));
 }
 

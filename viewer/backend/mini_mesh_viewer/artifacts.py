@@ -436,7 +436,7 @@ def _register(
             frame, edges = "data", transforms_edges(json.loads(main.read_text(encoding="utf-8")))
         elif offer.role == "prep":
             frame = "data"
-        elif offer.role == "mesh_frame":
+        elif offer.role in ("mesh_frame", "video"):  # the film of a NeRF, to turn the NeRF from it
             frame, edges = geometry_frame(relpath, dataset, [dataset])
         base = Path(os.path.commonpath([path.parent for path in files]))
         named = {str(path.relative_to(base)): path for path in files}

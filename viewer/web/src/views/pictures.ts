@@ -54,7 +54,7 @@ export class Pictures {
     this.queue = captures.flatMap((c) =>
       c.runs
         .filter((r) => r.upload && r.artifact && !r.picture && !this.tried.has(r.result))
-        .map((card) => ({ dataset: c.dataset, card })),
+        .map((card) => ({ dataset: card.dataset, card })),
     );
     void this.next();
   }

@@ -32,7 +32,8 @@ The app does the same in the browser (`uv run mini-mesh-viewer --root <dir>`, **
 mask, the drawings to accept or redo, and the finished model in the 3D view with its picture sheet, and every button
 that spends money names the price. Set `FAL_KEY` before you start the app. Each figure gets a folder in the root, the
 same as with `create.py`, so you can go on in either. Finished models, from Pixal3D too, also appear in the gallery
-beside your scans, under the filter **From pictures**.
+beside your scans, under the filter **Generated**. If the picture is a frame of a scan (it lies in the scan's folder),
+the model joins that scan's card, and you can switch between the two.
 
 The photo should show the front of the figure, whole. A rider and mount photographed from the side of the mount works
 too: say so with `--shows mount-right` or `mount-left` (the mount's side you see), and the drawings ask for the other

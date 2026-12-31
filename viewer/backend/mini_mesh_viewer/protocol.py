@@ -1151,7 +1151,7 @@ class Producer(Model):
 
 # ---- gallery ----
 
-ResultKind = Literal["mesh", "splat", "field"]
+ResultKind = Literal["mesh", "splat", "nerf", "field"]  # field: a surface without an export yet
 RunState = Literal["queued", "running", "done", "failed", "stopped"]
 # recorded: the run's own record; partial: what the trainer's config.yml says; unknown: nothing.
 SettingsState = Literal["recorded", "partial", "unknown"]
@@ -1164,6 +1164,7 @@ class Card(Model):
 
     run: str | None  # None for a result found without a run record
     result: str  # opens it, stores its picture and compares settings; the run's id if it has one
+    dataset: str  # the id of the scan or project whose files it is
     name: str  # the experiment, or the file of a result outside train/
     kind: ResultKind | None  # None: nothing produced yet
     route: Literal["scan", "created"]
@@ -1175,7 +1176,7 @@ class Card(Model):
     duration_s: float | None  # of the ended attempts
     preset: str | None  # of a created model: the generator
     settings: SettingsState
-    # The geometry artifact among the run's, or else the dataset's, artifacts.
+    # The geometry, or the film of a NeRF, among the run's, or else the dataset's, artifacts.
     artifact: str | None
     outdated: bool = False  # that artifact is of an earlier state of the training than its last
     picture: str | None  # URL of the strip of `frames` square views

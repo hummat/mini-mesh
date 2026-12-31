@@ -1,4 +1,5 @@
 import { h } from "./dom";
+import { FORMS, type Form, formIcon } from "./forms";
 
 // Lucide (ISC, public/icons/LICENSE.txt); only the ones in use are kept in src/icons.
 const files = import.meta.glob<string>("../icons/*.svg", { query: "?raw", import: "default", eager: true });
@@ -7,6 +8,12 @@ const files = import.meta.glob<string>("../icons/*.svg", { query: "?raw", import
 export function icon(name: string): HTMLElement {
   return h("span", { class: "icon", "aria-hidden": "true", innerHTML: files[`../icons/${name}.svg`] });
 }
+
+/** The sign and the name of FORM. */
+export const formLabel = (form: Form): (HTMLElement | string)[] => [
+  h("span", { class: "icon", "aria-hidden": "true", innerHTML: formIcon(form) }),
+  FORMS[form].name,
+];
 
 /** A button that shows only an icon; LABEL is its name and its tip, which also gives the KEY that does the same. */
 export function iconButton(

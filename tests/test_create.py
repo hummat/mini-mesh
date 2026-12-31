@@ -124,6 +124,22 @@ def test_a_base_diameter_gives_an_exact_base_of_that_size(
     assert result["settings"]["round_base"] == {"diameter_mm": 25.0}
 
 
+def test_a_photo_of_a_scan_names_the_scan(tmp_path: Path, generator: list[dict]) -> None:
+    scan = tmp_path / "scan"
+    (scan / "images").mkdir(parents=True)
+    (scan / "transforms.json").write_text("{}")
+    for name, photo in (
+        ("of-scan", _photo(scan / "images" / "a.png", 0)),
+        ("alone", _photo(tmp_path / "b.png", 0)),
+    ):
+        assert create.main(["new", str(tmp_path / "models" / name), str(photo)]) == 0
+    states = {
+        p.name: json.loads((p / "create.json").read_text()) for p in (tmp_path / "models").iterdir()
+    }
+    assert states["of-scan"]["scan"] == "../../scan"
+    assert "scan" not in states["alone"]
+
+
 def test_a_mounted_figure_is_asked_for_in_front_of_and_behind_its_mount(
     tmp_path: Path, generator: list[dict]
 ) -> None:

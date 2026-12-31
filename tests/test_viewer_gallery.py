@@ -113,6 +113,38 @@ def test_a_model_made_from_pictures_is_listed_and_opens(client: TestClient, root
     assert "rider" not in captures(client)
 
 
+def test_a_generated_model_joins_the_scan_its_pictures_are_from(
+    client: TestClient, root: Path
+) -> None:
+    project = captures(client)["rider"]["dataset"]
+    (root / "rider" / "create.json").write_text('{"views": [], "scan": "../statue"}')
+    found = captures(client)
+    assert "rider" not in found, "it would be listed twice"
+    (model,) = [c for c in found["statue"]["runs"] if c["route"] == "created"]
+    assert model["dataset"] == project, "its files are still opened in its own project"
+    assert client.get(f"/api/datasets/{project}").status_code == 200
+
+    (root / "rider" / "create.json").write_text('{"views": [], "scan": "../gone"}')
+    assert "rider" in captures(client), "without the scan it stands for itself"
+
+
+def test_a_nerf_is_told_from_a_surface_and_opens_its_film(client: TestClient, root: Path) -> None:
+    for name, method in (("field", "nerfacto"), ("shape", "neus-facto")):
+        folder = root / "bust" / "train" / name / method / "run"
+        (folder / "nerfstudio_models").mkdir(parents=True)
+        (folder / "nerfstudio_models" / "step-000000999.ckpt").touch()
+        (folder / "config.yml").write_text(f"method_name: {method}\nmax_num_iterations: 1000\n")
+    (root / "bust" / "train" / "field" / "nerfacto" / "run" / "camera_path.mp4").write_bytes(
+        b"film"
+    )
+    bust = captures(client)["bust"]
+    by_kind = {card["kind"]: card for card in bust["runs"]}
+    assert set(by_kind) == {"mesh", "nerf", "field"}
+    detail = client.get(f"/api/datasets/{bust['dataset']}").json()
+    (film,) = [a for a in detail["artifacts"] if a["role"] == "video"]
+    assert film["id"] == by_kind["nerf"]["artifact"]
+
+
 def test_settings_and_their_differences(client: TestClient) -> None:
     by_name = cards(client)
     rows = client.get(f"/api/runs/{SCORED}/settings").json()["values"]

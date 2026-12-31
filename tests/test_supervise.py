@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import zipfile
@@ -17,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from mini_mesh_viewer import registry, runs, supervise
+from mini_mesh_viewer import nerf, registry, runs, supervise
 from mini_mesh_viewer.journal import read_events, read_log, snapshot
 from mini_mesh_viewer.protocol import Preset, RunSpec
 from mini_mesh_viewer.service import Service
@@ -703,6 +705,54 @@ def test_an_export_loads_no_foreign_checkpoint(fake: Runs) -> None:
     checkpoint.write_bytes(b"foreign")
     with pytest.raises(runs.ResumeError, match="step-000000040.ckpt was not written by"):
         fake.resume(run_dir)
+
+
+# Opens its socket like nerf_view.py, and stays until it is ended.
+NERF_VIEW = """
+import socket, sys, time
+server = socket.socket(socket.AF_UNIX)
+server.bind(sys.argv[sys.argv.index("--socket") + 1])
+time.sleep(300)
+"""
+
+
+def test_a_finished_nerf_is_shown_until_a_run_needs_the_card(
+    fake: Runs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(nerf, "WATCH", 0.05)
+    short = tempfile.TemporaryDirectory()  # the path of a socket holds 107 bytes
+    monkeypatch.setenv("XDG_RUNTIME_DIR", short.name)
+    script = fake.repo / "scripts" / "nerf_view.py"
+    script.write_text(NERF_VIEW)
+    (fake.dataset / "model").write_text("nerfacto")
+    attempt = fake.start(preset="nerf", overrides={})
+    finish(attempt)
+    run = attempt.parents[1].name
+
+    async def scenario() -> None:
+        view = nerf.NerfView(Service(fake.roots, fake.repo, fake.catalogue))
+        first = await view.open(run)
+        assert first.exists() and processes(script), "the model is loaded"
+        assert await view.open(run) == first and len(processes(script)) == 1
+
+        fake.hold("sfm")
+        other = await asyncio.to_thread(fake.start, name="other")
+        await asyncio.to_thread(until, lambda: not processes(script))
+        with pytest.raises(runs.Busy):
+            await view.open(run)
+        assert not processes(script)
+        fake.release()
+        await asyncio.to_thread(finish, other)
+
+        config = fake.dataset / "train" / "scene" / "nerfacto" / "run" / "config.yml"
+        config.write_text("foreign")
+        with pytest.raises(runs.Refused):
+            await view.open(run)
+        assert not processes(script), "loading it could run foreign code"
+        await view.close()
+
+    with short:
+        asyncio.run(scenario())
 
 
 def test_a_new_run_uses_no_foreign_training(fake: Runs) -> None:

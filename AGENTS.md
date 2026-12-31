@@ -59,6 +59,7 @@ Pipeline orchestrated by Bash scripts (`scripts/`). Configuration in `config/*.s
 - `scripts/clean_mesh.py` — SDF mesh cleanup: drops small parts the masks don't support, trims solid pieces they rule out, cuts at the table plane, caps the cut (`mesh.clean.glb`)
 - `scripts/web_copy.py` — compressed copy of the final mesh for web pages (`*.web.glb`); keeps every triangle, so never call `gltf-transform optimize` for it. Shared with the app's preview export (`viewer/backend/mini_mesh_viewer/web_copy.py`)
 - `scripts/idarb_delight.py` — `export --delight idarb`: IDArb maps per frame (`predict`, GPU, runs under `IDARB_PYTHON`) and bake onto the mesh (`bake`)
+- `scripts/nerf_view.py` — answers the app's camera with pictures of a finished NeRF; started and stopped by `viewer/backend/mini_mesh_viewer/nerf.py`
 - `scripts/camera_path.py`: writes a run's photo cameras as a Nerfstudio camera path in the export's frame, for Blender (`docs/blender.md`)
 - `scripts/sam3_masks.py` — SAM 3 text-prompted background masks (`process --mask sam3`)
 - `scripts/enlarge.py` — `process --enlarge`: the processed photos at twice their size with doubled intrinsics;

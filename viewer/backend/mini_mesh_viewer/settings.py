@@ -7,7 +7,7 @@ import re
 import shlex
 from collections.abc import Sequence
 from pathlib import Path
-from typing import NamedTuple, cast
+from typing import Literal, NamedTuple, cast
 
 from .paths import Outside, allowed
 from .protocol import (
@@ -127,6 +127,13 @@ def _found(pattern: str, text: str) -> str | None:
     return match[1] if match else None
 
 
+def trainer_of(model: str) -> Literal["sdf", "splat", "nerf"]:
+    """The trainer of the method MODEL, as `Preset.trainer` names it."""
+    if "splat" in model:
+        return "splat"
+    return "nerf" if "nerf" in model or "ngp" in model else "sdf"
+
+
 def of_config(folder: Path | None, roots: Sequence[Path], catalogue: Sequence[Preset]) -> Recorded:
     """What config.yml in FOLDER states for certain: the trainer's method, its steps and how often
     it saved. Which preset, or which flags of the other stages, it cannot tell."""
@@ -146,11 +153,9 @@ def of_config(folder: Path | None, roots: Sequence[Path], catalogue: Sequence[Pr
     if steps:
         rows.append(_row(_field(catalogue, "steps"), int(steps), None))
     if saved and model:
-        nerfstudio = "splat" in model or "nerf" in model or "ngp" in model
-        kind = "splat" if "splat" in model else "nerf" if nerfstudio else "sdf"
         for preset in catalogue:
             override = next((o for o in preset.overrides if o.name == "save_every"), None)
-            if override and preset.trainer == kind:
+            if override and preset.trainer == trainer_of(model):
                 rows.append(_row(_key(override), int(saved), None))
                 break
     settings = Settings(preset=None, command=None, version=None, values=rows)

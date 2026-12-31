@@ -27,6 +27,9 @@ until someone puts `views/<side>.png` (or `.jpg`, `.webp`) there, which `status`
 after the review. `model` refuses to start while a picture waits for a decision, and builds without the sides that
 have none.
 
+`scan` in `create.json` is the scan that the first picture is a photo of, relative to the project: the nearest folder
+above the picture with a `transforms.json` or `sparse/`. The app lists the model with the results of that scan.
+
 `views/requests.json` lists what is wanted: side, azimuth, prompt file, the pictures to attach and where to save the
 answer. A person can work from it as well as a program. The back is asked for first, from the given pictures and the
 details (`details` in `create.json`, from `--detail`); left and right from the front and the back alone.

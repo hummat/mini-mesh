@@ -18,6 +18,7 @@ import { textButton } from "../ui/icons";
 import type { Command } from "../ui/palette";
 import { field, withDefault } from "../ui/tip";
 import { Look } from "./look";
+import { NerfView } from "./nerf";
 import { StillPanel } from "./still";
 import {
   type Basis,
@@ -71,6 +72,7 @@ export class ResultView implements View {
   private viewport: Viewport | null = null;
   private splats: SplatLayer | null = null;
   private player: HTMLVideoElement | null = null;
+  private nerf: NerfView | null = null;
   private studio: Studio | null = null;
   private rig: Rig | null = null;
   private readonly small = new Map<string, ImageBitmap>();
@@ -258,6 +260,30 @@ export class ResultView implements View {
       this.ctx.ready();
       fill(this.notice, notice("failed", `${name} did not open`, h("p", null, (error as Error).message)));
     }
+  }
+
+  /** The frame of the NeRF that the film ARTIFACT shows, if the app can render it: it does for what it trained. */
+  private trainedIn(artifact: Artifact): string | null {
+    const { api, work } = this.ctx;
+    if (!api || !work.run || work.live || work.run.summary.imported) return null;
+    return artifact.frame ?? work.run.state.train?.frame ?? null;
+  }
+
+  /** Show the NeRF itself in place of its film ARTIFACT. */
+  private turn(artifact: Artifact, frame: string): void {
+    this.player?.remove();
+    this.player = null;
+    this.picked = true; // no other file takes its place
+    this.nerf = new NerfView(this.ctx, frame, this.scene, this.notice, () => {
+      this.viewport = this.nerf?.viewport ?? null;
+      this.where = this.nerf?.basis ?? null;
+      this.ctx.changed();
+    });
+    fill(this.label, h("b", null, "NeRF"), this.nerf.state);
+    fill(
+      this.end,
+      textButton("film", "Play the film", () => void this.open(artifact)),
+    );
   }
 
   /** A NeRF has no file to turn in space: its export is a video along the filmed path. */
@@ -518,6 +544,7 @@ export class ResultView implements View {
     if (radiance != null && !facts.some(([, value]) => value === "one colour"))
       facts.push(["light in the colour", radiance ? "yes" : "no"]);
     const size = artifact.resources.reduce((sum, r) => sum + r.size, 0);
+    const trained = artifact.role === "video" ? this.trainedIn(artifact) : null;
     this.file = artifact;
     fill(
       this.label,
@@ -530,6 +557,10 @@ export class ResultView implements View {
       !this.still.el.hidden &&
         textButton("aperture", "Picture", () => this.ctx.reveal("picture"), {
           tip: "Path-traced still picture",
+        }),
+      trained &&
+        textButton("hand", "Turn it", () => this.turn(artifact, trained), {
+          tip: "Loads the NeRF on the graphics card and shows it from any side",
         }),
     );
     fill(
@@ -564,6 +595,8 @@ export class ResultView implements View {
   }
 
   private clear(): void {
+    this.nerf?.dispose();
+    this.nerf = null;
     this.still.show(null, null, "");
     this.still.el.hidden = true;
     this.rig?.dispose();

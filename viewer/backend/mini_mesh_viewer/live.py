@@ -18,7 +18,7 @@ from .protocol import dump, parse_command
 
 MESSAGE_LIMIT = (16 << 20) + (4 << 10)  # bytes of a frame's payload and header
 # Close codes. 1000: training ended or another window took over, as the last message says.
-BAD_COMMAND, NOT_LIVE = 4400, 4404
+BAD_COMMAND, NOT_LIVE, REFUSED = 4400, 4404, 4409
 
 
 async def _to_browser(reader: asyncio.StreamReader, websocket: WebSocket) -> tuple[int, str]:

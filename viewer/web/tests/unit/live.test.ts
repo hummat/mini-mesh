@@ -12,7 +12,7 @@ class Trainer {
   got: Record<string, unknown>[] = [];
   onopen = () => {};
   onmessage = (_: { data: ArrayBuffer }) => {};
-  onclose = (_: { code: number }) => {};
+  onclose = (_: { code: number; reason: string }) => {};
 
   constructor() {
     Trainer.all.push(this);
@@ -29,9 +29,9 @@ class Trainer {
   close(): void {
     this.readyState = 3;
   }
-  drop(code: number): void {
+  drop(code: number, reason = ""): void {
     this.readyState = 3;
-    this.onclose({ code });
+    this.onclose({ code, reason });
   }
   say(header: object, payload = new Uint8Array(4)): void {
     const text = new TextEncoder().encode(JSON.stringify(header));
@@ -87,6 +87,20 @@ afterEach(() => {
 });
 
 describe("the live preview", () => {
+  it("of a finished model holds from the start and asks again only when told to after a refusal", () => {
+    const nerf = new LiveField("run", { frame: () => {}, shape: () => {}, changed: () => {} }, true);
+    nerf.want(true);
+    last().accept();
+    expect(last().got.find((c) => c.type === "field.pause")?.ttl_s).toBeGreaterThan(0);
+    last().drop(4409, "Another run is using the GPU.");
+    expect([nerf.state, nerf.reason]).toEqual(["refused", "Another run is using the GPU."]);
+    nerf.look(VIEW);
+    vi.advanceTimersByTime(HELD_IDLE_MS);
+    expect(Trainer.all).toHaveLength(1);
+    nerf.takeOver();
+    expect(Trainer.all).toHaveLength(2);
+    nerf.want(false);
+  });
   it("asks for the next frame only when the last one was shown, and drops frames of an old view", () => {
     live.want(true);
     live.look(VIEW);

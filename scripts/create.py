@@ -493,6 +493,14 @@ def install(args: argparse.Namespace) -> None:
     write_json(home / "installed.json", {"accepted": now(), "licences": terms})
 
 
+def scan_of(picture: Path) -> Path | None:
+    """The scan that PICTURE is a photo of: the nearest folder above it with solved cameras."""
+    for folder in picture.resolve().parents:
+        if (folder / "transforms.json").is_file() or (folder / "sparse").is_dir():
+            return folder
+    return None
+
+
 def new(args: argparse.Namespace) -> None:
     project = args.project
     if (project / "create.json").exists():
@@ -532,6 +540,7 @@ def new(args: argparse.Namespace) -> None:
         if problem := picture_problem(source):
             raise Problem(problem)
     project.mkdir(parents=True, exist_ok=True)
+    scan = scan_of(views[0]["path"])
     for view in views:
         take_picture(project, view, view.pop("path"))
     mask_pictures(project, views, args.mask, args.mask_prompt)
@@ -540,6 +549,8 @@ def new(args: argparse.Namespace) -> None:
         shutil.copyfile(source, project / target)
     state = {"v": 1, "generated": True, "about": args.about, "created": now(), "views": views}
     state["details"] = kept
+    if scan:  # the app shows the model with the other results of that scan
+        state["scan"] = os.path.relpath(scan, project.resolve())
     if args.mounted:
         state["mounted"] = True
     save(project, state)

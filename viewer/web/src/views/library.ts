@@ -1,13 +1,14 @@
 import type { Api } from "../net/api";
 import type { Capture, Card, Removal, Settings, SettingValue } from "../protocol.gen";
 import type { Page } from "../shell";
-import type { Item, Scans } from "../state/scans";
+import { bestOf, formOf, type Item, type Scans } from "../state/scans";
 import { OUTDATED } from "../state/work";
 import { dialog } from "../ui/dialog";
 import { fill, h, redraw, segmented } from "../ui/dom";
 import { type Chosen, dropped } from "../ui/drop";
 import { bytes, date, duration, score } from "../ui/format";
-import { icon, iconButton } from "../ui/icons";
+import { FORMS } from "../ui/forms";
+import { formLabel, icon, iconButton } from "../ui/icons";
 import type { Command } from "../ui/palette";
 import { scoreHelp } from "../ui/scores";
 import { section } from "../ui/section";
@@ -25,14 +26,20 @@ const STATUS = {
   failed: "Failed",
   stopped: "Stopped",
 };
-const KIND = { mesh: "Mesh", splat: "Splats", field: "Radiance field" };
+/** What came out, in a word. */
+const kindOf = (card: Card): string | null => {
+  const form = formOf(card);
+  return form ? FORMS[form].name : card.kind && "Trained, not exported";
+};
 
-type Filter = "all" | "mesh" | "splat" | "created" | "running" | "unfinished" | "unscanned" | "comparison";
+type Filter =
+  "all" | "mesh" | "splats" | "nerf" | "generated" | "running" | "unfinished" | "unscanned" | "comparison";
 const FILTERS: Record<Filter, { label: string; test: (item: Item) => boolean }> = {
   all: { label: "All", test: () => true },
-  mesh: { label: "Meshes", test: ({ card }) => card?.kind === "mesh" },
-  splat: { label: "Splats", test: ({ card }) => card?.kind === "splat" },
-  created: { label: "From pictures", test: ({ card }) => card?.route === "created" },
+  mesh: { label: FORMS.mesh.many, test: ({ card }) => formOf(card) === "mesh" },
+  splats: { label: FORMS.splats.many, test: ({ card }) => formOf(card) === "splats" },
+  nerf: { label: FORMS.nerf.many, test: ({ card }) => formOf(card) === "nerf" },
+  generated: { label: FORMS.generated.many, test: ({ card }) => formOf(card) === "generated" },
   running: { label: "Running", test: ({ card }) => card?.status === "running" || card?.status === "queued" },
   unfinished: {
     label: "Unfinished",
@@ -49,7 +56,10 @@ const FILTERS: Record<Filter, { label: string; test: (item: Item) => boolean }> 
 export const hrefOf = (dataset: string, card: Card | null): string =>
   card?.run
     ? `#/run/${encodeURIComponent(card.run)}`
-    : `#/dataset/${encodeURIComponent(dataset)}${card?.artifact ? `/result/${encodeURIComponent(card.artifact)}` : ""}`;
+    : `#/dataset/${encodeURIComponent(card?.dataset ?? dataset)}${card?.artifact ? `/result/${encodeURIComponent(card.artifact)}` : ""}`;
+
+/** Whether the result of CARD can stand beside another; a NeRF has no file for that. */
+export const comparable = (card: Card | null): card is Card => card?.artifact != null && card.kind !== "nerf";
 
 /** A setting as text; what the pipeline decided itself is not recorded as a value. */
 export const settingText = (value: SettingValue["value"]): string => {
@@ -93,13 +103,13 @@ function stateOf({ status, stage }: Card): string {
 function lineOf({ capture, card }: Item, brief = false): string {
   if (!card) return capture.kind === "comparison" ? "Comparison" : "Not scanned yet";
   if (card.status !== "done") return stateOf(card);
-  if (card.outdated) return `${KIND[card.kind!]}, ${OUTDATED}`;
+  if (card.outdated) return `${kindOf(card)}, ${OUTDATED}`;
   const scores = Object.entries(card.scores).slice(0, 1);
   const more = brief
     ? []
     : [card.preset, ...scores.map(([k, v]) => `${scoreName(k, true)} ${valueText(k, v)}`)];
   // The preset of a splat is called as its kind is
-  return [...new Set([card.kind && KIND[card.kind], ...more])].filter(Boolean).join(", ") || STATUS.done;
+  return [...new Set([kindOf(card), ...more])].filter(Boolean).join(", ") || STATUS.done;
 }
 
 /** A point in the colour of the state, for what is not simply finished. */
@@ -437,6 +447,8 @@ export class LibraryPage implements Page {
   private picked: string[] = [];
   /** The result whose details are shown. */
   private open: string | null = null;
+  /** The captures, by dataset, that show all their results and not only the best. */
+  private readonly unfolded = new Set<string>();
   private readonly filters = h("div");
   private readonly tray = h("div", { role: "status" });
   private readonly layouts: { table: boolean; button: HTMLButtonElement }[];
@@ -529,9 +541,7 @@ export class LibraryPage implements Page {
   commands(): Command[] {
     return this.source.items.map((item) => ({
       label: nameOf(item),
-      hint: [item.card?.kind && KIND[item.card.kind], item.card && item.capture.name]
-        .filter(Boolean)
-        .join(", "),
+      hint: [item.card && kindOf(item.card), item.card && item.capture.name].filter(Boolean).join(", "),
       run: () => {
         location.hash = hrefOf(item.capture.dataset, item.card);
       },
@@ -625,10 +635,12 @@ export class LibraryPage implements Page {
 
   private renderTiles(shown: Item[]): void {
     const wall = [...Map.groupBy(shown, (item) => item.capture)].map(([capture, items]) => {
-      const tiles = items.map((item) => this.tile(item));
-      if (capture.runs.length < 2) return tiles[0];
+      if (!this.unfolded.has(capture.dataset)) return this.tile(bestOf(items), items.length);
       const group = this.group(capture);
-      arrange(group.tiles, tiles);
+      arrange(
+        group.tiles,
+        items.map((item) => this.tile(item)),
+      );
       return group.el;
     });
     const all = this.filter === "all" && !this.query;
@@ -641,7 +653,12 @@ export class LibraryPage implements Page {
     let group = this.groups.get(dataset);
     if (!group) {
       const [title, tiles] = [h("h2"), h("div", { class: "tiles" })];
-      const head = h("div", { class: "capture-head" }, title, this.removeButton(capture));
+      const fold = h(
+        "button",
+        { type: "button", class: "quiet small", onclick: () => this.unfold(dataset, false) },
+        "Show only the best",
+      );
+      const head = h("div", { class: "capture-head" }, title, fold, this.removeButton(capture));
       group = { el: h("section", { class: "capture" }, head, tiles), title, tiles };
       this.groups.set(dataset, group);
     }
@@ -653,13 +670,24 @@ export class LibraryPage implements Page {
     return group;
   }
 
-  private tile(item: Item): HTMLElement {
+  /** Show all results of the capture DATASET, or only its best. */
+  private unfold(dataset: string, all: boolean): void {
+    if (all) this.unfolded.add(dataset);
+    else this.unfolded.delete(dataset);
+    this.render();
+    const box = all ? this.groups.get(dataset)!.el : this.tiles.querySelector(`[data-of="all-${dataset}"]`);
+    (all ? box?.querySelector<HTMLElement>("button") : (box as HTMLElement | null))?.focus();
+  }
+
+  /** The card of ITEM, which stands for all STANDS_FOR results of its capture; 0: only for itself, below the
+   * capture's heading. */
+  private tile(item: Item, standsFor = 0): HTMLElement {
     const { capture, card } = item;
     const key = keyOf(item);
-    const name = nameOf(item);
+    const name = standsFor > 1 ? capture.name : nameOf(item);
     const open = this.open === key;
-    const alone = capture.runs.length < 2; // else the capture's heading removes it
-    return this.made.of(item, [name, this.picked.includes(key), open, alone], (picture) =>
+    const form = formOf(card);
+    return this.made.of(item, [name, this.picked.includes(key), open, standsFor], (picture) =>
       h(
         "article",
         { class: `tile${open ? " open" : ""}` },
@@ -667,6 +695,7 @@ export class LibraryPage implements Page {
           "a",
           { href: hrefOf(capture.dataset, card), "data-of": key },
           picture,
+          form && h("span", { class: "form" }, formLabel(form)),
           h(
             "div",
             { class: "text" },
@@ -676,9 +705,20 @@ export class LibraryPage implements Page {
           ),
         ),
         progressOf(item, name),
+        standsFor > 1 &&
+          h(
+            "button",
+            {
+              type: "button",
+              class: "quiet small all",
+              "data-of": `all-${capture.dataset}`,
+              onclick: () => this.unfold(capture.dataset, true),
+            },
+            `All ${standsFor} results`,
+          ),
         card && this.pick(card, name),
         card && this.info(card, name),
-        alone && this.removeButton(capture, key),
+        standsFor > 0 && this.removeButton(capture, key), // else the capture's heading has it
       ),
     );
   }
@@ -694,8 +734,9 @@ export class LibraryPage implements Page {
   }
 
   /** The box that picks a result to compare; one without a finished file cannot be. */
-  private pick({ result, artifact }: Card, name: string): HTMLElement | null {
-    if (!artifact) return null;
+  private pick(card: Card, name: string): HTMLElement | null {
+    if (!comparable(card)) return null;
+    const { result } = card;
     const checked = this.picked.includes(result);
     const onchange = () => {
       this.picked = checked ? this.picked.filter((r) => r !== result) : [...this.picked, result].slice(-2);
@@ -783,6 +824,7 @@ export class LibraryPage implements Page {
   private askRemove(dataset: string): void {
     const capture = this.source.captures?.find((c) => c.dataset === dataset);
     if (!capture) return;
+    const own = capture.runs.filter((card) => card.dataset === dataset).length; // others are in projects of their own
     const root = this.api.session.roots.find((r) => r.label === capture.root)!.name;
     const problem = h("p", { class: "problem", role: "alert" });
     const remove = async () => {
@@ -804,7 +846,7 @@ export class LibraryPage implements Page {
       h(
         "p",
         null,
-        `Moves the scan${capture.runs.length > 1 ? ` and its ${capture.runs.length} results` : ""} to the .removed folder in ${root}. Nothing is deleted.`,
+        `Moves the scan${own > 1 ? ` and its ${own} results` : ""} to the .removed folder in ${root}. Nothing is deleted.`,
       ),
       problem,
       h(
@@ -860,7 +902,7 @@ export class LibraryPage implements Page {
       const href = `#/compare/${this.picked.map(encodeURIComponent).join("/")}`;
       return h("a", { class: "button primary", href }, icon("columns-2"), "Compare");
     });
-    const enough = items.filter((i) => i.card?.artifact).length > 1;
+    const enough = items.filter((i) => comparable(i.card)).length > 1;
     redraw(this.tray, JSON.stringify([a, b, enough]), () => {
       if (!a) return enough && h("span", { class: "hint wide" }, "Tick two results to compare them");
       return [
@@ -908,7 +950,7 @@ export class LibraryPage implements Page {
     const name = nameOf(item);
     const facts: [string, string | null | undefined | false][] = [
       ["State", stateOf(card)],
-      ["Kind", card.kind && KIND[card.kind]],
+      ["Kind", kindOf(card)],
       ["Scan", item.capture.name],
       [card.route === "created" ? "Generator" : "Preset", card.preset ?? "not known"],
       ["Created", date(card.created)],

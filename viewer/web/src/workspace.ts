@@ -8,8 +8,9 @@ import { activeStage, type Stage } from "./state/reduce";
 import { OUTDATED, type Work } from "./state/work";
 import { fill, h, redraw } from "./ui/dom";
 import { bytes, count, duration } from "./ui/format";
+import type { Form } from "./ui/forms";
 import { Gizmo } from "./ui/gizmo";
-import { icon, iconButton, textButton } from "./ui/icons";
+import { formLabel, icon, iconButton, textButton } from "./ui/icons";
 import { item, menu } from "./ui/menu";
 import type { Command } from "./ui/palette";
 import { type Section, section } from "./ui/section";
@@ -133,6 +134,13 @@ const SECTIONS: Record<SectionName, { title: string; open?: boolean }> = {
   layers: { title: "Colours", open: false },
 };
 
+/** What the same capture was made into, and where that opens. */
+export interface Version {
+  form: Form;
+  href: string;
+  open: boolean;
+}
+
 /** What can be done with the open work; what is missing is not offered. */
 export interface Actions {
   /** End the run; `stopping` while that is under way. */
@@ -146,6 +154,8 @@ export interface Actions {
   again?: () => void;
   /** Other results to put beside this one. */
   others?: () => { name: string; href: string }[];
+  /** What this capture was made into, the open result among it. */
+  versions?: () => Version[];
 }
 
 interface Options {
@@ -165,6 +175,8 @@ interface Options {
   buildPrep?: () => void;
   still?: ViewContext["still"];
   first?: ViewContext["first"];
+  /** Where the camera stood in another result of the same scan. */
+  stood?: ViewContext["stood"];
   /** What the status bar says when this work is at rest. */
   around?: HTMLElement;
   /** The frame around the page. */
@@ -182,6 +194,7 @@ export class Workspace implements Page {
   private readonly pick = h("div", { class: "steps-menu" });
   readonly middle = h("div", null, this.row, this.pick);
   readonly main = h("div", { class: "main" });
+  private readonly versions = h("div");
   readonly banner = h("div");
   readonly tools = h("div", { class: "tools", role: "toolbar", "aria-label": "View" });
   readonly stage = h("div", { class: "stage" });
@@ -239,7 +252,7 @@ export class Workspace implements Page {
       api,
       asked: options.asked ?? null,
       selection: { frame: null },
-      stood: null,
+      stood: options.stood ?? null,
       open: (name) => this.choose(name),
       pick: (frame) => {
         this.ctx.selection.frame = frame;
@@ -281,6 +294,22 @@ export class Workspace implements Page {
     if (view !== null && view === this.active?.view) this.following = true;
     this.show(view && !this.following && this.entries.some((e) => e.view === view) ? view : this.preferred());
     this.render();
+  }
+
+  get work(): Work {
+    return this.ctx.work;
+  }
+
+  /** Where the camera is, in a frame that every result of the same scan knows; null when nothing connects them. */
+  standing(): ViewContext["stood"] {
+    const { orbit, basis } = this.view ?? {};
+    const stood = orbit && basis ? { stand: orbit.stand, basis } : this.ctx.stood;
+    if (!stood) return null;
+    for (const frame of ["sfm/final", "data"]) {
+      const matrix = this.ctx.work.toDisplay(frame);
+      if (matrix) return { stand: stood.stand, basis: { frame, matrix } };
+    }
+    return null;
   }
 
   /** What the programs write, for a run of this service. */
@@ -418,7 +447,7 @@ export class Workspace implements Page {
     );
     fill(this.corner, this.dot, view.label);
     fill(this.note, this.going, view.note);
-    fill(this.tools, view.tools);
+    fill(this.tools, this.versions, view.tools);
     fill(this.task, view.task);
     this.film.offer(view.below ?? null);
     this.frames = new Map(
@@ -500,6 +529,7 @@ export class Workspace implements Page {
 
   private render(): void {
     this.renderName();
+    this.renderVersions();
     this.renderSteps();
     this.renderMain();
     this.renderBanner();
@@ -538,6 +568,21 @@ export class Workspace implements Page {
       attempts > 1 && h("span", { class: "hint wide" }, `attempt ${run!.state.attempt} of ${attempts}`),
       this.options.remark && h("span", { class: "hint" }, this.options.remark),
     ]);
+  }
+
+  /** What the open result is, and the other forms of the same capture. */
+  private renderVersions(): void {
+    const all = (this.shown === "result" && this.options.actions?.(this.ctx.work).versions?.()) || [];
+    redraw(this.versions, JSON.stringify(all), () => {
+      if (all.length < 2) return all.map(({ form }) => h("span", { class: "form" }, formLabel(form)));
+      return h(
+        "nav",
+        { class: "segmented", "aria-label": "Versions of this scan" },
+        all.map(({ form, href, open }) =>
+          h("a", { href, "aria-current": open ? "page" : undefined }, formLabel(form)),
+        ),
+      );
+    });
   }
 
   /** How long the open attempt took, or takes so far. */

@@ -5,7 +5,7 @@ import type { Artifact, FieldFrame, FieldShape, SfmScene, TrainConfig } from "..
 import { applyChannel, disposeTree } from "../render/channels";
 import { type FieldImages, type FieldLook, FieldModel } from "../render/field";
 import { loadFile } from "../render/load";
-import { type Home, homeOf, noGraphics } from "../render/orbit";
+import { type Home, homeOf, homeOfPhotos, noGraphics } from "../render/orbit";
 import { matrix4, spritePoints } from "../render/shapes";
 import type { SplatLayer } from "../render/splats";
 import type { Viewport } from "../render/viewport";
@@ -617,17 +617,9 @@ export class Training implements View {
     const place = matrix4(work.toDisplay(source.frame)!);
     const points = spritePoints({ positions, colours, size: 0.0025 * model.distance });
     points.applyMatrix4(place);
-    const centre = new THREE.Vector3(...model.centre).applyMatrix4(place);
-    const { c2w } = model.cameras[0] ?? { c2w: [] };
-    const from = c2w.length
-      ? new THREE.Vector3(c2w[3], c2w[7], c2w[11]).applyMatrix4(place).sub(centre)
-      : new THREE.Vector3(0, 0, 1);
+    const home = homeOfPhotos(model, place);
     // The points lie on the room as well as on the object, so their middle can be far from what is trained.
-    if (this.config.channels.includes("normal")) return { points, home: this.homeOfObject(from) };
-    const distance = model.distance * new THREE.Vector3().setFromMatrixScale(place).x;
-    const eye = from.setLength(distance).add(centre);
-    const up = new THREE.Vector3(0, 1, 0);
-    return { points, home: { centre, eye, up, near: distance / 1000, far: distance * 100 } };
+    return { points, home: this.config.channels.includes("normal") ? this.homeOfObject(home.from) : home };
   }
 
   /** Seen from the side FROM: training of a surface scales its object into a sphere of radius 1. */
@@ -902,6 +894,7 @@ export class Training implements View {
         steps?.done && steps.done === steps.total ? "" : "The trainer does not answer yet. Trying again.",
       lost: "The connection was lost. Trying again.",
       replaced: "Another window shows this preview now.",
+      refused: "", // only a finished model is
     };
     redraw(this.note, `${live.state}|${texts[live.state]}`, () => [
       texts[live.state] || null,
@@ -981,7 +974,7 @@ export class Training implements View {
 }
 
 /** The pictures and the depth in a frame's PAYLOAD. */
-async function decode(header: FieldFrame, payload: Uint8Array<ArrayBuffer>): Promise<FieldImages> {
+export async function decode(header: FieldFrame, payload: Uint8Array<ArrayBuffer>): Promise<FieldImages> {
   const part = ({ offset, length }: { offset: number; length: number }) =>
     payload.subarray(offset, offset + length);
   const image = (place: FieldFrame["color"]) =>

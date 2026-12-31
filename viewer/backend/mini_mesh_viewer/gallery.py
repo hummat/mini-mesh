@@ -109,6 +109,15 @@ class Index:
     results: dict[str, Result] = field(default_factory=dict)
 
 
+def _scan_of(project: Path) -> Path | None:
+    """The scan that the pictures of the create.py PROJECT were taken from, if it says so."""
+    try:
+        scan = json.loads((project / "create.json").read_text(encoding="utf-8")).get("scan")
+    except MALFORMED:
+        return None
+    return (project / scan).resolve() if isinstance(scan, str) else None
+
+
 class Catalog:
     """Builds the gallery from the service's roots. Its methods block."""
 
@@ -137,19 +146,30 @@ class Catalog:
                 continue
             cards[dataset.id].append(card)
             index.results[card.result] = result
+        joined: set[str] = set()  # projects whose models are listed with the scan they came from
         for dataset in datasets:
             if dataset.kind != "dataset":
                 continue
             try:
                 found = self._found(dataset, claimed.get(dataset.path, set()))
-                for card, result in [*found, *self._created(dataset)]:
+                for card, result in found:
                     cards[dataset.id].append(card)
+                    index.results[card.result] = result
+                created = self._created(dataset)
+                source = _scan_of(dataset.path) if created else None
+                scan = by_path.get(source, dataset) if source else dataset
+                if scan is not dataset and not cards[dataset.id]:
+                    joined.add(dataset.id)
+                for card, result in created:
+                    cards[scan.id].append(card)
                     index.results[card.result] = result
             except OSError as error:
                 log.warning("skipping results of %s: %s", dataset.path, error)
         self.index = index
         captures = []
         for dataset in datasets:
+            if dataset.id in joined:
+                continue
             try:
                 captures.append(self._capture(dataset, cards[dataset.id]))
             except OSError as error:
@@ -228,8 +248,12 @@ class Catalog:
             claimed.add(prefix)
 
         kind = export.kind if export else None
+        film = None
         if kind is None and any(s.state == "done" for s in stages["train"]):
-            kind = "field"
+            preset = next((p for p in self.service.catalogue if p.name == record.spec.preset), None)
+            kind = "nerf" if preset and preset.trainer == "nerf" else "field"
+            films = [a for t in attempts for a in t.state.artifacts if a.role == "video"]
+            film = films[-1].id if films and kind == "nerf" else None
         upload = (
             export is not None
             and status not in ("queued", "running")
@@ -259,6 +283,7 @@ class Catalog:
         card = Card(
             run=run_dir.name,
             result=run_dir.name,
+            dataset=dataset.id,
             name=record.spec.name or dataset.path.name,
             kind=kind,
             route="scan",
@@ -270,7 +295,7 @@ class Catalog:
             duration_s=sum(spent) / 1000 if spent and status != "running" else None,
             preset=settings.preset_label(self.service.catalogue, record.spec.preset),
             settings="recorded",
-            artifact=export.artifact if export else None,
+            artifact=export.artifact if export else film,
             outdated=bool(export and export.outdated),
             scores=self._scores(run_dir, attempts),
             upload=upload,
@@ -406,11 +431,16 @@ class Catalog:
                 dataset, export.main if export else None, folder=folder, upload=export is not None
             )
             recorded = settings.of_config(folder, roots, self.service.catalogue)
+            nerf = trained is not None and settings.trainer_of(trained.model) == "nerf"
+            film = None
+            if nerf and (folder / "camera_path.mp4").is_file():
+                film = artifact_id(dataset.id, "video", f"{relpath}/camera_path.mp4")
             card = Card(
                 run=None,
                 result=id,
+                dataset=dataset.id,
                 name=name,
-                kind=export.kind if export else "field",
+                kind=export.kind if export else "nerf" if nerf else "field",
                 route="scan",
                 status=status,
                 stage=None,
@@ -420,7 +450,7 @@ class Catalog:
                 duration_s=None,
                 preset=None,
                 settings=recorded.state,
-                artifact=export.artifact if export else None,
+                artifact=export.artifact if export else film,
                 outdated=bool(export and export.outdated),
                 scores={},
                 upload=result.upload,
@@ -450,6 +480,7 @@ class Catalog:
             card = Card(
                 run=None,
                 result=id,
+                dataset=dataset.id,
                 name=dataset.summary().title,
                 kind=export.kind,
                 route="created",

@@ -412,6 +412,28 @@ export abstract class OrbitView {
   }
 }
 
+/** A view of what the photos of an SfM model show, from the side of the first; PLACE leads from its frame. */
+export function homeOfPhotos(
+  model: { centre: number[]; distance: number; cameras: { c2w: number[] }[] },
+  place: THREE.Matrix4,
+): Home & { from: THREE.Vector3 } {
+  const centre = new THREE.Vector3(...model.centre).applyMatrix4(place);
+  const { c2w } = model.cameras[0] ?? { c2w: [] };
+  const from = c2w.length
+    ? new THREE.Vector3(c2w[3], c2w[7], c2w[11]).applyMatrix4(place).sub(centre)
+    : new THREE.Vector3(0, 0, 1);
+  const distance = model.distance * new THREE.Vector3().setFromMatrixScale(place).x;
+  const eye = from.clone().setLength(distance).add(centre);
+  return {
+    centre,
+    eye,
+    up: new THREE.Vector3(0, 1, 0),
+    near: distance / 1000,
+    far: distance * 100,
+    from,
+  };
+}
+
 /** A view of a sphere (CENTRE, RADIUS) that fills the camera's field of view, seen from direction FROM. */
 export function homeOf(
   centre: THREE.Vector3,

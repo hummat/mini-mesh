@@ -486,9 +486,10 @@ export interface Capture {
 export interface Card {
   artifact: string | null;
   created: number;
+  dataset: string;
   duration_s: number | null;
   frames: number;
-  kind: ("mesh" | "splat" | "field") | null;
+  kind: ("mesh" | "splat" | "nerf" | "field") | null;
   name: string;
   outdated: boolean;
   picture: string | null;

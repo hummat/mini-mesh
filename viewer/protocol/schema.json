@@ -995,6 +995,9 @@
     "created": {
      "type": "integer"
     },
+    "dataset": {
+     "type": "string"
+    },
     "duration_s": {
      "anyOf": [
       {
@@ -1014,6 +1017,7 @@
        "enum": [
         "mesh",
         "splat",
+        "nerf",
         "field"
        ],
        "type": "string"
@@ -1139,6 +1143,7 @@
    "required": [
     "run",
     "result",
+    "dataset",
     "name",
     "kind",
     "route",

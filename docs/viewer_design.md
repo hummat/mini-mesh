@@ -258,6 +258,12 @@ of the result file it shows, so a rewritten result has none. It is stored in the
 cache for a result without a record; a run that was started elsewhere takes none. `viewer/fixture/make_gallery.py`
 writes a root to develop against.
 
+The library has one card per capture, with the result that stands for all (`bestOf` in `state/scans.ts`: the running
+one, then the newest finished scan, then a generated model) and a button for the others. A `create.py` project that
+names its scan (`scan` in `create.json`) has no card of its own. The open result offers one version per form (mesh,
+splats, NeRF, generated); the camera stays where it is if both know a frame of the scan. The names and icons of the
+forms are in `ui/forms.ts`, which the project page uses too.
+
 **Removing a scan.** The gallery page moves a scan's folder to `<root>/.removed/<name>`, with a number if the name is
 taken, by one rename. Nothing is copied or deleted, and there is no move to another file system: if the rename fails,
 the page says why. Nothing under `.removed` is listed, browsed, run or served. There is no trash page: the page offers
@@ -289,6 +295,13 @@ exports and previews are known: a `run.sh` or `mini-mesh-viewer export` started 
    A trainer whose status has `shapes: true` answers `field.settings{shapes: true}` with `field.shape` messages (the
    surface as a mesh) and with frames that have opacity and all channels. Neither side needs the other to know this: a
    trainer without it ignores the commands, and a browser that does not ask gets JPEGs on black.
+
+   `GET /api/runs/{run}/nerf` takes and sends the same messages for a finished NeRF. `nerf.py` starts
+   `scripts/nerf_view.py` for it (in the container if the run used one), which loads the checkpoint into the fork's
+   preview. There is one such process per app. It ends 30 s after the browser has left, which it notices itself, and
+   within 2 s of the start of any run; while a run goes on, or for a run that this app did not train, the socket
+   closes with 4409 and the reason. The browser leaves when the page is hidden or nobody moved the view for five
+   minutes.
 
 Envelope of a committed event (SSE `data`, and one line of `journal.jsonl`):
 
@@ -810,6 +823,7 @@ viewer/
     colmap_model.py  shared COLMAP binary reader (moved from clean_mesh.py, extended)
     frames.py        coordinate frames and camera model
     live.py          relay: browser WS ⇄ live.sock, credits
+    nerf.py          the process that shows a finished NeRF
     export.py        one-file packer
     native.py        P4 supervisor and signaling
     static/          prebuilt web app + export template (wheel data)

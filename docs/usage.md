@@ -42,8 +42,10 @@ it.
 ## The app
 
 The app opens on the scan that is running or was made last, and lists
-all others beside it; it shows the settings of each and compares any two. On the
-page of all scans you can remove one: its folder moves to `.removed` in its root,
+all others beside it; it shows the settings of each and compares any two. If you made
+a scan into a mesh and splats, or trained it several times, the page of all scans
+shows its best result and a button for the others, and you switch between mesh,
+splats and NeRF above the open one. On that page you can also remove a scan: its folder moves to `.removed` in its root,
 nothing is deleted, and you can undo it. It
 also starts the same pipeline: you pick a preset, change any setting, and see the
 command it runs. Every setting has a tooltip with its effect, its cost and its default. The view in the middle follows
@@ -56,7 +58,9 @@ training checkpoint. While a model trains, you see its curves and evaluation
 images, and can look at it from any side; training keeps 90 % of the time
 (`train --live-train-share`) unless you hold it for a full-size picture.
 `--live-snapshots periodic` also saves a coarse mesh, or the splats, every 1000
-steps. The app prints the address to open and reaches nothing
+steps. A finished NeRF opens as its film; **Turn it** loads the NeRF itself onto the
+GPU and shows it from any side, until you close it or a run starts. This works for
+NeRFs that this app trained. The app prints the address to open and reaches nothing
 outside the `--root` directories. For access from another machine, put a reverse
 proxy with TLS in front and pass its address with `--origin`, or forward the port
 over SSH.

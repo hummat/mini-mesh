@@ -15,6 +15,7 @@ import type {
 const RETRY_MS = 2000;
 const HOLD_S = 30; // how long training waits after the last word from here
 const RENEW_MS = 10_000;
+const REFUSED = 4409; // the close code of live.py
 /** Without anyone moving the view for this long, no more frames are asked for. */
 export const IDLE_MS = 60_000;
 /** The same while training is held, when someone may study a still. */
@@ -37,8 +38,9 @@ type Command =
  * - `absent`: nothing answers yet
  * - `lost`: the connection broke
  * - `replaced`: another window took over
+ * - `refused`: a finished model cannot be shown now, for the `reason`
  */
-export type FieldState = "off" | "idle" | "connecting" | "open" | "absent" | "lost" | "replaced";
+export type FieldState = "off" | "idle" | "connecting" | "open" | "absent" | "lost" | "replaced" | "refused";
 
 interface Handlers {
   /** A frame of the current view and channel with its data; call `shown` once it is on screen or dropped. */
@@ -57,12 +59,15 @@ interface Handlers {
 export class LiveField {
   state: FieldState = "off";
   status: FieldStatus | null = null;
-  /** Whether training is to wait for this view. */
-  held = false;
+  /** Why a finished model was refused. */
+  reason = "";
+  /** Whether training is to wait for this view; nothing trains a finished model, which is always held. */
+  held: boolean;
   /** Whether the trainer sends the surface and pictures with opacity; null before it has answered. */
   shapes: boolean | null = null;
   private readonly url: string;
   private readonly on: Handlers;
+  private readonly finished: boolean;
   private socket: WebSocket | null = null;
   private wanted = false;
   private rev = 0;
@@ -80,9 +85,12 @@ export class LiveField {
   private rest = 0;
   private renew = 0;
 
-  constructor(run: string, on: Handlers) {
-    this.url = `${location.origin.replace(/^http/, "ws")}/api/runs/${encodeURIComponent(run)}/live`;
+  /** The model that RUN trains, or with FINISHED the one it has trained. */
+  constructor(run: string, on: Handlers, finished = false) {
+    const base = `${location.origin.replace(/^http/, "ws")}/api/runs/${encodeURIComponent(run)}`;
+    this.url = `${base}/${finished ? "nerf" : "live"}`;
     this.on = on;
+    this.held = this.finished = finished;
   }
 
   /** Whether the preview is on show. */
@@ -145,7 +153,7 @@ export class LiveField {
     return header.cam_rev === this.camera?.rev && header.settings_rev === this.settings.rev;
   }
 
-  /** Take the preview back from another window. */
+  /** Take the preview back from another window, or ask again after a refusal. */
   takeOver(): void {
     this.state = "off";
     this.use();
@@ -153,7 +161,7 @@ export class LiveField {
 
   /** Someone uses the preview: connect if need be, and rest only a while after this. */
   private use(): void {
-    if (!this.wanted || this.state === "replaced") return;
+    if (!this.wanted || this.state === "replaced" || this.state === "refused") return;
     clearTimeout(this.rest);
     if (!this.shapes)
       this.rest = window.setTimeout(() => this.leave("idle"), this.held ? HELD_IDLE_MS : IDLE_MS);
@@ -188,8 +196,12 @@ export class LiveField {
         this.on.frame(header, payload);
       }
     };
-    socket.onclose = ({ code }) => {
+    socket.onclose = ({ code, reason }) => {
       if (this.socket !== socket) return;
+      if (code === REFUSED) {
+        this.reason = reason;
+        return this.leave("refused");
+      }
       this.leave(code === 1006 || code === 1011 ? "lost" : "absent");
       this.retry = window.setTimeout(() => this.connect(), RETRY_MS);
     };
@@ -217,7 +229,7 @@ export class LiveField {
     this.shapes = null;
     if (state !== "lost" && state !== "absent") {
       clearTimeout(this.rest);
-      this.held = false;
+      this.held = this.finished;
     }
     this.enter(state);
   }

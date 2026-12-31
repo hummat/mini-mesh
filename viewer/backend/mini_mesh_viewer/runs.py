@@ -28,6 +28,7 @@ import time
 import zipfile
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast, get_args
@@ -489,6 +490,81 @@ def live_dir(run: str, attempt: int, create: bool = False) -> Path | None:
     except OSError:
         return None
     return folder
+
+
+@dataclass
+class Shown:
+    """The process that shows a finished NeRF, the socket it opens once it has loaded, and its
+    output."""
+
+    process: subprocess.Popen[bytes]
+    socket: Path
+    log: Path
+
+    def problem(self) -> str:
+        """Why the process ended before it opened its socket."""
+        if "out of memory" in self.log.read_text(errors="replace"):
+            return "The graphics card has too little free memory to show this NeRF."
+        return f"The NeRF did not load. Its output is in {self.log}."
+
+
+def show_nerf(run_dir: Path, repo: Path, catalogue: Sequence[Preset]) -> Shown:
+    """Start scripts/nerf_view.py for the NeRF that RUN_DIR trained; Refused while a run goes on,
+    or when this app did not train it: loading a checkpoint runs code that it names."""
+    known = registry.launches_of(run_dir)
+    if not known:
+        raise Imported
+    last = known[-1]
+    preset = find_preset(catalogue, last.spec.preset)
+    if preset.trainer != "nerf":
+        raise Refused("This run trained no NeRF.")
+    with _admission():
+        # Any run of this app may have trained it: one that only exports again skips the training.
+        experiment = Path(last.dataset) / last.experiment
+        if experiment.resolve() != experiment or not (experiment / "config.yml").is_file():
+            raise Refused("The NeRF of this run is gone.")
+        if foreign := _foreign(Path(last.dataset), last.experiment):
+            raise Refused(f"{Path(foreign[0]).name} was not written by a training of this app.")
+        folder = live_dir(f"nerf-{last.run}", last.attempt, create=True)
+        if folder is None:
+            raise Refused(f"{live_parent()} is not a directory that only you can access.")
+        socket = folder / "live.sock"
+        socket.unlink(missing_ok=True)
+        dataset, inner, seen = Path(last.dataset), Path(last.dataset), socket
+        command, script = ["python"], repo / "scripts" / "nerf_view.py"
+        environment = dict(os.environ)
+        if last.mode == "docker":
+            # start.sh mounts the folder of the file it is given as /data.
+            start = repo / "docker" / "start.sh"
+            command = [str(start), str(dataset / "transforms.json"), "python"]
+            image = environment.get("MINI_MESH_DOCKER_APP") == "image"
+            script = Path("/opt/mini-mesh" if image else "/app") / "scripts" / "nerf_view.py"
+            inner, seen = Path("/data"), Path("/run/mini-mesh/live.sock")
+            more = environment.get("MINI_MESH_DOCKER_ARGS", "")
+            environment |= {
+                "MINI_MESH_DOCKER_ARGS": f"{more} -v {folder}:/run/mini-mesh",
+                "MINI_MESH_DOCKER_PORT": "none",
+                "MINI_MESH_DOCKER_TTY": "off",
+            }
+        command += [str(script), "--load-config", str(inner / last.experiment / "config.yml")]
+        command += ["--data", str(inner), "--socket", str(seen)]
+        path = registry.state_dir() / "nerf.log"
+        with path.open("wb") as log:
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                cwd=repo,
+                env=environment,
+                start_new_session=True,
+            )
+    return Shown(process, socket, path)
+
+
+def gpu_in_use() -> bool:
+    """Whether a run is unfinished, here or in another app of this user."""
+    return any(launch.outcome is None for launch in registry.launches(skip=True))
 
 
 # ---- starting ----

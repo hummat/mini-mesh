@@ -206,7 +206,7 @@ export class VersusView implements Page {
         const found = this.made.items.find(({ card }) => card?.result === side.id);
         if (!found) throw new Error("One of the two results no longer exists.");
         side.card = found.card;
-        side.dataset = found.capture.dataset;
+        side.dataset = found.card!.dataset;
       }
       const diff = await this.api.settingsDiff(this.sides[0].id, this.sides[1].id);
       if (signal.aborted) return;

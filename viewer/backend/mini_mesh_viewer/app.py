@@ -37,6 +37,7 @@ from starlette.websockets import WebSocket
 from . import export, journal, live, pictures, registry, runs
 from .artifacts import IMAGES, Gone, thumbnail
 from .gallery import Catalog
+from .nerf import NerfView
 from .onephoto import Studio
 from .removal import Removals
 from .service import VIDEOS, Problem, Service, package_version
@@ -604,6 +605,20 @@ async def run_live(websocket: WebSocket) -> None:
     await live.relay(websocket, folder / "live.sock" if folder else None)
 
 
+async def run_nerf(websocket: WebSocket) -> None:
+    """The finished NeRF of a run, which answers as a training does that the browser holds."""
+    nerf: NerfView = websocket.app.state.nerf
+    await websocket.accept()
+    try:
+        path = await nerf.open(websocket.path_params["run"])
+    except (Problem, runs.Refused, runs.SpecError) as error:
+        # A close frame holds 123 bytes of text.
+        reason = str(error).encode()[:123].decode(errors="ignore")
+        await websocket.close(live.REFUSED, reason)
+        return
+    await live.relay(websocket, path)
+
+
 # ---- artifacts ----
 
 
@@ -723,10 +738,11 @@ def create_app(
     service = Service(roots, repo, catalogue)
 
     @asynccontextmanager
-    async def lifespan(_: Starlette) -> AsyncIterator[None]:
+    async def lifespan(app: Starlette) -> AsyncIterator[None]:
         watch = asyncio.create_task(watch_supervisors())
         yield
         watch.cancel()
+        await app.state.nerf.close()
 
     routes: list[BaseRoute] = [
         Route("/api/session", session),
@@ -746,6 +762,7 @@ def create_app(
         Route("/api/runs/{run}/events", run_events),
         Route("/api/runs/{run}/log", run_log),
         WebSocketRoute("/api/runs/{run}/live", run_live),
+        WebSocketRoute("/api/runs/{run}/nerf", run_nerf),
         Route("/api/runs/{run}/stop", run_stop, methods=["POST"]),
         Route("/api/runs/{run}/resume", run_resume, methods=["POST"]),
         Route("/api/datasets/{id}", dataset_detail),
@@ -778,4 +795,5 @@ def create_app(
     app.state.catalog = Catalog(service)
     app.state.removals = Removals(service)
     app.state.studio = Studio(service.roots, repo, create)
+    app.state.nerf = NerfView(service)
     return app
