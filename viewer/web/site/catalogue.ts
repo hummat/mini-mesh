@@ -1,13 +1,6 @@
 /** What the project page and its gallery show. `cli.ts` writes `models.json`; only models listed there are public. */
 
-/** What a model is: `formOf` tells it. */
-export const FORMS = {
-  mesh: { name: "Mesh", many: "Meshes" },
-  splats: { name: "Splats", many: "Splats" },
-  nerf: { name: "NeRF", many: "NeRFs" },
-  generated: { name: "Generated", many: "Generated" },
-} as const;
-export type Form = keyof typeof FORMS;
+import type { Form } from "../src/ui/forms.ts";
 
 export interface Credit {
   title: string;

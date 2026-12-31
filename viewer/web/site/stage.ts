@@ -20,11 +20,27 @@ const FILL = { painted: 1.6, clay: 0.8 }; // light beside the key lamp, as in th
 
 const MARGIN = 1.1; // room around a mesh in the first view
 
+/** The app's channels, and the triangles drawn on the plain shape. */
+export type Look = Channel | "wire";
+
 interface Shown {
   view: OrbitView;
   /** The upright cylinder around a mesh, for its first view; splats bring their own. */
   extent?: Studio["extent"];
   dispose(): void;
+}
+
+/** The edges of the triangles of PART, which has its clay material, drawn over it. */
+function edgesOf(part: THREE.Mesh): THREE.Mesh {
+  // The surface steps back a little, so that it hides the edges behind it but not its own.
+  Object.assign(part.material, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const lines = new THREE.Mesh(
+    part.geometry,
+    new THREE.MeshBasicMaterial({ color: 0x192023, wireframe: true, transparent: true, opacity: 0.3 }),
+  );
+  lines.userData.staging = true; // keeps its material when the channel changes
+  part.add(lines);
+  return lines;
 }
 
 /** One model at a time, on the app's own 3D view. */
@@ -34,7 +50,10 @@ export class Stage {
   private readonly files: RemoteFiles;
   private readonly gpu = new Gpu(new URLSearchParams(location.search).has("webgl"));
   private shown: Shown | null = null;
-  private meshes: { scene: THREE.Scene; viewport: Viewport; studio: Studio } | null = null;
+  private meshes: { scene: THREE.Scene; viewport: Viewport; studio: Studio; parts: THREE.Mesh[] } | null =
+    null;
+  /** The edges over each part of the mesh, once someone asked for them. */
+  private edges: THREE.Mesh[] = [];
   /** The surroundings that light and stand behind a mesh, or null for the studio on a plain ground. */
   private light: Light | null = null;
   private fill = FILL.painted;
@@ -115,10 +134,13 @@ export class Stage {
     return true;
   }
 
-  /** Show CHANNEL of a mesh; splats have only their colour. */
-  channel(channel: Channel): void {
+  /** Show LOOK of a mesh; splats have only their colour. */
+  channel(look: Look): void {
     if (!this.meshes) return;
+    const channel = look === "wire" ? "clay" : look;
     applyChannel(this.meshes.scene, channel);
+    if (look === "wire" && !this.edges.length) this.edges = this.meshes.parts.map(edgesOf);
+    for (const lines of this.edges) lines.visible = look === "wire";
     this.fill = channel === "clay" ? FILL.clay : FILL.painted;
     if (!this.light) this.meshes.scene.environmentIntensity = this.fill;
     this.meshes.viewport.setToneMapping(isLit(channel));
@@ -221,7 +243,8 @@ export class Stage {
     viewport.setPanes([{ scene, rect: null }]);
     viewport.setToneMapping(true);
     viewport.mount(this.host, this.clear);
-    this.meshes = { scene, viewport, studio };
+    this.meshes = { scene, viewport, studio, parts: loaded.meshes };
+    this.edges = [];
     if (this.light) await this.backdrop(this.light);
     return {
       view: viewport,

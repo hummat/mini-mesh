@@ -62,8 +62,10 @@ stays sharp while all beyond it is blurred (`src/render/splat_blur.ts`). Take th
 (`nerfstudio_cameras` in `scripts/camera_path.py`), and put the target on the surface: with a guessed depth the camera
 turns about thin air.
 
-The project page shows the models under `stage` in `models.json`, the first one open. `npm run site steps` replaces
-its four pictures of one object.
+The project page shows the models under `stage` in `models.json`, the first one open. `npm run site steps STEPS.json`
+replaces the pictures of its slider: a photo, and the model's colour, shape, normals and wireframe drawn through that
+photo's camera. The file names them as `photo`, `model`, `shape`, `normals` and `wire`, next to the model's `slug` and
+the number of the `frame`.
 
 **The headless browser shows an empty model:** Chromium without a window draws nothing on a WebGPU canvas. Add `?webgl`
 to the address, as `add` does. A WebGL context is also lost when Chromium first asks for WebGPU, so ask for an adapter

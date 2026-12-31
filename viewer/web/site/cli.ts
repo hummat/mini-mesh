@@ -3,7 +3,7 @@
  *
  *   node site/cli.ts add MODEL.json     take a result into the catalogue (`Entry` below)
  *   node site/cli.ts remove SLUG        take it out again
- *   node site/cli.ts steps STEPS.json   the four pictures of the project page
+ *   node site/cli.ts steps STEPS.json   the pictures of the project page's slider
  *   node site/cli.ts build [--out DIR] [--assets URL]
  *   node site/cli.ts upload REMOTE      bring an rclone folder, e.g. r2:bucket/folder, to what the catalogue lists
  *
@@ -22,7 +22,7 @@ import { chromium } from "@playwright/test";
 import sharp from "sharp";
 import { build as bundle } from "vite";
 import { formOf, type Model } from "./catalogue.ts";
-import { pages, type Steps } from "./pages.ts";
+import { pages, STEP_NAMES, type StepName, type Steps } from "./pages.ts";
 
 const HERE = import.meta.dirname;
 const WEB = dirname(HERE);
@@ -286,24 +286,17 @@ async function photograph(model: Model, folder: string): Promise<void> {
 
 async function steps(path: string): Promise<void> {
   const given = JSON.parse(readFileSync(path, "utf8")) as Steps;
-  const picture = async (name: "photo" | "shape" | "normals" | "model") => {
+  const picture = async (name: StepName): Promise<[StepName, string]> => {
     const image = sharp(given[name]).resize(800, 1000, { fit: "cover" }).webp({ quality: 82 });
-    return hashed(`${given.slug}-step-${name}`, ".webp", await image.toBuffer());
+    return [name, hashed(`${given.slug}-step-${name}`, ".webp", await image.toBuffer())];
   };
-  const made: Steps = {
-    slug: given.slug,
-    frame: given.frame,
-    photo: await picture("photo"),
-    shape: await picture("shape"),
-    normals: await picture("normals"),
-    model: await picture("model"),
-  };
-  write({ ...read(), steps: made });
+  const pictures = Object.fromEntries(await Promise.all(STEP_NAMES.map(picture)));
+  write({ ...read(), steps: { slug: given.slug, frame: given.frame, ...pictures } as Steps });
 }
 
 /** Upload what the catalogue lists to REMOTE, then delete files of models that were taken out. */
 function upload(remote: string): void {
-  const { models, steps: four } = read();
+  const { models, steps: slider } = read();
   const listed = new Set(
     [
       ...models.flatMap((m) => [
@@ -314,7 +307,7 @@ function upload(remote: string): void {
         ...m.inputs,
         ...(m.generated?.drawings?.files ?? []),
       ]),
-      ...(four ? [four.photo, four.shape, four.normals, four.model] : []),
+      ...(slider ? STEP_NAMES.map((name) => slider[name]) : []),
     ].filter((file) => file !== undefined),
   );
   const names = join(tmpdir(), `mini-mesh-site-${process.pid}.txt`);
@@ -336,7 +329,7 @@ function upload(remote: string): void {
 
 /** Write the site to OUT, which is emptied first. */
 async function build(out: string, assets?: string): Promise<void> {
-  const { stage, steps: four, models } = read();
+  const { stage, steps: slider, models } = read();
   const result = await bundle({
     configFile: false,
     root: HERE,
@@ -356,7 +349,7 @@ async function build(out: string, assets?: string): Promise<void> {
   const entry = result.output.find((file) => file.type === "chunk" && file.isEntry)!;
   const styles = result.output.filter((file) => file.fileName.endsWith(".css")).map((file) => file.fileName);
   const site = { origin: ORIGIN, assets: assets ?? "models/", script: entry.fileName, styles, models, stage };
-  for (const [path, html] of pages(site, four)) {
+  for (const [path, html] of pages(site, slider)) {
     mkdirSync(dirname(join(out, path)), { recursive: true });
     writeFileSync(join(out, path), html);
   }

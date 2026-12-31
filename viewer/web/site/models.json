@@ -10,11 +10,12 @@
   ],
   "steps": {
     "slug": "coffee-machine",
-    "frame": "36",
-    "photo": "coffee-machine-step-photo.cadd2fe776.webp",
-    "shape": "coffee-machine-step-shape.37e32fb8ee.webp",
-    "normals": "coffee-machine-step-normals.f5943236a6.webp",
-    "model": "coffee-machine-step-model.66a827c3a5.webp"
+    "frame": "37",
+    "photo": "coffee-machine-step-photo.1195138c92.webp",
+    "model": "coffee-machine-step-model.88cabe19c9.webp",
+    "shape": "coffee-machine-step-shape.9e95d029a9.webp",
+    "normals": "coffee-machine-step-normals.420c62b7c9.webp",
+    "wire": "coffee-machine-step-wire.bae0ae6292.webp"
   },
   "models": [
     {

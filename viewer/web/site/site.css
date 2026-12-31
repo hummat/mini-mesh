@@ -423,32 +423,110 @@ section > p {
   margin-top: 14px;
 }
 
-.four {
+.steps {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  margin-top: 34px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 36rem);
+  gap: 34px clamp(34px, 6vw, 96px);
+  align-items: center;
 }
 
-.four img {
+.steps p {
+  max-width: 62ch;
+  margin-top: 14px;
+}
+
+.steps .modes {
+  width: fit-content;
+  margin-top: 26px;
+}
+
+.steps [aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--page);
+}
+
+/* The model covers the photo from the edge at --at to the right. */
+.slider {
+  --at: 50%;
+  position: relative;
+  overflow: clip; /* the handle at either end */
+}
+
+.slider img {
   display: block;
   width: 100%;
   height: auto;
 }
 
-.four .shape img {
-  background: #d3d8d6;
+/* Under the model it would show in a row of pixels that both only cover in part. */
+.slider > :first-child {
+  clip-path: inset(0 calc(100% - var(--at)) 0 0);
+}
+.slider .over {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 0 0 var(--at));
+}
+.slider .over * {
+  height: 100%;
 }
 
-.four .normals img {
-  background: #8f93d8;
-}
-
-.four .model img {
+.slider [data-step="model"] {
   background: #e9ecea;
 }
 
-.four figcaption {
-  padding-top: 10px;
+.slider [data-step="shape"] {
+  background: #d3d8d6;
+}
+
+.slider [data-step="normals"] {
+  background: #8f93d8;
+}
+
+.slider [data-step="wire"] {
+  background: #c3cac8;
+}
+
+.slider::before,
+.slider::after {
+  position: absolute;
+  top: 0;
+  left: var(--at);
+  z-index: 1;
+  width: 3px;
+  height: 100%;
+  translate: -50% 0;
+  background: #fff;
+  content: "";
+  pointer-events: none;
+}
+
+/* The handle. */
+.slider::after {
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44' fill='none' stroke='%23192023' stroke-width='2.5'%3E%3Cpath d='M17 15l-7 7 7 7M27 15l7 7-7 7'/%3E%3C/svg%3E");
+}
+
+/* The control itself is invisible, and covers the picture so that it can be dragged anywhere. */
+.slider input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.slider:has(:focus-visible) {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
 }
 
 .what {
@@ -772,9 +850,8 @@ footer p:first-child {
     min-height: 0;
   }
 
-  .four {
-    grid-template-columns: 1fr 1fr;
-    gap: 18px 0;
+  .steps {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .what dl > div,
@@ -789,6 +866,9 @@ footer p:first-child {
 
 /* Two fingers zoom there. */
 @media (max-width: 480px) {
+  .modes button {
+    padding: 0 11px;
+  }
   .modes:has([data-zoom]) {
     display: none;
   }

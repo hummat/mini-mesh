@@ -1,8 +1,7 @@
 import "./site.css";
-import type { Channel } from "../src/render/channels";
 import type { Light } from "../src/render/lighting";
 import { isSplat, type Model } from "./catalogue";
-import type { Stage } from "./stage";
+import type { Look, Stage } from "./stage";
 
 declare global {
   interface Window {
@@ -39,10 +38,10 @@ function initStage(host: HTMLElement): void {
   let stage: Promise<Stage> | null = null;
   let current = "";
 
-  const choose = (channel: Channel) => {
+  const choose = (look: Look) => {
     for (const button of all("button", modes))
-      button.setAttribute("aria-pressed", String(button.dataset.channel === channel));
-    void stage?.then((s) => s.channel(channel));
+      button.setAttribute("aria-pressed", String(button.dataset.channel === look));
+    void stage?.then((s) => s.channel(look));
   };
 
   async function show(model: Model): Promise<void> {
@@ -94,7 +93,7 @@ function initStage(host: HTMLElement): void {
   }
 
   for (const button of all("button", modes))
-    button.addEventListener("click", () => choose(button.dataset.channel as Channel));
+    button.addEventListener("click", () => choose(button.dataset.channel as Look));
   backdrop.addEventListener("change", () => {
     const light = (backdrop.value || null) as Light | null;
     host.toggleAttribute("data-backdrop", light !== null);
@@ -145,6 +144,21 @@ function initStage(host: HTMLElement): void {
   window.pictureOfStage = async (degrees) => (await stage!).picture(degrees);
 }
 
+/** The photo beside one of the pictures of the model, with an edge between them to drag. */
+function initSlider(steps: HTMLElement): void {
+  const slider = $(".slider", steps)!;
+  const range = $<HTMLInputElement>("input", slider)!;
+  const move = () => slider.style.setProperty("--at", `${range.value}%`);
+  range.addEventListener("input", move);
+  move(); // a browser keeps the last value on a reload
+  const buttons = all<HTMLButtonElement>(".modes button", steps);
+  for (const button of buttons)
+    button.addEventListener("click", () => {
+      for (const b of buttons) b.setAttribute("aria-pressed", String(b === button));
+      for (const picture of all("[data-step]", steps)) picture.hidden = picture.dataset.step !== button.value;
+    });
+}
+
 /** The FILM of a NeRF, which plays by itself unless the visitor wants less motion. */
 function initFilm(film: HTMLVideoElement, button: HTMLElement): void {
   const show = () => {
@@ -191,6 +205,8 @@ for (const button of all<HTMLButtonElement>("[data-copy]"))
 if (new URLSearchParams(location.search).has("embed")) document.documentElement.classList.add("embed");
 const host = $(".stage");
 if (host && $("#models")) initStage(host);
+const steps = $(".steps");
+if (steps) initSlider(steps);
 const film = $<HTMLVideoElement>(".view video");
 if (film) initFilm(film, $("[data-play]")!);
 const filter = $(".filter");
