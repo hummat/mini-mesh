@@ -2618,6 +2618,35 @@ class TestRunScript:
         assert values("--pipeline.model.mono-normal-decay-end") == [decay_end]
         assert "--normal-prior" not in flags
 
+    def test_run_script_miniature_best_is_the_long_command(self, tmp_path: Path) -> None:
+        """The preset trains as the command it stands for, and says what it may not be used for."""
+        long = "--preset miniature --steps 30000 --normal-prior moge3"
+        logs = []
+        for name, args in (("long", long), ("best", "--preset miniature-best")):
+            (tmp_path / name).mkdir()
+            result, log = self._run_normal_prior(
+                tmp_path / name, ["--name", "x", *args.split(), "process", "--enlarge", "off"]
+            )
+            assert result.returncode == 0, result.stderr
+            logs.append(log.replace(str(tmp_path / name), ""))
+            assert ("grant no commercial use" in result.stderr) == (name == "best")
+        assert "sdf-train" in logs[0] and "--model moge3" in logs[0]
+        assert logs[0] == logs[1]
+
+        (tmp_path / "free").mkdir()
+        free = "--preset miniature-best --normal-prior marigold process --enlarge off"
+        result, log = self._run_normal_prior(tmp_path / "free", free.split())
+        assert result.returncode == 0, result.stderr
+        assert "--model marigold" in log and "commercial use" not in result.stderr
+
+    def test_run_script_miniature_best_refuses_photos_that_were_not_enlarged(
+        self, tmp_path: Path
+    ) -> None:
+        result, log = self._run_normal_prior(tmp_path, ["--preset", "miniature-best"])
+        assert result.returncode != 0
+        assert "process --overwrite, with the --mask it had, makes it again" in result.stderr
+        assert "-train " not in log
+
     @pytest.mark.parametrize(
         ("train", "masked", "error"),
         [
@@ -2891,6 +2920,7 @@ class TestRunScript:
                 "object",
                 "object-best",
                 "miniature",
+                "miniature-best",
                 "preview",
                 "asset-pbr",
                 "glossy",

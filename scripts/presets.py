@@ -23,17 +23,17 @@ from typing import Any
 
 SCRIPTS = Path(__file__).resolve().parent
 
-# Prints the two default presets, then seven fields per preset, every field NUL-terminated.
+# Prints the two default presets, then the fields of each preset, every field NUL-terminated.
 _DUMP = r"""
 source "$1"
 printf '%s\0' "$default_masked_preset" "$default_unmasked_preset"
 for name in $(preset_names); do
   load_preset "$(preset_path "$name")" || exit 1
   printf '%s\0' "$name" "$PURPOSE" "$EVIDENCE" "$MODEL" "$MASKS" "$MASK" "$STEPS" \
-    "${CONFIG[*]}" "${EXPORT[*]}"
+    "$ENLARGE" "$NORMAL_PRIOR" "${CONFIG[*]}" "${EXPORT[*]}"
 done
 """
-_FIELDS = 9
+_FIELDS = 11
 
 # What the app calls each preset, and its tooltip.
 PRESETS: dict[str, dict[str, str]] = {
@@ -46,6 +46,14 @@ PRESETS: dict[str, dict[str, str]] = {
         "label": "Painted miniature",
         "help": "A painted figure on a round base: matt paint, 40,000 triangles, an exact base and "
         "masks made for you. Enter the base diameter to get the figure's real size.",
+    },
+    "miniature-best": {
+        "label": "Painted miniature, finest detail",
+        "help": "For close-ups: enlarges small photos, trains three times the steps of Painted "
+        "miniature with normals from MoGe-3 and keeps 100,000 triangles with the photos' detail. "
+        "48 photos took 70 to 115 min on an RTX 3090 or 4090, not counting the normals. Not for "
+        "commercial use: MoGe-3's licence rules it out, and the upscaler PSRT states none. Set "
+        "Enlarge small photos to off and Normal prior to marigold if that matters.",
     },
     "object-best": {
         "label": "Finest detail",
@@ -266,7 +274,7 @@ OVERRIDES: list[dict[str, Any]] = [
         "type": "string_list",
         "requires": {"mask": "sam3"},
         "help": "What sam3 keeps in the mask. Name the object first, then the parts it holds. "
-        "Painted miniature looks for a figurine with its base and a weapon if empty; the other "
+        "The miniature presets look for a figurine with its base and a weapon if empty; the other "
         "presets need a name here.",
     },
     {
@@ -696,11 +704,11 @@ def trainer(model: str) -> str:
 
 
 def overrides(
-    kind: str, needs_masks: bool, mask: str, config: list[str], export: list[str]
+    kind: str, needs_masks: bool, chosen: dict[str, str], config: list[str], export: list[str]
 ) -> list[dict[str, Any]]:
     """The overrides a preset of trainer KIND allows; one that needs masks drops mask `none`, and
-    what the preset's MASK, CONFIG and EXPORT arguments set is the default: a switch is on, others
-    take the value."""
+    what the preset sets is the default: the value of an override in CHOSEN, and of its CONFIG and
+    EXPORT arguments, where a switch is on and others take the value."""
     allowed = []
     preset_args = {"train": config, "export": export}
     for override in OVERRIDES:
@@ -711,7 +719,9 @@ def overrides(
         entry = {k: v for k, v in override.items() if k not in ("trainers", "masked")}
         if needs_masks and entry["name"] == "mask":
             entry["choices"] = [c for c in entry["choices"] if c != "none"]
-            entry["default"] = mask or "rembg"
+            entry["default"] = "rembg"
+        if chosen.get(entry["name"]):
+            entry["default"] = chosen[entry["name"]]
         args = preset_args.get(entry["context"], [])
         if entry["flag"] in args:
             if entry["type"] == "bool":
@@ -735,9 +745,9 @@ def load_presets() -> list[dict[str, Any]]:
     masked, unmasked, records = fields[0], fields[1], fields[2:]
     presets = []
     for i in range(0, len(records), _FIELDS):
-        name, purpose, evidence, model, masks, mask, steps, config, export = records[
-            i : i + _FIELDS
-        ]
+        record = records[i : i + _FIELDS]
+        name, purpose, evidence, model, masks, mask, steps, enlarge, prior, config, export = record
+        chosen = {"mask": mask, "enlarge": enlarge, "normal_prior": prior}
         kind = trainer(model)
         needs_masks = masks == "required"
         presets.append(
@@ -751,7 +761,7 @@ def load_presets() -> list[dict[str, Any]]:
                 "steps": int(steps),
                 "needs_masks": needs_masks,
                 "default_for": {masked: "masked", unmasked: "unmasked"}.get(name),
-                "overrides": overrides(kind, needs_masks, mask, config.split(), export.split()),
+                "overrides": overrides(kind, needs_masks, chosen, config.split(), export.split()),
                 "fields": FIELDS,
             }
         )

@@ -321,10 +321,10 @@ def _check(
         and not (project_dir(path) / "transforms.json").is_file()
     ):
         raise SpecError("overrides.process.mask", f"preset “{preset.label}” needs masks")
-    # run.sh stops too: only the miniature preset knows what SAM 3 is to look for.
+    # run.sh stops too: only the miniature presets know what SAM 3 is to look for.
     if (
         _masks_with_sam3(spec, path)
-        and preset.name != "miniature"
+        and preset.name not in ("miniature", "miniature-best")
         and not spec.overrides["process"].get("mask_prompt")
     ):
         raise SpecError(

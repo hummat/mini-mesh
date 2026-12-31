@@ -26,7 +26,11 @@ import { notice, STAGE_LABEL } from "./view";
 
 /** What someone wants to make, and the presets for it: the first one is taken, the others are finer choices. */
 const GOALS: { label: string; text: string; kinds: string[] }[] = [
-  { label: "Figure", text: "A painted miniature on its base", kinds: ["miniature"] },
+  {
+    label: "Figure",
+    text: "A painted miniature on its base",
+    kinds: ["miniature", "miniature-best"],
+  },
   {
     label: "Object",
     text: "A mesh without the background",

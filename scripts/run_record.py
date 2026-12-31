@@ -1046,6 +1046,7 @@ def read(path: Path) -> None:
     record = load(path)
     lists = ("mask_prompts", "user_process_args", "process_args", "sfm")
     texts = ("done", "sfm_done", "video_done", "mask", "camera_repair", "mask_repair", "enlarge")
+    texts += ("preset",)
     shell(
         **{f"recorded_{name}": record.get(name) or [] for name in lists},
         **{f"recorded_{name}": record.get(name, "") for name in texts},

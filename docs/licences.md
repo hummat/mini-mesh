@@ -28,5 +28,6 @@ libraries where upstream is stale or we need faster iteration.
 | **Pixal3D** | [TencentARC/Pixal3D](https://github.com/TencentARC/Pixal3D) | — | `create.py model`, installed separately ([docs](create.md)) | MIT, code and weights. **Non-commercial as installed**, because of nvdiffrast |
 
 Licences as read on 2026-12-27 (PSRT: 2026-12-30); no legal advice. Choosing a model for non-commercial use, or one whose
-weights state no licence, logs a warning. Neither the image nor the local build installs SuperPoint, SuperGlue, R2D2,
+weights state no licence, logs a warning. One preset chooses such models for you: `miniature-best` takes MoGe-3 and PSRT
+and says so when it starts. Neither the image nor the local build installs SuperPoint, SuperGlue, R2D2,
 VGGSfM or PSRT: choosing one fetches it, which needs the network once, into `~/.cache/torch/mini-mesh`.

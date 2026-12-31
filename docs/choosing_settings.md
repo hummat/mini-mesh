@@ -17,6 +17,7 @@ knight.
 | A phone video of an object, filmed all round | `sfm --undistort process --mask sam3` (trains `object`) |
 | The same, for the final mesh | add `train --preset object-best` |
 | Photos or a video of a painted miniature on a round base | `train --preset miniature export --base-diameter 25` (the width of the base in mm) |
+| The same, for close-ups of the finished model | `train --preset miniature-best export --base-diameter 25`; [not for commercial use](options.md#presets) |
 | A first look before a long run | `train --preset preview` |
 | An asset for a game engine or renderer, with material maps | `train --preset asset-pbr` |
 | A model you will sell | add `sfm --extra`: the default camera step uses SiftGPU, which is not for commercial use ([licences](licences.md)) |
@@ -139,8 +140,8 @@ Smaller photos save memory but no time, since the steps and rays set that. Photo
 error by another 1.6 at 30k steps (one figure, one run). Enlarging photos with an AI upscaler (SwinIR) made no
 visible difference, and Lanczos made half-size photos worse. A video upscaler over the photos in turntable order lowered
 the error of half-size photos by 0.3 to 0.6 at 30k steps (two figures, three runs) and by nothing at 10k
-([`process --enlarge`](options.md#enlarging-small-photos)). A finer hash grid alone gained nothing at 30k steps, and
-extracting the mesh at 2048³ instead of 1024³ only added noise.
+([`process --enlarge`](options.md#enlarging-small-photos)). `miniature-best` puts the two together. A finer hash grid
+alone gained nothing at 30k steps, and extracting the mesh at 2048³ instead of 1024³ only added noise.
 
 ## Objects
 

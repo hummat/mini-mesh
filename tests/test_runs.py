@@ -71,6 +71,10 @@ def test_a_switch_the_preset_turns_on_can_be_turned_off(catalogue: list[Preset])
     assert defaults["train.mask_loss"] == 0.01
     assert defaults["export.target_num_faces"] == 40000
     assert defaults["export.matte"] is True and defaults["export.round_base"] is True
+    best = next(p for p in catalogue if p.name == "miniature-best")
+    defaults = {f"{o.context}.{o.name}": o.default for o in best.overrides}
+    assert (defaults["process.enlarge"], defaults["train.normal_prior"]) == ("auto", "moge3")
+    assert defaults["export.target_num_faces"] == 100000
 
 
 def test_a_resumed_run_overwrites_only_the_export(catalogue: list[Preset]) -> None:

@@ -707,9 +707,9 @@ function help_text {
   echo "  process [...args]  Additional arguments for sdf-process-data:"
   echo "                       --mask <str>                           Mask background: rembg (no login), sam3 (by name,"
   echo "                                                              gated weights), true (your own in masks/), none"
-  echo "                                                              (default: none; miniature: rembg)"
+  echo "                                                              (default: none; miniature presets: rembg)"
   echo "                       --mask-prompt <str>                    Object for --mask sam3 to keep; repeat to add parts it"
-  echo "                                                              holds. Needed, except with the miniature preset"
+  echo "                                                              holds. Needed, except with the miniature presets"
   echo "                                                              (default there: 'figurine with base', 'weapon')"
   echo "                       --mask-repair <auto|off>               With --mask rembg: give masks back a thin part that"
   echo "                                                              a few photos lost (default: auto)"
@@ -718,8 +718,8 @@ function help_text {
   echo "                       --enlarge <off|on|auto>                Make the processed photos twice as large with the"
   echo "                                                              video upscaler PSRT (code and weights state no"
   echo "                                                              licence; GPU; minutes to half an hour). auto: only"
-  echo "                                                              if the masks' box is under 800 pixels (default: off)."
-  echo "                                                              Train with --steps 30000"
+  echo "                                                              if the masks' box is under 800 pixels (default: off;"
+  echo "                                                              miniature-best: auto). Train with --steps 30000"
   echo "                       --min-match-ratio <float>              Fraction of photos that must get a camera pose,"
   echo "                                                              0 to 1 (default: 0.5)"
   echo "                       --crop-factor <top bot left rgt>       Crop ratio for images, or auto: cut each frame to a window"
@@ -732,7 +732,7 @@ function help_text {
   local preset_name
   for preset_name in $(preset_names); do
     (load_preset "$preset_dir/$preset_name.sh" &&
-      printf '                                                                %-12s %s\n' "$preset_name" "$PURPOSE")
+      printf '                                                                %-14s %s\n' "$preset_name" "$PURPOSE")
   done
   echo "                       --steps <int>                          Training steps; the preset's schedule ends scale with them"
   echo "                       --model <str>                          Train this method with its own settings instead of a preset"
@@ -746,7 +746,7 @@ function help_text {
   echo "                                                              not for a turntable, flash, torch or a light that moved"
   echo "                       --normal-prior <str>                   Monocular normal prior: moge3, metric3d, marigold, none"
   echo "                                                              (moge3: non-commercial; metric3d: weights without a"
-  echo "                                                              licence)"
+  echo "                                                              licence; miniature-best: moge3)"
   echo "                                                              (SDF models on masked data; computes the priors for"
   echo "                                                              the processed frames and trains with the measured"
   echo "                                                              weight, decayed to 0 by step 5000 or halfway)."
@@ -1208,7 +1208,7 @@ fi
 process_record="$input_dir/mini_mesh_process.json"
 recorded_done="" recorded_sfm_done="" recorded_video_done="" recorded_mask="" recorded_camera_repair=""
 recorded_mask_repair="" recorded_mask_prompts=() recorded_user_process_args=() recorded_process_args=()
-recorded_enlarge=""
+recorded_enlarge="" recorded_preset=""
 recorded_sfm=()
 eval "$(run_record read "$process_record")"
 video_redo=false
@@ -1315,6 +1315,9 @@ if [ -z "$preset" ] && [ -z "$model" ]; then
 else
   preset_source="train --preset"
 fi
+preset_stem=${preset##*/}
+preset_stem=${preset_stem%.sh}
+preset_licences=()
 if [ -n "$preset" ]; then
   preset_file=$(preset_path "$preset") || exit 1
   load_preset "$preset_file" || exit 1
@@ -1336,6 +1339,19 @@ if [ -n "$preset" ]; then
       echo "[ERROR]: Preset $preset needs masked data: process --mask sam3, rembg or true" >&2
     fi
     exit 1
+  fi
+  if [ -n "$ENLARGE" ] && [ "$enlarge_given" != true ]; then
+    # Data made for this preset keeps the size it was given, also when it has to be made again.
+    if [ "$process_runs" = true ]; then
+      [ "$data_stale$recorded_preset" = "true$preset_stem" ] || enlarge="$ENLARGE"
+      [ "$enlarge" = off ] || preset_licences+=(psrt)
+    elif [ "$train_skip" != true ] && reuses_dataset && [ "$recorded_preset" != "$preset_stem" ] \
+      && [ "${recorded_enlarge:-off}" = off ]; then
+      echo "[ERROR]: Preset $preset enlarges small photos, and the transforms.json in $input_dir was made" \
+        "without that: process --overwrite, with the --mask it had, makes it again; process --enlarge off" \
+        "trains on it as it is" >&2
+      exit 1
+    fi
   fi
   model="$MODEL"
   run_steps="${steps:-$STEPS}"
@@ -1359,10 +1375,9 @@ if [ "$fixed_light" = true ] && [ "$train_skip" != true ]; then
 fi
 
 # SAM 3 needs to be told the object, and a login: say so before SfM, not after it. Only the miniature
-# preset knows what it is looking at.
+# presets know what they are looking at.
 if [ "$mask" = sam3 ] && [ "$process_runs" = true ]; then
-  preset_stem=${preset##*/}
-  if [ ${#mask_prompts[@]} -eq 0 ] && [ "${preset_stem%.sh}" != miniature ]; then
+  if [ ${#mask_prompts[@]} -eq 0 ] && [[ "$preset_stem" != miniature?(-best) ]]; then
     echo "[ERROR]: process --mask sam3 needs the object to keep: add --mask-prompt \"coffee pot\" (a miniature:" \
       "--mask-prompt \"figurine with base\" --mask-prompt weapon), or use --mask rembg, which needs none." >&2
     exit 1
@@ -1438,6 +1453,13 @@ if [ "$train_resume$steps_left$train_skip$run_exists" = truetruefalsetrue ]; the
   [[ " ${train_args[*]} " != *" --fixed-light "* ]] || fixed_light=true
   note_asked_train_args
 fi
+# After the asked train args are noted: a prior that comes with the preset is recorded as the preset, like its CONFIG.
+if [ -n "$preset" ] && [ -z "$normal_prior" ] && [ -n "$NORMAL_PRIOR" ]; then
+  normal_prior="$NORMAL_PRIOR"
+  if [ "$train_skip" != true ] && { [ "$run_finished" != true ] || [ "$train_anew" = true ]; }; then
+    preset_licences+=("$NORMAL_PRIOR")
+  fi
+fi
 
 # SfM reads the photos as they came: not the frames an earlier SfM undistorted or processing copied,
 # which go with their model.
@@ -1499,6 +1521,11 @@ if [ -n "${MINI_MESH_COMMAND_DISPLAY:-}" ]; then
   echo "Command: $MINI_MESH_COMMAND_DISPLAY"
 else
   echo "Command: $(shell_join "${original_command[@]}")"
+fi
+if [ ${#preset_licences[@]} -gt 0 ]; then
+  echo "[WARN]: Preset $preset uses models that grant no commercial use. For a model you will sell, add" \
+    "process --enlarge off train --normal-prior marigold" >&2
+  python3 "$script_dir/licences.py" "${preset_licences[@]}"
 fi
 mini_mesh_event versions
 enter_stage video

@@ -4,8 +4,8 @@ Short answers; [Choosing settings](choosing_settings.md) has the measurements be
 
 **Which preset should I use?**
 With masks, `object`, which run.sh picks on its own. For a painted miniature on a round base, `miniature`. Use
-`preview` first if you are unsure about the masks or poses and `object-best` for the final mesh. Without masks,
-`unmasked`. For splats, `splat`. `scripts/run.sh --list-presets` lists all ten.
+`preview` first if you are unsure about the masks or poses, and `object-best` or `miniature-best` for the final mesh.
+Without masks, `unmasked`. For splats, `splat`. `scripts/run.sh --list-presets` lists all eleven.
 
 **Do I need masks?**
 For the object presets, yes. Without masks a run trains `unmasked`, which reconstructs the table and the room

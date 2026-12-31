@@ -58,6 +58,7 @@ are `video`, `sfm`, `process`, `train` and `export` on the command line.
 |------------|------------|--------------|------------|
 | Object: Standard | `object` | `neus-grid`, 10k | A masked object filmed all round (default on masked data) |
 | Figure: Painted miniature | `miniature` | `neus-grid`, 10k | A painted figure on a round base: masks made for you, matt paint, 40,000 triangles, exact base |
+| Figure: Painted miniature, finest detail | `miniature-best` | `neus-grid`, 30k | The final model of a miniature, for close-ups: small photos enlarged, MoGe-3 normals, 100,000 triangles. Not for commercial use |
 | Object: Finest detail | `object-best` | `neus-grid`, 20k | The final mesh of an object, at twice the training time |
 | Preview | `preview` | `neus-grid`, 5k, smaller mesh and texture | Checking masks, poses and framing before a full run |
 | Object: With occlusion map | `asset-pbr` | `neus-grid`, 10k | A textured asset: base colour, roughness, metallic and ambient occlusion maps |

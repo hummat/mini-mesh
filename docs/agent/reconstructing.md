@@ -10,12 +10,14 @@ below tell you, so open them with your image reader.
 | The user has | Run |
 |---|---|
 | Photos or a video all round an object | `docker/run.sh INPUT sfm --undistort process --mask rembg` |
-| The same of a painted miniature on a round base | `docker/run.sh INPUT sfm --undistort train --preset miniature export --base-diameter 25` (base width in mm) |
+| The same of a painted miniature on a round base | `docker/run.sh INPUT sfm --undistort train --preset miniature export --base-diameter 25` (base width in mm) to check it, then [the final model](#the-final-model-of-a-miniature) |
+| A miniature on a shop's or studio's turntable | Name the photos first, see [Turntable photos](#turntable-photos). Then as above, without `sfm --undistort` |
 | An edited video with cuts or changes of zoom, such as the end of a painting video | `docker/run.sh INPUT video --shots --time_slice START,END process --mask sam3 --mask-prompt "figurine" --mask-prompt "base"`, times in seconds. Follow [An edited or downloaded video](#an-edited-or-downloaded-video) |
 | Many objects, one folder or video each | `scripts/batch.sh PARENT -- ` and the arguments from above ([batches](../usage.md#batch-processing)) |
 | A room or a place to look at | `docker/run.sh INPUT sfm --undistort train --preset splat export --method video`; `splat-web` for a small file on a web page |
 | A scene as a mesh, nothing to mask | `docker/run.sh INPUT` |
-| One or a few pictures, and no way to take more | [Creating a model from pictures](../create.md): Tripo costs money, Pixal3D is free but not meant for the EU or commercial use. Everything unseen is invented |
+| One photo of a painted miniature | `uv run scripts/create.py photo DIR/NAME PHOTO --about "who holds what in which hand"`: it draws the back and both sides, waits for your check, and orders the model from Tripo, about $0.92 in all ([recipe](../create.md#one-photo-of-a-miniature)) |
+| Only a few pictures, and no way to take more | [Scan or generate?](#only-a-few-photos) |
 
 `INPUT` is a video or a folder of JPEG, PNG, TIFF, BMP or WebP photos. Convert HEIC photos first:
 `mkdir jpg && magick mogrify -path jpg -format jpg -auto-orient -quality 95 *.HEIC`. `docker/run.sh` needs Docker and
@@ -39,6 +41,35 @@ Three things change the route, so settle them before you start:
   `FAL_KEY`. If that is empty, the user may keep it under another name; ask before you say it can't be done.
 - **SAM 3.** `process --mask sam3 --mask-prompt "coffee pot"` keeps what you name, but the user has to accept its licence
   at Hugging Face and set `HF_TOKEN`. `rembg` needs no login and is the place to start.
+
+### Only a few photos
+
+| Photos | Do |
+|---|---|
+| 1 | Miniature: the recipe above. Anything else: [Creating a model from pictures](../create.md) |
+| 2 to 7 | Pick the front, left, back and right, as far as you have them, and order from [Tripo](../create.md#online-with-tripo) ($0.65) |
+| 8 to 16, all round | Scan. mini-mesh starts from the mask outlines and adds normals by itself. With 8 photos one of two test figures came out usable and the other poor, so look closely and fall back on Tripo |
+| 17 to 31, all round | Scan, and look for missing parts. We measured 16 and 32 photos, nothing in between; from 32 on, more photos gained nothing |
+| 8 or more, from one side only | Scan if only that side counts, else Tripo |
+
+A scan shows what is there, a generator invents what no picture shows. For looks alone Tripo is a real choice even with
+many photos: from four turntable photos each, one judge preferred it to scans of 36 photos on all three figures, while the
+scans stayed closer to photos neither had seen. [Pixal3D](../create.md#install-a-generator) is free, but lost to the scan
+on the same three figures and is not meant for the EU or commercial use. Tell the user what is invented.
+
+### Turntable photos
+
+The camera stands still and the object turns, in one or more rings at different heights. mini-mesh finds the cameras of
+such sets by itself if the file names give the order:
+
+- `HH-AA.jpg` is ring and step, so `02-07.jpg` is step 7 of ring 2. A single ring can also be
+  `01.jpg`, `02.jpg` and so on. Rename a set that numbers several rings straight through.
+- Each ring is one full turn in equal steps, with at least 8 photos. Take out close-ups and photos of anything else.
+- Leave out `sfm --undistort`; such sets are taken with a long lens that hardly distorts.
+
+Then look at `prep.jpg` as in step 3: every ring should be a full circle at its own height. If all photos come from one low
+height, mini-mesh starts from the mask outlines, since the base often went missing otherwise. Look for a photo stand that
+some masks have kept under the base, too.
 
 ## 2. Check the input
 
@@ -113,7 +144,7 @@ some masks cut away.
 | A part is missing from masks, or the table is in them | `process --overwrite --mask sam3 --mask-prompt "the object" --mask-prompt "the part"`, or correct the RGBA files in `masks/` and use `--mask true` |
 | Under 90% of the photos have a camera, or a side has none | `sfm --overwrite --undistort --method glomap`, or `--method colmap` for more than 150 photos, whose default is GLOMAP; then `--extra` ([more](../troubleshooting.md#sfm-registers-few-or-no-images)) |
 | Cameras bunch up on one side, or the line jumps to and fro, though the user walked round once | The object repeats around its axis: `sfm --overwrite --undistort --pair-prior mapanything`, with at most 60 photos on a 12 GB card ([why](../troubleshooting.md#all-frames-register-but-the-cameras-stack-up-on-one-side)) |
-| Studio turntable photos with wrong cameras or some without one | Name them `HH-AA.jpg` (ring and step), then `sfm --overwrite --fallback always` |
+| Turntable photos with wrong cameras or some without one | Check the [names](#turntable-photos), then `sfm --overwrite --fallback always` |
 
 Look through all masks once, not only the flagged ones: a handle that nearly every mask drops raises no flag. After two
 failed tries, ask the user for better photos.
@@ -121,14 +152,15 @@ failed tries, ask the user for better photos.
 ## 4. Train
 
 Run the command from step 1 again without the `--skip`s. It keeps the finished stages. If step 3 changed an option, take
-the changed one. The defaults are the best settings we measured, so change one only for a reason below or in
+the changed one. `object` and `miniature` are made for a first good model in about half an hour. **For the finished one,
+use `object-best` or `miniature-best`.** Change other settings only for a reason below or in
 [Choosing settings](../choosing_settings.md).
 
 | Case | Add |
 |---|---|
 | Polished metal, dark or glossy | `train --normal-prior marigold`, or `moge3` if the model is not for commercial use |
 | The final model of an object, twice the time | `train --preset object-best --name final` |
-| The final model of a miniature, for close-ups | `process --overwrite --enlarge auto train --preset miniature --steps 30000 --normal-prior moge3 --name final export --base-diameter 25 --photo-detail --target-num-faces 100000 --num-pixels-per-side 4096`, with the `--mask` of step 1 after `process` if it had one. MoGe-3 is for non-commercial use, and the upscaler states no licence; leave out `--normal-prior` or `--enlarge` where that matters |
+| The final model of a miniature | [Below](#the-final-model-of-a-miniature) |
 | The same miniature for printing as well | Copy the finished files out of the run folder, since the next export replaces them. Then the same command with `export --overwrite --base-diameter 25 --target-num-faces 0`, which keeps every triangle |
 | A game asset | `train --preset asset-pbr export --target-num-faces 200000` |
 | A walk round the object in steady room or daylight, and the colour matters | `train --fixed-light`; not for metal, a turntable, a flash or a light that moved |
@@ -136,6 +168,23 @@ the changed one. The defaults are the best settings we measured, so change one o
 You don't need to handle small photo sets or a surface that stays soft: mini-mesh adds normals or starts again by itself
 and says so in the log. Training and export took 27 minutes for 84 photos on an RTX 4070. Run it in the background with
 its output in a file, one training at a time on a card, and check `nvidia-smi` first.
+
+### The final model of a miniature
+
+`miniature-best` holds everything that made our miniatures better: photos enlarged 2x if the figure is under 800 pixels in
+them, MoGe-3's normals, 30,000 steps, 100,000 triangles, a 4096 texture and the photos' fine detail. The start from the
+mask outlines comes by itself where it helps (at most 20 photos, or one low ring). Once the masks and cameras are right:
+
+```bash
+docker/run.sh INPUT process --overwrite train --preset miniature-best --name final export --base-diameter 25
+```
+
+- If you changed the masks in step 3, repeat your `--mask` and `--mask-prompt` after `process`; otherwise rembg makes
+  them again.
+- It is not for commercial use, and the log says so. For a model that will be sold, put `--enlarge off` after `process`
+  and `--normal-prior marigold` after `train`.
+- 48 photos took 70 to 115 minutes on an RTX 3090 or 4090, before MoGe-3 was part of it. Don't shorten the training: at
+  10,000 steps the enlarged photos gained nothing.
 
 ## 5. Check the result
 
@@ -158,7 +207,7 @@ for a video or an `images/` folder. The last lines of the log name the finished 
 | A block or a wall in front of a white backdrop | `train --pipeline.model.fg-mask-loss-mult 0.01 --name trimmed` (`miniature` has it) |
 | Black walls or a black box in front of a black backdrop | `train --pipeline.model.hull-init True --pipeline.model.fg-mask-loss-mult 0.1 --name hull`, after a look at the masks ([why](../troubleshooting.md#the-object-sits-inside-a-box-or-behind-walls)) |
 | An open or hollow object came out closed, and nobody needs material maps | `train --pipeline.model.sdf-field.appearance radiance --name radiance` |
-| Right, but soft | `object-best`, then the final settings above |
+| Right, but soft | `object-best`, or `miniature-best` for a miniature |
 
 Change one thing at a time, under a new `--name`, and compare the sheets. The same command twice does no work twice, and
 an earlier result stays until the new one is complete. [Results and reruns](../usage.md#results-and-reruns) has the

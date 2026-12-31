@@ -177,3 +177,11 @@ def test_run_enlarges_once_and_off_brings_the_photos_back(tmp_path: Path) -> Non
     assert size_of(photo) == (16, 16)
     assert json.loads((data.path / "transforms.json").read_text())["w"] == 16
     assert json.loads(record.read_text())["enlarge"] == "off"
+
+    # The preset enlarges by itself, and keeps an "off" when its data has to be made again.
+    best = "train --preset miniature-best --skip export --skip"
+    data.done(f"process --overwrite {best}")
+    assert size_of(photo) == (32, 32)
+    data.done(f"process --overwrite --enlarge off {best}")
+    data.done(f"sfm --overwrite {best}")
+    assert size_of(photo) == (16, 16)

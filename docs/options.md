@@ -21,7 +21,25 @@ are made again with the data, while files you put or changed in `masks/` are nev
 under the base), 40,000 triangles (`export --target-num-faces`), matt paint (`export --no-matte` keeps the trained
 metalness) and an exact round base (`export --no-round-base`). `--base-diameter` is the width of the base in
 millimetres and gives the model its real size; without it the shape is right and the size is not. A figure without a
-round base keeps its own, with a warning. `train --steps 20000` trains a finer one.
+round base keeps its own, with a warning.
+
+`miniature-best` is for the final model and for close-ups. On top of `miniature` it enlarges small photos
+(`process --enlarge auto`), takes MoGe-3's normals (`train --normal-prior moge3`), trains 30,000 steps and exports
+100,000 triangles with a 4096 texture and the photos' fine detail (`export --photo-detail`):
+
+```bash
+docker/run.sh /path/to/photos train --preset miniature-best export --base-diameter 25
+```
+
+48 photos took 70 to 115 minutes on a rented RTX 3090 or 4090, at that time without MoGe-3. We scanned 73 miniatures
+again from shop photos with these settings (the last 41 with MoGe-3) and compared each close up with its older scan: 70
+looked better, though many of the old ones also had fewer triangles or lacked photos. What each step brings on its own is
+measured under [Enlarging small photos](#enlarging-small-photos).
+
+**It is not for commercial use**, as MoGe-3's licence rules that out and the upscaler PSRT states no licence. The run
+says so at the start. For a model you will sell, add `process --enlarge off train --normal-prior marigold`. Data that
+another preset has processed was not enlarged, so the run stops and asks for `process --overwrite`; repeat the `--mask`
+you had, and `--name final` keeps the earlier training.
 
 The `object` family needs masks (`process --mask sam3`, `rembg` or `true`). It trains on the photo crops, with
 the background rendered past the object's box, and shades with base colour, roughness and metallic; the export
@@ -299,8 +317,8 @@ wrongly.
   part, such as a rock under a figure, cannot be drawn back whole and is left as it is.
 - `--enlarge <off|on|auto>` — Make the processed photos twice as large before training, with the video upscaler
   [PSRT](https://github.com/XPixelGroup/RethinkVSRAlignment). **Train with 30,000 steps when it is on**
-  (`train --steps 30000`). Off by default: it gains nothing at 10,000 steps or on a smooth object. See
-  [Enlarging small photos](#enlarging-small-photos).
+  (`train --steps 30000`). Off by default, since it gains nothing at 10,000 steps or on a smooth object; `auto` with
+  `miniature-best`. See [Enlarging small photos](#enlarging-small-photos).
 - `--min-match-ratio <float>` — Fail if fewer than this fraction of images get poses (default: 0.5)
 - `--crop-factor <top bot left right>` — Crop images before processing, or `auto` with masks: cut each
   frame to a window around its mask, all the size of the largest mask box plus 10% a side. Every frame

@@ -15,9 +15,17 @@ from licences import NON_COMMERCIAL  # noqa: E402
 from presets import OVERRIDES, load_presets  # noqa: E402
 
 
-def test_no_preset_selects_a_non_commercial_model() -> None:
-    offered = OVERRIDES + [o for preset in load_presets() for o in preset["overrides"]]
-    assert not [o["flag"] for o in offered if o.get("default") in NON_COMMERCIAL]
+def test_only_the_preset_that_says_so_selects_a_non_commercial_model() -> None:
+    assert not [o["flag"] for o in OVERRIDES if o.get("default") in NON_COMMERCIAL]
+    presets = {preset["name"]: preset for preset in load_presets()}
+    selected = {
+        (name, o["default"])
+        for name, preset in presets.items()
+        for o in preset["overrides"]
+        if o.get("default") in NON_COMMERCIAL or (o["name"] == "enlarge" and o["default"] != "off")
+    }
+    assert selected == {("miniature-best", "moge3"), ("miniature-best", "auto")}
+    assert "Not for commercial use" in presets["miniature-best"]["help"]
     # What the app offers says so where the user picks it.
     for override in OVERRIDES:
         for choice in set(override.get("choices", ())) & set(NON_COMMERCIAL):

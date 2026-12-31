@@ -49,7 +49,7 @@ of commercial miniatures, games or films, no frames of other people's videos, an
 Pipeline orchestrated by Bash scripts (`scripts/`). Configuration in `config/*.sh`.
 
 - `scripts/run.sh` — canonical pipeline entry point
-- `config/defaults.sh` — base defaults for all model types; the other `config/*.sh` are use-case presets (`scripts/preset.sh` loads them, `scripts/presets.py` lists them); `train --preset` resolves bare names in `config/` only, a custom file needs a path with `/`
+- `config/defaults.sh` — base defaults for all model types; the other `config/*.sh` are use-case presets, `miniature-best` and `object-best` those for the final model (`scripts/preset.sh` loads them, `scripts/presets.py` lists them); `train --preset` resolves bare names in `config/` only, a custom file needs a path with `/`
 - `viewer/` — the app in the browser (`mini-mesh-viewer`): `backend/mini_mesh_viewer/runs.py` turns a preset and its overrides into a run.sh command, `supervise.py` owns the process and writes the journal, `viewer/web/` is the TypeScript client; design in `docs/viewer_design.md`
 - `viewer/web/site/` — the project page and gallery on GitHub Pages: `models.json` lists what is public, `cli.ts` adds, removes, builds and uploads; it draws with the app's own `viewer/web/src/render/` (`docs/agent/project_page.md`)
 - `scripts/events.{py,sh}` — records the pipeline writes for the app when `MINI_MESH_ATTEMPT_DIR` is set, nothing otherwise
