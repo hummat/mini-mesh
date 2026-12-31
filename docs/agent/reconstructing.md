@@ -16,7 +16,7 @@ below tell you, so open them with your image reader.
 | Many objects, one folder or video each | `scripts/batch.sh PARENT -- ` and the arguments from above ([batches](../usage.md#batch-processing)) |
 | A room or a place to look at | `docker/run.sh INPUT sfm --undistort train --preset splat export --method video`; `splat-web` for a small file on a web page |
 | A scene as a mesh, nothing to mask | `docker/run.sh INPUT` |
-| One photo of a painted miniature | `uv run scripts/create.py photo DIR/NAME PHOTO --about "who holds what in which hand"`: it draws the back and both sides, waits for your check, and orders the model from Tripo, about $0.92 in all ([recipe](../create.md#one-photo-of-a-miniature)) |
+| One photo of a painted miniature | `uv run scripts/create.py photo DIR/NAME PHOTO --about "who holds what in which hand"`: it draws the back and both sides, waits for your check, and orders the model from Tripo, about $0.95 in all ([recipe](../create.md#one-photo-of-a-miniature)) |
 | Only a few pictures, and no way to take more | [Scan or generate?](#only-a-few-photos) |
 
 `INPUT` is a video or a folder of JPEG, PNG, TIFF, BMP or WebP photos. Convert HEIC photos first:

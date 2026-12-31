@@ -71,6 +71,8 @@ MAIN_SIDES = ("front", "left", "back", "right")
 # The order to ask for them: the two sides are drawn as halfway between the front and the back.
 DRAW_ORDER = ("front", "back", "left", "right")
 LIKE_FRONT = "This looks like the front again"
+# Pictures of a mannequin from its left and right. Without one, drawings often stop half turned.
+TURNED = SCRIPTS / "generators" / "nano-banana" / "turned"
 # What the camera sees of a rider and mount from the front and back of the mount. The rider's front
 # and back say nothing when the photo shows the mount's side.
 MOUNTED = {
@@ -174,8 +176,9 @@ DRAWER = "nano-banana"
 DRAWING = Service(
     "Nano Banana 3 on fal.ai",
     "drawing",
-    0.09,
-    "token prices on https://fal.ai/models/google/nano-banana-3/edit, read 2026-12-25",
+    0.10,
+    "the mean of 29 drawings on 2026-12-31, from $0.07 to $0.17; "
+    "token prices on https://fal.ai/models/google/nano-banana-3/edit",
     "Your pictures, the detail pictures as they are, are uploaded to fal.ai, which passes them on "
     "to Google. They and the drawings stay on fal.ai for a day, and whoever has their address can "
     "open them",
@@ -586,6 +589,11 @@ def pose_of(side: str) -> str:
     return f"pose/{side}.png"
 
 
+def example_of(side: str) -> str:
+    """A mannequin seen from SIDE, which shows an image model how far to turn the figure."""
+    return f"views/turned/{side}.png"
+
+
 def draw_order(state: dict, side: str) -> int:
     """Which drawing comes first: one needs the ones before it."""
     order = DRAW_ORDER
@@ -609,7 +617,8 @@ def attached(project: Path, state: dict, side: str) -> list[str]:
     if (project / pose_of(side)).is_file():  # the picture to repaint comes first
         return [pose_of(side)] + [v["picture"] for v in accepted] + state.get("details", [])
     if halfway(state, side):
-        return [views["front"]["picture"], picture_of(project, views, "back")]
+        example = [example_of(side)] if (project / example_of(side)).is_file() else []
+        return [views["front"]["picture"], picture_of(project, views, "back"), *example]
     if state.get("mounted") and side in MOUNTED:
         flanks = [s for s in ("right", "left") if views.get(s, {}).get("state") != "skipped"]
         return [picture_of(project, views, s) for s in flanks]
@@ -665,6 +674,10 @@ def prompt_for(state: dict, side: str, hint: str | None, posed: bool = False) ->
             f"points at the {near} edge of the picture and the back at the {far} edge. The face is "
             f"in full profile, the nose pointing {near}, only one eye visible. The hips, belt and "
             "feet are seen from the side; the chest plate is NOT visible from the front.",
+            "Image 3 shows a wooden mannequin, only as an example of the wanted camera position: "
+            "turn the figure of images 1 and 2 exactly as far as the mannequin is turned, chest "
+            "and feet pointing to the same edge of the picture. Take nothing else from it, neither "
+            "its pose nor its colours or base.",
             note,
             "It is the same model turned on a turntable: same pose, same camera height looking "
             "slightly down, same paint, same base, weapons in the same hands, never mirrored. One "
@@ -818,6 +831,9 @@ def ask_for_views(args: argparse.Namespace) -> None:
         posed = (project / pose_of(side)).is_file()
         if args.hint or args.pose or not prompt.exists():  # an edited prompt stays
             prompt.write_text(prompt_for(state, side, args.hint, posed), encoding="utf-8")
+            if halfway(state, side) and not posed:  # with the prompt that speaks of it
+                (project / example_of(side)).parent.mkdir(exist_ok=True)
+                shutil.copyfile(TURNED / f"{side}.png", project / example_of(side))
     if len(state["views"]) > MAX_VIEWS:
         raise Problem(f"A generator takes at most {MAX_VIEWS} pictures")
     save(project, state)

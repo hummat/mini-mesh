@@ -238,7 +238,7 @@ model instead, with an AI model you install separately or a paid one online. The
 scan whenever you have the object.
 
 From one photo of a painted miniature, with your own fal.ai key in `FAL_KEY`, this draws the missing sides and orders
-the model, for about $0.92:
+the model, for about $0.95:
 
 ```bash
 uv run scripts/create.py photo minis/rider rider.jpg    # minis/rider/models/001/rider.generated.glb

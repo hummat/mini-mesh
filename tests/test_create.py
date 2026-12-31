@@ -230,8 +230,8 @@ def test_one_photo_is_drawn_back_first_and_built_only_after_a_look(
     ]
     assert drawn == [
         ("back", ["front.png", "detail-1.png"]),
-        ("left", ["front.png", "back.png"]),
-        ("right", ["front.png", "back.png"]),
+        ("left", ["front.png", "back.png", "left.png"]),  # the last one is the mannequin
+        ("right", ["front.png", "back.png", "right.png"]),
     ]
     assert "halfway" in generator[1]["prompt"] and "LEFT shoulder" in generator[1]["prompt"]
     assert not (project / "models").exists()

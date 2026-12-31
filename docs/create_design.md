@@ -32,7 +32,8 @@ above the picture with a `transforms.json` or `sparse/`. The app lists the model
 
 `views/requests.json` lists what is wanted: side, azimuth, prompt file, the pictures to attach and where to save the
 answer. A person can work from it as well as a program. The back is asked for first, from the given pictures and the
-details (`details` in `create.json`, from `--detail`); left and right from the front and the back alone.
+details (`details` in `create.json`, from `--detail`); left and right from the front and the back, with a mannequin seen
+from that side as the third picture (`views/turned/<side>.png`, copied when the prompt that speaks of it is written).
 
 `--draw` does the same as such a person, with `scripts/generators/nano-banana/generate.py`. Its job in
 `views/orders/<n>/job.json` has `backend`, `prompt`, `images` (path and SHA-256, numbered as the prompt does; masked

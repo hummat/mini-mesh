@@ -42,11 +42,12 @@ same figure, which help with the hidden parts. Say in `--about` which hand holds
 mirror the figure. The command then
 
 1. masks the figure,
-2. has Nano Banana 3 draw it from behind, and then from its left and right sides,
+2. has Nano Banana 3 draw it from behind, and then from its left and right sides, with a picture of a mannequin that
+   shows how far to turn it,
 3. asks you to look at the drawings in `minis/rider/views/`, and
 4. orders the model from Tripo H3.5 with detailed textures, from your photo and the three drawings.
 
-It asks before each payment: about $0.09 a drawing and $0.65 for the model, $0.92 in all. `--max-usd 0.92` confirms
+It asks before each payment: about $0.10 a drawing and $0.65 for the model, $0.95 in all. `--max-usd 0.95` confirms
 the amounts up front, but the drawings still wait for your yes. Without a terminal it stops after drawing (exit code
 0); accept each side with `review` and run the command again.
 
@@ -77,6 +78,11 @@ One person compared models of four painted miniatures blind, each made from one 
 | Tripo from the photo and three drawn sides, against Tripo from the photo alone | drawn sides 4 : 0 |
 | Tripo against Meshy 7.5 ($1.40 a model), both with the same drawn sides | Tripo 2 : 0 |
 | the photo enlarged by a paid upscaler first, against the photo as it was (two rounds) | better 1, worse 3, same 2 |
+
+The mannequin is there because image models rarely turn a figure far enough. For five more miniatures, 6 of 10 left and
+right sides came back half turned or showed the back. A note in words ("a full quarter turn, the face in profile") fixed 2
+of the 5 redrawn with one. With a picture of another figure seen from the wanted side, the last 3 came out right at once,
+and with the mannequin the most stubborn of them did so without any note.
 
 Four figures and one judge are few, and nothing was tried on photos with a busy background, on other kinds of objects
 or on bare metal or unpainted figures. From one picture alone, Tripo painted the unseen back pale and flat. The study
@@ -261,13 +267,14 @@ one person who compared the drawings blind took its picture in 5 of 6 cases, tho
 
 ```bash
 uv run scripts/create.py new minis/rider front=rider.jpg --about "a mounted warrior with a round shield"
-uv run scripts/create.py views minis/rider --draw     # back, then left and right, about $0.09 each
+uv run scripts/create.py views minis/rider --draw     # back, then left and right, about $0.10 each
 ```
 
 Without `--draw`, `views` only writes `views/back.txt`, `left.txt` and `right.txt`. Give each prompt to the tool you
 like, together with the pictures `views/requests.json` lists, and save the answer as `views/back.png` and so on. Draw
 the back first: left and right are asked for as the view halfway between the front and the back, since image tools
-asked for "the left side" often turn the figure only 30 to 45 degrees. The prompts are worded for figures; edit the
+asked for "the left side" often turn the figure only 30 to 45 degrees. The mannequin in `views/turned/` goes along as
+the last picture for the same reason. The prompts are worded for figures; edit the
 files for anything else. Name your photo by the side people would call it: for a moka pot the front is the spout, so a
 photo with the spout on the right is `right=`, not `front=`. It also helps to say where things end up:
 `views minis/rider back --hint "the shield covers most of the back"`.
