@@ -222,11 +222,12 @@ Masked runs scale the object from its mask hull to radius 0.8 of the SDF sphere 
 `--object-radius 0` restores the camera-based scale. Without masks the object should fill a box of ±1; if it does
 not, adjust `--scale-factor` (default 2.5) in the `train` sub-command.
 
-**A large object filmed from close up is cut off.** The mask hull only keeps what at least half of the photos show,
-so its box is too small when each photo shows a part: radius 0.77 instead of 3.44 on a fire engine. `process` then
-warns that the views keep less than 98% of their mask inside the bound. If the masks are fine, write
-`object_bound` (`center`, `half_extents`, `radius`) into `transforms.json` by hand, from the sparse points on the
-object, before you train ([#73](https://github.com/hummat/mini-mesh/issues/73)).
+**A large object filmed from close up is cut off.** The search for the object's box stops before the nearest camera, and
+up to 0.10.0 that cut large objects: the radius was 0.77 on a fire engine that needs 3.44. `process` now searches again
+without that limit when half of the photos have less than 90% of their mask inside the box, and finds 3.75 there. If it
+still warns that views keep less than 98% of their mask inside the bound and the masks are fine, write `object_bound`
+(`center`, `half_extents`, `radius`) into `transforms.json` by hand, from the sparse points on the object, before you
+train.
 
 ## Training diverges or stays empty
 

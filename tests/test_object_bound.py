@@ -141,3 +141,32 @@ def test_bound_holds_an_off_centre_object_with_a_thin_rod(tmp_path: Path) -> Non
     # The hull may overshoot where fewer than a tenth of the views would carve it away.
     assert np.abs(centre - (lo + hi) / 2).max() <= 4 * voxel
     assert radius <= 1.1 * np.linalg.norm(points - (lo + hi) / 2, axis=1).max()
+
+
+@pytest.mark.slow
+def test_cameras_close_to_a_long_object_do_not_cut_it() -> None:
+    """A walk around a long box, nearer to its sides than the box is long."""
+    half = np.array([1.5, 0.3, 0.3])
+    rng = np.random.default_rng(0)
+    points = rng.uniform(-half, half, (400_000, 3))
+    meta = {"w": W, "h": H, "fl_x": 200.0, "fl_y": 200.0, "cx": W / 2, "cy": H / 2}
+    views = []
+    for angle in np.linspace(0, 2 * np.pi, 32, False):
+        c2w = _look_at(np.array([2.6 * np.cos(angle), 1.1 * np.sin(angle), 0.5]))
+        cam = (points - c2w[:3, 3]) @ c2w[:3, :3]
+        ahead = cam[cam[:, 2] < -0.01]
+        u = (200 * ahead[:, 0] / -ahead[:, 2] + W / 2).astype(int)
+        v = (200 * ahead[:, 1] / ahead[:, 2] + H / 2).astype(int)
+        ok = (u >= 0) & (u < W) & (v >= 0) & (v < H)
+        mask = np.zeros((H, W), bool)
+        mask[v[ok], u[ok]] = True
+        frame = {"file_path": f"{angle:.2f}", "transform_matrix": c2w.tolist()}
+        views.append(object_bound.make_view(meta, frame, mask))
+
+    carved = object_bound.carve_object(views)
+
+    assert carved is not None
+    bound = object_bound.object_bound(*carved)
+    centre, extents = np.array(bound["center"]), np.array(bound["half_extents"])
+    assert (np.abs(points - centre) <= extents).all(), "the box holds the whole object"
+    assert bound["radius"] <= 2 * np.linalg.norm(half)  # a hull is loose where few views carve it

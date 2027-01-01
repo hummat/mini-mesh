@@ -17,7 +17,10 @@ image in at least half of all views, and inside the mask in at least 90% of
 those views. Each voxel is tested as the sphere around it, so parts thinner than
 a voxel survive. Carving runs twice: 64^3 over a cube seeded from the masks,
 then 128^3 over the first hull's box; a hull that touches its grid's boundary is
-carved again in a larger grid.
+carved again in a larger grid. The grid ends before the nearest camera, which
+bounds the hull of an object photographed from one side. Around a large object
+that limit can cut the object itself: when the box misses much of the masks, the
+hull is carved without it, and that one counts if it ends inside its grid.
 
     python3 scripts/object_bound.py DATA/transforms.json
 """
@@ -43,6 +46,7 @@ RETRIES = 3  # enlargements of a grid whose hull touches its boundary
 MIN_VIEWS = 3
 MAX_DILATE = 16  # largest voxel footprint, in mask pixels
 SILHOUETTE_WARN = 0.98
+CUT = 0.9  # a lower median share of the masks in the box: the nearest camera's limit cut the object
 
 
 @dataclass
@@ -240,38 +244,53 @@ def carve(points: np.ndarray, step: float, views: list[View]) -> np.ndarray:
     return keep
 
 
-def hull(lo: np.ndarray, hi: np.ndarray, n: int, views: list[View]) -> tuple[np.ndarray, float]:
-    """Hull voxel centres in an N-voxel grid over [LO, HI], enlarged while the hull touches it."""
-    limit = reach(views, (lo + hi) / 2)
+def hull(
+    lo: np.ndarray, hi: np.ndarray, n: int, views: list[View], limited: bool
+) -> tuple[np.ndarray, float, bool]:
+    """Hull voxel centres in an N-voxel grid over [LO, HI], their spacing, and whether the hull
+    still touches the grid after it was enlarged; a LIMITED grid stays in front of the cameras."""
+    limit = reach(views, (lo + hi) / 2) if limited else np.inf
     attempt = 0
     while True:
         points, step, shape = grid(lo, hi, n)
         keep = carve(points, step, views).reshape(shape)
         touches = any(np.take(keep, i, axis=a).any() for a in range(3) for i in (0, -1))
-        if not touches or not keep.any():
-            break
         mid, half = (lo + hi) / 2, (hi - lo) / 2
         grown = min(2.0, limit / float(np.linalg.norm(half)))
-        if attempt == RETRIES or grown <= 1.0:
-            print(f"[WARN]: object hull touches its {n}-voxel grid; the bound may cut the object")
-            break
+        if not touches or attempt == RETRIES or grown <= 1.0:
+            return points[keep.reshape(-1)], step, touches
         lo, hi = mid - grown * half, mid + grown * half
         attempt += 1
-    return points[keep.reshape(-1)], step
+
+
+def carve_from(
+    centre: np.ndarray, half: float, views: list[View], limited: bool
+) -> tuple[np.ndarray, float, bool]:
+    """The `hull` of the finest grid, or the first empty one, from a cube about CENTRE."""
+    lo, hi = centre - half, centre + half
+    voxels, step, touches = np.empty((0, 3)), 0.0, False
+    for i, n in enumerate(GRIDS):
+        if i:
+            lo, hi = voxels.min(0) - MARGIN * step, voxels.max(0) + MARGIN * step
+        voxels, step, touches = hull(lo, hi, n, views, limited)
+        if not len(voxels):
+            break
+    return voxels, step, touches
 
 
 def carve_object(views: list[View]) -> tuple[np.ndarray, float] | None:
     """The object's hull voxel centres and their spacing; None when the hull is empty."""
     centre, half = seed(views)
-    half = min(half, reach(views, centre) / np.sqrt(3))
-    lo, hi = centre - half, centre + half
-    voxels, step = np.empty((0, 3)), 0.0
-    for i, n in enumerate(GRIDS):
-        if i:
-            lo, hi = voxels.min(0) - MARGIN * step, voxels.max(0) + MARGIN * step
-        voxels, step = hull(lo, hi, n, views)
-        if not len(voxels):
-            return None
+    near = reach(views, centre) / np.sqrt(3)
+    voxels, step, touches = carve_from(centre, min(half, near), views, limited=True)
+    if not len(voxels):
+        return None
+    if touches and np.median(shares(views, object_bound(voxels, step))) < CUT:
+        wide, wide_step, wide_touches = carve_from(centre, half, views, limited=False)
+        if len(wide) and not wide_touches:
+            voxels, step, touches = wide, wide_step, False
+    if touches:
+        print("[WARN]: object hull touches its voxel grid; the bound may cut the object")
     return voxels, step
 
 
@@ -294,6 +313,12 @@ def silhouette(view: View, lo: np.ndarray, hi: np.ndarray) -> float:
     near = np.fmax(np.minimum(a, b).max(1), 0)
     far = np.maximum(a, b).min(1)
     return float(np.mean(near <= far))
+
+
+def shares(views: list[View], bound: dict) -> np.ndarray:
+    """The `silhouette` of the box of BOUND in each of the VIEWS."""
+    centre, half = np.array(bound["center"]), np.array(bound["half_extents"])
+    return np.array([silhouette(v, centre - half, centre + half) for v in views])
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -320,21 +345,22 @@ def main(argv: list[str] | None = None) -> None:
         events.offer("object_bound", [copy])
 
     centre, half = np.array(bound["center"]), np.array(bound["half_extents"])
-    shares = np.array([silhouette(v, centre - half, centre + half) for v in views])
+    inside = shares(views, bound)
     print(
         f"[INFO]: object bound from {len(views)} of {len(meta['frames'])} views, "
         f"{count} hull voxels: center {np.round(centre, 4).tolist()}, "
         f"half_extents {np.round(half, 4).tolist()}, radius {bound['radius']:.4f}; "
-        f"mask pixels inside the bound per view: min {shares.min():.1%} "
-        f"({views[int(shares.argmin())].name}), median {np.median(shares):.1%}"
+        f"mask pixels inside the bound per view: min {inside.min():.1%} "
+        f"({views[int(inside.argmin())].name}), median {np.median(inside):.1%}"
     )
-    low = [v.name for v, s in zip(views, shares, strict=True) if s < SILHOUETTE_WARN]
+    low = [v.name for v, s in zip(views, inside, strict=True) if s < SILHOUETTE_WARN]
     if low:
         more = " ..." if len(low) > 5 else ""
         print(
             f"[WARN]: {len(low)} views keep less than {SILHOUETTE_WARN:.0%} of their mask inside "
             f"the object bound (those pixels cannot be reconstructed): {', '.join(low[:5])}{more}. "
-            "Check the masks too: a mask that lacks a base or stand cuts it from the bound."
+            "Check the masks too: a mask that lacks a base or stand cuts it from the bound. Photos "
+            "that each show only a small part of a large object cut it too."
         )
 
 
