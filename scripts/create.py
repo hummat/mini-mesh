@@ -84,6 +84,12 @@ MOUNTED = {
     "foreshortened, we see its rump, its tail and both hind legs, and the rider's cloak and the "
     "back of its head above",
 }
+# Without it the rider looks at the camera in every drawing, and the model gets a second face.
+RIDER_KEEPS = (
+    "The rider's head stays turned on its body exactly as it is, it does not follow the camera: "
+    "from behind that turn the face is hidden. A weapon keeps its direction too: one that points "
+    "at the camera or away from it is seen short, one on the far side is hidden."
+)
 SAME = (
     "It is the same rigid model turned on a turntable: same pose, same height, same camera height "
     "looking slightly down, same paint colours and brushwork, same base. Weapons and shield stay "
@@ -672,6 +678,7 @@ def prompt_for(state: dict, side: str, hint: str | None, posed: bool = False) ->
             "Image 1 shows a painted tabletop miniature of a rider and mount from the mount's "
             f"right side, image 2 shows the same rigid miniature from its left side{described}.",
             f"Draw a photograph of it taken {MOUNTED[side]}.",
+            RIDER_KEEPS,
             note,
             SAME,
         ]
@@ -683,6 +690,7 @@ def prompt_for(state: dict, side: str, hint: str | None, posed: bool = False) ->
             f"Draw a photograph of exactly this miniature taken from the mount's {side} side: the "
             f"mount's head points to the {'right' if side == 'right' else 'left'} edge of the "
             "picture.",
+            RIDER_KEEPS,
             note,
             SAME,
         ]

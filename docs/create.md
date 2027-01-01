@@ -39,7 +39,8 @@ The photo should show the front of the figure, whole. A rider and mount photogra
 too: say so with `--shows mount-right` or `mount-left` (the mount's side you see), and the drawings ask for the other
 side and for the views in front of and behind the mount. `--detail` is optional: close-ups or a photo of the back of the
 same figure, which help with the hidden parts. Say in `--about` which hand holds what, so that the drawings don't
-mirror the figure. The command then
+mirror the figure, and where a turned head looks and a weapon points ("looks over his right shoulder, one sword, low and
+pointing forward"). The whole base must be in the photo, since the height is judged by it. The command then
 
 1. masks the figure,
 2. has Nano Banana 3 draw it from behind, and then from its left and right sides, with a picture of a mannequin that
@@ -57,6 +58,10 @@ the photo. The redraw is a proposal like a drawn side, so compare it with your p
 `review minis/rider front accept` builds the model from it, `redo --note "..."` draws it again and `skip` keeps your
 photo. Your photo stays in the project either way. It needs a photo of the figure's front, so not `--shows mount-left`
 or `mount-right`. It is off by default. Step by step, it is `views minis/rider --redraw-front --draw`.
+
+Compare the pictures with each other before you accept the drawings: the face can look at the camera in only one of
+them, and a weapon must point the same way in all. Where they disagree, Tripo builds both. A rider who faced the camera
+in three pictures, each with the sword elsewhere, came out with two faces and three blades.
 
 A drawing that shows the wrong figure or side is worth another try before you pay for a model:
 
@@ -95,6 +100,11 @@ The mannequin is there because image models rarely turn a figure far enough. For
 right sides came back half turned or showed the back. A note in words ("a full quarter turn, the face in profile") fixed 2
 of the 5 redrawn with one. With a picture of another figure seen from the wanted side, the last 3 came out right at once,
 and with the mannequin the most stubborn of them did so without any note.
+
+The rider with two faces was made again. The prompts now said for each side where his head and sword point, and a scanned
+rider showed the camera position. All three heads came out right at once. The view from behind needed a second drawing,
+and its blade was still twice as long as in the view from the front, so it was shortened by hand. The model has one face
+and one sword. That is one figure, with prompts written for it; the general wording in mini-mesh has not been tried.
 
 Four figures and one judge are few, and nothing was tried on photos with a busy background, on other kinds of objects
 or on bare metal or unpainted figures. From one picture alone, Tripo painted the unseen back pale and flat. The study
