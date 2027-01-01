@@ -387,9 +387,24 @@ ran out of memory at 6 GB on the thermos, so it is not included.
 
 ## Without masks
 
-`unmasked` trains `neus-facto` with the radiance head for 20k steps, mini-mesh's default up to version 0.7 and
-the only path measured without masks. It reconstructs the background as well. The hash-grid NeuS and PBR colour
-never ran without masks, so nothing here says they would do better or worse.
+`unmasked` trains `neus-facto` with the radiance head for 20k steps, mini-mesh's default up to version 0.7. It
+reconstructs the background as well.
+
+The hash-grid NeuS with MoGe-3 normals gives a better shape. We compared them on two phone videos, a car wreck (118
+training photos) and a frieze (61), with the part to rebuild placed by hand in the same way, one run each. The
+distance is the median from the camera solve's points, which no run trained on, to the surface. Its unit is 1/1000 of
+the radius of that part. PSNR and LPIPS are over whole held-out photos, background included:
+
+| Run, 20k steps | Distance, car / frieze | PSNR, car / frieze | LPIPS, car / frieze |
+|---|---|---|---|
+| `neus-grid`, MoGe-3 normals | 4.3 / 5.2 | 16.7 / 28.6 | 0.62 / 0.32 |
+| `unmasked` | 9.0 / 11.2 | 17.0 / 29.4 | 0.54 / 0.24 |
+| `unmasked`, MoGe-3 normals | 5.6 / 7.4 | 16.9 / 29.2 | 0.51 / 0.22 |
+
+`unmasked` alone tears holes into the ground and flattens the frieze's figures, although its PSNR is the highest. The
+normals (`mono-normal-loss-mult` 0.064 until step 10k) repair most of that. No preset places the part to rebuild by
+itself yet, so the better path still takes manual work ([#74](https://github.com/hummat/mini-mesh/issues/74)). PBR
+colour never ran without masks.
 
 ## Splats and NeRF
 

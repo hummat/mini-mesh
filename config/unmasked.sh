@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034  # Sourced; see object.sh for the preset variables.
 PURPOSE="Surface of a capture without masks, background and all"
-EVIDENCE="The one unmasked path measured: neus-facto with radiance colour for 20k steps, mini-mesh's default up to 0.7; the hash-grid NeuS and PBR colour never ran without masks"
+EVIDENCE="neus-facto with radiance colour for 20k steps, mini-mesh's default up to 0.7; on two scenes the hash-grid NeuS with MoGe-3 normals gave a better shape, but its region was placed by hand (#74); PBR colour never ran without masks"
 MODEL=neus-facto
 MASKS=
 STEPS=20000
