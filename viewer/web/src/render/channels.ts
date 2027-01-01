@@ -1,5 +1,6 @@
 import { attribute, float, sRGBTransferEOTF, texture, uniform, vec2, vec3, vec4 } from "three/tsl";
 import * as THREE from "three/webgpu";
+import { ERROR_COLOURS } from "../ui/ramp";
 
 /** Texture channels show stored values unlit; clay views show geometry only. Keys 1 to 9. */
 export const CHANNELS = [
@@ -19,19 +20,6 @@ export type Channel = (typeof CHANNELS)[number]["key"];
 export const isLit = (channel: Channel): boolean =>
   channel === "lit" || channel === "clay" || channel === "claynm";
 
-/** The colours of the GT error channel from no distance to the full scale: viridis, which reads as
- * dark to bright without colour vision too. */
-export const ERROR_COLOURS = [
-  "#440154",
-  "#472d7b",
-  "#3b528b",
-  "#2c728e",
-  "#21918c",
-  "#28ae80",
-  "#5ec962",
-  "#addc30",
-  "#fde725",
-];
 const ERROR = "gtError";
 /** The distance that gets the last colour. */
 export const errorScale = uniform(1);

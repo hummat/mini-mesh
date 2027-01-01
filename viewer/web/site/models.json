@@ -8,15 +8,7 @@
     "fire-engine",
     "mosaic-dragon"
   ],
-  "steps": {
-    "slug": "coffee-machine",
-    "frame": "37",
-    "photo": "coffee-machine-step-photo.1195138c92.webp",
-    "model": "coffee-machine-step-model.88cabe19c9.webp",
-    "shape": "coffee-machine-step-shape.9e95d029a9.webp",
-    "normals": "coffee-machine-step-normals.420c62b7c9.webp",
-    "wire": "coffee-machine-step-wire.bae0ae6292.webp"
-  },
+  "compared": "coffee-machine",
   "models": [
     {
       "slug": "coffee-machine",
@@ -28,20 +20,139 @@
       "up": "z",
       "view": 30,
       "download": true,
-      "file": "coffee-machine.a45d5fd7ac.glb",
-      "size": 2518632,
-      "count": 299995,
+      "thing": "coffee-machine",
+      "command": "docker/run.sh capture.mp4 sfm --undistort process --mask sam3 \\\n  --mask-prompt \"coffee machine\" \"metal rail\" \"steam wand\" \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.hull-init True",
+      "besides": "The base colour came out pale, so the trained colour, a little brighter, took its place.",
+      "turned": [
+        [
+          0.9984519244960726,
+          -0.001550859812387775,
+          0.0555999038122496
+        ],
+        [
+          -0.001550859812387775,
+          0.9984463508714029,
+          0.05569990363925006
+        ],
+        [
+          -0.0555999038122496,
+          -0.05569990363925006,
+          0.9968982753674754
+        ]
+      ],
+      "file": "coffee-machine.bd56bcc6aa.glb",
+      "size": 2743112,
+      "count": 299994,
       "inputs": [
         "coffee-machine-input-1.e1d5db61e2.webp",
         "coffee-machine-input-2.c9bdc2a382.webp",
         "coffee-machine-input-3.747b29ea49.webp",
         "coffee-machine-input-4.78fbf2f7bc.webp"
       ],
-      "card": "coffee-machine-card.e8165ba5f6.jpg",
-      "poster": "coffee-machine-poster.b3bbc196f3.webp",
-      "strip": "coffee-machine-strip.cbf64a8023.webp",
-      "thing": "coffee-machine",
-      "command": "docker/run.sh capture.mp4 sfm --undistort process --mask rembg \\\n  train --preset object-best --normal-prior moge3"
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "111 frames, the sharpest of each moment of the video.",
+          "file": "coffee-machine-stage-1.6e5bf47cbc.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "coffee-machine-stage-2.7b49766bf2.webp"
+        },
+        {
+          "title": "Masks",
+          "about": "The object is cut out of each one, so that the room around it is not modelled.",
+          "file": "coffee-machine-stage-3.b5c77f2724.webp"
+        }
+      ],
+      "card": "coffee-machine-card.9c13c20e66.jpg",
+      "poster": "coffee-machine-poster.07956acc88.webp",
+      "strip": "coffee-machine-strip.d5ea465a7a.webp",
+      "compare": {
+        "frame": "37",
+        "width": 898,
+        "height": 1122,
+        "photo": "coffee-machine-beside-photo.80b05cb99b.webp",
+        "looks": {
+          "model": "coffee-machine-beside-model.608da29b71.webp",
+          "shape": "coffee-machine-beside-shape.1ecf2e1a3e.webp",
+          "normals": "coffee-machine-beside-normals.2bb112fecb.webp",
+          "wire": "coffee-machine-beside-wire.1c9a4420f2.webp"
+        }
+      }
+    },
+    {
+      "slug": "fire-engine-mesh",
+      "title": "Fire engine",
+      "thing": "fire-engine",
+      "about": "A vintage fire engine, cut from the hall it stands in. The photos come from eye level, so the ladder on top is ragged.",
+      "source": "photos",
+      "up": "z",
+      "view": 4,
+      "download": true,
+      "pictures": 233,
+      "colour": "#3f3a38",
+      "command": "docker/run.sh photos/ sfm --undistort \\\n  process --mask sam3 --mask-prompt \"red fire engine\" \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.hull-init True",
+      "besides": "The box around it was set by hand, from the measured points inside the masks. The floor was cut away.",
+      "turned": [
+        [
+          0.999897,
+          -3.8e-05,
+          -0.014351
+        ],
+        [
+          -3.8e-05,
+          0.999986,
+          -0.005309
+        ],
+        [
+          0.014351,
+          0.005309,
+          0.999883
+        ]
+      ],
+      "file": "fire-engine-mesh.26905b064b.glb",
+      "size": 3062280,
+      "count": 299999,
+      "inputs": [
+        "fire-engine-mesh-input-1.3f58cf62c7.webp",
+        "fire-engine-mesh-input-2.d7586f70ef.webp",
+        "fire-engine-mesh-input-3.8bca4a3727.webp",
+        "fire-engine-mesh-input-4.b66af04612.webp"
+      ],
+      "stages": [
+        {
+          "title": "Photos",
+          "about": "219 photos from all round.",
+          "file": "fire-engine-mesh-stage-1.488b068c43.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several photos tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "fire-engine-mesh-stage-2.9a91c6b7a7.webp"
+        },
+        {
+          "title": "Masks",
+          "about": "The object is cut out of each one, so that the room around it is not modelled.",
+          "file": "fire-engine-mesh-stage-3.4a87d41220.webp"
+        }
+      ],
+      "card": "fire-engine-mesh-card.92c959dd70.jpg",
+      "poster": "fire-engine-mesh-poster.b480871c6c.webp",
+      "strip": "fire-engine-mesh-strip.385a3c8717.webp",
+      "compare": {
+        "frame": "117",
+        "width": 1100,
+        "height": 620,
+        "photo": "fire-engine-mesh-beside-photo.f2ba17a38f.webp",
+        "looks": {
+          "model": "fire-engine-mesh-beside-model.d60da253ec.webp",
+          "shape": "fire-engine-mesh-beside-shape.45ee6f9435.webp",
+          "normals": "fire-engine-mesh-beside-normals.dfd3ac87a0.webp",
+          "wire": "fire-engine-mesh-beside-wire.d930c032d4.webp"
+        }
+      }
     },
     {
       "slug": "fire-engine",
@@ -64,17 +175,30 @@
         ],
         "limits": {
           "polar": [
-            0.862,
-            1.437
+            0.772,
+            1.487
           ],
           "distance": [
-            0.2394,
-            1.3673000000000002
+            0.18,
+            1.2
           ]
         },
         "clear": 0.537
       },
       "download": true,
+      "thing": "fire-engine",
+      "command": "docker/run.sh photos/ sfm \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "where": "Coal Harbour, Vancouver Island, Canada",
+      "old_limits": {
+        "polar": [
+          0.862,
+          1.437
+        ],
+        "distance": [
+          0.2394,
+          1.3673000000000002
+        ]
+      },
       "file": "fire-engine.b0f3cbc51d.sog",
       "size": 16182578,
       "count": 968690,
@@ -84,12 +208,47 @@
         "fire-engine-input-3.8bca4a3727.webp",
         "fire-engine-input-4.b66af04612.webp"
       ],
-      "card": "fire-engine-card.1c74cfbbc2.jpg",
-      "poster": "fire-engine-poster.0105345802.webp",
-      "strip": "fire-engine-strip.0c3bca929b.webp",
-      "thing": "fire-engine",
-      "command": "docker/run.sh photos/ sfm \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
-      "where": "Coal Harbour, Vancouver Island, Canada"
+      "stages": [
+        {
+          "title": "Photos",
+          "about": "233 photos from all round.",
+          "file": "fire-engine-stage-1.1dcb81e596.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several photos tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "fire-engine-stage-2.f70644a6d2.webp"
+        }
+      ],
+      "card": "fire-engine-card.70a437a7e1.jpg",
+      "poster": "fire-engine-poster.36677d09c3.webp",
+      "strip": "fire-engine-strip.6f0f4ec8a5.webp",
+      "compare": {
+        "frame": "117",
+        "width": 1100,
+        "height": 620,
+        "photo": "fire-engine-beside-photo.f2ba17a38f.webp",
+        "looks": {
+          "model": "fire-engine-beside-model.ed493890fc.webp"
+        }
+      },
+      "overlay": {
+        "slug": "fire-engine-mesh",
+        "matrix": [
+          0.813372,
+          -4.7e-05,
+          0.011583,
+          0.074601,
+          -1.6e-05,
+          0.813442,
+          0.004486,
+          0.076288,
+          -0.011583,
+          -0.004486,
+          0.81336,
+          0.063379
+        ]
+      }
     },
     {
       "slug": "gaudi-armchair",
@@ -101,6 +260,7 @@
       "up": "y",
       "view": 35,
       "download": true,
+      "command": "uv run scripts/create.py new gaudi-armchair front=1.jpg\nuv run scripts/create.py views gaudi-armchair --draw\nuv run scripts/create.py model gaudi-armchair --backend tripo",
       "generated": {
         "by": "Tripo H3.5",
         "invented": "the back and both sides",
@@ -113,6 +273,7 @@
           ]
         }
       },
+      "where": "Casa Milà, Barcelona, Spain",
       "file": "gaudi-armchair.420f013117.glb",
       "size": 2368152,
       "count": 288864,
@@ -122,11 +283,21 @@
         "gaudi-armchair-input-3.cc19ed263a.webp",
         "gaudi-armchair-input-4.1a6b812cfe.webp"
       ],
-      "card": "gaudi-armchair-card.04d86314b4.jpg",
-      "poster": "gaudi-armchair-poster.42b90ec751.webp",
-      "strip": "gaudi-armchair-strip.b2e10c8bb2.webp",
-      "command": "uv run scripts/create.py new gaudi-armchair front=1.jpg\nuv run scripts/create.py views gaudi-armchair --draw\nuv run scripts/create.py model gaudi-armchair --backend tripo",
-      "where": "Casa Milà, Barcelona, Spain"
+      "stages": [
+        {
+          "title": "Sides cut out",
+          "about": "The background is taken off every picture, the drawn sides included.",
+          "file": "gaudi-armchair-stage-1.1bdafdecaf.webp"
+        },
+        {
+          "title": "Model from the same sides",
+          "about": "The generator builds shape and colour from them and fills in what none of them shows.",
+          "file": "gaudi-armchair-stage-2.7e0ceb1991.webp"
+        }
+      ],
+      "card": "gaudi-armchair-card.07dace592c.jpg",
+      "poster": "gaudi-armchair-poster.16e554eb05.webp",
+      "strip": "gaudi-armchair-strip.1f5856b3fc.webp"
     },
     {
       "slug": "flight-helmet",
@@ -144,6 +315,8 @@
         "licence": "CC0",
         "url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/FlightHelmet"
       },
+      "command": "docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3",
+      "thing": "flight-helmet",
       "file": "flight-helmet.4592ba0a9c.glb",
       "size": 2812544,
       "count": 299995,
@@ -153,10 +326,61 @@
         "flight-helmet-input-3.b2969a3ba6.webp",
         "flight-helmet-input-4.f21a1b38f2.webp"
       ],
+      "truth": {
+        "scale": 1,
+        "rows": [
+          [
+            "Mean distance from the model to the exact surface",
+            "0.40 %"
+          ],
+          [
+            "Nine tenths of the model lie within",
+            "0.51 %"
+          ],
+          [
+            "Mean distance from the exact surface to the model",
+            "0.37 %"
+          ],
+          [
+            "Overlap of the outlines in 12 further pictures",
+            "97.6 %"
+          ],
+          [
+            "Likeness to those pictures (SSIM, 1 is the same)",
+            "0.78"
+          ]
+        ],
+        "file": "flight-helmet-error.dd73fef631.glb",
+        "size": 740112
+      },
+      "stages": [
+        {
+          "title": "Pictures",
+          "about": "84 pictures from all round.",
+          "file": "flight-helmet-stage-1.252c7c1557.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several pictures tell where each one was taken (orange), here around the finished model.",
+          "file": "flight-helmet-stage-2.6c71564c70.webp"
+        }
+      ],
       "card": "flight-helmet-card.b8055d8717.jpg",
       "poster": "flight-helmet-poster.52b64a4f50.webp",
       "strip": "flight-helmet-strip.90c367bdba.webp",
-      "command": "docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3"
+      "compare": {
+        "frame": "3",
+        "width": 544,
+        "height": 849,
+        "photo": "flight-helmet-beside-photo.82f3720a52.webp",
+        "looks": {
+          "model": "flight-helmet-beside-model.6a837dee7e.webp",
+          "shape": "flight-helmet-beside-shape.929ddd07d9.webp",
+          "normals": "flight-helmet-beside-normals.56fa8001b4.webp",
+          "wire": "flight-helmet-beside-wire.d9b78865c8.webp",
+          "error": "flight-helmet-beside-error.f1954a186a.webp"
+        }
+      }
     },
     {
       "slug": "car-under-tree",
@@ -179,21 +403,38 @@
         ],
         "limits": {
           "polar": [
-            1.359,
-            1.705
+            1.2,
+            1.54
           ],
           "distance": [
-            0.2958,
-            1.1033
+            0.222,
+            1.545
           ],
           "azimuth": [
-            -2.452,
-            0.347
+            -2.66,
+            0.25
           ]
         },
         "clear": 0.5
       },
       "download": true,
+      "command": "docker/run.sh capture.mp4 video --fps 3 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "where": "Holberg Road, Vancouver Island, Canada",
+      "thing": "car-under-tree",
+      "old_limits": {
+        "polar": [
+          1.359,
+          1.705
+        ],
+        "distance": [
+          0.2958,
+          1.1033
+        ],
+        "azimuth": [
+          -2.452,
+          0.347
+        ]
+      },
       "file": "car-under-tree.1581d43510.sog",
       "size": 15656294,
       "count": 987445,
@@ -203,11 +444,114 @@
         "car-under-tree-input-3.4e3735e93c.webp",
         "car-under-tree-input-4.321fd87508.webp"
       ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "124 frames, the sharpest of each moment of the video.",
+          "file": "car-under-tree-stage-1.10dbc8a962.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "car-under-tree-stage-2.c49ef354df.webp"
+        }
+      ],
       "card": "car-under-tree-card.c1868def00.jpg",
       "poster": "car-under-tree-poster.5f111c064a.webp",
-      "strip": "car-under-tree-strip.46b7965ed8.webp",
-      "command": "docker/run.sh capture.mp4 video --fps 3 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
-      "where": "Holberg Road, Vancouver Island, Canada"
+      "strip": "car-under-tree-strip.232853a5ce.webp",
+      "compare": {
+        "frame": "63",
+        "width": 1100,
+        "height": 618,
+        "photo": "car-under-tree-beside-photo.52852c8ef7.webp",
+        "looks": {
+          "model": "car-under-tree-beside-model.6ce2b3a535.webp"
+        }
+      },
+      "overlay": {
+        "slug": "car-under-tree-mesh",
+        "matrix": [
+          0.6449,
+          4.3e-05,
+          0.000323,
+          -0.124509,
+          -4.3e-05,
+          0.6449,
+          0.000377,
+          0.036912,
+          -0.000323,
+          -0.000377,
+          0.6449,
+          0.034494
+        ]
+      }
+    },
+    {
+      "slug": "car-under-tree-mesh",
+      "title": "Car wreck",
+      "thing": "car-under-tree",
+      "about": "The wreck with the trunk that lies on it, the sign and the gravel around it.",
+      "source": "video",
+      "up": "z",
+      "view": -135,
+      "download": true,
+      "pictures": 124,
+      "colour": "#4c4a3c",
+      "command": "docker/run.sh capture.mp4 video --fps 3 sfm --undistort process\nsdf-train neus-grid --pipeline.model.background-model mlp \\\n  --pipeline.model.sdf-field.appearance radiance \\\n  --pipeline.model.mono-normal-loss-mult 0.064 \\\n  --trainer.max-num-iterations 20000 nerfstudio-data --data capture",
+      "besides": "Trained without masks, since the trunk belongs to the scene. The part to rebuild was set by hand, and the forest around it was cut away. mini-mesh has no single command for this yet.",
+      "turned": [
+        [
+          0.9958746173502047,
+          -0.016663400994633,
+          0.08919684739314235
+        ],
+        [
+          -0.016663400994633,
+          0.9326925630227997,
+          0.3602872658716277
+        ],
+        [
+          -0.08919684739314235,
+          -0.3602872658716277,
+          0.9285671803730043
+        ]
+      ],
+      "file": "car-under-tree-mesh.dcd8195e3d.glb",
+      "size": 3740768,
+      "count": 299998,
+      "inputs": [
+        "car-under-tree-mesh-input-1.7dd02ac422.webp",
+        "car-under-tree-mesh-input-2.e7e5c9ecff.webp",
+        "car-under-tree-mesh-input-3.4e3735e93c.webp",
+        "car-under-tree-mesh-input-4.321fd87508.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "118 frames, the sharpest of each moment of the video.",
+          "file": "car-under-tree-mesh-stage-1.b92f113d78.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "car-under-tree-mesh-stage-2.58672b8c50.webp"
+        }
+      ],
+      "card": "car-under-tree-mesh-card.93fd5a1a90.jpg",
+      "poster": "car-under-tree-mesh-poster.4d1ffdf8e1.webp",
+      "strip": "car-under-tree-mesh-strip.583e8a55e5.webp",
+      "compare": {
+        "frame": "63",
+        "width": 1100,
+        "height": 717,
+        "photo": "car-under-tree-mesh-beside-photo.a366f8940a.webp",
+        "looks": {
+          "model": "car-under-tree-mesh-beside-model.e1a44bac75.webp",
+          "shape": "car-under-tree-mesh-beside-shape.080c69f480.webp",
+          "normals": "car-under-tree-mesh-beside-normals.1d421c02a6.webp",
+          "wire": "car-under-tree-mesh-beside-wire.93447fb091.webp"
+        }
+      }
     },
     {
       "slug": "scifi-helmet",
@@ -225,6 +569,8 @@
         "licence": "CC0",
         "url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SciFiHelmet"
       },
+      "command": "docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3",
+      "thing": "scifi-helmet",
       "file": "scifi-helmet.868a0db90e.glb",
       "size": 2853704,
       "count": 299996,
@@ -234,10 +580,66 @@
         "scifi-helmet-input-3.2541db25eb.webp",
         "scifi-helmet-input-4.a129b8881a.webp"
       ],
-      "card": "scifi-helmet-card.41b6f34fef.jpg",
-      "poster": "scifi-helmet-poster.3aff55ac4c.webp",
-      "strip": "scifi-helmet-strip.2dc7032157.webp",
-      "command": "docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3"
+      "truth": {
+        "scale": 1,
+        "rows": [
+          [
+            "Mean distance from the model to the exact surface",
+            "0.18 %"
+          ],
+          [
+            "Nine tenths of the model lie within",
+            "0.28 %"
+          ],
+          [
+            "Mean distance from the exact surface to the model",
+            "0.16 %"
+          ],
+          [
+            "Overlap of the outlines in 12 further pictures",
+            "99.3 %"
+          ],
+          [
+            "Likeness to those pictures (SSIM, 1 is the same)",
+            "0.72"
+          ]
+        ],
+        "file": "scifi-helmet-error.d892ee920e.glb",
+        "size": 756168
+      },
+      "stages": [
+        {
+          "title": "Pictures",
+          "about": "84 pictures from all round.",
+          "file": "scifi-helmet-stage-1.61d17ad36a.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several pictures tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "scifi-helmet-stage-2.d8d7fe5b4f.webp"
+        },
+        {
+          "title": "Masks",
+          "about": "The object is cut out of each one, so that the room around it is not modelled.",
+          "file": "scifi-helmet-stage-3.d1e63de378.webp"
+        }
+      ],
+      "card": "scifi-helmet-card.02bd78297b.jpg",
+      "poster": "scifi-helmet-poster.c429bc1652.webp",
+      "strip": "scifi-helmet-strip.01d7d4bdaa.webp",
+      "compare": {
+        "frame": "3",
+        "width": 504,
+        "height": 631,
+        "photo": "scifi-helmet-beside-photo.8d4fef33dd.webp",
+        "looks": {
+          "model": "scifi-helmet-beside-model.1ba10716bb.webp",
+          "shape": "scifi-helmet-beside-shape.880ce8ef73.webp",
+          "normals": "scifi-helmet-beside-normals.e5517873e2.webp",
+          "wire": "scifi-helmet-beside-wire.0d04ce2bf9.webp",
+          "error": "scifi-helmet-beside-error.7c33f62615.webp"
+        }
+      }
     },
     {
       "slug": "plane-wreck",
@@ -260,21 +662,39 @@
         ],
         "limits": {
           "polar": [
-            1.264,
-            1.68
+            1.33,
+            1.6
           ],
           "distance": [
-            0.1182,
-            1.1539
+            0.089,
+            0.72
           ],
           "azimuth": [
-            -2.376,
-            0.467
+            -1.5,
+            -1.1
           ]
         },
         "clear": 0.972
       },
       "download": true,
+      "command": "docker/run.sh frames/ sfm --method hloc --hloc_feature aliked-n16 \\\n  --hloc_matcher aliked+lightglue --matcher sequential --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "besides": "The frames come from two videos. Learned features (ALIKED) placed all 424; the usual SIFT features found only half. The cameras were then refined once more in COLMAP.",
+      "where": "the forest near Port Hardy, Vancouver Island, Canada",
+      "thing": "plane-wreck",
+      "old_limits": {
+        "polar": [
+          1.264,
+          1.68
+        ],
+        "distance": [
+          0.1182,
+          1.1539
+        ],
+        "azimuth": [
+          -2.376,
+          0.467
+        ]
+      },
       "file": "plane-wreck.1ed1777c57.sog",
       "size": 16071555,
       "count": 973748,
@@ -284,12 +704,30 @@
         "plane-wreck-input-3.ba1e1f0e1f.webp",
         "plane-wreck-input-4.c814129bc5.webp"
       ],
-      "card": "plane-wreck-card.342b21bdd6.jpg",
-      "poster": "plane-wreck-poster.488f911326.webp",
-      "strip": "plane-wreck-strip.ea7345edbe.webp",
-      "command": "docker/run.sh frames/ sfm --method hloc --hloc_feature aliked-n16 \\\n  --hloc_matcher aliked+lightglue --matcher sequential --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
-      "besides": "The frames come from two videos. Learned features (ALIKED) placed all 424; the usual SIFT features found only half. The cameras were then refined once more in COLMAP.",
-      "where": "the forest near Port Hardy, Vancouver Island, Canada"
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "424 frames, the sharpest of each moment of the video.",
+          "file": "plane-wreck-stage-1.5741c772c5.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "plane-wreck-stage-2.f02c563409.webp"
+        }
+      ],
+      "card": "plane-wreck-card.c9cf7e0ade.jpg",
+      "poster": "plane-wreck-poster.0a10374393.webp",
+      "strip": "plane-wreck-strip.2e3f6ddf2c.webp",
+      "compare": {
+        "frame": "155",
+        "width": 1100,
+        "height": 619,
+        "photo": "plane-wreck-beside-photo.e08855e700.webp",
+        "looks": {
+          "model": "plane-wreck-beside-model.12db92fc89.webp"
+        }
+      }
     },
     {
       "slug": "teapot",
@@ -301,20 +739,66 @@
       "up": "z",
       "view": 35,
       "download": true,
-      "file": "teapot.99bee5d0fc.glb",
-      "size": 2484880,
-      "count": 300000,
+      "thing": "teapot",
+      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort process --mask sam3 --mask-prompt teapot \\\n  train --preset object-best --normal-prior moge3",
+      "turned": [
+        [
+          0.9993367299700182,
+          0.0010331706236255266,
+          0.03640099849308318
+        ],
+        [
+          0.0010331706236255266,
+          0.9983906380670449,
+          -0.05670155534499496
+        ],
+        [
+          -0.03640099849308318,
+          0.05670155534499496,
+          0.9977273680370631
+        ]
+      ],
+      "file": "teapot.da18440874.glb",
+      "size": 2491836,
+      "count": 299994,
       "inputs": [
         "teapot-input-1.249e792a34.webp",
         "teapot-input-2.c11099dabe.webp",
         "teapot-input-3.5548b74aec.webp",
         "teapot-input-4.b086ef1704.webp"
       ],
-      "card": "teapot-card.cea4e8b4ab.jpg",
-      "poster": "teapot-poster.07849a7f1d.webp",
-      "strip": "teapot-strip.b9301a0d63.webp",
-      "thing": "teapot",
-      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort process --mask sam3 --mask-prompt teapot \\\n  train --preset object-best --normal-prior moge3"
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "135 frames, the sharpest of each moment of the video.",
+          "file": "teapot-stage-1.dae032ba9d.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "teapot-stage-2.5fe86fd288.webp"
+        },
+        {
+          "title": "Masks",
+          "about": "The object is cut out of each one, so that the room around it is not modelled.",
+          "file": "teapot-stage-3.06aec98b88.webp"
+        }
+      ],
+      "card": "teapot-card.787e219324.jpg",
+      "poster": "teapot-poster.2774c32577.webp",
+      "strip": "teapot-strip.a1aed2ca16.webp",
+      "compare": {
+        "frame": "72",
+        "width": 1100,
+        "height": 1242,
+        "photo": "teapot-beside-photo.e1f2a51120.webp",
+        "looks": {
+          "model": "teapot-beside-model.dec258845a.webp",
+          "shape": "teapot-beside-shape.6df184a13f.webp",
+          "normals": "teapot-beside-normals.c53f4bf11b.webp",
+          "wire": "teapot-beside-wire.a9230fd2b7.webp"
+        }
+      }
     },
     {
       "slug": "mosaic-dragon",
@@ -325,29 +809,50 @@
       "colour": "#3d5a6b",
       "up": "z",
       "view": {
-        "eye": [
-          0.3375,
-          0.1446,
-          0.9233
-        ],
         "target": [
           0.0947,
           0.1481,
           0.3151
         ],
+        "eye": [
+          0.3375,
+          0.1446,
+          0.9233
+        ],
+        "clear": 0.464,
         "limits": {
+          "azimuth": [
+            -0.47,
+            2.443
+          ],
           "polar": [
-            0.993,
-            1.628
+            0.663,
+            1.78
           ],
           "distance": [
-            0.26039999999999996,
-            1.3838000000000001
+            0.26,
+            1.35
           ]
-        },
-        "clear": 0.464
+        }
       },
       "download": true,
+      "command": "docker/run.sh capture.mp4 sfm \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "where": "Park Güell, Barcelona, Spain",
+      "thing": "mosaic-dragon",
+      "old_limits": {
+        "azimuth": [
+          -1.309,
+          2.443
+        ],
+        "polar": [
+          0.785,
+          1.466
+        ],
+        "distance": [
+          0.35,
+          1
+        ]
+      },
       "file": "mosaic-dragon.05492973ae.sog",
       "size": 15521851,
       "count": 983149,
@@ -357,11 +862,102 @@
         "mosaic-dragon-input-3.b7107ea601.webp",
         "mosaic-dragon-input-4.963e205ac3.webp"
       ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "228 frames, the sharpest of each moment of the video.",
+          "file": "mosaic-dragon-stage-1.74208d04b9.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "mosaic-dragon-stage-2.28eca4992d.webp"
+        }
+      ],
       "card": "mosaic-dragon-card.6c911c02fd.jpg",
       "poster": "mosaic-dragon-poster.3ac9b3408d.webp",
       "strip": "mosaic-dragon-strip.569f01c4f5.webp",
-      "command": "docker/run.sh capture.mp4 sfm \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
-      "where": "Park Güell, Barcelona, Spain"
+      "compare": {
+        "frame": "46",
+        "width": 1080,
+        "height": 1344,
+        "photo": "mosaic-dragon-beside-photo.82450e1492.webp",
+        "looks": {
+          "model": "mosaic-dragon-beside-model.bf499802d1.webp"
+        }
+      },
+      "overlay": {
+        "slug": "mosaic-dragon-mesh",
+        "matrix": [
+          0.810308,
+          -0.0,
+          0.0,
+          -0.145563,
+          0.0,
+          0.810308,
+          -0.0,
+          0.084188,
+          -0.0,
+          0.0,
+          0.810308,
+          0.188835
+        ]
+      }
+    },
+    {
+      "slug": "mosaic-dragon-mesh",
+      "title": "Mosaic dragon",
+      "thing": "mosaic-dragon",
+      "about": "The tiled dragon of Park Güell with the edge of his basin. The white lump on one front paw is the sheeting it was wrapped in that day.",
+      "source": "video",
+      "up": "z",
+      "view": 144,
+      "download": true,
+      "pictures": 228,
+      "colour": "#3d5a6b",
+      "command": "docker/run.sh capture.mp4 sfm --undistort \\\n  process --mask sam3 --mask-prompt \"mosaic lizard sculpture\" \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.hull-init True",
+      "besides": "The box around him was set by hand, from the measured points inside the masks. What lay further away was cut off.",
+      "file": "mosaic-dragon-mesh.fdfd8138ea.glb",
+      "size": 2739264,
+      "count": 299994,
+      "inputs": [
+        "mosaic-dragon-mesh-input-1.403cfc8069.webp",
+        "mosaic-dragon-mesh-input-2.8eb06b5bf4.webp",
+        "mosaic-dragon-mesh-input-3.b7107ea601.webp",
+        "mosaic-dragon-mesh-input-4.963e205ac3.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "217 frames, the sharpest of each moment of the video.",
+          "file": "mosaic-dragon-mesh-stage-1.74208d04b9.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "mosaic-dragon-mesh-stage-2.28eca4992d.webp"
+        },
+        {
+          "title": "Masks",
+          "about": "The object is cut out of each one, so that the room around it is not modelled.",
+          "file": "mosaic-dragon-mesh-stage-3.8d2a147f8d.webp"
+        }
+      ],
+      "card": "mosaic-dragon-mesh-card.c28d3c500b.jpg",
+      "poster": "mosaic-dragon-mesh-poster.c8671b0891.webp",
+      "strip": "mosaic-dragon-mesh-strip.89076f572d.webp",
+      "compare": {
+        "frame": "46",
+        "width": 1080,
+        "height": 1344,
+        "photo": "mosaic-dragon-mesh-beside-photo.82450e1492.webp",
+        "looks": {
+          "model": "mosaic-dragon-mesh-beside-model.f6382dd9a5.webp",
+          "shape": "mosaic-dragon-mesh-beside-shape.bdc571fe4d.webp",
+          "normals": "mosaic-dragon-mesh-beside-normals.5652a01638.webp",
+          "wire": "mosaic-dragon-mesh-beside-wire.fecc4a440e.webp"
+        }
+      }
     },
     {
       "slug": "gramophone",
@@ -384,21 +980,24 @@
         ],
         "limits": {
           "polar": [
-            1.313,
-            1.464
+            1.223,
+            1.514
           ],
           "distance": [
-            0.32280000000000003,
-            1.1132000000000002
+            0.242,
+            1.558
           ],
           "azimuth": [
-            -1.975,
-            -0.116
+            -1.65,
+            0.006
           ]
         },
         "clear": 0.51
       },
       "download": true,
+      "command": "docker/run.sh photos/ sfm \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "where": "Casa Milà, Barcelona, Spain",
+      "thing": "gramophone",
       "file": "gramophone.48e131f627.sog",
       "size": 15274153,
       "count": 970839,
@@ -408,11 +1007,30 @@
         "gramophone-input-3.3570f1fc4b.webp",
         "gramophone-input-4.05e35308f1.webp"
       ],
+      "stages": [
+        {
+          "title": "Photos",
+          "about": "66 photos from all round.",
+          "file": "gramophone-stage-1.52ef9ba4a5.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several photos tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "gramophone-stage-2.657cb8a549.webp"
+        }
+      ],
       "card": "gramophone-card.f42388246c.jpg",
       "poster": "gramophone-poster.7aa2f692d9.webp",
       "strip": "gramophone-strip.aa75ec9ab9.webp",
-      "command": "docker/run.sh photos/ sfm \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
-      "where": "Casa Milà, Barcelona, Spain"
+      "compare": {
+        "frame": "34",
+        "width": 1071,
+        "height": 1339,
+        "photo": "gramophone-beside-photo.fdd5633642.webp",
+        "looks": {
+          "model": "gramophone-beside-model.7e43a2e635.webp"
+        }
+      }
     },
     {
       "slug": "brass-goblets",
@@ -430,6 +1048,8 @@
         "licence": "CC0",
         "url": "https://polyhaven.com/a/brass_goblets"
       },
+      "command": "docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.sdf-field.appearance radiance",
+      "thing": "brass-goblets",
       "file": "brass-goblets.188a6ba0dd.glb",
       "size": 1905284,
       "count": 299998,
@@ -439,10 +1059,138 @@
         "brass-goblets-input-3.cc1ac6652e.webp",
         "brass-goblets-input-4.d872cc5191.webp"
       ],
+      "truth": {
+        "scale": 1,
+        "rows": [
+          [
+            "Mean distance from the model to the exact surface",
+            "0.27 %"
+          ],
+          [
+            "Nine tenths of the model lie within",
+            "0.68 %"
+          ],
+          [
+            "Mean distance from the exact surface to the model",
+            "0.21 %"
+          ],
+          [
+            "Overlap of the outlines in 12 further pictures",
+            "99.0 %"
+          ],
+          [
+            "Likeness to those pictures (SSIM, 1 is the same)",
+            "0.72"
+          ]
+        ],
+        "file": "brass-goblets-error.c54f817a24.glb",
+        "size": 738088
+      },
+      "stages": [
+        {
+          "title": "Pictures",
+          "about": "84 pictures from all round.",
+          "file": "brass-goblets-stage-1.556b1e7965.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several pictures tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "brass-goblets-stage-2.62d91e3da5.webp"
+        },
+        {
+          "title": "Masks",
+          "about": "The object is cut out of each one, so that the room around it is not modelled.",
+          "file": "brass-goblets-stage-3.eb8e6ec69a.webp"
+        }
+      ],
       "card": "brass-goblets-card.a70ece5786.jpg",
       "poster": "brass-goblets-poster.d5e2c506e1.webp",
       "strip": "brass-goblets-strip.0a28d0da99.webp",
-      "command": "docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.sdf-field.appearance radiance"
+      "compare": {
+        "frame": "43",
+        "width": 773,
+        "height": 649,
+        "photo": "brass-goblets-beside-photo.ed85964713.webp",
+        "looks": {
+          "model": "brass-goblets-beside-model.b4fca2b121.webp",
+          "shape": "brass-goblets-beside-shape.d99a8c1208.webp",
+          "normals": "brass-goblets-beside-normals.662122c388.webp",
+          "wire": "brass-goblets-beside-wire.98ebdf05d9.webp",
+          "error": "brass-goblets-beside-error.103c3c93f2.webp"
+        }
+      }
+    },
+    {
+      "slug": "seaplane-dock-mesh",
+      "title": "Seaplane at the dock",
+      "thing": "seaplane",
+      "about": "The seaplane from the dock, cut out. It was filmed from the ground, so the wings are ragged and their tops are guesswork.",
+      "source": "video",
+      "up": "z",
+      "view": 95,
+      "download": true,
+      "pictures": 326,
+      "colour": "#3b5568",
+      "command": "docker/run.sh capture.mp4 video --fps 3 sfm --undistort \\\n  process --mask sam3 --mask-prompt \"seaplane\" \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.hull-init True",
+      "besides": "The box around it was set by hand, from the measured points inside the masks. The ground was cut away.",
+      "turned": [
+        [
+          0.999978,
+          -0.000221,
+          -0.006663
+        ],
+        [
+          -0.000221,
+          0.997805,
+          -0.066221
+        ],
+        [
+          0.006663,
+          0.066221,
+          0.997783
+        ]
+      ],
+      "file": "seaplane-dock-mesh.86a5c8b21d.glb",
+      "size": 2751336,
+      "count": 299997,
+      "inputs": [
+        "seaplane-dock-mesh-input-1.1d6ea5fd62.webp",
+        "seaplane-dock-mesh-input-2.aa90d44808.webp",
+        "seaplane-dock-mesh-input-3.2841d748ae.webp",
+        "seaplane-dock-mesh-input-4.04131a57f1.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "310 frames, the sharpest of each moment of the video.",
+          "file": "seaplane-dock-mesh-stage-1.8825194867.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "seaplane-dock-mesh-stage-2.39cc450de1.webp"
+        },
+        {
+          "title": "Masks",
+          "about": "The object is cut out of each one, so that the room around it is not modelled.",
+          "file": "seaplane-dock-mesh-stage-3.95eca1a598.webp"
+        }
+      ],
+      "card": "seaplane-dock-mesh-card.b339d154b3.jpg",
+      "poster": "seaplane-dock-mesh-poster.8a5a693d45.webp",
+      "strip": "seaplane-dock-mesh-strip.ff25b1b5f7.webp",
+      "compare": {
+        "frame": "164",
+        "width": 1100,
+        "height": 627,
+        "photo": "seaplane-dock-mesh-beside-photo.56fe748131.webp",
+        "looks": {
+          "model": "seaplane-dock-mesh-beside-model.a63d0158e4.webp",
+          "shape": "seaplane-dock-mesh-beside-shape.4cddc762b6.webp",
+          "normals": "seaplane-dock-mesh-beside-normals.844e11af01.webp",
+          "wire": "seaplane-dock-mesh-beside-wire.45ba28d59a.webp"
+        }
+      }
     },
     {
       "slug": "seaplane-dock",
@@ -465,17 +1213,20 @@
         ],
         "limits": {
           "polar": [
-            1.471,
-            1.742
+            1.33,
+            1.58
           ],
           "distance": [
-            0.207,
-            1.0384
+            0.155,
+            1.1
           ]
         },
         "clear": 0.464
       },
       "download": true,
+      "thing": "seaplane",
+      "command": "docker/run.sh capture.mp4 video --fps 3 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "where": "Coal Harbour, Vancouver Island, Canada",
       "file": "seaplane-dock.ab921aba34.sog",
       "size": 14504454,
       "count": 943233,
@@ -485,12 +1236,47 @@
         "seaplane-dock-input-3.2841d748ae.webp",
         "seaplane-dock-input-4.04131a57f1.webp"
       ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "326 frames, the sharpest of each moment of the video.",
+          "file": "seaplane-dock-stage-1.f643af646d.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "seaplane-dock-stage-2.39cc450de1.webp"
+        }
+      ],
       "card": "seaplane-dock-card.1623d4ff80.jpg",
       "poster": "seaplane-dock-poster.be0609ce28.webp",
       "strip": "seaplane-dock-strip.b0d0a8cbfa.webp",
-      "thing": "seaplane",
-      "command": "docker/run.sh capture.mp4 video --fps 3 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
-      "where": "Coal Harbour, Vancouver Island, Canada"
+      "compare": {
+        "frame": "164",
+        "width": 1100,
+        "height": 618,
+        "photo": "seaplane-dock-beside-photo.ec21d75276.webp",
+        "looks": {
+          "model": "seaplane-dock-beside-model.26f39bc3eb.webp"
+        }
+      },
+      "overlay": {
+        "slug": "seaplane-dock-mesh",
+        "matrix": [
+          0.864085,
+          -0.000191,
+          0.005758,
+          -0.011937,
+          -0.000191,
+          0.862207,
+          0.057222,
+          0.048099,
+          -0.005758,
+          -0.057222,
+          0.862188,
+          0.011479
+        ]
+      }
     },
     {
       "slug": "office",
@@ -513,21 +1299,24 @@
         ],
         "limits": {
           "polar": [
-            0.747,
-            1.397
+            0.657,
+            1.447
           ],
           "distance": [
-            0.28319999999999995,
-            1.0472000000000001
+            0.212,
+            1.466
           ],
           "azimuth": [
-            -1.801,
-            0.24
+            -2.01,
+            0.449
           ]
         },
         "clear": 0.452
       },
       "download": true,
+      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "where": "Casa Milà, Barcelona, Spain",
+      "thing": "office",
       "file": "office.d755ab8af2.sog",
       "size": 15068857,
       "count": 959033,
@@ -537,11 +1326,30 @@
         "office-input-3.95004d38f1.webp",
         "office-input-4.2568aea7f1.webp"
       ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "72 frames, the sharpest of each moment of the video.",
+          "file": "office-stage-1.d80602d137.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "office-stage-2.375cc1812d.webp"
+        }
+      ],
       "card": "office-card.4867da641f.jpg",
       "poster": "office-poster.f41017d207.webp",
       "strip": "office-strip.bca8463f0b.webp",
-      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
-      "where": "Casa Milà, Barcelona, Spain"
+      "compare": {
+        "frame": "51",
+        "width": 1056,
+        "height": 1320,
+        "photo": "office-beside-photo.b5ec537e3e.webp",
+        "looks": {
+          "model": "office-beside-model.af0bdd823d.webp"
+        }
+      }
     },
     {
       "slug": "gothic-statue",
@@ -559,6 +1367,8 @@
         "licence": "CC0",
         "url": "https://polyhaven.com/a/gothic_statue"
       },
+      "command": "docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.sdf-field.appearance radiance",
+      "thing": "gothic-statue",
       "file": "gothic-statue.ab9843733a.glb",
       "size": 2418144,
       "count": 299999,
@@ -568,10 +1378,120 @@
         "gothic-statue-input-3.89e99e1cb5.webp",
         "gothic-statue-input-4.e0a05a5e0b.webp"
       ],
+      "truth": {
+        "scale": 1,
+        "rows": [
+          [
+            "Mean distance from the model to the exact surface",
+            "0.07 %"
+          ],
+          [
+            "Nine tenths of the model lie within",
+            "0.13 %"
+          ],
+          [
+            "Mean distance from the exact surface to the model",
+            "0.11 %"
+          ],
+          [
+            "Overlap of the outlines in 12 further pictures",
+            "98.9 %"
+          ],
+          [
+            "Likeness to those pictures (SSIM, 1 is the same)",
+            "0.81"
+          ]
+        ],
+        "file": "gothic-statue-error.1f26a8f226.glb",
+        "size": 750092
+      },
+      "stages": [
+        {
+          "title": "Pictures",
+          "about": "84 pictures from all round.",
+          "file": "gothic-statue-stage-1.fb93e00185.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several pictures tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "gothic-statue-stage-2.67105356a4.webp"
+        },
+        {
+          "title": "Masks",
+          "about": "The object is cut out of each one, so that the room around it is not modelled.",
+          "file": "gothic-statue-stage-3.5ccb0f7eca.webp"
+        }
+      ],
       "card": "gothic-statue-card.371d3d3fca.jpg",
       "poster": "gothic-statue-poster.00eacf5c2a.webp",
       "strip": "gothic-statue-strip.919bb03ab7.webp",
-      "command": "docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.sdf-field.appearance radiance"
+      "compare": {
+        "frame": "28",
+        "width": 513,
+        "height": 642,
+        "photo": "gothic-statue-beside-photo.e11e8e45eb.webp",
+        "looks": {
+          "model": "gothic-statue-beside-model.13b1120574.webp",
+          "shape": "gothic-statue-beside-shape.af4dfeb9c8.webp",
+          "normals": "gothic-statue-beside-normals.9296e09a62.webp",
+          "wire": "gothic-statue-beside-wire.860cfeed1e.webp",
+          "error": "gothic-statue-beside-error.4362690dda.webp"
+        }
+      }
+    },
+    {
+      "slug": "door-knocker-mesh",
+      "title": "Door knocker",
+      "thing": "door-knocker",
+      "about": "A grim face with a ring in its beard, cut from its door. The back was against the wood, so it is painted plain.",
+      "source": "video",
+      "up": "z",
+      "view": -70,
+      "download": true,
+      "pictures": 157,
+      "colour": "#3f5458",
+      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort \\\n  process --mask sam3 --mask-prompt \"door knocker\" \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.hull-init True",
+      "file": "door-knocker-mesh.9ff6dcb5ca.glb",
+      "size": 2440748,
+      "count": 299993,
+      "inputs": [
+        "door-knocker-mesh-input-1.ba6ce3da93.webp",
+        "door-knocker-mesh-input-2.e9f775e7d8.webp",
+        "door-knocker-mesh-input-3.1fabb43732.webp",
+        "door-knocker-mesh-input-4.ddc10d89ee.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "150 frames, the sharpest of each moment of the video.",
+          "file": "door-knocker-mesh-stage-1.f75bf718e5.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "door-knocker-mesh-stage-2.3ac26099b1.webp"
+        },
+        {
+          "title": "Masks",
+          "about": "The object is cut out of each one, so that the room around it is not modelled.",
+          "file": "door-knocker-mesh-stage-3.2cf633d45f.webp"
+        }
+      ],
+      "card": "door-knocker-mesh-card.17579c0906.jpg",
+      "poster": "door-knocker-mesh-poster.8ad8fae737.webp",
+      "strip": "door-knocker-mesh-strip.ce2baca97f.webp",
+      "compare": {
+        "frame": "8",
+        "width": 1074,
+        "height": 1596,
+        "photo": "door-knocker-mesh-beside-photo.7f2392a3ca.webp",
+        "looks": {
+          "model": "door-knocker-mesh-beside-model.2cba535cb3.webp",
+          "shape": "door-knocker-mesh-beside-shape.f053b7177a.webp",
+          "normals": "door-knocker-mesh-beside-normals.7780c45612.webp",
+          "wire": "door-knocker-mesh-beside-wire.bea090e8fb.webp"
+        }
+      }
     },
     {
       "slug": "door-knocker",
@@ -594,16 +1514,16 @@
         ],
         "limits": {
           "polar": [
-            0.696,
-            2.41
+            0.606,
+            2.46
           ],
           "distance": [
-            0.4026,
-            1.2661000000000002
+            0.302,
+            1.773
           ],
           "azimuth": [
-            -2.025,
-            0.327
+            -1.95,
+            0.25
           ]
         },
         "clear": 0.548,
@@ -614,6 +1534,9 @@
         ]
       },
       "download": true,
+      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "where": "Trastevere, Rome, Italy",
+      "thing": "door-knocker",
       "file": "door-knocker.460d5ad4f5.sog",
       "size": 15561802,
       "count": 994921,
@@ -623,11 +1546,47 @@
         "door-knocker-input-3.1fabb43732.webp",
         "door-knocker-input-4.ddc10d89ee.webp"
       ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "157 frames, the sharpest of each moment of the video.",
+          "file": "door-knocker-stage-1.37c6ccc56c.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "door-knocker-stage-2.dc166820e0.webp"
+        }
+      ],
       "card": "door-knocker-card.c08a9501ab.jpg",
       "poster": "door-knocker-poster.8806ca22ae.webp",
       "strip": "door-knocker-strip.d33a41fcb0.webp",
-      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
-      "where": "Trastevere, Rome, Italy"
+      "compare": {
+        "frame": "79",
+        "width": 1074,
+        "height": 1343,
+        "photo": "door-knocker-beside-photo.5fffcb69c1.webp",
+        "looks": {
+          "model": "door-knocker-beside-model.5d33bfb515.webp"
+        }
+      },
+      "overlay": {
+        "slug": "door-knocker-mesh",
+        "matrix": [
+          0.504917,
+          -0.0,
+          -0.0,
+          -0.131372,
+          0.0,
+          0.504917,
+          0.0,
+          -0.099146,
+          0.0,
+          -0.0,
+          0.504917,
+          0.069868
+        ]
+      }
     },
     {
       "slug": "wall-telephone",
@@ -650,21 +1609,24 @@
         ],
         "limits": {
           "polar": [
-            1.262,
-            1.765
+            1.172,
+            1.815
           ],
           "distance": [
-            0.2988,
-            1.1363
+            0.224,
+            1.591
           ],
           "azimuth": [
-            -0.189,
-            1.631
+            -0.311,
+            1.753
           ]
         },
         "clear": 0.456
       },
       "download": true,
+      "thing": "wall-telephone",
+      "command": "docker/run.sh photos/ sfm \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "where": "Casa Milà, Barcelona, Spain",
       "file": "wall-telephone.40888e7da1.sog",
       "size": 13124926,
       "count": 908273,
@@ -674,12 +1636,30 @@
         "wall-telephone-input-3.0da34c6595.webp",
         "wall-telephone-input-4.f922ee2588.webp"
       ],
+      "stages": [
+        {
+          "title": "Photos",
+          "about": "57 photos from all round.",
+          "file": "wall-telephone-stage-1.e12fda5f10.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several photos tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "wall-telephone-stage-2.8053466cc2.webp"
+        }
+      ],
       "card": "wall-telephone-card.88e8b1b39f.jpg",
       "poster": "wall-telephone-poster.4047014c02.webp",
       "strip": "wall-telephone-strip.493f66e73b.webp",
-      "thing": "wall-telephone",
-      "command": "docker/run.sh photos/ sfm \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
-      "where": "Casa Milà, Barcelona, Spain"
+      "compare": {
+        "frame": "29",
+        "width": 1065,
+        "height": 1331,
+        "photo": "wall-telephone-beside-photo.ed16006b13.webp",
+        "looks": {
+          "model": "wall-telephone-beside-model.ce086337c6.webp"
+        }
+      }
     },
     {
       "slug": "thermos",
@@ -697,6 +1677,8 @@
         "licence": "CC0",
         "url": "https://polyhaven.com/a/modified_thermos"
       },
+      "thing": "thermos",
+      "command": "docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3",
       "file": "thermos.744a64bc63.glb",
       "size": 2144748,
       "count": 299997,
@@ -706,11 +1688,61 @@
         "thermos-input-3.89fce007ce.webp",
         "thermos-input-4.c0fd52e61b.webp"
       ],
+      "truth": {
+        "scale": 1,
+        "rows": [
+          [
+            "Mean distance from the model to the exact surface",
+            "0.05 %"
+          ],
+          [
+            "Nine tenths of the model lie within",
+            "0.09 %"
+          ],
+          [
+            "Mean distance from the exact surface to the model",
+            "0.06 %"
+          ],
+          [
+            "Overlap of the outlines in 12 further pictures",
+            "99.6 %"
+          ],
+          [
+            "Likeness to those pictures (SSIM, 1 is the same)",
+            "0.89"
+          ]
+        ],
+        "file": "thermos-error.f2578de21f.glb",
+        "size": 708192
+      },
+      "stages": [
+        {
+          "title": "Pictures",
+          "about": "84 pictures from all round.",
+          "file": "thermos-stage-1.b994b6fbff.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several pictures tell where each one was taken (orange), here around the finished model.",
+          "file": "thermos-stage-2.4f23c478a8.webp"
+        }
+      ],
       "card": "thermos-card.18ca3552d5.jpg",
       "poster": "thermos-poster.51d7af6076.webp",
       "strip": "thermos-strip.ec4003172c.webp",
-      "thing": "thermos",
-      "command": "docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3"
+      "compare": {
+        "frame": "43",
+        "width": 425,
+        "height": 776,
+        "photo": "thermos-beside-photo.7ac413ca4d.webp",
+        "looks": {
+          "model": "thermos-beside-model.c3e5283ba7.webp",
+          "shape": "thermos-beside-shape.63a66604d7.webp",
+          "normals": "thermos-beside-normals.c7659fed21.webp",
+          "wire": "thermos-beside-wire.d38fdc4026.webp",
+          "error": "thermos-beside-error.f5d6cd0af8.webp"
+        }
+      }
     },
     {
       "slug": "coffee-machine-splat",
@@ -733,17 +1765,19 @@
         ],
         "limits": {
           "polar": [
-            0.711,
-            1.716
+            0.621,
+            1.62
           ],
           "distance": [
-            0.42719999999999997,
-            1.2210000000000003
+            0.32,
+            1.526
           ]
         },
         "clear": 0.583
       },
       "download": true,
+      "thing": "coffee-machine",
+      "command": "docker/run.sh capture.mp4 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
       "file": "coffee-machine-splat.6a249f2ef5.sog",
       "size": 12824022,
       "count": 859775,
@@ -753,11 +1787,47 @@
         "coffee-machine-splat-input-3.946b9be3a2.webp",
         "coffee-machine-splat-input-4.e817d9548c.webp"
       ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "128 frames, the sharpest of each moment of the video.",
+          "file": "coffee-machine-splat-stage-1.ba0784a606.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "coffee-machine-splat-stage-2.375d9c920d.webp"
+        }
+      ],
       "card": "coffee-machine-splat-card.f0de56a498.jpg",
       "poster": "coffee-machine-splat-poster.7a4667b9a1.webp",
       "strip": "coffee-machine-splat-strip.a4489cf819.webp",
-      "thing": "coffee-machine",
-      "command": "docker/run.sh capture.mp4 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000"
+      "compare": {
+        "frame": "65",
+        "width": 1044,
+        "height": 1305,
+        "photo": "coffee-machine-splat-beside-photo.88a3e02043.webp",
+        "looks": {
+          "model": "coffee-machine-splat-beside-model.3e83dfa0b2.webp"
+        }
+      },
+      "overlay": {
+        "slug": "coffee-machine",
+        "matrix": [
+          0.476032,
+          -0.000738,
+          -0.026473,
+          0.009423,
+          -0.000753,
+          0.476013,
+          -0.026809,
+          0.015133,
+          0.026472,
+          0.026809,
+          0.475277,
+          0.068798
+        ]
+      }
     },
     {
       "slug": "teapot-splat",
@@ -780,17 +1850,19 @@
         ],
         "limits": {
           "polar": [
-            0.579,
-            1.447
+            0.489,
+            1.497
           ],
           "distance": [
-            0.39840000000000003,
-            1.1649
+            0.299,
+            1.631
           ]
         },
         "clear": 0.6
       },
       "download": true,
+      "thing": "teapot",
+      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
       "file": "teapot-splat.1aa033b4c7.sog",
       "size": 15339858,
       "count": 980897,
@@ -800,11 +1872,47 @@
         "teapot-splat-input-3.0695712682.webp",
         "teapot-splat-input-4.2b76cd6316.webp"
       ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "142 frames, the sharpest of each moment of the video.",
+          "file": "teapot-splat-stage-1.f0f907eeed.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "teapot-splat-stage-2.1008b3ea6a.webp"
+        }
+      ],
       "card": "teapot-splat-card.7af138c6c1.jpg",
       "poster": "teapot-splat-poster.fa87d0083b.webp",
       "strip": "teapot-splat-strip.0ada7b0602.webp",
-      "thing": "teapot",
-      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000"
+      "compare": {
+        "frame": "72",
+        "width": 1100,
+        "height": 1375,
+        "photo": "teapot-splat-beside-photo.4105bf0210.webp",
+        "looks": {
+          "model": "teapot-splat-beside-model.a3db53424c.webp"
+        }
+      },
+      "overlay": {
+        "slug": "teapot",
+        "matrix": [
+          0.300927,
+          0.000311,
+          -0.010961,
+          0.035368,
+          0.000311,
+          0.300643,
+          0.017074,
+          -0.000207,
+          0.010961,
+          -0.017074,
+          0.300443,
+          0.140084
+        ]
+      }
     },
     {
       "slug": "coffee-machine-nerf",
@@ -816,6 +1924,8 @@
       "up": "z",
       "view": 40,
       "download": false,
+      "thing": "coffee-machine",
+      "command": "docker/run.sh capture.mp4 sfm --undistort train --preset nerf",
       "file": "coffee-machine-nerf.6b879a046f.mp4",
       "size": 2346141,
       "count": 10,
@@ -825,22 +1935,43 @@
         "coffee-machine-nerf-input-3.38bd6481b3.webp",
         "coffee-machine-nerf-input-4.60e6d7cab8.webp"
       ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "128 frames, the sharpest of each moment of the video.",
+          "file": "coffee-machine-nerf-stage-1.ba0784a606.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "coffee-machine-nerf-stage-2.375d9c920d.webp"
+        }
+      ],
       "card": "coffee-machine-nerf-card.78641273c5.jpg",
       "poster": "coffee-machine-nerf-poster.03a26f4f44.webp",
       "strip": "coffee-machine-nerf-strip.9c7796e342.webp",
-      "thing": "coffee-machine",
-      "command": "docker/run.sh capture.mp4 sfm --undistort train --preset nerf"
+      "compare": {
+        "frame": "69",
+        "width": 602,
+        "height": 753,
+        "photo": "coffee-machine-nerf-beside-photo.1f0cfccff0.webp",
+        "looks": {
+          "model": "coffee-machine-nerf-beside-model.ac3a17356e.webp"
+        }
+      }
     },
     {
       "slug": "teapot-nerf",
       "title": "Teapot",
       "about": "The same video as a neural radiance field, filmed again along the path of the phone.",
       "source": "video",
-      "pictures": 219,
+      "pictures": 142,
       "colour": "#4b5748",
       "up": "z",
       "view": 40,
       "download": false,
+      "thing": "teapot",
+      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort train --preset nerf",
       "file": "teapot-nerf.9a00603ec4.mp4",
       "size": 2227060,
       "count": 10,
@@ -850,11 +1981,30 @@
         "teapot-nerf-input-3.0deb2d07ff.webp",
         "teapot-nerf-input-4.6026f7fb9e.webp"
       ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "142 frames, the sharpest of each moment of the video.",
+          "file": "teapot-nerf-stage-1.f0f907eeed.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "teapot-nerf-stage-2.5ab9df3433.webp"
+        }
+      ],
       "card": "teapot-nerf-card.c86e842af4.jpg",
       "poster": "teapot-nerf-poster.7107cf0c89.webp",
       "strip": "teapot-nerf-strip.b6187c16c5.webp",
-      "thing": "teapot",
-      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort train --preset nerf"
+      "compare": {
+        "frame": "73",
+        "width": 568,
+        "height": 710,
+        "photo": "teapot-nerf-beside-photo.81b4ec06c5.webp",
+        "looks": {
+          "model": "teapot-nerf-beside-model.27dadc0ff9.webp"
+        }
+      }
     },
     {
       "slug": "coffee-machine-model",
@@ -866,10 +2016,12 @@
       "up": "y",
       "view": 35,
       "download": true,
+      "command": "uv run scripts/create.py new coffee-machine front=1.jpg left=2.jpg back=3.jpg right=4.jpg\nuv run scripts/create.py model coffee-machine --backend tripo",
       "generated": {
         "by": "Tripo H3.5",
         "invented": "the underside and small lettering"
       },
+      "thing": "coffee-machine",
       "file": "coffee-machine-model.142b7578fd.glb",
       "size": 2581972,
       "count": 280596,
@@ -879,11 +2031,21 @@
         "coffee-machine-model-input-3.747b29ea49.webp",
         "coffee-machine-model-input-4.78fbf2f7bc.webp"
       ],
+      "stages": [
+        {
+          "title": "Sides cut out",
+          "about": "The background is taken off every picture.",
+          "file": "coffee-machine-model-stage-1.d89d8f7b81.webp"
+        },
+        {
+          "title": "Model from the same sides",
+          "about": "The generator builds shape and colour from them and fills in what none of them shows.",
+          "file": "coffee-machine-model-stage-2.5b7b9a9bad.webp"
+        }
+      ],
       "card": "coffee-machine-model-card.30ef8f050b.jpg",
       "poster": "coffee-machine-model-poster.c8754ee056.webp",
-      "strip": "coffee-machine-model-strip.cf1ae0bc5f.webp",
-      "thing": "coffee-machine",
-      "command": "uv run scripts/create.py new coffee-machine front=1.jpg left=2.jpg back=3.jpg right=4.jpg\nuv run scripts/create.py model coffee-machine --backend tripo"
+      "strip": "coffee-machine-model-strip.cf1ae0bc5f.webp"
     },
     {
       "slug": "fire-engine-model",
@@ -895,6 +2057,7 @@
       "up": "y",
       "view": 35,
       "download": true,
+      "command": "uv run scripts/create.py new fire-engine front=1.jpg back=2.jpg\nuv run scripts/create.py views fire-engine --draw\nuv run scripts/create.py model fire-engine --backend tripo",
       "generated": {
         "by": "Tripo H3.5",
         "invented": "both sides, the top and the lettering",
@@ -906,6 +2069,8 @@
           ]
         }
       },
+      "thing": "fire-engine",
+      "where": "Coal Harbour, Vancouver Island, Canada",
       "file": "fire-engine-model.43374ef2d1.glb",
       "size": 3695352,
       "count": 291908,
@@ -915,12 +2080,21 @@
         "fire-engine-model-input-3.03abc2c978.webp",
         "fire-engine-model-input-4.0b18328b4a.webp"
       ],
-      "card": "fire-engine-model-card.3785f8ba89.jpg",
-      "poster": "fire-engine-model-poster.16f5118a62.webp",
-      "strip": "fire-engine-model-strip.167d7586ab.webp",
-      "thing": "fire-engine",
-      "command": "uv run scripts/create.py new fire-engine front=1.jpg back=2.jpg\nuv run scripts/create.py views fire-engine --draw\nuv run scripts/create.py model fire-engine --backend tripo",
-      "where": "Coal Harbour, Vancouver Island, Canada"
+      "stages": [
+        {
+          "title": "Sides cut out",
+          "about": "The background is taken off every picture, the drawn sides included.",
+          "file": "fire-engine-model-stage-1.78bb55c3a7.webp"
+        },
+        {
+          "title": "Model from the same sides",
+          "about": "The generator builds shape and colour from them and fills in what none of them shows.",
+          "file": "fire-engine-model-stage-2.587173c85b.webp"
+        }
+      ],
+      "card": "fire-engine-model-card.a14beb01e3.jpg",
+      "poster": "fire-engine-model-poster.cbfd83af88.webp",
+      "strip": "fire-engine-model-strip.f903251f97.webp"
     },
     {
       "slug": "seaplane",
@@ -932,6 +2106,7 @@
       "up": "y",
       "view": 35,
       "download": true,
+      "command": "uv run scripts/create.py new seaplane 70=1.jpg\nuv run scripts/create.py views seaplane --draw\nuv run scripts/create.py model seaplane --backend tripo",
       "generated": {
         "by": "Tripo H3.5",
         "invented": "every view was redrawn after the video",
@@ -945,6 +2120,8 @@
           ]
         }
       },
+      "thing": "seaplane",
+      "where": "Coal Harbour, Vancouver Island, Canada",
       "file": "seaplane.62085df2b9.glb",
       "size": 3413000,
       "count": 295240,
@@ -954,12 +2131,21 @@
         "seaplane-input-3.c72a0dc603.webp",
         "seaplane-input-4.6a4b9bc161.webp"
       ],
-      "card": "seaplane-card.f1b74eb23c.jpg",
-      "poster": "seaplane-poster.2d4e4bd51e.webp",
-      "strip": "seaplane-strip.d3310e7b35.webp",
-      "thing": "seaplane",
-      "command": "uv run scripts/create.py new seaplane 70=1.jpg\nuv run scripts/create.py views seaplane --draw\nuv run scripts/create.py model seaplane --backend tripo",
-      "where": "Coal Harbour, Vancouver Island, Canada"
+      "stages": [
+        {
+          "title": "Sides cut out",
+          "about": "The background is taken off every picture, the drawn sides included.",
+          "file": "seaplane-stage-1.7843f809a8.webp"
+        },
+        {
+          "title": "Model from the same sides",
+          "about": "The generator builds shape and colour from them and fills in what none of them shows.",
+          "file": "seaplane-stage-2.95b334d42d.webp"
+        }
+      ],
+      "card": "seaplane-card.52baba1ce5.jpg",
+      "poster": "seaplane-poster.f5d8eb43c9.webp",
+      "strip": "seaplane-strip.ff77a02b58.webp"
     },
     {
       "slug": "wall-telephone-model",
@@ -971,6 +2157,7 @@
       "up": "y",
       "view": 35,
       "download": true,
+      "command": "uv run scripts/create.py new wall-telephone front=1.jpg\nuv run scripts/create.py views wall-telephone --draw\nuv run scripts/create.py model wall-telephone --backend tripo",
       "generated": {
         "by": "Tripo H3.5",
         "invented": "the back and both sides",
@@ -983,6 +2170,8 @@
           ]
         }
       },
+      "thing": "wall-telephone",
+      "where": "Casa Milà, Barcelona, Spain",
       "file": "wall-telephone-model.c917b83778.glb",
       "size": 2704920,
       "count": 298252,
@@ -992,12 +2181,21 @@
         "wall-telephone-model-input-3.ee09c440f6.webp",
         "wall-telephone-model-input-4.fd2ed81cb3.webp"
       ],
-      "card": "wall-telephone-model-card.d684115a33.jpg",
-      "poster": "wall-telephone-model-poster.fd1c03ed15.webp",
-      "strip": "wall-telephone-model-strip.0d61916c4c.webp",
-      "thing": "wall-telephone",
-      "command": "uv run scripts/create.py new wall-telephone front=1.jpg\nuv run scripts/create.py views wall-telephone --draw\nuv run scripts/create.py model wall-telephone --backend tripo",
-      "where": "Casa Milà, Barcelona, Spain"
+      "stages": [
+        {
+          "title": "Sides cut out",
+          "about": "The background is taken off every picture, the drawn sides included.",
+          "file": "wall-telephone-model-stage-1.120635d142.webp"
+        },
+        {
+          "title": "Model from the same sides",
+          "about": "The generator builds shape and colour from them and fills in what none of them shows.",
+          "file": "wall-telephone-model-stage-2.9c63a4d421.webp"
+        }
+      ],
+      "card": "wall-telephone-model-card.f0bee0a478.jpg",
+      "poster": "wall-telephone-model-poster.e7f0cf2ff2.webp",
+      "strip": "wall-telephone-model-strip.f2fd5daffd.webp"
     },
     {
       "slug": "thermos-model",
@@ -1015,10 +2213,12 @@
         "licence": "CC0",
         "url": "https://polyhaven.com/a/modified_thermos"
       },
+      "command": "uv run scripts/create.py new thermos front=1.jpg left=2.jpg back=3.jpg right=4.jpg\nuv run scripts/create.py model thermos --backend tripo",
       "generated": {
         "by": "Tripo H3.5",
         "invented": "the underside and small lettering"
       },
+      "thing": "thermos",
       "file": "thermos-model.22d677b5e3.glb",
       "size": 2560332,
       "count": 293544,
@@ -1028,11 +2228,1846 @@
         "thermos-model-input-3.728719cbdc.webp",
         "thermos-model-input-4.41bfc800ad.webp"
       ],
+      "truth": {
+        "scale": 1,
+        "rows": [
+          [
+            "Mean distance from the model to the exact surface",
+            "0.15 %"
+          ],
+          [
+            "Nine tenths of the model lie within",
+            "0.27 %"
+          ],
+          [
+            "Mean distance from the exact surface to the model",
+            "0.17 %"
+          ],
+          [
+            "Overlap of the outlines in 12 further pictures",
+            "98.1 %"
+          ],
+          [
+            "Likeness to those pictures (SSIM, 1 is the same)",
+            "0.52"
+          ]
+        ],
+        "file": "thermos-model-error.dc82130cb5.glb",
+        "size": 724740
+      },
+      "stages": [
+        {
+          "title": "Sides cut out",
+          "about": "The background is taken off every picture.",
+          "file": "thermos-model-stage-1.b0cea5e56b.webp"
+        },
+        {
+          "title": "Model from the same sides",
+          "about": "The generator builds shape and colour from them and fills in what none of them shows.",
+          "file": "thermos-model-stage-2.f6d8999f7a.webp"
+        }
+      ],
       "card": "thermos-model-card.367356c37b.jpg",
       "poster": "thermos-model-poster.6bdc71d168.webp",
       "strip": "thermos-model-strip.b87b63be69.webp",
-      "thing": "thermos",
-      "command": "uv run scripts/create.py new thermos front=1.jpg left=2.jpg back=3.jpg right=4.jpg\nuv run scripts/create.py model thermos --backend tripo"
+      "compare": {
+        "frame": "1",
+        "width": 670,
+        "height": 838,
+        "photo": "thermos-model-beside-photo.d7fa8b054a.webp",
+        "looks": {
+          "model": "thermos-model-beside-model.2d1805d783.webp",
+          "shape": "thermos-model-beside-shape.784514e64b.webp",
+          "normals": "thermos-model-beside-normals.03804766b6.webp",
+          "wire": "thermos-model-beside-wire.52f19fe30c.webp",
+          "error": "thermos-model-beside-error.a95b5b8cd4.webp"
+        }
+      }
+    },
+    {
+      "slug": "teapot-model",
+      "title": "Teapot",
+      "about": "The same teapot without its stool, generated from four frames of the video.",
+      "source": "video",
+      "pictures": 4,
+      "colour": "#6a5f4b",
+      "up": "y",
+      "view": 35,
+      "download": true,
+      "command": "uv run scripts/create.py new teapot front=1.jpg left=2.jpg back=3.jpg right=4.jpg\nuv run scripts/create.py model teapot --backend tripo",
+      "generated": {
+        "by": "Tripo H3.5",
+        "invented": "the underside and parts of the texture"
+      },
+      "thing": "teapot",
+      "file": "teapot-model.023f21e209.glb",
+      "size": 2824444,
+      "count": 299996,
+      "inputs": [
+        "teapot-model-input-1.0a98a3b82f.webp",
+        "teapot-model-input-2.b086ef1704.webp",
+        "teapot-model-input-3.ce4f12009b.webp",
+        "teapot-model-input-4.33e55da6bf.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sides cut out",
+          "about": "The background is taken off every picture.",
+          "file": "teapot-model-stage-1.069fb52d87.webp"
+        },
+        {
+          "title": "Model from the same sides",
+          "about": "The generator builds shape and colour from them and fills in what none of them shows.",
+          "file": "teapot-model-stage-2.d1948041b8.webp"
+        }
+      ],
+      "card": "teapot-model-card.0bb5183448.jpg",
+      "poster": "teapot-model-poster.f4cbb6915d.webp",
+      "strip": "teapot-model-strip.4912dcee7b.webp"
+    },
+    {
+      "slug": "door-knocker-model",
+      "title": "Door knocker",
+      "about": "The door knocker taken off its door: two sides are from the video, the third is drawn.",
+      "source": "video",
+      "pictures": 2,
+      "colour": "#3f5458",
+      "up": "y",
+      "view": 35,
+      "download": true,
+      "command": "uv run scripts/create.py new door-knocker front=1.jpg left=2.jpg --mask sam3 --mask-prompt \"door knocker\"\nuv run scripts/create.py views door-knocker --draw\nuv run scripts/create.py model door-knocker --backend tripo",
+      "generated": {
+        "by": "Tripo H3.5",
+        "invented": "the back, the right side and small wear marks",
+        "drawings": {
+          "by": "Nano Banana 3",
+          "files": [
+            "door-knocker-model-drawn-1.c1df94fec8.webp"
+          ]
+        }
+      },
+      "thing": "door-knocker",
+      "where": "Trastevere, Rome, Italy",
+      "file": "door-knocker-model.d0fcb94a93.glb",
+      "size": 2678392,
+      "count": 299996,
+      "inputs": [
+        "door-knocker-model-input-1.0557466b98.webp",
+        "door-knocker-model-input-2.b2b52ce1d2.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sides cut out",
+          "about": "The background is taken off every picture, the drawn sides included.",
+          "file": "door-knocker-model-stage-1.9222d56a7e.webp"
+        },
+        {
+          "title": "Model from the same sides",
+          "about": "The generator builds shape and colour from them and fills in what none of them shows.",
+          "file": "door-knocker-model-stage-2.b92aaa81e6.webp"
+        }
+      ],
+      "card": "door-knocker-model-card.771c56b603.jpg",
+      "poster": "door-knocker-model-poster.b3dd379106.webp",
+      "strip": "door-knocker-model-strip.7902c8e2de.webp"
+    },
+    {
+      "slug": "gaudi-batllo-chair",
+      "title": "Gaudí chair from Casa Batlló",
+      "about": "A chair by Antoni Gaudí for Casa Batlló, generated from one frame of a video.",
+      "source": "video",
+      "pictures": 1,
+      "colour": "#4f5a50",
+      "up": "y",
+      "view": 35,
+      "download": true,
+      "command": "uv run scripts/create.py new gaudi-chair front=1.jpg\nuv run scripts/create.py views gaudi-chair --draw\nuv run scripts/create.py model gaudi-chair --backend tripo",
+      "generated": {
+        "by": "Tripo H3.5",
+        "invented": "both sides, the back and the underside",
+        "drawings": {
+          "by": "Nano Banana 3",
+          "files": [
+            "gaudi-batllo-chair-drawn-1.ed7f63ef3f.webp",
+            "gaudi-batllo-chair-drawn-2.13b0faa1d4.webp",
+            "gaudi-batllo-chair-drawn-3.09e81c23ce.webp"
+          ]
+        }
+      },
+      "where": "Casa Milà, Barcelona, Spain",
+      "file": "gaudi-batllo-chair.114a5aad4d.glb",
+      "size": 2157636,
+      "count": 300000,
+      "inputs": [
+        "gaudi-batllo-chair-input-1.8ec503a596.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sides cut out",
+          "about": "The background is taken off every picture, the drawn sides included.",
+          "file": "gaudi-batllo-chair-stage-1.b10cdd2b21.webp"
+        },
+        {
+          "title": "Model from the same sides",
+          "about": "The generator builds shape and colour from them and fills in what none of them shows.",
+          "file": "gaudi-batllo-chair-stage-2.a28d12e6f7.webp"
+        }
+      ],
+      "card": "gaudi-batllo-chair-card.fb6abcb3e2.jpg",
+      "poster": "gaudi-batllo-chair-poster.745a108527.webp",
+      "strip": "gaudi-batllo-chair-strip.72477a191e.webp"
+    },
+    {
+      "slug": "gaudi-carved-chair",
+      "title": "Gaudí carved chair",
+      "about": "A three-legged chair by Antoni Gaudí with a pierced flower in its back, generated from one frame of a video.",
+      "source": "video",
+      "pictures": 1,
+      "colour": "#4f5a50",
+      "up": "y",
+      "view": 35,
+      "download": true,
+      "command": "uv run scripts/create.py new gaudi-carved-chair front=1.jpg\nuv run scripts/create.py views gaudi-carved-chair --draw\nuv run scripts/create.py model gaudi-carved-chair --backend tripo",
+      "generated": {
+        "by": "Tripo H3.5",
+        "invented": "both sides, the back and the underside",
+        "drawings": {
+          "by": "Nano Banana 3",
+          "files": [
+            "gaudi-carved-chair-drawn-1.703545e086.webp",
+            "gaudi-carved-chair-drawn-2.b781a17758.webp",
+            "gaudi-carved-chair-drawn-3.be499ea959.webp"
+          ]
+        }
+      },
+      "where": "Casa Milà, Barcelona, Spain",
+      "file": "gaudi-carved-chair.fe2950fd9e.glb",
+      "size": 2102548,
+      "count": 299998,
+      "inputs": [
+        "gaudi-carved-chair-input-1.22273823c1.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sides cut out",
+          "about": "The background is taken off every picture, the drawn sides included.",
+          "file": "gaudi-carved-chair-stage-1.9d9febcea7.webp"
+        },
+        {
+          "title": "Model from the same sides",
+          "about": "The generator builds shape and colour from them and fills in what none of them shows.",
+          "file": "gaudi-carved-chair-stage-2.3fd2076e55.webp"
+        }
+      ],
+      "card": "gaudi-carved-chair-card.4675b7262c.jpg",
+      "poster": "gaudi-carved-chair-poster.05b5df6209.webp",
+      "strip": "gaudi-carved-chair-strip.00ee7d731f.webp"
+    },
+    {
+      "slug": "door-knocker-nerf",
+      "title": "Door knocker",
+      "source": "video",
+      "pictures": 157,
+      "colour": "#3f5458",
+      "where": "Trastevere, Rome, Italy",
+      "thing": "door-knocker",
+      "about": "The same video as a neural radiance field, filmed again along the path of the phone.",
+      "up": "z",
+      "view": 40,
+      "download": false,
+      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort train --preset nerf",
+      "file": "door-knocker-nerf.07b3fb3bf9.mp4",
+      "size": 2664790,
+      "count": 10,
+      "inputs": [
+        "door-knocker-nerf-input-1.ba6ce3da93.webp",
+        "door-knocker-nerf-input-2.e9f775e7d8.webp",
+        "door-knocker-nerf-input-3.1fabb43732.webp",
+        "door-knocker-nerf-input-4.ddc10d89ee.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "157 frames, the sharpest of each moment of the video.",
+          "file": "door-knocker-nerf-stage-1.37c6ccc56c.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "door-knocker-nerf-stage-2.3ac26099b1.webp"
+        }
+      ],
+      "card": "door-knocker-nerf-card.cf0eb12a8e.jpg",
+      "poster": "door-knocker-nerf-poster.ea542c5378.webp",
+      "strip": "door-knocker-nerf-strip.9ec390bdbe.webp",
+      "compare": {
+        "frame": "78",
+        "width": 608,
+        "height": 760,
+        "photo": "door-knocker-nerf-beside-photo.de6ef134d2.webp",
+        "looks": {
+          "model": "door-knocker-nerf-beside-model.ccc0780c56.webp"
+        }
+      }
+    },
+    {
+      "slug": "office-nerf",
+      "title": "Office",
+      "source": "video",
+      "pictures": 72,
+      "colour": "#4a3a33",
+      "where": "Casa Milà, Barcelona, Spain",
+      "thing": "office",
+      "about": "The same video as a neural radiance field, filmed again along the path of the phone.",
+      "up": "z",
+      "view": 40,
+      "download": false,
+      "command": "docker/run.sh capture.mp4 video --fps 4 sfm --undistort train --preset nerf",
+      "cut": [
+        [
+          0,
+          4.7
+        ],
+        [
+          5.5,
+          10
+        ]
+      ],
+      "file": "office-nerf.fe022e7bcf.mp4",
+      "size": 1494944,
+      "count": 9.208333,
+      "inputs": [
+        "office-nerf-input-1.915707a28f.webp",
+        "office-nerf-input-2.896bac213d.webp",
+        "office-nerf-input-3.95004d38f1.webp",
+        "office-nerf-input-4.2568aea7f1.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "72 frames, the sharpest of each moment of the video.",
+          "file": "office-nerf-stage-1.d80602d137.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "office-nerf-stage-2.375cc1812d.webp"
+        }
+      ],
+      "card": "office-nerf-card.8e3b5b99ea.jpg",
+      "poster": "office-nerf-poster.e9bee6d1a7.webp",
+      "strip": "office-nerf-strip.a7103b37f0.webp",
+      "compare": {
+        "frame": "42",
+        "width": 606,
+        "height": 758,
+        "photo": "office-nerf-beside-photo.cc701a5566.webp",
+        "looks": {
+          "model": "office-nerf-beside-model.b41c91c85e.webp"
+        }
+      }
+    },
+    {
+      "slug": "gramophone-nerf",
+      "title": "Gramophone",
+      "source": "photos",
+      "pictures": 66,
+      "colour": "#4d4638",
+      "where": "Casa Milà, Barcelona, Spain",
+      "thing": "gramophone",
+      "about": "The same photos as a neural radiance field, on a path from one to the next.",
+      "up": "z",
+      "view": 40,
+      "download": false,
+      "command": "docker/run.sh photos/ sfm train --preset nerf",
+      "cut": [
+        [
+          0,
+          3.3
+        ],
+        [
+          6.6,
+          10
+        ]
+      ],
+      "file": "gramophone-nerf.2957c2d77e.mp4",
+      "size": 1191210,
+      "count": 6.708333,
+      "inputs": [
+        "gramophone-nerf-input-1.11241baccc.webp",
+        "gramophone-nerf-input-2.860516747f.webp",
+        "gramophone-nerf-input-3.3570f1fc4b.webp",
+        "gramophone-nerf-input-4.05e35308f1.webp"
+      ],
+      "stages": [
+        {
+          "title": "Photos",
+          "about": "66 photos from all round.",
+          "file": "gramophone-nerf-stage-1.52ef9ba4a5.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several photos tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "gramophone-nerf-stage-2.657cb8a549.webp"
+        }
+      ],
+      "card": "gramophone-nerf-card.170be5f816.jpg",
+      "poster": "gramophone-nerf-poster.0602725143.webp",
+      "strip": "gramophone-nerf-strip.fadbc8dd45.webp",
+      "compare": {
+        "frame": "47",
+        "width": 608,
+        "height": 760,
+        "photo": "gramophone-nerf-beside-photo.7f90743af0.webp",
+        "looks": {
+          "model": "gramophone-nerf-beside-model.680017e336.webp"
+        }
+      }
+    },
+    {
+      "slug": "mosaic-dragon-nerf",
+      "title": "Mosaic dragon",
+      "source": "video",
+      "pictures": 228,
+      "colour": "#3d5a6b",
+      "where": "Park Güell, Barcelona, Spain",
+      "thing": "mosaic-dragon",
+      "about": "The dragon and its visitors as a neural radiance field, on part of the path of the phone.",
+      "up": "z",
+      "view": 40,
+      "download": false,
+      "command": "docker/run.sh capture.mp4 sfm train --preset nerf",
+      "cut": [
+        [
+          0,
+          7
+        ]
+      ],
+      "file": "mosaic-dragon-nerf.3d0ece14db.mp4",
+      "size": 2202045,
+      "count": 7,
+      "inputs": [
+        "mosaic-dragon-nerf-input-1.403cfc8069.webp",
+        "mosaic-dragon-nerf-input-2.8eb06b5bf4.webp",
+        "mosaic-dragon-nerf-input-3.b7107ea601.webp",
+        "mosaic-dragon-nerf-input-4.963e205ac3.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "228 frames, the sharpest of each moment of the video.",
+          "file": "mosaic-dragon-nerf-stage-1.74208d04b9.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "mosaic-dragon-nerf-stage-2.8eb08549b5.webp"
+        }
+      ],
+      "card": "mosaic-dragon-nerf-card.0752620e1e.jpg",
+      "poster": "mosaic-dragon-nerf-poster.3a109b04cc.webp",
+      "strip": "mosaic-dragon-nerf-strip.94f18dcb6b.webp",
+      "compare": {
+        "frame": "39",
+        "width": 608,
+        "height": 756,
+        "photo": "mosaic-dragon-nerf-beside-photo.44b1167edb.webp",
+        "looks": {
+          "model": "mosaic-dragon-nerf-beside-model.088f98b2ac.webp"
+        }
+      }
+    },
+    {
+      "slug": "medallion",
+      "title": "Blue medallion",
+      "thing": "medallion",
+      "source": "video",
+      "pictures": 147,
+      "colour": "#3d4a5c",
+      "where": "Park Güell, Barcelona, Spain",
+      "up": "z",
+      "sheet": [
+        11,
+        14,
+        20,
+        26,
+        29,
+        98,
+        104,
+        110,
+        122,
+        134,
+        137,
+        146
+      ],
+      "about": "A mosaic medallion with an animal's head, above a basin full of plants.",
+      "download": true,
+      "command": "docker/run.sh capture.mp4 video --fps 5 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "view": {
+        "eye": [
+          0.7979,
+          -0.7122,
+          -0.0396
+        ],
+        "target": [
+          0.0587,
+          -0.0628,
+          0.1386
+        ],
+        "clear": 0.609,
+        "limits": {
+          "polar": [
+            1.35,
+            1.85
+          ],
+          "distance": [
+            0.35,
+            1.1
+          ],
+          "azimuth": [
+            0.1,
+            1.6
+          ]
+        }
+      },
+      "file": "medallion.b61381ba47.sog",
+      "size": 15250765,
+      "count": 985940,
+      "inputs": [
+        "medallion-input-1.9254cc17b9.webp",
+        "medallion-input-2.0467496bf1.webp",
+        "medallion-input-3.274f77c5db.webp",
+        "medallion-input-4.84032461de.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "147 frames, the sharpest of each moment of the video.",
+          "file": "medallion-stage-1.cb5b2da6a1.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "medallion-stage-2.859cd8eec6.webp"
+        }
+      ],
+      "card": "medallion-card.07624fc7aa.jpg",
+      "poster": "medallion-poster.8dc9aee505.webp",
+      "strip": "medallion-strip.bb6493faa0.webp",
+      "compare": {
+        "frame": "29",
+        "width": 1064,
+        "height": 1330,
+        "photo": "medallion-beside-photo.330a23a876.webp",
+        "looks": {
+          "model": "medallion-beside-model.cd11384d38.webp"
+        }
+      },
+      "overlay": {
+        "slug": "medallion-mesh",
+        "matrix": [
+          0.673741,
+          -0.002284,
+          -0.061725,
+          0.298501,
+          -0.002284,
+          0.67472,
+          -0.049901,
+          -0.132405,
+          0.061725,
+          0.049901,
+          0.671895,
+          -0.056355
+        ]
+      }
+    },
+    {
+      "slug": "medallion-mesh",
+      "title": "Blue medallion",
+      "thing": "medallion",
+      "source": "video",
+      "pictures": 147,
+      "colour": "#3d4a5c",
+      "where": "Park Güell, Barcelona, Spain",
+      "up": "z",
+      "sheet": [
+        11,
+        14,
+        20,
+        26,
+        29,
+        98,
+        104,
+        110,
+        122,
+        134,
+        137,
+        146
+      ],
+      "about": "The medallion with its basin, the rock and the plants.",
+      "download": true,
+      "view": 50,
+      "command": "docker/run.sh capture.mp4 video --fps 5 sfm --undistort process\nsdf-train neus-grid --pipeline.model.background-model mlp \\\n  --pipeline.model.sdf-field.appearance radiance \\\n  --pipeline.model.mono-normal-loss-mult 0.064 \\\n  --trainer.max-num-iterations 20000 nerfstudio-data --data capture",
+      "besides": "Trained without masks, since basin and plants belong to it. The part to rebuild was set by hand, and what stands around it was cut away. mini-mesh has no single command for this yet.",
+      "file": "medallion-mesh.29d3020213.glb",
+      "size": 3828900,
+      "count": 300000,
+      "inputs": [
+        "medallion-mesh-input-1.9254cc17b9.webp",
+        "medallion-mesh-input-2.0467496bf1.webp",
+        "medallion-mesh-input-3.274f77c5db.webp",
+        "medallion-mesh-input-4.84032461de.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "140 frames, the sharpest of each moment of the video.",
+          "file": "medallion-mesh-stage-1.b97748863a.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "medallion-mesh-stage-2.8ae644676f.webp"
+        }
+      ],
+      "card": "medallion-mesh-card.7dab05e119.jpg",
+      "poster": "medallion-mesh-poster.e22e3a74cf.webp",
+      "strip": "medallion-mesh-strip.8119291d83.webp",
+      "compare": {
+        "frame": "29",
+        "width": 1064,
+        "height": 1898,
+        "photo": "medallion-mesh-beside-photo.37e6271e12.webp",
+        "looks": {
+          "model": "medallion-mesh-beside-model.ba98ae9995.webp",
+          "shape": "medallion-mesh-beside-shape.214c2303b6.webp",
+          "normals": "medallion-mesh-beside-normals.335bb61b85.webp",
+          "wire": "medallion-mesh-beside-wire.60cacde846.webp"
+        }
+      }
+    },
+    {
+      "slug": "medallion-nerf",
+      "title": "Blue medallion",
+      "thing": "medallion",
+      "source": "video",
+      "pictures": 147,
+      "colour": "#3d4a5c",
+      "where": "Park Güell, Barcelona, Spain",
+      "up": "z",
+      "sheet": [
+        11,
+        14,
+        20,
+        26,
+        29,
+        98,
+        104,
+        110,
+        122,
+        134,
+        137,
+        146
+      ],
+      "about": "The same video as a neural radiance field, filmed again along the path of the phone.",
+      "view": 40,
+      "download": false,
+      "cut": [
+        [
+          1.6,
+          10
+        ]
+      ],
+      "command": "docker/run.sh capture.mp4 video --fps 5 sfm --undistort train --preset nerf",
+      "file": "medallion-nerf.0b72ed66f0.mp4",
+      "size": 2960700,
+      "count": 8.375,
+      "inputs": [
+        "medallion-nerf-input-1.9254cc17b9.webp",
+        "medallion-nerf-input-2.0467496bf1.webp",
+        "medallion-nerf-input-3.274f77c5db.webp",
+        "medallion-nerf-input-4.84032461de.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "147 frames, the sharpest of each moment of the video.",
+          "file": "medallion-nerf-stage-1.cb5b2da6a1.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "medallion-nerf-stage-2.859cd8eec6.webp"
+        }
+      ],
+      "card": "medallion-nerf-card.5ad70b977d.jpg",
+      "poster": "medallion-nerf-poster.43fb025c0c.webp",
+      "strip": "medallion-nerf-strip.2e2b17d2fd.webp",
+      "compare": {
+        "frame": "34",
+        "width": 604,
+        "height": 755,
+        "photo": "medallion-nerf-beside-photo.b216c64709.webp",
+        "looks": {
+          "model": "medallion-nerf-beside-model.42bdc175e1.webp"
+        }
+      }
+    },
+    {
+      "slug": "seaplane-dock-nerf",
+      "title": "Seaplane at the dock",
+      "source": "video",
+      "pictures": 326,
+      "colour": "#3b5568",
+      "where": "Coal Harbour, Vancouver Island, Canada",
+      "thing": "seaplane",
+      "about": "The same video as a neural radiance field, filmed again along the path of the phone.",
+      "up": "z",
+      "view": 40,
+      "download": false,
+      "command": "docker/run.sh capture.mp4 video --fps 3 sfm --undistort train --preset nerf",
+      "file": "seaplane-dock-nerf.f270593f20.mp4",
+      "size": 4886787,
+      "count": 10,
+      "inputs": [
+        "seaplane-dock-nerf-input-1.1d6ea5fd62.webp",
+        "seaplane-dock-nerf-input-2.aa90d44808.webp",
+        "seaplane-dock-nerf-input-3.2841d748ae.webp",
+        "seaplane-dock-nerf-input-4.04131a57f1.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "326 frames, the sharpest of each moment of the video.",
+          "file": "seaplane-dock-nerf-stage-1.f643af646d.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "seaplane-dock-nerf-stage-2.39cc450de1.webp"
+        }
+      ],
+      "card": "seaplane-dock-nerf-card.d6c9c6857c.jpg",
+      "poster": "seaplane-dock-nerf-poster.2e7f602db1.webp",
+      "strip": "seaplane-dock-nerf-strip.fc116f451e.webp",
+      "compare": {
+        "frame": "164",
+        "width": 1100,
+        "height": 617,
+        "photo": "seaplane-dock-nerf-beside-photo.d36d79dfe6.webp",
+        "looks": {
+          "model": "seaplane-dock-nerf-beside-model.12b7601555.webp"
+        }
+      }
+    },
+    {
+      "slug": "car-under-tree-nerf",
+      "title": "Car wreck",
+      "source": "video",
+      "pictures": 124,
+      "colour": "#4c4a3c",
+      "where": "Holberg Road, Vancouver Island, Canada",
+      "thing": "car-under-tree",
+      "about": "The same video as a neural radiance field, filmed again along the path of the phone.",
+      "up": "z",
+      "view": 40,
+      "download": false,
+      "command": "docker/run.sh capture.mp4 video --fps 3 sfm --undistort train --preset nerf",
+      "file": "car-under-tree-nerf.a47481a939.mp4",
+      "size": 5032197,
+      "count": 10,
+      "inputs": [
+        "car-under-tree-nerf-input-1.7dd02ac422.webp",
+        "car-under-tree-nerf-input-2.e7e5c9ecff.webp",
+        "car-under-tree-nerf-input-3.4e3735e93c.webp",
+        "car-under-tree-nerf-input-4.321fd87508.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "124 frames, the sharpest of each moment of the video.",
+          "file": "car-under-tree-nerf-stage-1.10dbc8a962.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "car-under-tree-nerf-stage-2.c49ef354df.webp"
+        }
+      ],
+      "card": "car-under-tree-nerf-card.3b73e597ed.jpg",
+      "poster": "car-under-tree-nerf-poster.7132507ddd.webp",
+      "strip": "car-under-tree-nerf-strip.2dea617a9f.webp",
+      "compare": {
+        "frame": "71",
+        "width": 1100,
+        "height": 617,
+        "photo": "car-under-tree-nerf-beside-photo.f668ef2673.webp",
+        "looks": {
+          "model": "car-under-tree-nerf-beside-model.9dfb9ab5df.webp"
+        }
+      }
+    },
+    {
+      "slug": "gaudi-chimneys",
+      "title": "Gaudí chimneys",
+      "thing": "gaudi-chimneys",
+      "about": "A ceramic model of Gaudí's chimneys, filmed through the glass of a display case. The camera saw the front only, so the back is open.",
+      "source": "video",
+      "up": "z",
+      "view": 10,
+      "download": true,
+      "pictures": 101,
+      "colour": "#4a4540",
+      "command": "docker/run.sh capture.mp4 video --fps 8 sfm --undistort \\\n  process --mask sam3 --mask-prompt \"chimney sculpture\" \\\n  train --preset object-best --normal-prior moge3",
+      "besides": "What the masks rule out was cut away.",
+      "turned": [
+        [
+          0.9999287427869152,
+          -0.0009437089732903872,
+          0.011900368143582871
+        ],
+        [
+          -0.0009437089732903872,
+          0.9875018038495323,
+          0.15760487558224034
+        ],
+        [
+          -0.011900368143582871,
+          -0.15760487558224034,
+          0.9874305466364476
+        ]
+      ],
+      "file": "gaudi-chimneys.8111da7144.glb",
+      "size": 1949456,
+      "count": 299999,
+      "inputs": [
+        "gaudi-chimneys-input-1.aa8687735a.webp",
+        "gaudi-chimneys-input-2.54d2de17cf.webp",
+        "gaudi-chimneys-input-3.864e4bbd1c.webp",
+        "gaudi-chimneys-input-4.7c9dc6a558.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "96 frames, the sharpest of each moment of the video.",
+          "file": "gaudi-chimneys-stage-1.1cd569a271.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "gaudi-chimneys-stage-2.a48f57c0ae.webp"
+        },
+        {
+          "title": "Masks",
+          "about": "The object is cut out of each one, so that the room around it is not modelled.",
+          "file": "gaudi-chimneys-stage-3.8916150794.webp"
+        }
+      ],
+      "card": "gaudi-chimneys-card.9615b0d053.jpg",
+      "poster": "gaudi-chimneys-poster.ea7b7e1e91.webp",
+      "strip": "gaudi-chimneys-strip.9f29cb40cc.webp",
+      "compare": {
+        "frame": "39",
+        "width": 922,
+        "height": 1288,
+        "photo": "gaudi-chimneys-beside-photo.39b66bb8fc.webp",
+        "looks": {
+          "model": "gaudi-chimneys-beside-model.2bf78a63a4.webp",
+          "shape": "gaudi-chimneys-beside-shape.af7839563f.webp",
+          "normals": "gaudi-chimneys-beside-normals.6a2b0ea5d5.webp",
+          "wire": "gaudi-chimneys-beside-wire.2285cbd55a.webp"
+        }
+      }
+    },
+    {
+      "slug": "gaudi-chimneys-splat",
+      "title": "Gaudí chimneys",
+      "about": "A ceramic model of Gaudí's chimneys in a lit display case, as splats.",
+      "source": "video",
+      "up": "z",
+      "download": true,
+      "pictures": 101,
+      "colour": "#4a4540",
+      "command": "docker/run.sh capture.mp4 video --fps 8 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "thing": "gaudi-chimneys",
+      "view": {
+        "eye": [
+          0.06,
+          0.12,
+          0.95
+        ],
+        "target": [
+          0,
+          0.04,
+          0.27
+        ],
+        "limits": {
+          "azimuth": [
+            -0.628,
+            0.855
+          ],
+          "polar": [
+            1.132,
+            1.743
+          ],
+          "distance": [
+            0.225,
+            1.05
+          ]
+        },
+        "clear": 0.45
+      },
+      "file": "gaudi-chimneys-splat.adba72c712.sog",
+      "size": 14505442,
+      "count": 952777,
+      "inputs": [
+        "gaudi-chimneys-splat-input-1.aa8687735a.webp",
+        "gaudi-chimneys-splat-input-2.54d2de17cf.webp",
+        "gaudi-chimneys-splat-input-3.864e4bbd1c.webp",
+        "gaudi-chimneys-splat-input-4.7c9dc6a558.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "101 frames, the sharpest of each moment of the video.",
+          "file": "gaudi-chimneys-splat-stage-1.1915408cf5.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "gaudi-chimneys-splat-stage-2.36db14e6e3.webp"
+        }
+      ],
+      "card": "gaudi-chimneys-splat-card.86061caf74.jpg",
+      "poster": "gaudi-chimneys-splat-poster.273e73b2a1.webp",
+      "strip": "gaudi-chimneys-splat-strip.07828cbb1a.webp",
+      "compare": {
+        "frame": "51",
+        "width": 1073,
+        "height": 1341,
+        "photo": "gaudi-chimneys-splat-beside-photo.33e5145066.webp",
+        "looks": {
+          "model": "gaudi-chimneys-splat-beside-model.2cb1073ba1.webp"
+        }
+      },
+      "overlay": {
+        "slug": "gaudi-chimneys",
+        "matrix": [
+          0.760224,
+          -0.000717,
+          -0.009048,
+          -0.04682,
+          -0.000717,
+          0.750776,
+          -0.119824,
+          -0.192648,
+          0.009048,
+          0.119824,
+          0.750722,
+          0.01372
+        ]
+      }
+    },
+    {
+      "slug": "fresco",
+      "title": "Roman frieze",
+      "about": "A carved marble frieze on an old brick wall, filmed from one end to the other, as splats.",
+      "source": "video",
+      "up": "z",
+      "download": true,
+      "pictures": 123,
+      "colour": "#5a5348",
+      "command": "docker/run.sh capture.mp4 video --fps 5 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "thing": "fresco",
+      "view": {
+        "target": [
+          -0.477,
+          -0.1194,
+          -0.0371
+        ],
+        "eye": [
+          -0.6927,
+          -0.1919,
+          0.0393
+        ],
+        "clear": 0.8,
+        "limits": {
+          "azimuth": [
+            -2.086,
+            -0.375
+          ],
+          "polar": [
+            1.543,
+            2.032
+          ],
+          "distance": [
+            0.09,
+            0.378
+          ]
+        }
+      },
+      "file": "fresco.69ccab2dbb.sog",
+      "size": 13708143,
+      "count": 989892,
+      "inputs": [
+        "fresco-input-1.ce0acd640b.webp",
+        "fresco-input-2.df12cb3d54.webp",
+        "fresco-input-3.72d687e21b.webp",
+        "fresco-input-4.1f1da98cae.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "123 frames, the sharpest of each moment of the video.",
+          "file": "fresco-stage-1.f5593360d0.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "fresco-stage-2.686df7efdf.webp"
+        }
+      ],
+      "card": "fresco-card.464aa6c5c1.jpg",
+      "poster": "fresco-poster.155bb67e73.webp",
+      "strip": "fresco-strip.77c6889f61.webp",
+      "compare": {
+        "frame": "36",
+        "width": 1041,
+        "height": 1301,
+        "photo": "fresco-beside-photo.a26eb3782f.webp",
+        "looks": {
+          "model": "fresco-beside-model.7de9e2c2bf.webp"
+        }
+      },
+      "overlay": {
+        "slug": "fresco-mesh",
+        "matrix": [
+          0.263093,
+          0.000841,
+          -0.004303,
+          -0.480243,
+          -0.000776,
+          0.263098,
+          0.004005,
+          0.043088,
+          0.004315,
+          -0.003991,
+          0.263064,
+          -0.061773
+        ]
+      }
+    },
+    {
+      "slug": "fresco-mesh",
+      "title": "Roman frieze",
+      "thing": "fresco",
+      "about": "A carved marble frieze with the wall around it. Only the front was filmed, so there is no back.",
+      "source": "video",
+      "up": "z",
+      "view": -60,
+      "download": true,
+      "pictures": 64,
+      "colour": "#5a5348",
+      "command": "docker/run.sh capture.mp4 video --fps 5 sfm --undistort process\nsdf-train neus-grid --pipeline.model.background-model mlp \\\n  --pipeline.model.sdf-field.appearance radiance \\\n  --pipeline.model.mono-normal-loss-mult 0.064 \\\n  --trainer.max-num-iterations 20000 nerfstudio-data --data capture",
+      "besides": "Trained without masks. The part to rebuild was set by hand, and the ragged edges were cut away. mini-mesh has no single command for this yet.",
+      "turned": [
+        [
+          0.9995653339611381,
+          0.005825126534643782,
+          0.028900018062516932
+        ],
+        [
+          0.005825126534643782,
+          0.9219352419769018,
+          -0.3873002420627269
+        ],
+        [
+          -0.028900018062516932,
+          0.3873002420627269,
+          0.9215005759380399
+        ]
+      ],
+      "file": "fresco-mesh.26d83d01e3.glb",
+      "size": 3312460,
+      "count": 299998,
+      "inputs": [
+        "fresco-mesh-input-1.74b257f219.webp",
+        "fresco-mesh-input-2.d28618492a.webp",
+        "fresco-mesh-input-3.65a447e782.webp",
+        "fresco-mesh-input-4.6587359b59.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "61 frames, the sharpest of each moment of the video.",
+          "file": "fresco-mesh-stage-1.7cbf2dddfb.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "fresco-mesh-stage-2.dc534cf37b.webp"
+        }
+      ],
+      "card": "fresco-mesh-card.06e07488c7.jpg",
+      "poster": "fresco-mesh-poster.0af0730c56.webp",
+      "strip": "fresco-mesh-strip.134298d595.webp",
+      "compare": {
+        "frame": "33",
+        "width": 1041,
+        "height": 1564,
+        "photo": "fresco-mesh-beside-photo.55ef4f3c31.webp",
+        "looks": {
+          "model": "fresco-mesh-beside-model.23a997b1bf.webp",
+          "shape": "fresco-mesh-beside-shape.3237b1c0b8.webp",
+          "normals": "fresco-mesh-beside-normals.e53dd6bd15.webp",
+          "wire": "fresco-mesh-beside-wire.19458fa27f.webp"
+        }
+      }
+    },
+    {
+      "slug": "plane-wreck-nerf",
+      "title": "Plane wreck",
+      "source": "video",
+      "pictures": 424,
+      "colour": "#454b3a",
+      "where": "the forest near Port Hardy, Vancouver Island, Canada",
+      "thing": "plane-wreck",
+      "about": "The same videos as a neural radiance field, filmed again along two stretches of the way.",
+      "up": "z",
+      "view": 40,
+      "download": false,
+      "command": "docker/run.sh frames/ sfm --method hloc --hloc_feature aliked-n16 \\\n  --hloc_matcher aliked+lightglue --matcher sequential --undistort \\\n  train --preset nerf",
+      "segments": [
+        [
+          0,
+          84,
+          130
+        ],
+        [
+          350,
+          423,
+          110
+        ]
+      ],
+      "file": "plane-wreck-nerf.7ab06bb390.mp4",
+      "size": 5401419,
+      "count": 9.625,
+      "inputs": [
+        "plane-wreck-nerf-input-1.07755263fe.webp",
+        "plane-wreck-nerf-input-2.ba8f08cff3.webp",
+        "plane-wreck-nerf-input-3.ba1e1f0e1f.webp",
+        "plane-wreck-nerf-input-4.c814129bc5.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "424 frames, the sharpest of each moment of the video.",
+          "file": "plane-wreck-nerf-stage-1.5741c772c5.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "plane-wreck-nerf-stage-2.f02c563409.webp"
+        }
+      ],
+      "card": "plane-wreck-nerf-card.014a96c4a2.jpg",
+      "poster": "plane-wreck-nerf-poster.3adfe3deb9.webp",
+      "strip": "plane-wreck-nerf-strip.da57c80ac0.webp",
+      "compare": {
+        "frame": "44",
+        "width": 1100,
+        "height": 619,
+        "photo": "plane-wreck-nerf-beside-photo.19d7146c0a.webp",
+        "looks": {
+          "model": "plane-wreck-nerf-beside-model.392d959575.webp"
+        }
+      }
+    },
+    {
+      "slug": "scifi-helmet-model",
+      "title": "Sci-fi helmet",
+      "about": "The same helmet, generated from four of its rendered pictures.",
+      "source": "renders",
+      "pictures": 4,
+      "colour": "#5a4f3c",
+      "up": "y",
+      "view": 35,
+      "download": true,
+      "command": "uv run scripts/create.py new scifi-helmet front=1.jpg left=2.jpg back=3.jpg right=4.jpg\nuv run scripts/create.py model scifi-helmet --backend tripo --no-matte",
+      "generated": {
+        "by": "Tripo H3.5",
+        "invented": "the inside of the neck and small markings"
+      },
+      "thing": "scifi-helmet",
+      "credit": {
+        "title": "SciFiHelmet",
+        "by": "Michael Pavlovic and Norbert Nopper",
+        "licence": "CC0",
+        "url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SciFiHelmet"
+      },
+      "file": "scifi-helmet-model.51f7c3ecc4.glb",
+      "size": 2768352,
+      "count": 299996,
+      "inputs": [
+        "scifi-helmet-model-input-1.d3735e516f.webp",
+        "scifi-helmet-model-input-2.c9131511d1.webp",
+        "scifi-helmet-model-input-3.5981c2cb56.webp",
+        "scifi-helmet-model-input-4.bccfa611e1.webp"
+      ],
+      "truth": {
+        "scale": 1,
+        "rows": [
+          [
+            "Mean distance from the model to the exact surface",
+            "0.26 %"
+          ],
+          [
+            "Nine tenths of the model lie within",
+            "0.54 %"
+          ],
+          [
+            "Mean distance from the exact surface to the model",
+            "0.26 %"
+          ],
+          [
+            "Overlap of the outlines in 12 further pictures",
+            "98.7 %"
+          ],
+          [
+            "Likeness to those pictures (SSIM, 1 is the same)",
+            "0.69"
+          ]
+        ],
+        "file": "scifi-helmet-model-error.f243c2df23.glb",
+        "size": 768696
+      },
+      "stages": [
+        {
+          "title": "Sides cut out",
+          "about": "The background is taken off every picture.",
+          "file": "scifi-helmet-model-stage-1.449682a185.webp"
+        },
+        {
+          "title": "Model from the same sides",
+          "about": "The generator builds shape and colour from them and fills in what none of them shows.",
+          "file": "scifi-helmet-model-stage-2.ba16096bd2.webp"
+        }
+      ],
+      "card": "scifi-helmet-model-card.ab888d8505.jpg",
+      "poster": "scifi-helmet-model-poster.4deedaebf5.webp",
+      "strip": "scifi-helmet-model-strip.f8d3af4fd0.webp",
+      "compare": {
+        "frame": "1",
+        "width": 504,
+        "height": 629,
+        "photo": "scifi-helmet-model-beside-photo.84e3eaf0b3.webp",
+        "looks": {
+          "model": "scifi-helmet-model-beside-model.14c77156c1.webp",
+          "shape": "scifi-helmet-model-beside-shape.489371bc44.webp",
+          "normals": "scifi-helmet-model-beside-normals.107139e5fd.webp",
+          "wire": "scifi-helmet-model-beside-wire.3cd85c2e6d.webp",
+          "error": "scifi-helmet-model-beside-error.b6c9d079f1.webp"
+        }
+      }
+    },
+    {
+      "slug": "gothic-statue-model",
+      "title": "Gothic statue",
+      "about": "The same statue, generated from four of its rendered pictures.",
+      "source": "renders",
+      "pictures": 4,
+      "colour": "#5d5a6e",
+      "up": "y",
+      "view": 35,
+      "download": true,
+      "command": "uv run scripts/create.py new gothic-statue front=1.jpg left=2.jpg back=3.jpg right=4.jpg\nuv run scripts/create.py model gothic-statue --backend tripo --no-matte",
+      "generated": {
+        "by": "Tripo H3.5",
+        "invented": "the underside and folds the pictures hide"
+      },
+      "thing": "gothic-statue",
+      "credit": {
+        "title": "Gothic Statue",
+        "by": "Benny Weimer",
+        "licence": "CC0",
+        "url": "https://polyhaven.com/a/gothic_statue"
+      },
+      "file": "gothic-statue-model.050aa4b885.glb",
+      "size": 3279536,
+      "count": 299950,
+      "inputs": [
+        "gothic-statue-model-input-1.fe8f731589.webp",
+        "gothic-statue-model-input-2.017bb6f0d3.webp",
+        "gothic-statue-model-input-3.ea38e9b102.webp",
+        "gothic-statue-model-input-4.4504fceb76.webp"
+      ],
+      "truth": {
+        "scale": 1,
+        "rows": [
+          [
+            "Mean distance from the model to the exact surface",
+            "0.36 %"
+          ],
+          [
+            "Nine tenths of the model lie within",
+            "0.77 %"
+          ],
+          [
+            "Mean distance from the exact surface to the model",
+            "0.34 %"
+          ],
+          [
+            "Overlap of the outlines in 12 further pictures",
+            "95.7 %"
+          ],
+          [
+            "Likeness to those pictures (SSIM, 1 is the same)",
+            "0.62"
+          ]
+        ],
+        "file": "gothic-statue-model-error.6d7f19c03b.glb",
+        "size": 761716
+      },
+      "stages": [
+        {
+          "title": "Sides cut out",
+          "about": "The background is taken off every picture.",
+          "file": "gothic-statue-model-stage-1.5f8dd30686.webp"
+        },
+        {
+          "title": "Model from the same sides",
+          "about": "The generator builds shape and colour from them and fills in what none of them shows.",
+          "file": "gothic-statue-model-stage-2.f6f3a856c9.webp"
+        }
+      ],
+      "card": "gothic-statue-model-card.6d02a20429.jpg",
+      "poster": "gothic-statue-model-poster.729fc3c83b.webp",
+      "strip": "gothic-statue-model-strip.204173322f.webp",
+      "compare": {
+        "frame": "1",
+        "width": 507,
+        "height": 634,
+        "photo": "gothic-statue-model-beside-photo.a827e4f6e6.webp",
+        "looks": {
+          "model": "gothic-statue-model-beside-model.52bcdc5a95.webp",
+          "shape": "gothic-statue-model-beside-shape.3d42630442.webp",
+          "normals": "gothic-statue-model-beside-normals.5f5ae9ca11.webp",
+          "wire": "gothic-statue-model-beside-wire.9616ecab40.webp",
+          "error": "gothic-statue-model-beside-error.2a532e7dc9.webp"
+        }
+      }
+    },
+    {
+      "slug": "brass-goblets-model",
+      "title": "Brass goblets",
+      "about": "The same three goblets, generated from four of their rendered pictures.",
+      "source": "renders",
+      "pictures": 4,
+      "colour": "#3f4a55",
+      "up": "y",
+      "view": 35,
+      "download": true,
+      "command": "uv run scripts/create.py new brass-goblets front=1.jpg left=2.jpg back=3.jpg right=4.jpg\nuv run scripts/create.py model brass-goblets --backend tripo --no-matte",
+      "generated": {
+        "by": "Tripo H3.5",
+        "invented": "the inside of the feet and parts of the engraving"
+      },
+      "thing": "brass-goblets",
+      "credit": {
+        "title": "Brass Goblets",
+        "by": "Tina",
+        "licence": "CC0",
+        "url": "https://polyhaven.com/a/brass_goblets"
+      },
+      "file": "brass-goblets-model.23f3dfce01.glb",
+      "size": 2677048,
+      "count": 299984,
+      "inputs": [
+        "brass-goblets-model-input-1.ed71fccc77.webp",
+        "brass-goblets-model-input-2.212a39d926.webp",
+        "brass-goblets-model-input-3.9be05e5b75.webp",
+        "brass-goblets-model-input-4.5a30a69684.webp"
+      ],
+      "truth": {
+        "scale": 1,
+        "rows": [
+          [
+            "Mean distance from the model to the exact surface",
+            "0.17 %"
+          ],
+          [
+            "Nine tenths of the model lie within",
+            "0.37 %"
+          ],
+          [
+            "Mean distance from the exact surface to the model",
+            "0.16 %"
+          ],
+          [
+            "Overlap of the outlines in 12 further pictures",
+            "97.8 %"
+          ],
+          [
+            "Likeness to those pictures (SSIM, 1 is the same)",
+            "0.65"
+          ]
+        ],
+        "file": "brass-goblets-model-error.f53239c2c6.glb",
+        "size": 741804
+      },
+      "stages": [
+        {
+          "title": "Sides cut out",
+          "about": "The background is taken off every picture.",
+          "file": "brass-goblets-model-stage-1.fa71d09455.webp"
+        },
+        {
+          "title": "Model from the same sides",
+          "about": "The generator builds shape and colour from them and fills in what none of them shows.",
+          "file": "brass-goblets-model-stage-2.ba1b11476a.webp"
+        }
+      ],
+      "card": "brass-goblets-model-card.f3df0a0ed8.jpg",
+      "poster": "brass-goblets-model-poster.eb3f3740aa.webp",
+      "strip": "brass-goblets-model-strip.1c47b21382.webp",
+      "compare": {
+        "frame": "1",
+        "width": 685,
+        "height": 575,
+        "photo": "brass-goblets-model-beside-photo.09a6f19a66.webp",
+        "looks": {
+          "model": "brass-goblets-model-beside-model.e6484f44d3.webp",
+          "shape": "brass-goblets-model-beside-shape.10accd86a7.webp",
+          "normals": "brass-goblets-model-beside-normals.3b8cff0137.webp",
+          "wire": "brass-goblets-model-beside-wire.0a746c23a9.webp",
+          "error": "brass-goblets-model-beside-error.1e792656de.webp"
+        }
+      }
+    },
+    {
+      "slug": "gaudi-chimneys-nerf",
+      "title": "Gaudí chimneys",
+      "source": "video",
+      "pictures": 101,
+      "colour": "#4a4540",
+      "thing": "gaudi-chimneys",
+      "about": "The same video as a neural radiance field, filmed again along the path of the phone.",
+      "up": "z",
+      "view": 40,
+      "download": false,
+      "command": "docker/run.sh capture.mp4 video --fps 8 sfm --undistort train --preset nerf",
+      "cut": [
+        [
+          0,
+          6.05
+        ],
+        [
+          6.45,
+          10
+        ]
+      ],
+      "file": "gaudi-chimneys-nerf.108a3b9b51.mp4",
+      "size": 1342792,
+      "count": 9.625,
+      "inputs": [
+        "gaudi-chimneys-nerf-input-1.aa8687735a.webp",
+        "gaudi-chimneys-nerf-input-2.54d2de17cf.webp",
+        "gaudi-chimneys-nerf-input-3.864e4bbd1c.webp",
+        "gaudi-chimneys-nerf-input-4.7c9dc6a558.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "101 frames, the sharpest of each moment of the video.",
+          "file": "gaudi-chimneys-nerf-stage-1.1915408cf5.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "gaudi-chimneys-nerf-stage-2.36db14e6e3.webp"
+        }
+      ],
+      "card": "gaudi-chimneys-nerf-card.d27a7e0b09.jpg",
+      "poster": "gaudi-chimneys-nerf-poster.e3e6fbc14f.webp",
+      "strip": "gaudi-chimneys-nerf-strip.fbc0b6bf64.webp",
+      "compare": {
+        "frame": "50",
+        "width": 606,
+        "height": 758,
+        "photo": "gaudi-chimneys-nerf-beside-photo.83993402f3.webp",
+        "looks": {
+          "model": "gaudi-chimneys-nerf-beside-model.ad3f61d16b.webp"
+        }
+      }
+    },
+    {
+      "slug": "gaudi-plant",
+      "title": "Gaudí plant stand",
+      "thing": "gaudi-plant",
+      "about": "A palm on a ceramic stand between two chairs, in a room by Gaudí, as splats.",
+      "source": "video",
+      "up": "z",
+      "download": true,
+      "pictures": 128,
+      "colour": "#6b5a4a",
+      "command": "docker/run.sh capture.mp4 video --fps 8 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "view": {
+        "target": [
+          -0.02,
+          0.03,
+          0
+        ],
+        "eye": [
+          -0.6044,
+          0.3106,
+          0.2361
+        ],
+        "clear": 1,
+        "limits": {
+          "azimuth": [
+            -1.641,
+            -0.489
+          ],
+          "polar": [
+            0.852,
+            1.376
+          ],
+          "distance": [
+            0.315,
+            0.98
+          ]
+        }
+      },
+      "file": "gaudi-plant.3ad76c36b6.sog",
+      "size": 15555751,
+      "count": 979229,
+      "inputs": [
+        "gaudi-plant-input-1.edaca1a33f.webp",
+        "gaudi-plant-input-2.741a58387e.webp",
+        "gaudi-plant-input-3.5ed91df24f.webp",
+        "gaudi-plant-input-4.225cda5bf1.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "128 frames, the sharpest of each moment of the video.",
+          "file": "gaudi-plant-stage-1.1154573879.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "gaudi-plant-stage-2.2d033dcc3b.webp"
+        }
+      ],
+      "card": "gaudi-plant-card.41c19cfbd4.jpg",
+      "poster": "gaudi-plant-poster.a4823f01ba.webp",
+      "strip": "gaudi-plant-strip.5eb194c9cf.webp",
+      "compare": {
+        "frame": "30",
+        "width": 1065,
+        "height": 1331,
+        "photo": "gaudi-plant-beside-photo.6296b98c7d.webp",
+        "looks": {
+          "model": "gaudi-plant-beside-model.fd589ca698.webp"
+        }
+      }
+    },
+    {
+      "slug": "gaudi-plant-nerf",
+      "title": "Gaudí plant stand",
+      "source": "video",
+      "pictures": 128,
+      "colour": "#6b5a4a",
+      "thing": "gaudi-plant",
+      "about": "The same video as a neural radiance field, filmed again along the path of the phone.",
+      "up": "z",
+      "view": 40,
+      "download": false,
+      "command": "docker/run.sh capture.mp4 video --fps 8 sfm --undistort \\\n  train --preset nerf",
+      "file": "gaudi-plant-nerf.b686018617.mp4",
+      "size": 2438250,
+      "count": 10,
+      "inputs": [
+        "gaudi-plant-nerf-input-1.edaca1a33f.webp",
+        "gaudi-plant-nerf-input-2.741a58387e.webp",
+        "gaudi-plant-nerf-input-3.5ed91df24f.webp",
+        "gaudi-plant-nerf-input-4.225cda5bf1.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "128 frames, the sharpest of each moment of the video.",
+          "file": "gaudi-plant-nerf-stage-1.1154573879.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "gaudi-plant-nerf-stage-2.2d033dcc3b.webp"
+        }
+      ],
+      "card": "gaudi-plant-nerf-card.403274e4d2.jpg",
+      "poster": "gaudi-plant-nerf-poster.f0608f2bf1.webp",
+      "strip": "gaudi-plant-nerf-strip.f459ac9f2a.webp",
+      "compare": {
+        "frame": "35",
+        "width": 606,
+        "height": 758,
+        "photo": "gaudi-plant-nerf-beside-photo.b5ca193a7a.webp",
+        "looks": {
+          "model": "gaudi-plant-nerf-beside-model.9c32bf7cd7.webp"
+        }
+      }
+    },
+    {
+      "slug": "fresco-nerf",
+      "title": "Roman frieze",
+      "source": "video",
+      "pictures": 123,
+      "colour": "#5a5348",
+      "thing": "fresco",
+      "about": "The same video as a neural radiance field, filmed again along the path of the phone.",
+      "up": "z",
+      "view": 40,
+      "download": false,
+      "command": "docker/run.sh capture.mp4 video --fps 5 sfm --undistort \\\n  train --preset nerf",
+      "file": "fresco-nerf.32bcd23979.mp4",
+      "size": 1375259,
+      "count": 10,
+      "inputs": [
+        "fresco-nerf-input-1.ce0acd640b.webp",
+        "fresco-nerf-input-2.df12cb3d54.webp",
+        "fresco-nerf-input-3.72d687e21b.webp",
+        "fresco-nerf-input-4.1f1da98cae.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "123 frames, the sharpest of each moment of the video.",
+          "file": "fresco-nerf-stage-1.f5593360d0.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "fresco-nerf-stage-2.686df7efdf.webp"
+        }
+      ],
+      "card": "fresco-nerf-card.d290a655c1.jpg",
+      "poster": "fresco-nerf-poster.7431178e6a.webp",
+      "strip": "fresco-nerf-strip.860aa710ac.webp",
+      "compare": {
+        "frame": "26",
+        "width": 598,
+        "height": 748,
+        "photo": "fresco-nerf-beside-photo.9111279deb.webp",
+        "looks": {
+          "model": "fresco-nerf-beside-model.ca82b79a94.webp"
+        }
+      }
+    },
+    {
+      "slug": "flight-helmet-model",
+      "title": "Flight helmet",
+      "about": "The same helmet, generated from four of its rendered pictures.",
+      "source": "renders",
+      "pictures": 4,
+      "colour": "#4a6272",
+      "up": "y",
+      "view": 35,
+      "download": true,
+      "command": "uv run scripts/create.py new flight-helmet front=1.jpg left=2.jpg back=3.jpg right=4.jpg\nuv run scripts/create.py model flight-helmet --backend tripo",
+      "generated": {
+        "by": "Tripo H3.5",
+        "invented": "the underside of the stand"
+      },
+      "thing": "flight-helmet",
+      "credit": {
+        "title": "Flight Helmet",
+        "by": "Gary Hsu",
+        "licence": "CC0",
+        "url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/FlightHelmet"
+      },
+      "file": "flight-helmet-model.9141866096.glb",
+      "size": 2595052,
+      "count": 299982,
+      "inputs": [
+        "flight-helmet-model-input-1.62631487a0.webp",
+        "flight-helmet-model-input-2.755c148b73.webp",
+        "flight-helmet-model-input-3.d2c3ddc7f3.webp",
+        "flight-helmet-model-input-4.579fb3b5ff.webp"
+      ],
+      "truth": {
+        "scale": 1,
+        "rows": [
+          [
+            "Mean distance from the model to the exact surface",
+            "0.29 %"
+          ],
+          [
+            "Nine tenths of the model lie within",
+            "0.54 %"
+          ],
+          [
+            "Mean distance from the exact surface to the model",
+            "0.38 %"
+          ],
+          [
+            "Overlap of the outlines in 12 further pictures",
+            "96.5 %"
+          ],
+          [
+            "Likeness to those pictures (SSIM, 1 is the same)",
+            "0.72"
+          ]
+        ],
+        "file": "flight-helmet-model-error.06a9a611e2.glb",
+        "size": 748400
+      },
+      "stages": [
+        {
+          "title": "Sides cut out",
+          "about": "The background is taken off every picture.",
+          "file": "flight-helmet-model-stage-1.22df354590.webp"
+        },
+        {
+          "title": "Model from the same sides",
+          "about": "The generator builds shape and colour from them and fills in what none of them shows.",
+          "file": "flight-helmet-model-stage-2.69993584b0.webp"
+        }
+      ],
+      "card": "flight-helmet-model-card.e8081c70dc.jpg",
+      "poster": "flight-helmet-model-poster.cf2611e4d3.webp",
+      "strip": "flight-helmet-model-strip.248092f8e3.webp",
+      "compare": {
+        "frame": "1",
+        "width": 653,
+        "height": 816,
+        "photo": "flight-helmet-model-beside-photo.c9d1c913e6.webp",
+        "looks": {
+          "model": "flight-helmet-model-beside-model.f4b3767d6e.webp",
+          "shape": "flight-helmet-model-beside-shape.dafd4d871a.webp",
+          "normals": "flight-helmet-model-beside-normals.57471b8e8f.webp",
+          "wire": "flight-helmet-model-beside-wire.023a260751.webp",
+          "error": "flight-helmet-model-beside-error.51922ac437.webp"
+        }
+      }
+    },
+    {
+      "slug": "gaudi-window",
+      "title": "Gaudí window",
+      "thing": "gaudi-window",
+      "about": "A window framed in blue and white tiles, behind a metal grille, as splats.",
+      "source": "video",
+      "up": "z",
+      "download": true,
+      "pictures": 107,
+      "colour": "#5a5140",
+      "command": "docker/run.sh capture.mp4 video --fps 5 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000",
+      "view": {
+        "target": [
+          -0.172,
+          -0.051,
+          0.157
+        ],
+        "eye": [
+          -0.8899,
+          -0.179,
+          0.7179
+        ],
+        "clear": 0.48,
+        "limits": {
+          "azimuth": [
+            -2.007,
+            0.209
+          ],
+          "polar": [
+            1.326,
+            1.92
+          ],
+          "distance": [
+            0.25,
+            1.3
+          ]
+        }
+      },
+      "file": "gaudi-window.ad22fb3335.sog",
+      "size": 15608198,
+      "count": 996966,
+      "inputs": [
+        "gaudi-window-input-1.e4f5264043.webp",
+        "gaudi-window-input-2.37d0e6dba1.webp",
+        "gaudi-window-input-3.0328a5006b.webp",
+        "gaudi-window-input-4.f4bd0bbdad.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "107 frames, the sharpest of each moment of the video.",
+          "file": "gaudi-window-stage-1.6c3bac6062.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "gaudi-window-stage-2.0959584050.webp"
+        }
+      ],
+      "card": "gaudi-window-card.ded9a54d1d.jpg",
+      "poster": "gaudi-window-poster.2a4fd37b67.webp",
+      "strip": "gaudi-window-strip.c97bcfba9f.webp",
+      "compare": {
+        "frame": "52",
+        "width": 1100,
+        "height": 1375,
+        "photo": "gaudi-window-beside-photo.d5179585b4.webp",
+        "looks": {
+          "model": "gaudi-window-beside-model.7f31136e64.webp"
+        }
+      }
+    },
+    {
+      "slug": "gaudi-window-nerf",
+      "title": "Gaudí window",
+      "source": "video",
+      "pictures": 107,
+      "colour": "#5a5140",
+      "thing": "gaudi-window",
+      "about": "The same video as a neural radiance field, filmed again along the path of the phone.",
+      "up": "z",
+      "download": false,
+      "command": "docker/run.sh capture.mp4 video --fps 5 sfm --undistort \\\n  train --preset nerf",
+      "view": 40,
+      "file": "gaudi-window-nerf.56fd41ff0f.mp4",
+      "size": 2033209,
+      "count": 7.833333,
+      "inputs": [
+        "gaudi-window-nerf-input-1.e4f5264043.webp",
+        "gaudi-window-nerf-input-2.37d0e6dba1.webp",
+        "gaudi-window-nerf-input-3.0328a5006b.webp",
+        "gaudi-window-nerf-input-4.f4bd0bbdad.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "107 frames, the sharpest of each moment of the video.",
+          "file": "gaudi-window-nerf-stage-1.6c3bac6062.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "gaudi-window-nerf-stage-2.0959584050.webp"
+        }
+      ],
+      "card": "gaudi-window-nerf-card.8a056748e6.jpg",
+      "poster": "gaudi-window-nerf-poster.9b13faf177.webp",
+      "strip": "gaudi-window-nerf-strip.810c41149e.webp",
+      "compare": {
+        "frame": "52",
+        "width": 568,
+        "height": 710,
+        "photo": "gaudi-window-nerf-beside-photo.e48fd1b1f5.webp",
+        "looks": {
+          "model": "gaudi-window-nerf-beside-model.8dd34b9e3d.webp"
+        }
+      }
     }
   ]
 }

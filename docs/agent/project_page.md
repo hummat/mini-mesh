@@ -57,7 +57,11 @@ the label: mesh, splats or NeRF, and "generated" for all with that field. `trian
 since the web copy keeps every triangle; aim for less than 4 MB. Scans have `up` `z`, generated models `y`.
 
 Show only the best result of each kind. Several kinds of one object or place get the same `thing`: the gallery then
-shows one card for them, the one that comes first in `models.json`, and their pages have a switch.
+shows one card for them, the one that comes first in `models.json`, and their pages have a switch. Put the splats
+first for a place and the mesh first for an object.
+
+**A splat full of needles** is a `.sog` of version 3, the default of `splat-transform`, and Spark 2.4 reads version 2.
+Pass `--sog-version 2` when you write one by hand, as `scripts/export.sh` does.
 
 A place needs a `view` with the camera (`eye`), what it turns about (`target`) and two things that hide where nobody
 filmed: `limits`, the angles and distances the photos were taken from, and `clear`, the radius about the target that
@@ -65,10 +69,26 @@ stays sharp while all beyond it is blurred (`src/render/splat_blur.ts`). Take th
 (`nerfstudio_cameras` in `scripts/camera_path.py`), and put the target on the surface: with a guessed depth the camera
 turns about thin air.
 
-The project page shows the models under `stage` in `models.json`, the first one open. `npm run site steps STEPS.json`
-replaces the pictures of its slider: a photo, and the model's colour, shape, normals and wireframe drawn through that
-photo's camera. The file names them as `photo`, `model`, `shape`, `normals` and `wire`, next to the model's `slug` and
-the number of the `frame`.
+Three more fields fill the lower part of a model's page:
+
+- `compare` puts a photo beside the model with an edge to drag. It names the `photo`, its number as `frame`, and its
+  `camera` in the frame of the model's file (`c2w` by rows, `fy`, `cx`, `cy`, `w`, `h`, in pixels). `add` then draws the
+  model through that camera. `sdf_cameras` and `nerfstudio_cameras` in `scripts/camera_path.py` give `c2w`, and
+  `transforms.json` the rest. A NeRF has `at` instead, the second of its film that stands where the photo was taken.
+  `part` shows only a part of a place, for example without the visitors at its top.
+- `truth` is for pictures rendered from a known model. `path` is a `.glb` of the result whose vertices have their
+  distance to the exact surface as red, from 0 to `scale` percent of the object's size; `rows` are the measured values.
+  The page then has an **Error** button. Leave surface that no picture shows out of the values: the closed underside of
+  a helmet that is open in the original made a mean of 0.18 % read as 2.55 %.
+- `stages` are pictures of the steps, each with `title`, `about` and `path`.
+
+`overlay` on a splat puts the mesh of the same place among the splats, with the buttons **Off**, **Colour**, **Shape**
+and **Wireframe**. It names the mesh's `slug` and the `matrix` from its file to the splat's, by rows. Fit the matrix to
+the photo cameras of both runs, which agree exactly when both used the same camera solve. Fit it again when the mesh's
+file moves, for example after you have turned it upright.
+
+The project page shows the models under `stage` in `models.json`, the first one open. `npm run site compare SLUG` picks
+the model whose comparison it shows.
 
 **The headless browser shows an empty model:** Chromium without a window draws nothing on a WebGPU canvas. Add `?webgl`
 to the address, as `add` does. A WebGL context is also lost when Chromium first asks for WebGPU, so ask for an adapter

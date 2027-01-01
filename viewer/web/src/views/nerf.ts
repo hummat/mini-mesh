@@ -3,7 +3,7 @@ import { json } from "../net/files";
 import { type FieldState, LiveField } from "../net/live";
 import type { FieldFrame, SfmScene } from "../protocol.gen";
 import { FieldModel } from "../render/field";
-import { homeOf, homeOfPhotos } from "../render/orbit";
+import { type Home, homeOf, homeOfPhotos } from "../render/orbit";
 import { matrix4 } from "../render/shapes";
 import type { Viewport } from "../render/viewport";
 import { fieldView } from "../scene/cameras";
@@ -12,6 +12,15 @@ import { fill, h, redraw } from "../ui/dom";
 import { textButton } from "../ui/icons";
 import { decode } from "./training";
 import { type Basis, carried, notice, type ViewContext } from "./view";
+
+/** What the first photo shows, from where it was taken: away from the photos a NeRF of a place is fog. */
+function homeOfFirst(photos: SfmScene, place: THREE.Matrix4): Home {
+  const home = homeOfPhotos(photos, place);
+  const { c2w } = photos.cameras[0];
+  const ahead = new THREE.Vector3(c2w[2], c2w[6], c2w[10]).transformDirection(place);
+  const eye = home.from.clone().add(home.centre);
+  return { ...home, eye, centre: eye.clone().addScaledVector(ahead, home.from.length()) };
+}
 
 /**
  * A finished NeRF, rendered by the service wherever the camera goes: a small picture at once and sharper ones while
@@ -76,8 +85,8 @@ export class NerfView {
     viewport.setToneMapping(false); // the colours hold the light already, like a photo
     viewport.mount(this.host, this.host);
     viewport.setHome(
-      photos && source
-        ? homeOfPhotos(photos, matrix4(work.toDisplay(source.frame)!))
+      photos?.cameras.length && source
+        ? homeOfFirst(photos, matrix4(work.toDisplay(source.frame)!))
         : homeOf(new THREE.Vector3(), 1, new THREE.Vector3(0.35, 0.3, 1), new THREE.Vector3(0, 1, 0), 40),
     );
     this.basis = work.toDisplay(this.frame) && { frame: this.frame, matrix: this.toDisplay };

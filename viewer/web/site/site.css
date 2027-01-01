@@ -262,6 +262,8 @@ ul {
 
 .modes {
   display: flex;
+  max-width: 100%;
+  overflow-x: auto;
   border: 1.5px solid currentColor;
 }
 
@@ -293,6 +295,13 @@ ul {
   font-weight: 650;
 }
 
+.overlay span {
+  align-self: center;
+  padding: 0 4px 0 14px;
+}
+.stage:not([data-place]) .overlay {
+  display: none;
+}
 .embed .versions {
   display: none;
 }
@@ -448,6 +457,8 @@ section > p {
 /* The model covers the photo from the edge at --at to the right. */
 .slider {
   --at: 50%;
+  justify-self: end;
+  width: min(100%, 82vh * var(--shape));
   position: relative;
   overflow: clip; /* the handle at either end */
 }
@@ -485,6 +496,51 @@ section > p {
 
 .slider [data-step="wire"] {
   background: #c3cac8;
+}
+
+.slider [data-step="error"] {
+  background: #e9ecea;
+}
+
+.scale {
+  margin-right: auto;
+}
+
+.ramp {
+  display: inline-block;
+  width: 5.5em;
+  height: 0.7em;
+  margin-right: 0.3em;
+}
+
+.way ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 34px 26px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.way img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--panel);
+}
+
+.way h3 {
+  margin: 12px 0 4px;
+  font-size: 1.1rem;
+}
+
+.exact {
+  background: var(--panel);
+}
+
+.exact .rows {
+  margin-bottom: 0;
 }
 
 .slider::before,
@@ -750,6 +806,10 @@ footer p:first-child {
   margin-top: 52px;
 }
 
+.about > h2:first-child {
+  margin-top: 0;
+}
+
 .rows {
   max-width: 62rem;
   margin: 26px 0;
@@ -762,6 +822,10 @@ footer p:first-child {
 
 .rows dt {
   color: var(--soft);
+}
+
+.exact .rows > div {
+  grid-template-columns: minmax(0, 27rem) minmax(0, 1fr);
 }
 
 .button {
@@ -788,7 +852,7 @@ footer p:first-child {
 
 @media (max-width: 820px) {
   .stage:not(.alone) {
-    grid-template: auto 46svh auto auto / 1fr;
+    grid-template: auto 46svh auto auto / minmax(0, 1fr);
     height: auto;
     max-height: none;
   }
@@ -855,7 +919,8 @@ footer p:first-child {
   }
 
   .what dl > div,
-  .rows > div {
+  .rows > div,
+  .exact .rows > div {
     grid-template-columns: 1fr;
   }
 
@@ -867,7 +932,7 @@ footer p:first-child {
 /* Two fingers zoom there. */
 @media (max-width: 480px) {
   .modes button {
-    padding: 0 11px;
+    padding: 0 7px;
   }
   .modes:has([data-zoom]) {
     display: none;

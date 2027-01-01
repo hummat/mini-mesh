@@ -1,5 +1,6 @@
-import { ERROR_COLOURS, errorScale } from "../render/channels";
+import { errorScale } from "../render/channels";
 import { fill, h } from "../ui/dom";
+import { ERROR_COLOURS } from "../ui/ramp";
 import { field, withDefault } from "../ui/tip";
 
 /** The scale of the GT error channel, one for all panes, or why there is no such channel. */

@@ -66,7 +66,6 @@ export class SplatBlur {
   // Wide faint splats add up to nothing in 8 bits.
   private readonly target = new THREE.WebGLRenderTarget(1, 1, {
     type: THREE.HalfFloatType,
-    depthBuffer: false,
   });
   private readonly copy = new FullScreenQuad(
     new THREE.ShaderMaterial({

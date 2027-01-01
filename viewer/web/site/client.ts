@@ -1,12 +1,14 @@
 import "./site.css";
 import type { Light } from "../src/render/lighting";
-import { isSplat, type Model } from "./catalogue";
-import type { Look, Stage } from "./stage";
+import { isSplat, type Model, type Surface } from "./catalogue";
+import type { Look, PhotoCamera, Stage } from "./stage";
 
 declare global {
   interface Window {
     /** `Stage.picture` of the model on show, for `cli.ts`. */
     pictureOfStage(degrees: number): Promise<string>;
+    /** `Stage.through`. */
+    throughCamera(camera: PhotoCamera, look: Look): Promise<string>;
   }
 }
 
@@ -41,7 +43,14 @@ function initStage(host: HTMLElement): void {
   const choose = (look: Look) => {
     for (const button of all("button", modes))
       button.setAttribute("aria-pressed", String(button.dataset.channel === look));
-    void stage?.then((s) => s.channel(look));
+    void stage
+      ?.then((s) => s.channel(look))
+      .catch((error) => {
+        console.error(error);
+        if (look === "error") choose("lit");
+      });
+    const scale = $(".scale", host);
+    if (scale) scale.hidden = look !== "error";
   };
 
   async function show(model: Model): Promise<void> {
@@ -105,6 +114,21 @@ function initStage(host: HTMLElement): void {
         host.removeAttribute("data-backdrop");
       });
   });
+  const overlay = $(".overlay", host);
+  const surfaces = overlay ? all<HTMLButtonElement>("button", overlay) : [];
+  const lay = (chosen: HTMLButtonElement) => {
+    for (const button of surfaces) button.setAttribute("aria-pressed", String(button === chosen));
+    const { mesh, size } = overlay!.dataset;
+    overlay!.toggleAttribute("aria-busy", true);
+    void stage
+      ?.then((s) => s.surface((chosen.dataset.surface || null) as Surface | null, mesh!, Number(size)))
+      .catch((error) => {
+        console.error(error);
+        if (chosen !== surfaces[0]) lay(surfaces[0]);
+      })
+      .finally(() => overlay!.removeAttribute("aria-busy"));
+  };
+  for (const button of surfaces) button.addEventListener("click", () => lay(button));
   for (const button of all("[data-zoom]", host))
     button.addEventListener("click", () => void stage?.then((s) => s.zoom(Number(button.dataset.zoom))));
   for (const name of names)
@@ -134,7 +158,7 @@ function initStage(host: HTMLElement): void {
       const at = names.findIndex((n) => n.dataset.slug === current) + (key === "]" ? 1 : -1);
       (names.length ? names[at] : $(`a[rel="${key === "]" ? "next" : "prev"}"]`))?.click();
     } else {
-      const button = modes.hidden ? undefined : all("button", modes)[Number(key) - 1];
+      const button = modes.hidden ? surfaces[Number(key) - 1] : all("button", modes)[Number(key) - 1];
       if (!button) return;
       button.click();
     }
@@ -142,6 +166,7 @@ function initStage(host: HTMLElement): void {
   });
   void show(models[0]);
   window.pictureOfStage = async (degrees) => (await stage!).picture(degrees);
+  window.throughCamera = async (camera, look) => (await stage!).through(camera, look);
 }
 
 /** The photo beside one of the pictures of the model, with an edge between them to drag. */

@@ -3,7 +3,7 @@
  *
  *   node site/cli.ts add MODEL.json     take a result into the catalogue (`Entry` below)
  *   node site/cli.ts remove SLUG        take it out again
- *   node site/cli.ts steps STEPS.json   the pictures of the project page's slider
+ *   node site/cli.ts compare SLUG       the model that the project page compares with a photo
  *   node site/cli.ts build [--out DIR] [--assets URL]
  *   node site/cli.ts upload REMOTE      bring an rclone folder, e.g. r2:bucket/folder, to what the catalogue lists
  *
@@ -19,10 +19,11 @@ import { tmpdir } from "node:os";
 import { dirname, extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
-import sharp from "sharp";
+import sharp, { type OutputInfo, type Sharp } from "sharp";
 import { build as bundle } from "vite";
-import { formOf, type Model } from "./catalogue.ts";
-import { pages, STEP_NAMES, type StepName, type Steps } from "./pages.ts";
+import { type Comparison, filesOf, formOf, type LookName, type Model, type Truth } from "./catalogue.ts";
+import { pages } from "./pages.ts";
+import type { Look, PhotoCamera } from "./stage.ts";
 
 const HERE = import.meta.dirname;
 const WEB = dirname(HERE);
@@ -42,17 +43,42 @@ const TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
 };
 
+/** The view's name for each picture of the slider. The first is the texture without light, as the photo has its own. */
+const SHOWN: Record<LookName, Look> = {
+  model: "base",
+  shape: "clay",
+  normals: "normals",
+  wire: "wire",
+  error: "error",
+};
+const TALLEST = 1.25; // height of a slider's picture, for a width of 1
+const WIDEST = 1100; // pixels of a slider's picture
+
 /** What `add` reads: the facts of a model, and where its files are on this machine. */
-type Entry = Omit<Model, "file" | "size" | "count" | "poster" | "strip" | "card"> & {
+type Entry = Omit<
+  Model,
+  "file" | "size" | "count" | "poster" | "strip" | "card" | "compare" | "truth" | "stages"
+> & {
   /** A textured .glb, a .sog, or the .mp4 of a NeRF. */
   path: string;
   /** Reduce the mesh to about so many triangles first. */
   triangles?: number;
+  /** A photo with its camera, or for a NeRF the second of the film that the photo's camera stands in. */
+  compare?: {
+    frame: string;
+    photo: string;
+    /** Show only this part of a place, as shares of the picture. */
+    part?: [left: number, top: number, width: number, height: number];
+  } & ({ camera: PhotoCamera } | { at: number });
+  /** PATH: a .glb with the distances as `Truth` says. */
+  truth?: Omit<Truth, "file" | "size"> & { path: string };
+  stages?: { title: string; about: string; path: string }[];
 };
 
 interface Catalogue {
   stage: string[];
-  steps: Steps | null;
+  /** Slug of the model that the project page compares with a photo. */
+  compared: string | null;
   models: Model[];
 }
 
@@ -131,7 +157,7 @@ function gaussiansOf(sog: string): number {
 
 async function add(path: string): Promise<void> {
   const entry = JSON.parse(readFileSync(path, "utf8")) as Entry;
-  const { path: result, triangles: _, inputs, ...facts } = entry;
+  const { path: result, triangles: _, inputs, compare, truth, stages, ...facts } = entry;
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(entry.slug)) throw new Error(`"${entry.slug}" is no slug`);
   const folder = join(tmpdir(), `mini-mesh-site-${process.pid}`);
   mkdirSync(folder, { recursive: true });
@@ -159,14 +185,31 @@ async function add(path: string): Promise<void> {
       const files = await small640(generated.drawings.files, "drawn");
       model.generated = { ...generated, drawings: { ...generated.drawings, files } };
     }
+    if (truth) {
+      const { path, ...known } = truth;
+      const measured = readFileSync(path);
+      model.truth = {
+        ...known,
+        file: hashed(`${entry.slug}-error`, extname(path), measured),
+        size: measured.length,
+      };
+    }
+    if (stages) {
+      model.stages = [];
+      for (const [i, { path, ...told }] of stages.entries()) {
+        const picture = sharp(path).resize(1000, 1000, { fit: "inside", withoutEnlargement: true });
+        const data = await picture.webp({ quality: 80 }).toBuffer();
+        model.stages.push({ ...told, file: hashed(`${entry.slug}-stage-${i + 1}`, ".webp", data) });
+      }
+    }
     const catalogue = read();
     const at = catalogue.models.findIndex((m) => m.slug === model.slug);
     if (at < 0) catalogue.models.push(model);
     else catalogue.models[at] = model;
     if (!catalogue.stage.length) catalogue.stage.push(model.slug);
     write(catalogue);
-    if (film) await framesOf(model, small);
-    else await photograph(model, folder);
+    if (film) await framesOf(model, small, compare);
+    else await photograph(model, folder, compare);
     write(catalogue);
     console.log(`${model.slug}: ${(model.size / 1e6).toFixed(1)} MB, ${model.count} triangles or Gaussians`);
   } finally {
@@ -174,8 +217,56 @@ async function add(path: string): Promise<void> {
   }
 }
 
+/** Store the photo of COMPARE and DRAWN, what the model shows through its camera: pictures of one size, W by H. */
+async function compared(
+  model: Model,
+  compare: NonNullable<Entry["compare"]>,
+  drawn: Map<LookName, Buffer>,
+  w: number,
+  h: number,
+): Promise<Comparison> {
+  let part = { left: 0, top: 0, width: w, height: h };
+  if (compare.part) {
+    const [left, top, width, height] = compare.part;
+    part = {
+      left: Math.round(left * w),
+      top: Math.round(top * h),
+      width: Math.round(width * w),
+      height: Math.round(height * h),
+    };
+  } else if (model.file.endsWith(".glb")) {
+    // Close to the object, which can be small in the photo.
+    const { info } = await sharp(drawn.get("model")!)
+      .trim({ threshold: 1 })
+      .toBuffer({ resolveWithObject: true });
+    const [x, y] = [info.width / 2 - info.trimOffsetLeft!, info.height / 2 - info.trimOffsetTop!];
+    const width = Math.min(w, Math.round(1.12 * Math.max(info.width, info.height / TALLEST)));
+    const height = Math.min(h, Math.round(1.12 * Math.max(info.height, 0.75 * width)));
+    const within = (at: number, size: number, all: number) =>
+      Math.round(Math.min(all - size, Math.max(0, at - size / 2)));
+    part = { left: within(x, width, w), top: within(y, height, h), width, height };
+  } else if (h > TALLEST * w) {
+    const height = Math.round(TALLEST * w);
+    part = { left: 0, top: Math.round((h - height) / 2), width: w, height };
+  }
+  const store = async (name: string, picture: Sharp): Promise<[string, OutputInfo]> => {
+    // Cut first: sharp would otherwise shrink the whole picture and then cut.
+    const cut = await picture.extract(part).png().toBuffer();
+    const { data, info } = await sharp(cut)
+      .resize({ width: WIDEST, withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer({ resolveWithObject: true });
+    return [hashed(`${model.slug}-beside-${name}`, ".webp", data), info];
+  };
+  const photo = await sharp(compare.photo).rotate().resize(w, h, { fit: "fill" }).png().toBuffer();
+  const [file, { width, height }] = await store("photo", sharp(photo));
+  const looks: Partial<Record<LookName, string>> = {};
+  for (const [look, picture] of drawn) [looks[look]] = await store(look, sharp(picture));
+  return { frame: compare.frame, width, height, photo: file, looks: looks as Comparison["looks"] };
+}
+
 /** The pictures of a NeRF, taken from its FILM. */
-async function framesOf(model: Model, film: string): Promise<void> {
+async function framesOf(model: Model, film: string, compare: Entry["compare"]): Promise<void> {
   const at = (share: number) =>
     execFileSync(
       "ffmpeg",
@@ -215,10 +306,15 @@ async function framesOf(model: Model, film: string): Promise<void> {
     create: { width: 480 * VIEWS, height: 360, channels: 3, background: "#000" },
   }).composite(views);
   model.strip = hashed(`${model.slug}-strip`, ".webp", await strip.webp({ quality: 78 }).toBuffer());
+  if (compare && "at" in compare) {
+    const shown = at(compare.at / model.count);
+    const { width, height } = await sharp(shown).metadata();
+    model.compare = await compared(model, compare, new Map([["model", shown]]), width, height);
+  }
 }
 
 /** Take the pictures of MODEL on its own page, which shows it as visitors see it. */
-async function photograph(model: Model, folder: string): Promise<void> {
+async function photograph(model: Model, folder: string, compare: Entry["compare"]): Promise<void> {
   const out = join(folder, "site");
   await build(out);
   const server = createServer((request, response) => {
@@ -248,10 +344,13 @@ async function photograph(model: Model, folder: string): Promise<void> {
     await page.goto(`http://127.0.0.1:${address.port}/gallery/`);
     await page.evaluate(() => navigator.gpu?.requestAdapter());
     await page.waitForTimeout(1500);
-    await page.goto(`http://127.0.0.1:${address.port}/gallery/${model.slug}/?embed&webgl`);
-    await page.waitForSelector(".stage[data-ready], .stage[data-failed]", { timeout: 90_000 });
-    if (await page.$(".stage[data-failed]")) throw new Error(`${model.slug} did not open in the browser`);
-    await page.addStyleTag({ content: ".stage .under { display: none } .stage .clear { margin: 5vh 0 }" });
+    const open = async (how: string) => {
+      await page.goto(`http://127.0.0.1:${address.port}/gallery/${model.slug}/?embed&webgl${how}`);
+      await page.waitForSelector(".stage[data-ready], .stage[data-failed]", { timeout: 90_000 });
+      if (await page.$(".stage[data-failed]")) throw new Error(`${model.slug} did not open in the browser`);
+      await page.addStyleTag({ content: ".stage .under { display: none } .stage .clear { margin: 5vh 0 }" });
+    };
+    await open("");
     const shoot = async (width: number, height: number, degrees = 0) => {
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(100); // the canvas follows the window
@@ -278,38 +377,30 @@ async function photograph(model: Model, folder: string): Promise<void> {
       create: { width: width * VIEWS, height: 360, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
     }).composite(views);
     model.strip = hashed(`${model.slug}-strip`, ".webp", await strip.webp({ quality: 78 }).toBuffer());
+    if (compare && "camera" in compare) {
+      const { camera } = compare;
+      const size = { width: Math.round(camera.w), height: Math.round(camera.h) };
+      if (place) await open("&sharp"); // where the photo was taken from, nothing needs to be hidden
+      await page.setViewportSize(size);
+      await page.waitForTimeout(500);
+      const drawn = new Map<LookName, Buffer>();
+      for (const [name, look] of Object.entries(SHOWN) as [LookName, Look][]) {
+        if (place ? name !== "model" : name === "error" && !model.truth) continue;
+        const address = await page.evaluate(([c, l]) => window.throughCamera(c, l), [camera, look] as const);
+        const picture = sharp(Buffer.from(address.slice(address.indexOf(",") + 1), "base64"));
+        drawn.set(name, await picture.resize(size).png().toBuffer());
+      }
+      model.compare = await compared(model, compare, drawn, size.width, size.height);
+    }
   } finally {
     await browser.close();
     server.close();
   }
 }
 
-async function steps(path: string): Promise<void> {
-  const given = JSON.parse(readFileSync(path, "utf8")) as Steps;
-  const picture = async (name: StepName): Promise<[StepName, string]> => {
-    const image = sharp(given[name]).resize(800, 1000, { fit: "cover" }).webp({ quality: 82 });
-    return [name, hashed(`${given.slug}-step-${name}`, ".webp", await image.toBuffer())];
-  };
-  const pictures = Object.fromEntries(await Promise.all(STEP_NAMES.map(picture)));
-  write({ ...read(), steps: { slug: given.slug, frame: given.frame, ...pictures } as Steps });
-}
-
 /** Upload what the catalogue lists to REMOTE, then delete files of models that were taken out. */
 function upload(remote: string): void {
-  const { models, steps: slider } = read();
-  const listed = new Set(
-    [
-      ...models.flatMap((m) => [
-        m.file,
-        m.poster,
-        m.strip,
-        m.card,
-        ...m.inputs,
-        ...(m.generated?.drawings?.files ?? []),
-      ]),
-      ...(slider ? STEP_NAMES.map((name) => slider[name]) : []),
-    ].filter((file) => file !== undefined),
-  );
+  const listed = new Set(read().models.flatMap(filesOf));
   const names = join(tmpdir(), `mini-mesh-site-${process.pid}.txt`);
   writeFileSync(names, [...listed].join("\n"));
   try {
@@ -329,7 +420,7 @@ function upload(remote: string): void {
 
 /** Write the site to OUT, which is emptied first. */
 async function build(out: string, assets?: string): Promise<void> {
-  const { stage, steps: slider, models } = read();
+  const { stage, compared, models } = read();
   const result = await bundle({
     configFile: false,
     root: HERE,
@@ -348,8 +439,9 @@ async function build(out: string, assets?: string): Promise<void> {
   if (!("output" in result)) throw new Error("vite returned no single build");
   const entry = result.output.find((file) => file.type === "chunk" && file.isEntry)!;
   const styles = result.output.filter((file) => file.fileName.endsWith(".css")).map((file) => file.fileName);
-  const site = { origin: ORIGIN, assets: assets ?? "models/", script: entry.fileName, styles, models, stage };
-  for (const [path, html] of pages(site, slider)) {
+  const script = entry.fileName;
+  const site = { origin: ORIGIN, assets: assets ?? "models/", script, styles, models, stage, compared };
+  for (const [path, html] of pages(site)) {
     mkdirSync(dirname(join(out, path)), { recursive: true });
     writeFileSync(join(out, path), html);
   }
@@ -359,19 +451,22 @@ async function build(out: string, assets?: string): Promise<void> {
 
 const [command, argument] = positionals;
 if (command === "add" && argument) await add(argument);
-else if (command === "steps" && argument) await steps(argument);
-else if (command === "upload" && argument) upload(argument);
+else if (command === "compare" && argument) {
+  if (!read().models.some((m) => m.slug === argument && m.compare))
+    throw new Error(`There is no "${argument}" with a photo to compare`);
+  write({ ...read(), compared: argument });
+} else if (command === "upload" && argument) upload(argument);
 else if (command === "remove" && argument) {
   const catalogue = read();
   if (!catalogue.models.some((m) => m.slug === argument)) throw new Error(`There is no model "${argument}"`);
   catalogue.models = catalogue.models.filter((m) => m.slug !== argument);
   catalogue.stage = catalogue.stage.filter((slug) => slug !== argument);
-  if (catalogue.steps?.slug === argument) catalogue.steps = null;
+  if (catalogue.compared === argument) catalogue.compared = null;
   write(catalogue);
 } else if (command === "build") {
   await build(resolve(values.out), values.assets);
   console.log(`Wrote ${values.out}`);
 } else
   throw new Error(
-    "Usage: node site/cli.ts add MODEL.json | remove SLUG | steps STEPS.json | build | upload REMOTE",
+    "Usage: node site/cli.ts add MODEL.json | remove SLUG | compare SLUG | build | upload REMOTE",
   );

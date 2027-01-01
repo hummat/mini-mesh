@@ -22,6 +22,50 @@ export interface PlaceView {
   clear?: number;
 }
 
+/** What the slider can lay over a photo, with the text for each. Splats and NeRFs have only their colour. */
+export const LOOKS = {
+  model: { name: "Colour", about: "The finished model with its colour." },
+  shape: { name: "Shape", about: "The shape alone." },
+  normals: { name: "Normals", about: "The direction the surface faces, as a colour." },
+  wire: { name: "Wireframe", about: "The triangles the surface is made of." },
+  error: {
+    name: "Error",
+    about: "How far the surface lies from the exact one, from dark (exact) to yellow.",
+  },
+} as const;
+export type LookName = keyof typeof LOOKS;
+
+/** How a mesh shows among the splats of the same place. */
+export const SURFACES = { lit: "Colour", clay: "Shape", wire: "Wireframe" } as const;
+export type Surface = keyof typeof SURFACES;
+
+/** One photo, and the model as the same camera sees it. */
+export interface Comparison {
+  /** Which frame or photo it is, as a visitor counts them. */
+  frame: string;
+  width: number;
+  height: number;
+  photo: string;
+  looks: { model: string } & Partial<Record<LookName, string>>;
+}
+
+/** How a model compares with the exact one its pictures were rendered from. */
+export interface Truth {
+  /** The mesh with its distances as the red of its vertices, from 0 to SCALE. */
+  file: string;
+  size: number;
+  /** Percent of the object's largest dimension. */
+  scale: number;
+  rows: [name: string, value: string][];
+}
+
+/** One step on the way to the model. */
+export interface Stage {
+  title: string;
+  about: string;
+  file: string;
+}
+
 export interface Model {
   /** The last part of its address: gallery/<slug>/. */
   slug: string;
@@ -70,6 +114,11 @@ export interface Model {
   card?: string;
   /** Some of the photos it was made from. */
   inputs: string[];
+  compare?: Comparison;
+  truth?: Truth;
+  stages?: Stage[];
+  /** The mesh that can be shown among these splats, and where: file to file, by rows. */
+  overlay?: { slug: string; matrix: number[] };
 }
 
 export const isSplat = (model: Model): boolean => model.file.endsWith(".sog");
@@ -79,6 +128,21 @@ export function formOf(model: Model): Form {
   if (model.file.endsWith(".mp4")) return "nerf";
   return isSplat(model) ? "splats" : "mesh";
 }
+
+/** Every file in the store that MODEL needs. */
+export const filesOf = (m: Model): string[] =>
+  [
+    m.file,
+    m.poster,
+    m.strip,
+    m.card,
+    ...m.inputs,
+    ...(m.generated?.drawings?.files ?? []),
+    m.compare?.photo,
+    ...Object.values(m.compare?.looks ?? {}),
+    m.truth?.file,
+    ...(m.stages ?? []).map((s) => s.file),
+  ].filter((file) => file !== undefined);
 
 /** All versions of what MODEL shows, itself among them, in the order of the catalogue. */
 export const versionsOf = (model: Model, models: Model[]): Model[] =>

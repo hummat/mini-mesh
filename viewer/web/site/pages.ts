@@ -1,5 +1,6 @@
 import { FORMS, type Form, formIcon } from "../src/ui/forms.ts";
-import { formOf, isSplat, type Model, versionsOf } from "./catalogue.ts";
+import { ERROR_COLOURS } from "../src/ui/ramp.ts";
+import { formOf, isSplat, LOOKS, type LookName, type Model, SURFACES, versionsOf } from "./catalogue.ts";
 
 const GITHUB = "https://github.com/hummat/mini-mesh";
 const DOCS = `${GITHUB}/blob/main/docs`;
@@ -14,6 +15,8 @@ export interface Site {
   models: Model[];
   /** Slugs of the models on the project page's stage, the first one open. */
   stage: string[];
+  /** Slug of the model that the project page compares with a photo. */
+  compared: string | null;
 }
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
@@ -29,9 +32,10 @@ function counted(model: Model): string {
   return `${number(rounded)} ${isSplat(model) ? "Gaussians" : "triangles"}`;
 }
 
-const SOURCES = { video: "video frames", photos: "photos", renders: "rendered pictures" };
+const SOURCES = { video: "video frame", photos: "photo", renders: "rendered picture" };
+const sourceOf = (model: Model) => SOURCES[model.source] + (model.pictures === 1 ? "" : "s");
 const source = (model: Model) =>
-  `${model.generated ? "Generated from " : ""}${model.pictures} ${SOURCES[model.source]}`;
+  `${model.generated ? "Generated from " : ""}${model.pictures} ${sourceOf(model)}`;
 
 interface Page {
   title: string;
@@ -85,12 +89,25 @@ const stageParts = (model: Model) => `<div class="clear"></div>
 <div class="view"><img class="poster" src="${model.poster ? `%assets%${model.poster}` : "data:,"}" alt="${esc(model.title)}"></div>
 <p class="status" role="status" hidden><span>Loading the model</span> <progress max="1" value="0" aria-label="Loading"></progress></p>`;
 
-const modes = `<div class="modes" role="group" aria-label="Show">
+/** Brings the mesh into the splats, once there is one for them. */
+const overlayOf = (mesh: Model | undefined) =>
+  mesh
+    ? `<div class="modes overlay" role="group" aria-label="Mesh in the splats" data-mesh="${mesh.file}" data-size="${mesh.size}">
+<span>Mesh</span>
+<button type="button" data-surface="" aria-pressed="true">Off</button>
+${Object.entries(SURFACES)
+  .map(([key, name]) => `<button type="button" data-surface="${key}" aria-pressed="false">${name}</button>`)
+  .join("\n")}
+</div>
+`
+    : "";
+
+const modesOf = (measured: boolean) => `<div class="modes" role="group" aria-label="Show">
 <button type="button" data-channel="lit" aria-pressed="true">Colour</button>
 <button type="button" data-channel="clay" aria-pressed="false">Shape</button>
 <button type="button" data-channel="normals" aria-pressed="false">Normals</button>
 <button type="button" data-channel="wire" aria-pressed="false">Wireframe</button>
-</div>
+${measured ? '<button type="button" data-channel="error" aria-pressed="false">Error</button>\n' : ""}</div>
 <label class="backdrop">Backdrop <select>
 <option value="">Plain</option>
 <option value="photostudio">Photo studio</option>
@@ -108,7 +125,7 @@ const modes = `<div class="modes" role="group" aria-label="Show">
 <tr><th>Move</th><td>drag with the right button, or <kbd>Shift</kbd> and an arrow</td></tr>
 <tr><th>Zoom</th><td>click the model, then the wheel, or <kbd>+</kbd> <kbd>−</kbd></td></tr>
 <tr><th>First view</th><td><kbd>.</kbd></td></tr>
-<tr><th>Colour, shape, normals, wireframe</th><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td></tr>
+<tr><th>Colour, shape, normals, wireframe${measured ? ", error" : ""}</th><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd>${measured ? " <kbd>5</kbd>" : ""}</td></tr>
 <tr><th>Previous and next model</th><td><kbd>[</kbd> <kbd>]</kbd></td></tr>
 </table>
 <form method="dialog"><button>Close</button></form>
@@ -120,23 +137,41 @@ It builds on <a href="https://github.com/autonomousvision/sdfstudio">SDFStudio</
 <p>Made by <a href="https://hummat.com">Matthias Humt</a></p>
 </footer>`;
 
-/** The pictures of the model that the slider lays over the photo, with what each one shows. */
-const LOOKS = {
-  model: { name: "Colour", about: "The finished model with its colour." },
-  shape: { name: "Shape", about: "The shape alone." },
-  normals: { name: "Normals", about: "The direction the surface faces, as a colour." },
-  wire: { name: "Wireframe", about: "The triangles the surface is made of." },
-} as const;
-export type StepName = "photo" | keyof typeof LOOKS;
-export const STEP_NAMES: StepName[] = ["photo", "model", "shape", "normals", "wire"];
+const ONE = { video: "frame", photos: "photo", renders: "picture" };
 
-/** Pictures of one object through the camera of one photo; `cli.ts steps` makes them. */
-export interface Steps extends Record<StepName, string> {
-  slug: string;
-  frame: string;
+/** A photo and MODEL through the same camera, with an edge between them to drag; HEAD is the text beside them. */
+function comparison(model: Model, head: string): string {
+  const { frame, width, height, photo, looks } = model.compare!;
+  const shown = (Object.keys(LOOKS) as LookName[]).filter((key) => looks[key]);
+  const picture = (file: string, alt: string) =>
+    `<img src="%assets%${file}" alt="${esc(alt)}" loading="lazy" width="${width}" height="${height}">`;
+  const several = shown.length > 1;
+  return `<section class="steps">
+<div>
+${head}
+${
+  several
+    ? `<div class="modes" role="group" aria-label="Show the model's">
+${shown.map((key, i) => `<button type="button" value="${key}" aria-pressed="${i === 0}">${LOOKS[key].name}</button>`).join("\n")}
+</div>
+${shown.map((key, i) => `<p data-step="${key}"${i ? " hidden" : ""}>${LOOKS[key].about}</p>`).join("\n")}`
+    : ""
+}
+</div>
+<div class="slider" style="--shape: ${(width / height).toFixed(4)}">
+${picture(photo, `${ONE[model.source]} ${frame}: ${model.title.toLowerCase()}`)}
+<div class="over">
+${shown.map((key, i) => `<div data-step="${key}"${i ? " hidden" : ""}>${picture(looks[key]!, LOOKS[key].about)}</div>`).join("\n")}
+</div>
+<input type="range" min="0" max="100" value="50" step="0.5" aria-label="How much of the ${ONE[model.source]} shows, in percent">
+</div>
+</section>`;
 }
 
-function home(site: Site, steps: Steps | null): string {
+const scaleOf = (percent: number) =>
+  `<span class="ramp" style="background: linear-gradient(90deg, ${ERROR_COLOURS.join(", ")})"></span> 0 to ${percent} % off`;
+
+function home(site: Site): string {
   const models = site.stage.map((slug) => site.models.find((m) => m.slug === slug)!);
   const [first] = models;
   const names = models
@@ -145,10 +180,7 @@ function home(site: Site, steps: Steps | null): string {
         `<li><a href="%root%gallery/${m.slug}/" data-slug="${m.slug}" data-facts="${source(m)}, ${counted(m)}"${i ? "" : " aria-current"}>${esc(m.title)}</a></li>`,
     )
     .join("\n");
-  const made = steps && site.models.find((m) => m.slug === steps.slug)!;
-  const looks = Object.entries(LOOKS) as [keyof typeof LOOKS, (typeof LOOKS)[keyof typeof LOOKS]][];
-  const picture = (file: string, alt: string) =>
-    `<img src="%assets%${file}" alt="${esc(alt)}" loading="lazy" width="800" height="1000">`;
+  const made = site.models.find((m) => m.slug === site.compared && m.compare);
   const body = `<header class="stage" style="--stage: ${first.colour}">
 ${stageParts(first)}
 ${nav("home")}
@@ -161,29 +193,17 @@ ${names}
 <p><a href="%root%gallery/">All ${site.models.length} models</a></p>
 </div>
 <div class="under"><a class="facts" href="%root%gallery/${first.slug}/">${esc(first.title)}</a>
-${modes}</div>
+${modesOf(false)}</div>
 </header>
 ${stageData(models)}
 <main>
 ${
-  steps && made
-    ? `<section class="steps">
-<div>
-<h2>From ${source(made)} to the finished model</h2>
-<p>mini-mesh works out where each frame was taken, trains a surface to match all of them, and bakes their colour onto it. Drag the edge to compare frame ${steps.frame} of the video with the model, seen by the same camera.</p>
-<div class="modes" role="group" aria-label="Show the model's">
-${looks.map(([key, { name }], i) => `<button type="button" value="${key}" aria-pressed="${i === 0}">${name}</button>`).join("\n")}
-</div>
-${looks.map(([key, { about }], i) => `<p data-step="${key}"${i ? " hidden" : ""}>${about}</p>`).join("\n")}
-</div>
-<div class="slider">
-${picture(steps.photo, `Frame ${steps.frame} of the video: ${made.title.toLowerCase()}`)}
-<div class="over">
-${looks.map(([key, { about }], i) => `<div data-step="${key}"${i ? " hidden" : ""}>${picture(steps[key], about)}</div>`).join("\n")}
-</div>
-<input type="range" min="0" max="100" value="50" step="0.5" aria-label="How much of the photo shows, in percent">
-</div>
-</section>`
+  made
+    ? comparison(
+        made,
+        `<h2>From ${source(made)} to the finished model</h2>
+<p>mini-mesh works out where each frame was taken, trains a surface to match all of them, and bakes their colour onto it. Drag the edge to compare frame ${made.compare!.frame} with the model, seen by the same camera.</p>`,
+      )
     : ""
 }
 <section class="what">
@@ -309,12 +329,37 @@ ${nav("model")}
 ${stageParts(model)}
 ${nav("model")}
 <div class="under">${made}${versionLinks}
-${modes}</div>
+${model.truth ? `<p class="scale" hidden>${scaleOf(model.truth.scale)}</p>\n` : ""}${overlayOf(site.models.find((m) => m.slug === model.overlay?.slug))}${modesOf(!!model.truth)}</div>
 </header>
 ${stageData([model])}`;
+  const besidePhoto = model.compare
+    ? comparison(
+        model,
+        `<h2>Beside a ${ONE[model.source]}</h2>
+<p>Drag the edge to compare ${ONE[model.source]} ${model.compare.frame} with the ${form === "nerf" ? "NeRF" : form === "splats" ? "splats" : "model"}, seen by the same camera.</p>`,
+      )
+    : "";
+  const exact = model.truth
+    ? `<section class="exact">
+<h2>Measured against the exact model</h2>
+<p>These pictures were rendered from a known 3D model, so the distance to its surface can be measured. Distances are shares of the object's largest dimension, and only surface that some picture shows counts. <b>Error</b> in the 3D view above colours the whole model by them, the unseen underside too: ${scaleOf(model.truth.scale)}.</p>
+<dl class="rows">
+${model.truth.rows.map(([key, value]) => `<div><dt>${esc(key)}</dt><dd>${esc(value)}</dd></div>`).join("\n")}
+</dl>
+</section>`
+    : "";
+  const way = model.stages?.length
+    ? `<section class="way">
+<h2>Step by step</h2>
+<ol>
+${model.stages.map((s) => `<li><img src="%assets%${s.file}" alt="" loading="lazy"><h3>${esc(s.title)}</h3><p>${esc(s.about)}</p></li>`).join("\n")}
+</ol>
+</section>`
+    : "";
   const FILES = { mesh: "model (GLB)", generated: "model (GLB)", splats: "splat (SOG)", nerf: "film (MP4)" };
   const body = `${stage}
-<main class="about">
+<main>
+<div class="about">
 <nav class="beside" aria-label="Other models">${beside("prev", things[at - 1])}${beside("next", things[at + 1])}</nav>
 <h1>${esc(model.title)}</h1>
 <p>${esc(model.about)}</p>
@@ -322,8 +367,13 @@ ${stageData([model])}`;
 ${rows.map(([key, value]) => `<div><dt>${key}</dt><dd>${value}</dd></div>`).join("\n")}
 </dl>
 ${model.download ? `<p><a class="button" href="%assets%${model.file}" download="${model.slug}${model.file.slice(model.file.lastIndexOf("."))}">Download the ${FILES[form]}</a></p>` : ""}
-${pictures(`${model.inputs.length < model.pictures ? "Some of the" : "The"} ${SOURCES[model.source]}`, model.inputs)}
+${pictures(`${model.inputs.length < model.pictures ? "Some of the" : "The"} ${sourceOf(model)}`, model.inputs)}
 ${drawings ? pictures(`Sides drawn by ${esc(drawings.by)}`, drawings.files) : ""}
+</div>
+${besidePhoto}
+${exact}
+${way}
+<div class="about">
 ${
   model.command
     ? `<h2>How it was made</h2>
@@ -332,6 +382,7 @@ ${model.besides ? `<p>${esc(model.besides)}</p>\n` : ""}<div class="code"><pre><
 }
 <h2>Put it on your page</h2>
 <div class="code"><pre><code id="embed">${esc(embed)}</code></pre><button type="button" data-copy="#embed">Copy</button></div>
+</div>
 </main>
 ${footer}`;
   return layout(site, {
@@ -344,9 +395,9 @@ ${footer}`;
 }
 
 /** Every page of the site by its path. */
-export function pages(site: Site, steps: Steps | null): Map<string, string> {
+export function pages(site: Site): Map<string, string> {
   return new Map([
-    ["index.html", home(site, steps)],
+    ["index.html", home(site)],
     ["gallery/index.html", gallery(site)],
     ...site.models.map((m): [string, string] => [`gallery/${m.slug}/index.html`, modelPage(site, m)]),
   ]);

@@ -1,6 +1,13 @@
 import * as THREE from "three/webgpu";
 import type { Artifact } from "../src/protocol.gen";
-import { applyChannel, type Channel, disposeTree, isLit } from "../src/render/channels";
+import {
+  applyChannel,
+  type Channel,
+  disposeTree,
+  errorScale,
+  isLit,
+  setErrors,
+} from "../src/render/channels";
 import { Gpu } from "../src/render/gpu";
 import { LIGHTS, type Light } from "../src/render/lighting";
 import { kindOf, loadFile } from "../src/render/load";
@@ -10,7 +17,8 @@ import type { SparkLayer } from "../src/render/splats";
 import { Studio } from "../src/render/studio";
 import type { Viewport } from "../src/render/viewport";
 import { IDENTITY, type Matrix } from "../src/scene/frames";
-import { isSplat, type Model, type PlaceView } from "./catalogue";
+import { isSplat, type Model, type PlaceView, type Surface } from "./catalogue";
+import type { Overlay } from "./overlay";
 import { RemoteFiles } from "./remote";
 
 const Z_UP: Matrix = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1];
@@ -19,9 +27,20 @@ const FROM_ABOVE = 0.3; // height of the first view, for a horizontal distance o
 const FILL = { painted: 1.6, clay: 0.8 }; // light beside the key lamp, as in the app
 
 const MARGIN = 1.1; // room around a mesh in the first view
+const HIDES = 0.05; // how far in front of a mesh its splats still hide behind it, as a share of the sharp radius
 
 /** The app's channels, and the triangles drawn on the plain shape. */
 export type Look = Channel | "wire";
+
+/** The camera of a photo in the frame of the model's file: camera to world by rows, in pixels otherwise. */
+export interface PhotoCamera {
+  c2w: number[];
+  fy: number;
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+}
 
 interface Shown {
   view: OrbitView;
@@ -50,8 +69,22 @@ export class Stage {
   private readonly files: RemoteFiles;
   private readonly gpu = new Gpu(new URLSearchParams(location.search).has("webgl"));
   private shown: Shown | null = null;
-  private meshes: { scene: THREE.Scene; viewport: Viewport; studio: Studio; parts: THREE.Mesh[] } | null =
-    null;
+  private meshes: {
+    scene: THREE.Scene;
+    group: THREE.Group;
+    viewport: Viewport;
+    studio: Studio;
+    parts: THREE.Mesh[];
+    /** The same surface with its distances from the exact one, once someone asked for them. */
+    measured?: THREE.Object3D;
+  } | null = null;
+  private splats: {
+    layer: SparkLayer;
+    look: Surface | null;
+    loading?: Promise<Overlay>;
+    overlay?: Overlay;
+  } | null = null;
+  private look: Look = "lit";
   /** The edges over each part of the mesh, once someone asked for them. */
   private edges: THREE.Mesh[] = [];
   /** The surroundings that light and stand behind a mesh, or null for the studio on a plain ground. */
@@ -134,16 +167,115 @@ export class Stage {
     return true;
   }
 
-  /** Show LOOK of a mesh; splats have only their colour. */
-  channel(look: Look): void {
-    if (!this.meshes) return;
+  /** Show the mesh in FILE among the splats, or with null take it out again. Rejects if it cannot be loaded. */
+  async surface(look: Surface | null, file: string, size: number): Promise<void> {
+    const { splats, model } = this;
+    if (!splats || !model?.overlay) return;
+    splats.look = look;
+    if (look && !splats.overlay) {
+      const artifact = { resources: [{ name: file, size }] } as Artifact;
+      const { signal } = this.abort;
+      splats.loading ??= this.files.bytes(artifact, file, { signal }).then(async (data) => {
+        const [{ Overlay }, { object, meshes }] = await Promise.all([
+          import("./overlay"),
+          loadFile(this.files, artifact, file, data, "gltf"),
+        ]);
+        const matrix = matrix4([...model.overlay!.matrix, 0, 0, 0, 1] as unknown as Matrix);
+        matrix.premultiply(matrix4(model.up === "z" ? Z_UP : IDENTITY));
+        const { clear = 1 } = model.view as PlaceView;
+        return new Overlay(meshes, object, matrix, HIDES * clear);
+      });
+      let overlay: Overlay;
+      try {
+        overlay = await splats.loading;
+      } catch (error) {
+        splats.loading = undefined;
+        throw error;
+      }
+      if (this.splats !== splats) return overlay.dispose();
+      if (!splats.overlay) {
+        splats.overlay = overlay;
+        splats.layer.overlays.add(overlay.group);
+      }
+    }
+    splats.overlay?.show(splats.look);
+    splats.layer.invalidate();
+  }
+
+  /** Show LOOK of a mesh; splats have only their colour. Rejects if the distances for "error" cannot be loaded. */
+  async channel(look: Look): Promise<void> {
+    const { meshes } = this;
+    if (!meshes) return;
+    this.look = look;
+    if (look === "error") {
+      meshes.measured ??= await this.measured();
+      if (this.meshes !== meshes) return disposeTree(meshes.measured);
+      if (this.look !== look) return;
+      if (!meshes.measured.parent) meshes.group.add(meshes.measured);
+    }
+    if (meshes.measured) {
+      meshes.measured.visible = look === "error";
+      meshes.group.children[0].visible = look !== "error";
+    }
     const channel = look === "wire" ? "clay" : look;
-    applyChannel(this.meshes.scene, channel);
-    if (look === "wire" && !this.edges.length) this.edges = this.meshes.parts.map(edgesOf);
+    applyChannel(meshes.scene, channel);
+    if (look === "wire" && !this.edges.length) this.edges = meshes.parts.map(edgesOf);
     for (const lines of this.edges) lines.visible = look === "wire";
     this.fill = channel === "clay" ? FILL.clay : FILL.painted;
-    if (!this.light) this.meshes.scene.environmentIntensity = this.fill;
-    this.meshes.viewport.setToneMapping(isLit(channel));
+    if (!this.light) meshes.scene.environmentIntensity = this.fill;
+    meshes.viewport.setToneMapping(isLit(channel));
+  }
+
+  private async measured(): Promise<THREE.Object3D> {
+    const { file, size } = this.model!.truth!;
+    const artifact = { resources: [{ name: file, size }] } as Artifact;
+    const { signal } = this.abort;
+    const data = await this.files.bytes(artifact, file, { signal });
+    const { object, meshes } = await loadFile(this.files, artifact, file, data, "gltf");
+    // One value a vertex: the file keeps it as a share of the scale, in the colour that every viewer reads.
+    const values = meshes.flatMap(({ geometry: { attributes } }) =>
+      Array.from({ length: attributes.position.count }, (_, i) => attributes.color.getX(i)),
+    );
+    setErrors(meshes, Float32Array.from(values));
+    errorScale.value = 1;
+    return object;
+  }
+
+  /** A PNG of LOOK through the camera of a photo, on a transparent ground, as a data address. The canvas has to have
+   * the photo's shape. */
+  async through({ c2w, fy, cx, cy, w, h }: PhotoCamera, look: Look): Promise<string> {
+    await this.channel(look);
+    const { view } = this.shown!;
+    const { camera } = view;
+    this.meshes?.scene.traverse((o) => {
+      if (o.userData.staging && !this.edges.includes(o as THREE.Mesh)) o.visible = false; // the ground's shadow
+    });
+    const place = matrix4([...c2w.slice(0, 12), 0, 0, 0, 1] as unknown as Matrix).premultiply(
+      matrix4(this.model!.up === "z" ? Z_UP : IDENTITY),
+    );
+    const near = 0.01;
+    const stand = () => {
+      place.decompose(camera.position, camera.quaternion, new THREE.Vector3());
+      camera.updateMatrixWorld();
+      camera.projectionMatrix.makePerspective(
+        (-cx / fy) * near,
+        ((w - cx) / fy) * near,
+        (cy / fy) * near,
+        ((cy - h) / fy) * near,
+        near,
+        100,
+        camera.coordinateSystem,
+      );
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    };
+    view.controls.enabled = false;
+    for (let i = 0; i < 8; i++) {
+      stand();
+      await view.drawNow();
+      if (!this.meshes) await new Promise((done) => setTimeout(done, 250)); // splats sort themselves meanwhile
+    }
+    stand();
+    return view.picture().toDataURL();
   }
 
   /** Put meshes into LIGHT, a panorama, or with null back onto the plain ground. Rejects if it cannot be loaded. */
@@ -243,7 +375,7 @@ export class Stage {
     viewport.setPanes([{ scene, rect: null }]);
     viewport.setToneMapping(true);
     viewport.mount(this.host, this.clear);
-    this.meshes = { scene, viewport, studio, parts: loaded.meshes };
+    this.meshes = { scene, group, viewport, studio, parts: loaded.meshes };
     this.edges = [];
     if (this.light) await this.backdrop(this.light);
     return {
@@ -276,9 +408,19 @@ export class Stage {
       return null;
     }
     const { target, clear } = model.view as PlaceView;
-    if (clear) layer.soften(new THREE.Vector3(...target), clear);
+    if (clear && !new URLSearchParams(location.search).has("sharp"))
+      layer.soften(new THREE.Vector3(...target), clear); // `cli.ts` compares without the blur
     this.shown?.dispose();
     layer.mount(this.host, this.clear);
-    return { view: layer, dispose: () => layer.dispose() };
+    const splatted: NonNullable<Stage["splats"]> = { layer, look: null };
+    this.splats = splatted;
+    return {
+      view: layer,
+      dispose: () => {
+        splatted.overlay?.dispose();
+        layer.dispose();
+        this.splats = null;
+      },
+    };
   }
 }

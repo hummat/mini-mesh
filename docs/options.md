@@ -57,6 +57,11 @@ tripod and a turntable. From such a ring a sphere start often loses the base. A 
 such as a well's shaft, and training has to open it again; for a hollow object photographed like this pass
 `train --pipeline.model.hull-init False`.
 
+`True` can also bring back a thin part that is far from the object's middle. A coffee machine from a phone video (128
+photos, `object-best`, 20,000 steps, SAM 3 masks with the rail as a prompt of its own) lost part of its chrome rail from
+the sphere and kept all of it from the hull (one run each, compared by eye). Look at the base colour afterwards: in the
+hull run the red paint came out paler than in the photos, and in the sphere run it did not.
+
 With at most 16 photos, a `neus-grid` run on masked data also uses `marigold`'s normals from the start, as if you had
 asked for them. From 8 photos of two figures this raised F@0.05 mm from 0.00 to 0.61 and from 0.02 to 0.21, from 16
 photos from 0.44 to 0.76 and from 0.80 to 0.81. If the normals cannot be computed (no network, the slim image, too
