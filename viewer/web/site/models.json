@@ -83,78 +83,6 @@
       }
     },
     {
-      "slug": "fire-engine-mesh",
-      "title": "Fire engine",
-      "thing": "fire-engine",
-      "about": "A vintage fire engine, cut from the hall it stands in. The photos come from eye level, so the ladder on top is ragged.",
-      "source": "photos",
-      "up": "z",
-      "view": 4,
-      "download": true,
-      "pictures": 233,
-      "colour": "#3f3a38",
-      "command": "docker/run.sh photos/ sfm --undistort \\\n  process --mask sam3 --mask-prompt \"red fire engine\" \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.hull-init True",
-      "besides": "The box around it was set by hand, from the measured points inside the masks. The floor was cut away.",
-      "turned": [
-        [
-          0.999897,
-          -3.8e-05,
-          -0.014351
-        ],
-        [
-          -3.8e-05,
-          0.999986,
-          -0.005309
-        ],
-        [
-          0.014351,
-          0.005309,
-          0.999883
-        ]
-      ],
-      "file": "fire-engine-mesh.26905b064b.glb",
-      "size": 3062280,
-      "count": 299999,
-      "inputs": [
-        "fire-engine-mesh-input-1.3f58cf62c7.webp",
-        "fire-engine-mesh-input-2.d7586f70ef.webp",
-        "fire-engine-mesh-input-3.8bca4a3727.webp",
-        "fire-engine-mesh-input-4.b66af04612.webp"
-      ],
-      "stages": [
-        {
-          "title": "Photos",
-          "about": "219 photos from all round.",
-          "file": "fire-engine-mesh-stage-1.488b068c43.webp"
-        },
-        {
-          "title": "Camera positions",
-          "about": "Points found in several photos tell where each one was taken (orange) and give a first, sparse shape.",
-          "file": "fire-engine-mesh-stage-2.9a91c6b7a7.webp"
-        },
-        {
-          "title": "Masks",
-          "about": "The object is cut out of each one, so that the room around it is not modelled.",
-          "file": "fire-engine-mesh-stage-3.4a87d41220.webp"
-        }
-      ],
-      "card": "fire-engine-mesh-card.92c959dd70.jpg",
-      "poster": "fire-engine-mesh-poster.b480871c6c.webp",
-      "strip": "fire-engine-mesh-strip.385a3c8717.webp",
-      "compare": {
-        "frame": "117",
-        "width": 1100,
-        "height": 620,
-        "photo": "fire-engine-mesh-beside-photo.f2ba17a38f.webp",
-        "looks": {
-          "model": "fire-engine-mesh-beside-model.d60da253ec.webp",
-          "shape": "fire-engine-mesh-beside-shape.45ee6f9435.webp",
-          "normals": "fire-engine-mesh-beside-normals.dfd3ac87a0.webp",
-          "wire": "fire-engine-mesh-beside-wire.d930c032d4.webp"
-        }
-      }
-    },
-    {
       "slug": "fire-engine",
       "title": "Fire engine",
       "about": "A vintage fire engine in its hall, as splats.",
@@ -248,6 +176,78 @@
           0.81336,
           0.063379
         ]
+      }
+    },
+    {
+      "slug": "fire-engine-mesh",
+      "title": "Fire engine",
+      "thing": "fire-engine",
+      "about": "A vintage fire engine, cut from the hall it stands in. The photos come from eye level, so the ladder on top is ragged.",
+      "source": "photos",
+      "up": "z",
+      "view": 4,
+      "download": true,
+      "pictures": 233,
+      "colour": "#3f3a38",
+      "command": "docker/run.sh photos/ sfm --undistort \\\n  process --mask sam3 --mask-prompt \"red fire engine\" \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.hull-init True",
+      "besides": "The box around it was set by hand, from the measured points inside the masks. The floor was cut away.",
+      "turned": [
+        [
+          0.999897,
+          -3.8e-05,
+          -0.014351
+        ],
+        [
+          -3.8e-05,
+          0.999986,
+          -0.005309
+        ],
+        [
+          0.014351,
+          0.005309,
+          0.999883
+        ]
+      ],
+      "file": "fire-engine-mesh.26905b064b.glb",
+      "size": 3062280,
+      "count": 299999,
+      "inputs": [
+        "fire-engine-mesh-input-1.3f58cf62c7.webp",
+        "fire-engine-mesh-input-2.d7586f70ef.webp",
+        "fire-engine-mesh-input-3.8bca4a3727.webp",
+        "fire-engine-mesh-input-4.b66af04612.webp"
+      ],
+      "stages": [
+        {
+          "title": "Photos",
+          "about": "219 photos from all round.",
+          "file": "fire-engine-mesh-stage-1.488b068c43.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several photos tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "fire-engine-mesh-stage-2.9a91c6b7a7.webp"
+        },
+        {
+          "title": "Masks",
+          "about": "The object is cut out of each one, so that the room around it is not modelled.",
+          "file": "fire-engine-mesh-stage-3.4a87d41220.webp"
+        }
+      ],
+      "card": "fire-engine-mesh-card.92c959dd70.jpg",
+      "poster": "fire-engine-mesh-poster.b480871c6c.webp",
+      "strip": "fire-engine-mesh-strip.385a3c8717.webp",
+      "compare": {
+        "frame": "117",
+        "width": 1100,
+        "height": 620,
+        "photo": "fire-engine-mesh-beside-photo.f2ba17a38f.webp",
+        "looks": {
+          "model": "fire-engine-mesh-beside-model.d60da253ec.webp",
+          "shape": "fire-engine-mesh-beside-shape.45ee6f9435.webp",
+          "normals": "fire-engine-mesh-beside-normals.dfd3ac87a0.webp",
+          "wire": "fire-engine-mesh-beside-wire.d930c032d4.webp"
+        }
       }
     },
     {
@@ -1121,78 +1121,6 @@
       }
     },
     {
-      "slug": "seaplane-dock-mesh",
-      "title": "Seaplane at the dock",
-      "thing": "seaplane",
-      "about": "The seaplane from the dock, cut out. It was filmed from the ground, so the wings are ragged and their tops are guesswork.",
-      "source": "video",
-      "up": "z",
-      "view": 95,
-      "download": true,
-      "pictures": 326,
-      "colour": "#3b5568",
-      "command": "docker/run.sh capture.mp4 video --fps 3 sfm --undistort \\\n  process --mask sam3 --mask-prompt \"seaplane\" \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.hull-init True",
-      "besides": "The box around it was set by hand, from the measured points inside the masks. The ground was cut away.",
-      "turned": [
-        [
-          0.999978,
-          -0.000221,
-          -0.006663
-        ],
-        [
-          -0.000221,
-          0.997805,
-          -0.066221
-        ],
-        [
-          0.006663,
-          0.066221,
-          0.997783
-        ]
-      ],
-      "file": "seaplane-dock-mesh.86a5c8b21d.glb",
-      "size": 2751336,
-      "count": 299997,
-      "inputs": [
-        "seaplane-dock-mesh-input-1.1d6ea5fd62.webp",
-        "seaplane-dock-mesh-input-2.aa90d44808.webp",
-        "seaplane-dock-mesh-input-3.2841d748ae.webp",
-        "seaplane-dock-mesh-input-4.04131a57f1.webp"
-      ],
-      "stages": [
-        {
-          "title": "Sharp frames",
-          "about": "310 frames, the sharpest of each moment of the video.",
-          "file": "seaplane-dock-mesh-stage-1.8825194867.webp"
-        },
-        {
-          "title": "Camera positions",
-          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
-          "file": "seaplane-dock-mesh-stage-2.39cc450de1.webp"
-        },
-        {
-          "title": "Masks",
-          "about": "The object is cut out of each one, so that the room around it is not modelled.",
-          "file": "seaplane-dock-mesh-stage-3.95eca1a598.webp"
-        }
-      ],
-      "card": "seaplane-dock-mesh-card.b339d154b3.jpg",
-      "poster": "seaplane-dock-mesh-poster.8a5a693d45.webp",
-      "strip": "seaplane-dock-mesh-strip.ff25b1b5f7.webp",
-      "compare": {
-        "frame": "164",
-        "width": 1100,
-        "height": 627,
-        "photo": "seaplane-dock-mesh-beside-photo.56fe748131.webp",
-        "looks": {
-          "model": "seaplane-dock-mesh-beside-model.a63d0158e4.webp",
-          "shape": "seaplane-dock-mesh-beside-shape.4cddc762b6.webp",
-          "normals": "seaplane-dock-mesh-beside-normals.844e11af01.webp",
-          "wire": "seaplane-dock-mesh-beside-wire.45ba28d59a.webp"
-        }
-      }
-    },
-    {
       "slug": "seaplane-dock",
       "title": "Seaplane at the dock",
       "about": "A seaplane parked between its hangar and the water, filmed all the way round.",
@@ -1276,6 +1204,78 @@
           0.862188,
           0.011479
         ]
+      }
+    },
+    {
+      "slug": "seaplane-dock-mesh",
+      "title": "Seaplane at the dock",
+      "thing": "seaplane",
+      "about": "The seaplane from the dock, cut out. It was filmed from the ground, so the wings are ragged and their tops are guesswork.",
+      "source": "video",
+      "up": "z",
+      "view": 95,
+      "download": true,
+      "pictures": 326,
+      "colour": "#3b5568",
+      "command": "docker/run.sh capture.mp4 video --fps 3 sfm --undistort \\\n  process --mask sam3 --mask-prompt \"seaplane\" \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.hull-init True",
+      "besides": "The box around it was set by hand, from the measured points inside the masks. The ground was cut away.",
+      "turned": [
+        [
+          0.999978,
+          -0.000221,
+          -0.006663
+        ],
+        [
+          -0.000221,
+          0.997805,
+          -0.066221
+        ],
+        [
+          0.006663,
+          0.066221,
+          0.997783
+        ]
+      ],
+      "file": "seaplane-dock-mesh.86a5c8b21d.glb",
+      "size": 2751336,
+      "count": 299997,
+      "inputs": [
+        "seaplane-dock-mesh-input-1.1d6ea5fd62.webp",
+        "seaplane-dock-mesh-input-2.aa90d44808.webp",
+        "seaplane-dock-mesh-input-3.2841d748ae.webp",
+        "seaplane-dock-mesh-input-4.04131a57f1.webp"
+      ],
+      "stages": [
+        {
+          "title": "Sharp frames",
+          "about": "310 frames, the sharpest of each moment of the video.",
+          "file": "seaplane-dock-mesh-stage-1.8825194867.webp"
+        },
+        {
+          "title": "Camera positions",
+          "about": "Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.",
+          "file": "seaplane-dock-mesh-stage-2.39cc450de1.webp"
+        },
+        {
+          "title": "Masks",
+          "about": "The object is cut out of each one, so that the room around it is not modelled.",
+          "file": "seaplane-dock-mesh-stage-3.95eca1a598.webp"
+        }
+      ],
+      "card": "seaplane-dock-mesh-card.b339d154b3.jpg",
+      "poster": "seaplane-dock-mesh-poster.8a5a693d45.webp",
+      "strip": "seaplane-dock-mesh-strip.ff25b1b5f7.webp",
+      "compare": {
+        "frame": "164",
+        "width": 1100,
+        "height": 627,
+        "photo": "seaplane-dock-mesh-beside-photo.56fe748131.webp",
+        "looks": {
+          "model": "seaplane-dock-mesh-beside-model.a63d0158e4.webp",
+          "shape": "seaplane-dock-mesh-beside-shape.4cddc762b6.webp",
+          "normals": "seaplane-dock-mesh-beside-normals.844e11af01.webp",
+          "wire": "seaplane-dock-mesh-beside-wire.45ba28d59a.webp"
+        }
       }
     },
     {

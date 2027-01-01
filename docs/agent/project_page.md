@@ -58,7 +58,7 @@ since the web copy keeps every triangle; aim for less than 4 MB. Scans have `up`
 
 Show only the best result of each kind. Several kinds of one object or place get the same `thing`: the gallery then
 shows one card for them, the one that comes first in `models.json`, and their pages have a switch. Put the splats
-first for a place and the mesh first for an object.
+first for a place or a vehicle in its surroundings, and the mesh first for other objects.
 
 **A splat full of needles** is a `.sog` of version 3, the default of `splat-transform`, and Spark 2.4 reads version 2.
 Pass `--sog-version 2` when you write one by hand, as `scripts/export.sh` does.
