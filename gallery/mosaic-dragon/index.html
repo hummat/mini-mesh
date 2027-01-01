@@ -17,8 +17,8 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="../../assets/client-q9NDA-MQ.css">
-<script type="module" src="../../assets/client-BDjWyoNL.js"></script>
+<link rel="stylesheet" href="../../assets/client-CleuSBqT.css">
+<script type="module" src="../../assets/client-Bmtuqf-K.js"></script>
 </head>
 <body data-root="../../" data-assets="https://assets.hummat.com/mini-mesh/">
 <header class="stage alone" style="--stage: #3d5a6b">
@@ -31,7 +31,18 @@
 <a href="../../#start">Quick start</a>
 <a href="https://github.com/hummat/mini-mesh">GitHub</a>
 </nav>
-<div class="under"><a class="made" href="https://hummat.github.io/mini-mesh/gallery/mosaic-dragon/" target="_blank">Mosaic dragon, made with mini-mesh</a>
+<div class="under"><a class="made" href="https://hummat.github.io/mini-mesh/gallery/mosaic-dragon/" target="_blank">Mosaic dragon, made with mini-mesh</a><nav class="modes versions" aria-label="Versions of this model">
+<a href="../../gallery/mosaic-dragon/" aria-current="page"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><g fill="currentColor" stroke="none"><ellipse cx="5" cy="10" rx="4.2" ry="2.4" transform="rotate(-25 5 10)"/><ellipse cx="11.3" cy="9.6" rx="2" ry="3.6" transform="rotate(20 11.3 9.6)" opacity=".7"/><ellipse cx="7.6" cy="4.2" rx="3.2" ry="1.7" transform="rotate(12 7.6 4.2)" opacity=".85"/></g></svg>Splats</a>
+<a href="../../gallery/mosaic-dragon-mesh/"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 14.5 13.5h-13zM4.75 7.5h6.5L8 13.5z"/></svg>Mesh</a>
+<a href="../../gallery/mosaic-dragon-nerf/"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8 14.5 2.5M1.5 8h13M1.5 8l13 5.5"/><g fill="currentColor" stroke="none"><circle cx="6" cy="8" r="1.1"/><circle cx="10" cy="8" r="1.5"/><circle cx="8.6" cy="5" r="1.2"/><circle cx="8.6" cy="11" r="1.2"/></g></svg>NeRF</a>
+</nav>
+<div class="modes overlay" role="group" aria-label="Mesh in the splats" data-mesh="mosaic-dragon-mesh.fdfd8138ea.glb" data-size="2739264">
+<span>Mesh</span>
+<button type="button" data-surface="" aria-pressed="true">Off</button>
+<button type="button" data-surface="lit" aria-pressed="false">Colour</button>
+<button type="button" data-surface="clay" aria-pressed="false">Shape</button>
+<button type="button" data-surface="wire" aria-pressed="false">Wireframe</button>
+</div>
 <div class="modes" role="group" aria-label="Show">
 <button type="button" data-channel="lit" aria-pressed="true">Colour</button>
 <button type="button" data-channel="clay" aria-pressed="false">Shape</button>
@@ -61,8 +72,9 @@
 <form method="dialog"><button>Close</button></form>
 </dialog></div>
 </header>
-<script type="application/json" id="models">[{"slug":"mosaic-dragon","title":"Mosaic dragon","about":"The tiled dragon on the stairs of Park Güell in Barcelona, filmed among its visitors.","source":"video","pictures":228,"colour":"#3d5a6b","up":"z","view":{"eye":[0.3375,0.1446,0.9233],"target":[0.0947,0.1481,0.3151],"limits":{"polar":[0.993,1.628],"distance":[0.26039999999999996,1.3838000000000001]},"clear":0.464},"download":true,"file":"mosaic-dragon.05492973ae.sog","size":15521851,"count":983149,"inputs":["mosaic-dragon-input-1.403cfc8069.webp","mosaic-dragon-input-2.8eb06b5bf4.webp","mosaic-dragon-input-3.b7107ea601.webp","mosaic-dragon-input-4.963e205ac3.webp"],"card":"mosaic-dragon-card.6c911c02fd.jpg","poster":"mosaic-dragon-poster.3ac9b3408d.webp","strip":"mosaic-dragon-strip.569f01c4f5.webp","command":"docker/run.sh capture.mp4 sfm \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000","where":"Park Güell, Barcelona, Spain"}]</script>
-<main class="about">
+<script type="application/json" id="models">[{"slug":"mosaic-dragon","title":"Mosaic dragon","about":"The tiled dragon on the stairs of Park Güell in Barcelona, filmed among its visitors.","source":"video","pictures":228,"colour":"#3d5a6b","up":"z","view":{"target":[0.0947,0.1481,0.3151],"eye":[0.3375,0.1446,0.9233],"clear":0.464,"limits":{"azimuth":[-0.47,2.443],"polar":[0.663,1.78],"distance":[0.26,1.35]}},"download":true,"command":"docker/run.sh capture.mp4 sfm \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000","where":"Park Güell, Barcelona, Spain","thing":"mosaic-dragon","old_limits":{"azimuth":[-1.309,2.443],"polar":[0.785,1.466],"distance":[0.35,1]},"file":"mosaic-dragon.05492973ae.sog","size":15521851,"count":983149,"inputs":["mosaic-dragon-input-1.403cfc8069.webp","mosaic-dragon-input-2.8eb06b5bf4.webp","mosaic-dragon-input-3.b7107ea601.webp","mosaic-dragon-input-4.963e205ac3.webp"],"stages":[{"title":"Sharp frames","about":"228 frames, the sharpest of each moment of the video.","file":"mosaic-dragon-stage-1.74208d04b9.webp"},{"title":"Camera positions","about":"Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.","file":"mosaic-dragon-stage-2.28eca4992d.webp"}],"card":"mosaic-dragon-card.6c911c02fd.jpg","poster":"mosaic-dragon-poster.3ac9b3408d.webp","strip":"mosaic-dragon-strip.569f01c4f5.webp","compare":{"frame":"46","width":1080,"height":1344,"photo":"mosaic-dragon-beside-photo.82450e1492.webp","looks":{"model":"mosaic-dragon-beside-model.bf499802d1.webp"}},"overlay":{"slug":"mosaic-dragon-mesh","matrix":[0.810308,0,0,-0.145563,0,0.810308,0,0.084188,0,0,0.810308,0.188835]}}]</script>
+<main>
+<div class="about">
 <nav class="beside" aria-label="Other models"><a rel="prev" href="../../gallery/teapot/">← Teapot </a><a rel="next" href="../../gallery/gramophone/"> Gramophone →</a></nav>
 <h1>Mosaic dragon</h1>
 <p>The tiled dragon on the stairs of Park Güell in Barcelona, filmed among its visitors.</p>
@@ -80,12 +92,37 @@
 <img src="https://assets.hummat.com/mini-mesh/mosaic-dragon-input-4.963e205ac3.webp" alt="" loading="lazy">
 </div>
 
+</div>
+<section class="steps">
+<div>
+<h2>Beside a frame</h2>
+<p>Drag the edge to compare frame 46 with the splats, seen by the same camera.</p>
+
+</div>
+<div class="slider" style="--shape: 0.8036">
+<img src="https://assets.hummat.com/mini-mesh/mosaic-dragon-beside-photo.82450e1492.webp" alt="frame 46: mosaic dragon" loading="lazy" width="1080" height="1344">
+<div class="over">
+<div data-step="model"><img src="https://assets.hummat.com/mini-mesh/mosaic-dragon-beside-model.bf499802d1.webp" alt="The finished model with its colour." loading="lazy" width="1080" height="1344"></div>
+</div>
+<input type="range" min="0" max="100" value="50" step="0.5" aria-label="How much of the frame shows, in percent">
+</div>
+</section>
+
+<section class="way">
+<h2>Step by step</h2>
+<ol>
+<li><img src="https://assets.hummat.com/mini-mesh/mosaic-dragon-stage-1.74208d04b9.webp" alt="" loading="lazy"><h3>Sharp frames</h3><p>228 frames, the sharpest of each moment of the video.</p></li>
+<li><img src="https://assets.hummat.com/mini-mesh/mosaic-dragon-stage-2.28eca4992d.webp" alt="" loading="lazy"><h3>Camera positions</h3><p>Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.</p></li>
+</ol>
+</section>
+<div class="about">
 <h2>How it was made</h2>
 <div class="code"><pre><code id="command">docker/run.sh capture.mp4 sfm \
   train --preset splat-web \
   --pipeline.model.max-gs-num 1000000</code></pre><button type="button" data-copy="#command">Copy</button></div>
 <h2>Put it on your page</h2>
 <div class="code"><pre><code id="embed">&lt;iframe src=&quot;https://hummat.github.io/mini-mesh/gallery/mosaic-dragon/?embed&quot; title=&quot;Mosaic dragon, 3D model&quot; width=&quot;640&quot; height=&quot;480&quot; style=&quot;border: 0&quot; loading=&quot;lazy&quot; allowfullscreen&gt;&lt;/iframe&gt;</code></pre><button type="button" data-copy="#embed">Copy</button></div>
+</div>
 </main>
 <footer>
 <p>mini-mesh is <a href="https://github.com/hummat/mini-mesh/blob/main/LICENSE">MIT licensed</a>; the parts it runs have <a href="https://github.com/hummat/mini-mesh/blob/main/docs/licences.md">their own terms</a>.

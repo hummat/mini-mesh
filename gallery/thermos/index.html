@@ -17,8 +17,8 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="../../assets/client-q9NDA-MQ.css">
-<script type="module" src="../../assets/client-BDjWyoNL.js"></script>
+<link rel="stylesheet" href="../../assets/client-CleuSBqT.css">
+<script type="module" src="../../assets/client-Bmtuqf-K.js"></script>
 </head>
 <body data-root="../../" data-assets="https://assets.hummat.com/mini-mesh/">
 <header class="stage alone" style="--stage: #6b5a49">
@@ -35,11 +35,13 @@
 <a href="../../gallery/thermos/" aria-current="page"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 14.5 13.5h-13zM4.75 7.5h6.5L8 13.5z"/></svg>Mesh</a>
 <a href="../../gallery/thermos-model/"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 14.5 13.5h-13z" stroke-dasharray="2.4 1.9"/></svg>Generated</a>
 </nav>
+<p class="scale" hidden><span class="ramp" style="background: linear-gradient(90deg, #440154, #472d7b, #3b528b, #2c728e, #21918c, #28ae80, #5ec962, #addc30, #fde725)"></span> 0 to 1 % off</p>
 <div class="modes" role="group" aria-label="Show">
 <button type="button" data-channel="lit" aria-pressed="true">Colour</button>
 <button type="button" data-channel="clay" aria-pressed="false">Shape</button>
 <button type="button" data-channel="normals" aria-pressed="false">Normals</button>
 <button type="button" data-channel="wire" aria-pressed="false">Wireframe</button>
+<button type="button" data-channel="error" aria-pressed="false">Error</button>
 </div>
 <label class="backdrop">Backdrop <select>
 <option value="">Plain</option>
@@ -58,15 +60,16 @@
 <tr><th>Move</th><td>drag with the right button, or <kbd>Shift</kbd> and an arrow</td></tr>
 <tr><th>Zoom</th><td>click the model, then the wheel, or <kbd>+</kbd> <kbd>−</kbd></td></tr>
 <tr><th>First view</th><td><kbd>.</kbd></td></tr>
-<tr><th>Colour, shape, normals, wireframe</th><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td></tr>
+<tr><th>Colour, shape, normals, wireframe, error</th><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> <kbd>5</kbd></td></tr>
 <tr><th>Previous and next model</th><td><kbd>[</kbd> <kbd>]</kbd></td></tr>
 </table>
 <form method="dialog"><button>Close</button></form>
 </dialog></div>
 </header>
-<script type="application/json" id="models">[{"slug":"thermos","title":"Thermos","about":"A dented steel thermos in worn green paint, rebuilt from rendered pictures.","source":"renders","pictures":84,"colour":"#6b5a49","up":"z","view":30,"download":true,"credit":{"title":"Modified Thermos","by":"Alex Weber","licence":"CC0","url":"https://polyhaven.com/a/modified_thermos"},"file":"thermos.744a64bc63.glb","size":2144748,"count":299997,"inputs":["thermos-input-1.cb5272e708.webp","thermos-input-2.0c02351782.webp","thermos-input-3.89fce007ce.webp","thermos-input-4.c0fd52e61b.webp"],"card":"thermos-card.18ca3552d5.jpg","poster":"thermos-poster.51d7af6076.webp","strip":"thermos-strip.ec4003172c.webp","thing":"thermos","command":"docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3"}]</script>
-<main class="about">
-<nav class="beside" aria-label="Other models"><a rel="prev" href="../../gallery/wall-telephone/">← Wall telephone </a><span></span></nav>
+<script type="application/json" id="models">[{"slug":"thermos","title":"Thermos","about":"A dented steel thermos in worn green paint, rebuilt from rendered pictures.","source":"renders","pictures":84,"colour":"#6b5a49","up":"z","view":30,"download":true,"credit":{"title":"Modified Thermos","by":"Alex Weber","licence":"CC0","url":"https://polyhaven.com/a/modified_thermos"},"thing":"thermos","command":"docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3","file":"thermos.744a64bc63.glb","size":2144748,"count":299997,"inputs":["thermos-input-1.cb5272e708.webp","thermos-input-2.0c02351782.webp","thermos-input-3.89fce007ce.webp","thermos-input-4.c0fd52e61b.webp"],"truth":{"scale":1,"rows":[["Mean distance from the model to the exact surface","0.05 %"],["Nine tenths of the model lie within","0.09 %"],["Mean distance from the exact surface to the model","0.06 %"],["Overlap of the outlines in 12 further pictures","99.6 %"],["Likeness to those pictures (SSIM, 1 is the same)","0.89"]],"file":"thermos-error.f2578de21f.glb","size":708192},"stages":[{"title":"Pictures","about":"84 pictures from all round.","file":"thermos-stage-1.b994b6fbff.webp"},{"title":"Camera positions","about":"Points found in several pictures tell where each one was taken (orange), here around the finished model.","file":"thermos-stage-2.4f23c478a8.webp"}],"card":"thermos-card.18ca3552d5.jpg","poster":"thermos-poster.51d7af6076.webp","strip":"thermos-strip.ec4003172c.webp","compare":{"frame":"43","width":425,"height":776,"photo":"thermos-beside-photo.7ac413ca4d.webp","looks":{"model":"thermos-beside-model.c3e5283ba7.webp","shape":"thermos-beside-shape.63a66604d7.webp","normals":"thermos-beside-normals.c7659fed21.webp","wire":"thermos-beside-wire.d38fdc4026.webp","error":"thermos-beside-error.f5d6cd0af8.webp"}}}]</script>
+<main>
+<div class="about">
+<nav class="beside" aria-label="Other models"><a rel="prev" href="../../gallery/wall-telephone/">← Wall telephone </a><a rel="next" href="../../gallery/gaudi-batllo-chair/"> Gaudí chair from Casa Batlló →</a></nav>
 <h1>Thermos</h1>
 <p>A dented steel thermos in worn green paint, rebuilt from rendered pictures.</p>
 <dl class="rows">
@@ -83,11 +86,61 @@
 <img src="https://assets.hummat.com/mini-mesh/thermos-input-4.c0fd52e61b.webp" alt="" loading="lazy">
 </div>
 
+</div>
+<section class="steps">
+<div>
+<h2>Beside a picture</h2>
+<p>Drag the edge to compare picture 43 with the model, seen by the same camera.</p>
+<div class="modes" role="group" aria-label="Show the model's">
+<button type="button" value="model" aria-pressed="true">Colour</button>
+<button type="button" value="shape" aria-pressed="false">Shape</button>
+<button type="button" value="normals" aria-pressed="false">Normals</button>
+<button type="button" value="wire" aria-pressed="false">Wireframe</button>
+<button type="button" value="error" aria-pressed="false">Error</button>
+</div>
+<p data-step="model">The finished model with its colour.</p>
+<p data-step="shape" hidden>The shape alone.</p>
+<p data-step="normals" hidden>The direction the surface faces, as a colour.</p>
+<p data-step="wire" hidden>The triangles the surface is made of.</p>
+<p data-step="error" hidden>How far the surface lies from the exact one, from dark (exact) to yellow.</p>
+</div>
+<div class="slider" style="--shape: 0.5477">
+<img src="https://assets.hummat.com/mini-mesh/thermos-beside-photo.7ac413ca4d.webp" alt="picture 43: thermos" loading="lazy" width="425" height="776">
+<div class="over">
+<div data-step="model"><img src="https://assets.hummat.com/mini-mesh/thermos-beside-model.c3e5283ba7.webp" alt="The finished model with its colour." loading="lazy" width="425" height="776"></div>
+<div data-step="shape" hidden><img src="https://assets.hummat.com/mini-mesh/thermos-beside-shape.63a66604d7.webp" alt="The shape alone." loading="lazy" width="425" height="776"></div>
+<div data-step="normals" hidden><img src="https://assets.hummat.com/mini-mesh/thermos-beside-normals.c7659fed21.webp" alt="The direction the surface faces, as a colour." loading="lazy" width="425" height="776"></div>
+<div data-step="wire" hidden><img src="https://assets.hummat.com/mini-mesh/thermos-beside-wire.d38fdc4026.webp" alt="The triangles the surface is made of." loading="lazy" width="425" height="776"></div>
+<div data-step="error" hidden><img src="https://assets.hummat.com/mini-mesh/thermos-beside-error.f5d6cd0af8.webp" alt="How far the surface lies from the exact one, from dark (exact) to yellow." loading="lazy" width="425" height="776"></div>
+</div>
+<input type="range" min="0" max="100" value="50" step="0.5" aria-label="How much of the picture shows, in percent">
+</div>
+</section>
+<section class="exact">
+<h2>Measured against the exact model</h2>
+<p>These pictures were rendered from a known 3D model, so the distance to its surface can be measured. Distances are shares of the object's largest dimension, and only surface that some picture shows counts. <b>Error</b> in the 3D view above colours the whole model by them, the unseen underside too: <span class="ramp" style="background: linear-gradient(90deg, #440154, #472d7b, #3b528b, #2c728e, #21918c, #28ae80, #5ec962, #addc30, #fde725)"></span> 0 to 1 % off.</p>
+<dl class="rows">
+<div><dt>Mean distance from the model to the exact surface</dt><dd>0.05 %</dd></div>
+<div><dt>Nine tenths of the model lie within</dt><dd>0.09 %</dd></div>
+<div><dt>Mean distance from the exact surface to the model</dt><dd>0.06 %</dd></div>
+<div><dt>Overlap of the outlines in 12 further pictures</dt><dd>99.6 %</dd></div>
+<div><dt>Likeness to those pictures (SSIM, 1 is the same)</dt><dd>0.89</dd></div>
+</dl>
+</section>
+<section class="way">
+<h2>Step by step</h2>
+<ol>
+<li><img src="https://assets.hummat.com/mini-mesh/thermos-stage-1.b994b6fbff.webp" alt="" loading="lazy"><h3>Pictures</h3><p>84 pictures from all round.</p></li>
+<li><img src="https://assets.hummat.com/mini-mesh/thermos-stage-2.4f23c478a8.webp" alt="" loading="lazy"><h3>Camera positions</h3><p>Points found in several pictures tell where each one was taken (orange), here around the finished model.</p></li>
+</ol>
+</section>
+<div class="about">
 <h2>How it was made</h2>
 <div class="code"><pre><code id="command">docker/run.sh renders/ sfm process --mask rembg \
   train --preset object-best --normal-prior moge3</code></pre><button type="button" data-copy="#command">Copy</button></div>
 <h2>Put it on your page</h2>
 <div class="code"><pre><code id="embed">&lt;iframe src=&quot;https://hummat.github.io/mini-mesh/gallery/thermos/?embed&quot; title=&quot;Thermos, 3D model&quot; width=&quot;640&quot; height=&quot;480&quot; style=&quot;border: 0&quot; loading=&quot;lazy&quot; allowfullscreen&gt;&lt;/iframe&gt;</code></pre><button type="button" data-copy="#embed">Copy</button></div>
+</div>
 </main>
 <footer>
 <p>mini-mesh is <a href="https://github.com/hummat/mini-mesh/blob/main/LICENSE">MIT licensed</a>; the parts it runs have <a href="https://github.com/hummat/mini-mesh/blob/main/docs/licences.md">their own terms</a>.

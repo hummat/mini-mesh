@@ -17,8 +17,8 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="../../assets/client-q9NDA-MQ.css">
-<script type="module" src="../../assets/client-BDjWyoNL.js"></script>
+<link rel="stylesheet" href="../../assets/client-CleuSBqT.css">
+<script type="module" src="../../assets/client-Bmtuqf-K.js"></script>
 </head>
 <body data-root="../../" data-assets="https://assets.hummat.com/mini-mesh/">
 <header class="stage alone" style="--stage: #4b5748">
@@ -35,7 +35,15 @@
 <a href="../../gallery/teapot/"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 14.5 13.5h-13zM4.75 7.5h6.5L8 13.5z"/></svg>Mesh</a>
 <a href="../../gallery/teapot-splat/" aria-current="page"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><g fill="currentColor" stroke="none"><ellipse cx="5" cy="10" rx="4.2" ry="2.4" transform="rotate(-25 5 10)"/><ellipse cx="11.3" cy="9.6" rx="2" ry="3.6" transform="rotate(20 11.3 9.6)" opacity=".7"/><ellipse cx="7.6" cy="4.2" rx="3.2" ry="1.7" transform="rotate(12 7.6 4.2)" opacity=".85"/></g></svg>Splats</a>
 <a href="../../gallery/teapot-nerf/"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8 14.5 2.5M1.5 8h13M1.5 8l13 5.5"/><g fill="currentColor" stroke="none"><circle cx="6" cy="8" r="1.1"/><circle cx="10" cy="8" r="1.5"/><circle cx="8.6" cy="5" r="1.2"/><circle cx="8.6" cy="11" r="1.2"/></g></svg>NeRF</a>
+<a href="../../gallery/teapot-model/"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 14.5 13.5h-13z" stroke-dasharray="2.4 1.9"/></svg>Generated</a>
 </nav>
+<div class="modes overlay" role="group" aria-label="Mesh in the splats" data-mesh="teapot.da18440874.glb" data-size="2491836">
+<span>Mesh</span>
+<button type="button" data-surface="" aria-pressed="true">Off</button>
+<button type="button" data-surface="lit" aria-pressed="false">Colour</button>
+<button type="button" data-surface="clay" aria-pressed="false">Shape</button>
+<button type="button" data-surface="wire" aria-pressed="false">Wireframe</button>
+</div>
 <div class="modes" role="group" aria-label="Show">
 <button type="button" data-channel="lit" aria-pressed="true">Colour</button>
 <button type="button" data-channel="clay" aria-pressed="false">Shape</button>
@@ -65,8 +73,9 @@
 <form method="dialog"><button>Close</button></form>
 </dialog></div>
 </header>
-<script type="application/json" id="models">[{"slug":"teapot-splat","title":"Teapot","about":"A cast-iron teapot on a wooden stool in the garden, as splats.","source":"video","pictures":142,"colour":"#4b5748","up":"z","view":{"eye":[0.1391,0.3849,-0.831],"target":[0.0211,0.1704,-0.1373],"limits":{"polar":[0.579,1.447],"distance":[0.39840000000000003,1.1649]},"clear":0.6},"download":true,"file":"teapot-splat.1aa033b4c7.sog","size":15339858,"count":980897,"inputs":["teapot-splat-input-1.aafad59bdd.webp","teapot-splat-input-2.9afd4992c4.webp","teapot-splat-input-3.0695712682.webp","teapot-splat-input-4.2b76cd6316.webp"],"card":"teapot-splat-card.7af138c6c1.jpg","poster":"teapot-splat-poster.fa87d0083b.webp","strip":"teapot-splat-strip.0ada7b0602.webp","thing":"teapot","command":"docker/run.sh capture.mp4 video --fps 4 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000"}]</script>
-<main class="about">
+<script type="application/json" id="models">[{"slug":"teapot-splat","title":"Teapot","about":"A cast-iron teapot on a wooden stool in the garden, as splats.","source":"video","pictures":142,"colour":"#4b5748","up":"z","view":{"eye":[0.1391,0.3849,-0.831],"target":[0.0211,0.1704,-0.1373],"limits":{"polar":[0.489,1.497],"distance":[0.299,1.631]},"clear":0.6},"download":true,"thing":"teapot","command":"docker/run.sh capture.mp4 video --fps 4 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000","file":"teapot-splat.1aa033b4c7.sog","size":15339858,"count":980897,"inputs":["teapot-splat-input-1.aafad59bdd.webp","teapot-splat-input-2.9afd4992c4.webp","teapot-splat-input-3.0695712682.webp","teapot-splat-input-4.2b76cd6316.webp"],"stages":[{"title":"Sharp frames","about":"142 frames, the sharpest of each moment of the video.","file":"teapot-splat-stage-1.f0f907eeed.webp"},{"title":"Camera positions","about":"Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.","file":"teapot-splat-stage-2.1008b3ea6a.webp"}],"card":"teapot-splat-card.7af138c6c1.jpg","poster":"teapot-splat-poster.fa87d0083b.webp","strip":"teapot-splat-strip.0ada7b0602.webp","compare":{"frame":"72","width":1100,"height":1375,"photo":"teapot-splat-beside-photo.4105bf0210.webp","looks":{"model":"teapot-splat-beside-model.a3db53424c.webp"}},"overlay":{"slug":"teapot","matrix":[0.300927,0.000311,-0.010961,0.035368,0.000311,0.300643,0.017074,-0.000207,0.010961,-0.017074,0.300443,0.140084]}}]</script>
+<main>
+<div class="about">
 <nav class="beside" aria-label="Other models"><a rel="prev" href="../../gallery/plane-wreck/">← Plane wreck </a><a rel="next" href="../../gallery/mosaic-dragon/"> Mosaic dragon →</a></nav>
 <h1>Teapot</h1>
 <p>A cast-iron teapot on a wooden stool in the garden, as splats.</p>
@@ -83,12 +92,37 @@
 <img src="https://assets.hummat.com/mini-mesh/teapot-splat-input-4.2b76cd6316.webp" alt="" loading="lazy">
 </div>
 
+</div>
+<section class="steps">
+<div>
+<h2>Beside a frame</h2>
+<p>Drag the edge to compare frame 72 with the splats, seen by the same camera.</p>
+
+</div>
+<div class="slider" style="--shape: 0.8000">
+<img src="https://assets.hummat.com/mini-mesh/teapot-splat-beside-photo.4105bf0210.webp" alt="frame 72: teapot" loading="lazy" width="1100" height="1375">
+<div class="over">
+<div data-step="model"><img src="https://assets.hummat.com/mini-mesh/teapot-splat-beside-model.a3db53424c.webp" alt="The finished model with its colour." loading="lazy" width="1100" height="1375"></div>
+</div>
+<input type="range" min="0" max="100" value="50" step="0.5" aria-label="How much of the frame shows, in percent">
+</div>
+</section>
+
+<section class="way">
+<h2>Step by step</h2>
+<ol>
+<li><img src="https://assets.hummat.com/mini-mesh/teapot-splat-stage-1.f0f907eeed.webp" alt="" loading="lazy"><h3>Sharp frames</h3><p>142 frames, the sharpest of each moment of the video.</p></li>
+<li><img src="https://assets.hummat.com/mini-mesh/teapot-splat-stage-2.1008b3ea6a.webp" alt="" loading="lazy"><h3>Camera positions</h3><p>Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.</p></li>
+</ol>
+</section>
+<div class="about">
 <h2>How it was made</h2>
 <div class="code"><pre><code id="command">docker/run.sh capture.mp4 video --fps 4 sfm --undistort \
   train --preset splat-web \
   --pipeline.model.max-gs-num 1000000</code></pre><button type="button" data-copy="#command">Copy</button></div>
 <h2>Put it on your page</h2>
 <div class="code"><pre><code id="embed">&lt;iframe src=&quot;https://hummat.github.io/mini-mesh/gallery/teapot-splat/?embed&quot; title=&quot;Teapot, 3D model&quot; width=&quot;640&quot; height=&quot;480&quot; style=&quot;border: 0&quot; loading=&quot;lazy&quot; allowfullscreen&gt;&lt;/iframe&gt;</code></pre><button type="button" data-copy="#embed">Copy</button></div>
+</div>
 </main>
 <footer>
 <p>mini-mesh is <a href="https://github.com/hummat/mini-mesh/blob/main/LICENSE">MIT licensed</a>; the parts it runs have <a href="https://github.com/hummat/mini-mesh/blob/main/docs/licences.md">their own terms</a>.

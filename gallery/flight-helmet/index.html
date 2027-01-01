@@ -17,8 +17,8 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="../../assets/client-q9NDA-MQ.css">
-<script type="module" src="../../assets/client-BDjWyoNL.js"></script>
+<link rel="stylesheet" href="../../assets/client-CleuSBqT.css">
+<script type="module" src="../../assets/client-Bmtuqf-K.js"></script>
 </head>
 <body data-root="../../" data-assets="https://assets.hummat.com/mini-mesh/">
 <header class="stage alone" style="--stage: #4a6272">
@@ -31,12 +31,17 @@
 <a href="../../#start">Quick start</a>
 <a href="https://github.com/hummat/mini-mesh">GitHub</a>
 </nav>
-<div class="under"><a class="made" href="https://hummat.github.io/mini-mesh/gallery/flight-helmet/" target="_blank">Flight helmet, made with mini-mesh</a>
+<div class="under"><a class="made" href="https://hummat.github.io/mini-mesh/gallery/flight-helmet/" target="_blank">Flight helmet, made with mini-mesh</a><nav class="modes versions" aria-label="Versions of this model">
+<a href="../../gallery/flight-helmet/" aria-current="page"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 14.5 13.5h-13zM4.75 7.5h6.5L8 13.5z"/></svg>Mesh</a>
+<a href="../../gallery/flight-helmet-model/"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 14.5 13.5h-13z" stroke-dasharray="2.4 1.9"/></svg>Generated</a>
+</nav>
+<p class="scale" hidden><span class="ramp" style="background: linear-gradient(90deg, #440154, #472d7b, #3b528b, #2c728e, #21918c, #28ae80, #5ec962, #addc30, #fde725)"></span> 0 to 1 % off</p>
 <div class="modes" role="group" aria-label="Show">
 <button type="button" data-channel="lit" aria-pressed="true">Colour</button>
 <button type="button" data-channel="clay" aria-pressed="false">Shape</button>
 <button type="button" data-channel="normals" aria-pressed="false">Normals</button>
 <button type="button" data-channel="wire" aria-pressed="false">Wireframe</button>
+<button type="button" data-channel="error" aria-pressed="false">Error</button>
 </div>
 <label class="backdrop">Backdrop <select>
 <option value="">Plain</option>
@@ -55,14 +60,15 @@
 <tr><th>Move</th><td>drag with the right button, or <kbd>Shift</kbd> and an arrow</td></tr>
 <tr><th>Zoom</th><td>click the model, then the wheel, or <kbd>+</kbd> <kbd>−</kbd></td></tr>
 <tr><th>First view</th><td><kbd>.</kbd></td></tr>
-<tr><th>Colour, shape, normals, wireframe</th><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td></tr>
+<tr><th>Colour, shape, normals, wireframe, error</th><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> <kbd>5</kbd></td></tr>
 <tr><th>Previous and next model</th><td><kbd>[</kbd> <kbd>]</kbd></td></tr>
 </table>
 <form method="dialog"><button>Close</button></form>
 </dialog></div>
 </header>
-<script type="application/json" id="models">[{"slug":"flight-helmet","title":"Flight helmet","about":"A leather flying helmet with goggles and oxygen mask on a wooden stand.","source":"renders","pictures":84,"colour":"#4a6272","up":"z","view":-20,"download":true,"credit":{"title":"Flight Helmet","by":"Gary Hsu","licence":"CC0","url":"https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/FlightHelmet"},"file":"flight-helmet.4592ba0a9c.glb","size":2812544,"count":299995,"inputs":["flight-helmet-input-1.f5b89eef3a.webp","flight-helmet-input-2.201f9c255b.webp","flight-helmet-input-3.b2969a3ba6.webp","flight-helmet-input-4.f21a1b38f2.webp"],"card":"flight-helmet-card.b8055d8717.jpg","poster":"flight-helmet-poster.52b64a4f50.webp","strip":"flight-helmet-strip.90c367bdba.webp","command":"docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3"}]</script>
-<main class="about">
+<script type="application/json" id="models">[{"slug":"flight-helmet","title":"Flight helmet","about":"A leather flying helmet with goggles and oxygen mask on a wooden stand.","source":"renders","pictures":84,"colour":"#4a6272","up":"z","view":-20,"download":true,"credit":{"title":"Flight Helmet","by":"Gary Hsu","licence":"CC0","url":"https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/FlightHelmet"},"command":"docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3","thing":"flight-helmet","file":"flight-helmet.4592ba0a9c.glb","size":2812544,"count":299995,"inputs":["flight-helmet-input-1.f5b89eef3a.webp","flight-helmet-input-2.201f9c255b.webp","flight-helmet-input-3.b2969a3ba6.webp","flight-helmet-input-4.f21a1b38f2.webp"],"truth":{"scale":1,"rows":[["Mean distance from the model to the exact surface","0.40 %"],["Nine tenths of the model lie within","0.51 %"],["Mean distance from the exact surface to the model","0.37 %"],["Overlap of the outlines in 12 further pictures","97.6 %"],["Likeness to those pictures (SSIM, 1 is the same)","0.78"]],"file":"flight-helmet-error.dd73fef631.glb","size":740112},"stages":[{"title":"Pictures","about":"84 pictures from all round.","file":"flight-helmet-stage-1.252c7c1557.webp"},{"title":"Camera positions","about":"Points found in several pictures tell where each one was taken (orange), here around the finished model.","file":"flight-helmet-stage-2.6c71564c70.webp"}],"card":"flight-helmet-card.b8055d8717.jpg","poster":"flight-helmet-poster.52b64a4f50.webp","strip":"flight-helmet-strip.90c367bdba.webp","compare":{"frame":"3","width":544,"height":849,"photo":"flight-helmet-beside-photo.82f3720a52.webp","looks":{"model":"flight-helmet-beside-model.6a837dee7e.webp","shape":"flight-helmet-beside-shape.929ddd07d9.webp","normals":"flight-helmet-beside-normals.56fa8001b4.webp","wire":"flight-helmet-beside-wire.d9b78865c8.webp","error":"flight-helmet-beside-error.f1954a186a.webp"}}}]</script>
+<main>
+<div class="about">
 <nav class="beside" aria-label="Other models"><a rel="prev" href="../../gallery/gaudi-armchair/">← Gaudí armchair </a><a rel="next" href="../../gallery/car-under-tree/"> Car wreck →</a></nav>
 <h1>Flight helmet</h1>
 <p>A leather flying helmet with goggles and oxygen mask on a wooden stand.</p>
@@ -80,11 +86,61 @@
 <img src="https://assets.hummat.com/mini-mesh/flight-helmet-input-4.f21a1b38f2.webp" alt="" loading="lazy">
 </div>
 
+</div>
+<section class="steps">
+<div>
+<h2>Beside a picture</h2>
+<p>Drag the edge to compare picture 3 with the model, seen by the same camera.</p>
+<div class="modes" role="group" aria-label="Show the model's">
+<button type="button" value="model" aria-pressed="true">Colour</button>
+<button type="button" value="shape" aria-pressed="false">Shape</button>
+<button type="button" value="normals" aria-pressed="false">Normals</button>
+<button type="button" value="wire" aria-pressed="false">Wireframe</button>
+<button type="button" value="error" aria-pressed="false">Error</button>
+</div>
+<p data-step="model">The finished model with its colour.</p>
+<p data-step="shape" hidden>The shape alone.</p>
+<p data-step="normals" hidden>The direction the surface faces, as a colour.</p>
+<p data-step="wire" hidden>The triangles the surface is made of.</p>
+<p data-step="error" hidden>How far the surface lies from the exact one, from dark (exact) to yellow.</p>
+</div>
+<div class="slider" style="--shape: 0.6408">
+<img src="https://assets.hummat.com/mini-mesh/flight-helmet-beside-photo.82f3720a52.webp" alt="picture 3: flight helmet" loading="lazy" width="544" height="849">
+<div class="over">
+<div data-step="model"><img src="https://assets.hummat.com/mini-mesh/flight-helmet-beside-model.6a837dee7e.webp" alt="The finished model with its colour." loading="lazy" width="544" height="849"></div>
+<div data-step="shape" hidden><img src="https://assets.hummat.com/mini-mesh/flight-helmet-beside-shape.929ddd07d9.webp" alt="The shape alone." loading="lazy" width="544" height="849"></div>
+<div data-step="normals" hidden><img src="https://assets.hummat.com/mini-mesh/flight-helmet-beside-normals.56fa8001b4.webp" alt="The direction the surface faces, as a colour." loading="lazy" width="544" height="849"></div>
+<div data-step="wire" hidden><img src="https://assets.hummat.com/mini-mesh/flight-helmet-beside-wire.d9b78865c8.webp" alt="The triangles the surface is made of." loading="lazy" width="544" height="849"></div>
+<div data-step="error" hidden><img src="https://assets.hummat.com/mini-mesh/flight-helmet-beside-error.f1954a186a.webp" alt="How far the surface lies from the exact one, from dark (exact) to yellow." loading="lazy" width="544" height="849"></div>
+</div>
+<input type="range" min="0" max="100" value="50" step="0.5" aria-label="How much of the picture shows, in percent">
+</div>
+</section>
+<section class="exact">
+<h2>Measured against the exact model</h2>
+<p>These pictures were rendered from a known 3D model, so the distance to its surface can be measured. Distances are shares of the object's largest dimension, and only surface that some picture shows counts. <b>Error</b> in the 3D view above colours the whole model by them, the unseen underside too: <span class="ramp" style="background: linear-gradient(90deg, #440154, #472d7b, #3b528b, #2c728e, #21918c, #28ae80, #5ec962, #addc30, #fde725)"></span> 0 to 1 % off.</p>
+<dl class="rows">
+<div><dt>Mean distance from the model to the exact surface</dt><dd>0.40 %</dd></div>
+<div><dt>Nine tenths of the model lie within</dt><dd>0.51 %</dd></div>
+<div><dt>Mean distance from the exact surface to the model</dt><dd>0.37 %</dd></div>
+<div><dt>Overlap of the outlines in 12 further pictures</dt><dd>97.6 %</dd></div>
+<div><dt>Likeness to those pictures (SSIM, 1 is the same)</dt><dd>0.78</dd></div>
+</dl>
+</section>
+<section class="way">
+<h2>Step by step</h2>
+<ol>
+<li><img src="https://assets.hummat.com/mini-mesh/flight-helmet-stage-1.252c7c1557.webp" alt="" loading="lazy"><h3>Pictures</h3><p>84 pictures from all round.</p></li>
+<li><img src="https://assets.hummat.com/mini-mesh/flight-helmet-stage-2.6c71564c70.webp" alt="" loading="lazy"><h3>Camera positions</h3><p>Points found in several pictures tell where each one was taken (orange), here around the finished model.</p></li>
+</ol>
+</section>
+<div class="about">
 <h2>How it was made</h2>
 <div class="code"><pre><code id="command">docker/run.sh renders/ sfm process --mask rembg \
   train --preset object-best --normal-prior moge3</code></pre><button type="button" data-copy="#command">Copy</button></div>
 <h2>Put it on your page</h2>
 <div class="code"><pre><code id="embed">&lt;iframe src=&quot;https://hummat.github.io/mini-mesh/gallery/flight-helmet/?embed&quot; title=&quot;Flight helmet, 3D model&quot; width=&quot;640&quot; height=&quot;480&quot; style=&quot;border: 0&quot; loading=&quot;lazy&quot; allowfullscreen&gt;&lt;/iframe&gt;</code></pre><button type="button" data-copy="#embed">Copy</button></div>
+</div>
 </main>
 <footer>
 <p>mini-mesh is <a href="https://github.com/hummat/mini-mesh/blob/main/LICENSE">MIT licensed</a>; the parts it runs have <a href="https://github.com/hummat/mini-mesh/blob/main/docs/licences.md">their own terms</a>.

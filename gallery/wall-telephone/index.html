@@ -17,8 +17,8 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="../../assets/client-q9NDA-MQ.css">
-<script type="module" src="../../assets/client-BDjWyoNL.js"></script>
+<link rel="stylesheet" href="../../assets/client-CleuSBqT.css">
+<script type="module" src="../../assets/client-Bmtuqf-K.js"></script>
 </head>
 <body data-root="../../" data-assets="https://assets.hummat.com/mini-mesh/">
 <header class="stage alone" style="--stage: #5b4636">
@@ -64,9 +64,10 @@
 <form method="dialog"><button>Close</button></form>
 </dialog></div>
 </header>
-<script type="application/json" id="models">[{"slug":"wall-telephone","title":"Wall telephone","about":"An old wooden wall telephone in a Gaudí house, as splats.","source":"photos","pictures":57,"colour":"#5b4636","up":"z","view":{"eye":[0.6816,-0.0656,0.9568],"target":[0.0473,0.0531,0.15],"limits":{"polar":[1.262,1.765],"distance":[0.2988,1.1363],"azimuth":[-0.189,1.631]},"clear":0.456},"download":true,"file":"wall-telephone.40888e7da1.sog","size":13124926,"count":908273,"inputs":["wall-telephone-input-1.b7021de027.webp","wall-telephone-input-2.3909fb48d1.webp","wall-telephone-input-3.0da34c6595.webp","wall-telephone-input-4.f922ee2588.webp"],"card":"wall-telephone-card.88e8b1b39f.jpg","poster":"wall-telephone-poster.4047014c02.webp","strip":"wall-telephone-strip.493f66e73b.webp","thing":"wall-telephone","command":"docker/run.sh photos/ sfm \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000","where":"Casa Milà, Barcelona, Spain"}]</script>
-<main class="about">
-<nav class="beside" aria-label="Other models"><a rel="prev" href="../../gallery/door-knocker/">← Door knocker </a><a rel="next" href="../../gallery/thermos/"> Thermos →</a></nav>
+<script type="application/json" id="models">[{"slug":"wall-telephone","title":"Wall telephone","about":"An old wooden wall telephone in a Gaudí house, as splats.","source":"photos","pictures":57,"colour":"#5b4636","up":"z","view":{"eye":[0.6816,-0.0656,0.9568],"target":[0.0473,0.0531,0.15],"limits":{"polar":[1.172,1.815],"distance":[0.224,1.591],"azimuth":[-0.311,1.753]},"clear":0.456},"download":true,"thing":"wall-telephone","command":"docker/run.sh photos/ sfm \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000","where":"Casa Milà, Barcelona, Spain","file":"wall-telephone.40888e7da1.sog","size":13124926,"count":908273,"inputs":["wall-telephone-input-1.b7021de027.webp","wall-telephone-input-2.3909fb48d1.webp","wall-telephone-input-3.0da34c6595.webp","wall-telephone-input-4.f922ee2588.webp"],"stages":[{"title":"Photos","about":"57 photos from all round.","file":"wall-telephone-stage-1.e12fda5f10.webp"},{"title":"Camera positions","about":"Points found in several photos tell where each one was taken (orange) and give a first, sparse shape.","file":"wall-telephone-stage-2.8053466cc2.webp"}],"card":"wall-telephone-card.88e8b1b39f.jpg","poster":"wall-telephone-poster.4047014c02.webp","strip":"wall-telephone-strip.493f66e73b.webp","compare":{"frame":"29","width":1065,"height":1331,"photo":"wall-telephone-beside-photo.ed16006b13.webp","looks":{"model":"wall-telephone-beside-model.ce086337c6.webp"}}}]</script>
+<main>
+<div class="about">
+<nav class="beside" aria-label="Other models"><a rel="prev" href="../../gallery/door-knocker-mesh/">← Door knocker </a><a rel="next" href="../../gallery/thermos/"> Thermos →</a></nav>
 <h1>Wall telephone</h1>
 <p>An old wooden wall telephone in a Gaudí house, as splats.</p>
 <dl class="rows">
@@ -83,12 +84,37 @@
 <img src="https://assets.hummat.com/mini-mesh/wall-telephone-input-4.f922ee2588.webp" alt="" loading="lazy">
 </div>
 
+</div>
+<section class="steps">
+<div>
+<h2>Beside a photo</h2>
+<p>Drag the edge to compare photo 29 with the splats, seen by the same camera.</p>
+
+</div>
+<div class="slider" style="--shape: 0.8002">
+<img src="https://assets.hummat.com/mini-mesh/wall-telephone-beside-photo.ed16006b13.webp" alt="photo 29: wall telephone" loading="lazy" width="1065" height="1331">
+<div class="over">
+<div data-step="model"><img src="https://assets.hummat.com/mini-mesh/wall-telephone-beside-model.ce086337c6.webp" alt="The finished model with its colour." loading="lazy" width="1065" height="1331"></div>
+</div>
+<input type="range" min="0" max="100" value="50" step="0.5" aria-label="How much of the photo shows, in percent">
+</div>
+</section>
+
+<section class="way">
+<h2>Step by step</h2>
+<ol>
+<li><img src="https://assets.hummat.com/mini-mesh/wall-telephone-stage-1.e12fda5f10.webp" alt="" loading="lazy"><h3>Photos</h3><p>57 photos from all round.</p></li>
+<li><img src="https://assets.hummat.com/mini-mesh/wall-telephone-stage-2.8053466cc2.webp" alt="" loading="lazy"><h3>Camera positions</h3><p>Points found in several photos tell where each one was taken (orange) and give a first, sparse shape.</p></li>
+</ol>
+</section>
+<div class="about">
 <h2>How it was made</h2>
 <div class="code"><pre><code id="command">docker/run.sh photos/ sfm \
   train --preset splat-web \
   --pipeline.model.max-gs-num 1000000</code></pre><button type="button" data-copy="#command">Copy</button></div>
 <h2>Put it on your page</h2>
 <div class="code"><pre><code id="embed">&lt;iframe src=&quot;https://hummat.github.io/mini-mesh/gallery/wall-telephone/?embed&quot; title=&quot;Wall telephone, 3D model&quot; width=&quot;640&quot; height=&quot;480&quot; style=&quot;border: 0&quot; loading=&quot;lazy&quot; allowfullscreen&gt;&lt;/iframe&gt;</code></pre><button type="button" data-copy="#embed">Copy</button></div>
+</div>
 </main>
 <footer>
 <p>mini-mesh is <a href="https://github.com/hummat/mini-mesh/blob/main/LICENSE">MIT licensed</a>; the parts it runs have <a href="https://github.com/hummat/mini-mesh/blob/main/docs/licences.md">their own terms</a>.

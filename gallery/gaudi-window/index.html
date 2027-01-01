@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Gaudí window (Splats), made with mini-mesh</title>
+<meta name="description" content="A window framed in blue and white tiles, behind a metal grille, as splats.">
+<link rel="canonical" href="https://hummat.github.io/mini-mesh/gallery/gaudi-window/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="mini-mesh">
+<meta property="og:title" content="Gaudí window (Splats), made with mini-mesh">
+<meta property="og:description" content="A window framed in blue and white tiles, behind a metal grille, as splats.">
+<meta property="og:url" content="https://hummat.github.io/mini-mesh/gallery/gaudi-window/">
+<meta property="og:image" content="https://assets.hummat.com/mini-mesh/gaudi-window-card.ded9a54d1d.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../assets/client-CleuSBqT.css">
+<script type="module" src="../../assets/client-Bmtuqf-K.js"></script>
+</head>
+<body data-root="../../" data-assets="https://assets.hummat.com/mini-mesh/">
+<header class="stage alone" style="--stage: #5a5140">
+<div class="clear"></div>
+<div class="view"><img class="poster" src="https://assets.hummat.com/mini-mesh/gaudi-window-poster.2a4fd37b67.webp" alt="Gaudí window"></div>
+<p class="status" role="status" hidden><span>Loading the model</span> <progress max="1" value="0" aria-label="Loading"></progress></p>
+<nav class="top" aria-label="Site">
+<a class="name" href="../../">mini-mesh</a>
+<a href="../../gallery/">Gallery</a>
+<a href="../../#start">Quick start</a>
+<a href="https://github.com/hummat/mini-mesh">GitHub</a>
+</nav>
+<div class="under"><a class="made" href="https://hummat.github.io/mini-mesh/gallery/gaudi-window/" target="_blank">Gaudí window, made with mini-mesh</a><nav class="modes versions" aria-label="Versions of this model">
+<a href="../../gallery/gaudi-window/" aria-current="page"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><g fill="currentColor" stroke="none"><ellipse cx="5" cy="10" rx="4.2" ry="2.4" transform="rotate(-25 5 10)"/><ellipse cx="11.3" cy="9.6" rx="2" ry="3.6" transform="rotate(20 11.3 9.6)" opacity=".7"/><ellipse cx="7.6" cy="4.2" rx="3.2" ry="1.7" transform="rotate(12 7.6 4.2)" opacity=".85"/></g></svg>Splats</a>
+<a href="../../gallery/gaudi-window-nerf/"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8 14.5 2.5M1.5 8h13M1.5 8l13 5.5"/><g fill="currentColor" stroke="none"><circle cx="6" cy="8" r="1.1"/><circle cx="10" cy="8" r="1.5"/><circle cx="8.6" cy="5" r="1.2"/><circle cx="8.6" cy="11" r="1.2"/></g></svg>NeRF</a>
+</nav>
+<div class="modes" role="group" aria-label="Show">
+<button type="button" data-channel="lit" aria-pressed="true">Colour</button>
+<button type="button" data-channel="clay" aria-pressed="false">Shape</button>
+<button type="button" data-channel="normals" aria-pressed="false">Normals</button>
+<button type="button" data-channel="wire" aria-pressed="false">Wireframe</button>
+</div>
+<label class="backdrop">Backdrop <select>
+<option value="">Plain</option>
+<option value="photostudio">Photo studio</option>
+<option value="outdoor">Outdoors</option>
+</select></label>
+<div class="modes" role="group" aria-label="Zoom" title="Click the model, then use the wheel">
+<button type="button" data-zoom="1.25" aria-label="Zoom out">−</button>
+<button type="button" data-zoom="0.8" aria-label="Zoom in">+</button>
+<button type="button" class="help" aria-label="Keys and mouse">?</button>
+</div>
+<dialog id="keys" aria-labelledby="keys-title">
+<h2 id="keys-title">Keys and mouse</h2>
+<table>
+<tr><th>Turn</th><td>drag, or <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></td></tr>
+<tr><th>Move</th><td>drag with the right button, or <kbd>Shift</kbd> and an arrow</td></tr>
+<tr><th>Zoom</th><td>click the model, then the wheel, or <kbd>+</kbd> <kbd>−</kbd></td></tr>
+<tr><th>First view</th><td><kbd>.</kbd></td></tr>
+<tr><th>Colour, shape, normals, wireframe</th><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td></tr>
+<tr><th>Previous and next model</th><td><kbd>[</kbd> <kbd>]</kbd></td></tr>
+</table>
+<form method="dialog"><button>Close</button></form>
+</dialog></div>
+</header>
+<script type="application/json" id="models">[{"slug":"gaudi-window","title":"Gaudí window","thing":"gaudi-window","about":"A window framed in blue and white tiles, behind a metal grille, as splats.","source":"video","up":"z","download":true,"pictures":107,"colour":"#5a5140","command":"docker/run.sh capture.mp4 video --fps 5 sfm --undistort \\\n  train --preset splat-web \\\n  --pipeline.model.max-gs-num 1000000","view":{"target":[-0.172,-0.051,0.157],"eye":[-0.8899,-0.179,0.7179],"clear":0.48,"limits":{"azimuth":[-2.007,0.209],"polar":[1.326,1.92],"distance":[0.25,1.3]}},"file":"gaudi-window.ad22fb3335.sog","size":15608198,"count":996966,"inputs":["gaudi-window-input-1.e4f5264043.webp","gaudi-window-input-2.37d0e6dba1.webp","gaudi-window-input-3.0328a5006b.webp","gaudi-window-input-4.f4bd0bbdad.webp"],"stages":[{"title":"Sharp frames","about":"107 frames, the sharpest of each moment of the video.","file":"gaudi-window-stage-1.6c3bac6062.webp"},{"title":"Camera positions","about":"Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.","file":"gaudi-window-stage-2.0959584050.webp"}],"card":"gaudi-window-card.ded9a54d1d.jpg","poster":"gaudi-window-poster.2a4fd37b67.webp","strip":"gaudi-window-strip.c97bcfba9f.webp","compare":{"frame":"52","width":1100,"height":1375,"photo":"gaudi-window-beside-photo.d5179585b4.webp","looks":{"model":"gaudi-window-beside-model.7f31136e64.webp"}}}]</script>
+<main>
+<div class="about">
+<nav class="beside" aria-label="Other models"><a rel="prev" href="../../gallery/gaudi-plant/">← Gaudí plant stand </a><span></span></nav>
+<h1>Gaudí window</h1>
+<p>A window framed in blue and white tiles, behind a metal grille, as splats.</p>
+<dl class="rows">
+<div><dt>Made from</dt><dd>107 video frames</dd></div>
+<div><dt>Result</dt><dd><span class="form"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><g fill="currentColor" stroke="none"><ellipse cx="5" cy="10" rx="4.2" ry="2.4" transform="rotate(-25 5 10)"/><ellipse cx="11.3" cy="9.6" rx="2" ry="3.6" transform="rotate(20 11.3 9.6)" opacity=".7"/><ellipse cx="7.6" cy="4.2" rx="3.2" ry="1.7" transform="rotate(12 7.6 4.2)" opacity=".85"/></g></svg>Splats</span>, 1,000,000 Gaussians, 15.6 MB</dd></div>
+</dl>
+<p><a class="button" href="https://assets.hummat.com/mini-mesh/gaudi-window.ad22fb3335.sog" download="gaudi-window.sog">Download the splat (SOG)</a></p>
+<h2>Some of the video frames</h2>
+<div class="inputs">
+<img src="https://assets.hummat.com/mini-mesh/gaudi-window-input-1.e4f5264043.webp" alt="" loading="lazy">
+<img src="https://assets.hummat.com/mini-mesh/gaudi-window-input-2.37d0e6dba1.webp" alt="" loading="lazy">
+<img src="https://assets.hummat.com/mini-mesh/gaudi-window-input-3.0328a5006b.webp" alt="" loading="lazy">
+<img src="https://assets.hummat.com/mini-mesh/gaudi-window-input-4.f4bd0bbdad.webp" alt="" loading="lazy">
+</div>
+
+</div>
+<section class="steps">
+<div>
+<h2>Beside a frame</h2>
+<p>Drag the edge to compare frame 52 with the splats, seen by the same camera.</p>
+
+</div>
+<div class="slider" style="--shape: 0.8000">
+<img src="https://assets.hummat.com/mini-mesh/gaudi-window-beside-photo.d5179585b4.webp" alt="frame 52: gaudí window" loading="lazy" width="1100" height="1375">
+<div class="over">
+<div data-step="model"><img src="https://assets.hummat.com/mini-mesh/gaudi-window-beside-model.7f31136e64.webp" alt="The finished model with its colour." loading="lazy" width="1100" height="1375"></div>
+</div>
+<input type="range" min="0" max="100" value="50" step="0.5" aria-label="How much of the frame shows, in percent">
+</div>
+</section>
+
+<section class="way">
+<h2>Step by step</h2>
+<ol>
+<li><img src="https://assets.hummat.com/mini-mesh/gaudi-window-stage-1.6c3bac6062.webp" alt="" loading="lazy"><h3>Sharp frames</h3><p>107 frames, the sharpest of each moment of the video.</p></li>
+<li><img src="https://assets.hummat.com/mini-mesh/gaudi-window-stage-2.0959584050.webp" alt="" loading="lazy"><h3>Camera positions</h3><p>Points found in several frames tell where each one was taken (orange) and give a first, sparse shape.</p></li>
+</ol>
+</section>
+<div class="about">
+<h2>How it was made</h2>
+<div class="code"><pre><code id="command">docker/run.sh capture.mp4 video --fps 5 sfm --undistort \
+  train --preset splat-web \
+  --pipeline.model.max-gs-num 1000000</code></pre><button type="button" data-copy="#command">Copy</button></div>
+<h2>Put it on your page</h2>
+<div class="code"><pre><code id="embed">&lt;iframe src=&quot;https://hummat.github.io/mini-mesh/gallery/gaudi-window/?embed&quot; title=&quot;Gaudí window, 3D model&quot; width=&quot;640&quot; height=&quot;480&quot; style=&quot;border: 0&quot; loading=&quot;lazy&quot; allowfullscreen&gt;&lt;/iframe&gt;</code></pre><button type="button" data-copy="#embed">Copy</button></div>
+</div>
+</main>
+<footer>
+<p>mini-mesh is <a href="https://github.com/hummat/mini-mesh/blob/main/LICENSE">MIT licensed</a>; the parts it runs have <a href="https://github.com/hummat/mini-mesh/blob/main/docs/licences.md">their own terms</a>.
+It builds on <a href="https://github.com/autonomousvision/sdfstudio">SDFStudio</a>, <a href="https://github.com/nerfstudio-project/nerfstudio">nerfstudio</a>, <a href="https://colmap.github.io">COLMAP</a>, <a href="https://github.com/colmap/glomap">GLOMAP</a>, <a href="https://github.com/cvg/Hierarchical-Localization">HLoc</a> and <a href="https://vggsfm.github.io">VGGSfM</a>.</p>
+<p>Made by <a href="https://hummat.com">Matthias Humt</a></p>
+</footer>
+</body>
+</html>

@@ -17,8 +17,8 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="../../assets/client-q9NDA-MQ.css">
-<script type="module" src="../../assets/client-BDjWyoNL.js"></script>
+<link rel="stylesheet" href="../../assets/client-CleuSBqT.css">
+<script type="module" src="../../assets/client-Bmtuqf-K.js"></script>
 </head>
 <body data-root="../../" data-assets="https://assets.hummat.com/mini-mesh/">
 <header class="stage alone" style="--stage: #5d5a6e">
@@ -31,12 +31,17 @@
 <a href="../../#start">Quick start</a>
 <a href="https://github.com/hummat/mini-mesh">GitHub</a>
 </nav>
-<div class="under"><a class="made" href="https://hummat.github.io/mini-mesh/gallery/gothic-statue/" target="_blank">Gothic statue, made with mini-mesh</a>
+<div class="under"><a class="made" href="https://hummat.github.io/mini-mesh/gallery/gothic-statue/" target="_blank">Gothic statue, made with mini-mesh</a><nav class="modes versions" aria-label="Versions of this model">
+<a href="../../gallery/gothic-statue/" aria-current="page"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 14.5 13.5h-13zM4.75 7.5h6.5L8 13.5z"/></svg>Mesh</a>
+<a href="../../gallery/gothic-statue-model/"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.5 14.5 13.5h-13z" stroke-dasharray="2.4 1.9"/></svg>Generated</a>
+</nav>
+<p class="scale" hidden><span class="ramp" style="background: linear-gradient(90deg, #440154, #472d7b, #3b528b, #2c728e, #21918c, #28ae80, #5ec962, #addc30, #fde725)"></span> 0 to 1 % off</p>
 <div class="modes" role="group" aria-label="Show">
 <button type="button" data-channel="lit" aria-pressed="true">Colour</button>
 <button type="button" data-channel="clay" aria-pressed="false">Shape</button>
 <button type="button" data-channel="normals" aria-pressed="false">Normals</button>
 <button type="button" data-channel="wire" aria-pressed="false">Wireframe</button>
+<button type="button" data-channel="error" aria-pressed="false">Error</button>
 </div>
 <label class="backdrop">Backdrop <select>
 <option value="">Plain</option>
@@ -55,15 +60,16 @@
 <tr><th>Move</th><td>drag with the right button, or <kbd>Shift</kbd> and an arrow</td></tr>
 <tr><th>Zoom</th><td>click the model, then the wheel, or <kbd>+</kbd> <kbd>−</kbd></td></tr>
 <tr><th>First view</th><td><kbd>.</kbd></td></tr>
-<tr><th>Colour, shape, normals, wireframe</th><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></td></tr>
+<tr><th>Colour, shape, normals, wireframe, error</th><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> <kbd>5</kbd></td></tr>
 <tr><th>Previous and next model</th><td><kbd>[</kbd> <kbd>]</kbd></td></tr>
 </table>
 <form method="dialog"><button>Close</button></form>
 </dialog></div>
 </header>
-<script type="application/json" id="models">[{"slug":"gothic-statue","title":"Gothic statue","about":"A crowned figure in a long robe holding an open book, rebuilt from rendered pictures.","source":"renders","pictures":84,"colour":"#5d5a6e","up":"z","view":215,"download":true,"credit":{"title":"Gothic Statue","by":"Benny Weimer","licence":"CC0","url":"https://polyhaven.com/a/gothic_statue"},"file":"gothic-statue.ab9843733a.glb","size":2418144,"count":299999,"inputs":["gothic-statue-input-1.73aa17dfa9.webp","gothic-statue-input-2.4f1f9c2b77.webp","gothic-statue-input-3.89e99e1cb5.webp","gothic-statue-input-4.e0a05a5e0b.webp"],"card":"gothic-statue-card.371d3d3fca.jpg","poster":"gothic-statue-poster.00eacf5c2a.webp","strip":"gothic-statue-strip.919bb03ab7.webp","command":"docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.sdf-field.appearance radiance"}]</script>
-<main class="about">
-<nav class="beside" aria-label="Other models"><a rel="prev" href="../../gallery/office/">← Office </a><a rel="next" href="../../gallery/door-knocker/"> Door knocker →</a></nav>
+<script type="application/json" id="models">[{"slug":"gothic-statue","title":"Gothic statue","about":"A crowned figure in a long robe holding an open book, rebuilt from rendered pictures.","source":"renders","pictures":84,"colour":"#5d5a6e","up":"z","view":215,"download":true,"credit":{"title":"Gothic Statue","by":"Benny Weimer","licence":"CC0","url":"https://polyhaven.com/a/gothic_statue"},"command":"docker/run.sh renders/ sfm process --mask rembg \\\n  train --preset object-best --normal-prior moge3 \\\n  --pipeline.model.sdf-field.appearance radiance","thing":"gothic-statue","file":"gothic-statue.ab9843733a.glb","size":2418144,"count":299999,"inputs":["gothic-statue-input-1.73aa17dfa9.webp","gothic-statue-input-2.4f1f9c2b77.webp","gothic-statue-input-3.89e99e1cb5.webp","gothic-statue-input-4.e0a05a5e0b.webp"],"truth":{"scale":1,"rows":[["Mean distance from the model to the exact surface","0.07 %"],["Nine tenths of the model lie within","0.13 %"],["Mean distance from the exact surface to the model","0.11 %"],["Overlap of the outlines in 12 further pictures","98.9 %"],["Likeness to those pictures (SSIM, 1 is the same)","0.81"]],"file":"gothic-statue-error.1f26a8f226.glb","size":750092},"stages":[{"title":"Pictures","about":"84 pictures from all round.","file":"gothic-statue-stage-1.fb93e00185.webp"},{"title":"Camera positions","about":"Points found in several pictures tell where each one was taken (orange) and give a first, sparse shape.","file":"gothic-statue-stage-2.67105356a4.webp"},{"title":"Masks","about":"The object is cut out of each one, so that the room around it is not modelled.","file":"gothic-statue-stage-3.5ccb0f7eca.webp"}],"card":"gothic-statue-card.371d3d3fca.jpg","poster":"gothic-statue-poster.00eacf5c2a.webp","strip":"gothic-statue-strip.919bb03ab7.webp","compare":{"frame":"28","width":513,"height":642,"photo":"gothic-statue-beside-photo.e11e8e45eb.webp","looks":{"model":"gothic-statue-beside-model.13b1120574.webp","shape":"gothic-statue-beside-shape.af4dfeb9c8.webp","normals":"gothic-statue-beside-normals.9296e09a62.webp","wire":"gothic-statue-beside-wire.860cfeed1e.webp","error":"gothic-statue-beside-error.4362690dda.webp"}}}]</script>
+<main>
+<div class="about">
+<nav class="beside" aria-label="Other models"><a rel="prev" href="../../gallery/office/">← Office </a><a rel="next" href="../../gallery/door-knocker-mesh/"> Door knocker →</a></nav>
 <h1>Gothic statue</h1>
 <p>A crowned figure in a long robe holding an open book, rebuilt from rendered pictures.</p>
 <dl class="rows">
@@ -80,12 +86,63 @@
 <img src="https://assets.hummat.com/mini-mesh/gothic-statue-input-4.e0a05a5e0b.webp" alt="" loading="lazy">
 </div>
 
+</div>
+<section class="steps">
+<div>
+<h2>Beside a picture</h2>
+<p>Drag the edge to compare picture 28 with the model, seen by the same camera.</p>
+<div class="modes" role="group" aria-label="Show the model's">
+<button type="button" value="model" aria-pressed="true">Colour</button>
+<button type="button" value="shape" aria-pressed="false">Shape</button>
+<button type="button" value="normals" aria-pressed="false">Normals</button>
+<button type="button" value="wire" aria-pressed="false">Wireframe</button>
+<button type="button" value="error" aria-pressed="false">Error</button>
+</div>
+<p data-step="model">The finished model with its colour.</p>
+<p data-step="shape" hidden>The shape alone.</p>
+<p data-step="normals" hidden>The direction the surface faces, as a colour.</p>
+<p data-step="wire" hidden>The triangles the surface is made of.</p>
+<p data-step="error" hidden>How far the surface lies from the exact one, from dark (exact) to yellow.</p>
+</div>
+<div class="slider" style="--shape: 0.7991">
+<img src="https://assets.hummat.com/mini-mesh/gothic-statue-beside-photo.e11e8e45eb.webp" alt="picture 28: gothic statue" loading="lazy" width="513" height="642">
+<div class="over">
+<div data-step="model"><img src="https://assets.hummat.com/mini-mesh/gothic-statue-beside-model.13b1120574.webp" alt="The finished model with its colour." loading="lazy" width="513" height="642"></div>
+<div data-step="shape" hidden><img src="https://assets.hummat.com/mini-mesh/gothic-statue-beside-shape.af4dfeb9c8.webp" alt="The shape alone." loading="lazy" width="513" height="642"></div>
+<div data-step="normals" hidden><img src="https://assets.hummat.com/mini-mesh/gothic-statue-beside-normals.9296e09a62.webp" alt="The direction the surface faces, as a colour." loading="lazy" width="513" height="642"></div>
+<div data-step="wire" hidden><img src="https://assets.hummat.com/mini-mesh/gothic-statue-beside-wire.860cfeed1e.webp" alt="The triangles the surface is made of." loading="lazy" width="513" height="642"></div>
+<div data-step="error" hidden><img src="https://assets.hummat.com/mini-mesh/gothic-statue-beside-error.4362690dda.webp" alt="How far the surface lies from the exact one, from dark (exact) to yellow." loading="lazy" width="513" height="642"></div>
+</div>
+<input type="range" min="0" max="100" value="50" step="0.5" aria-label="How much of the picture shows, in percent">
+</div>
+</section>
+<section class="exact">
+<h2>Measured against the exact model</h2>
+<p>These pictures were rendered from a known 3D model, so the distance to its surface can be measured. Distances are shares of the object's largest dimension, and only surface that some picture shows counts. <b>Error</b> in the 3D view above colours the whole model by them, the unseen underside too: <span class="ramp" style="background: linear-gradient(90deg, #440154, #472d7b, #3b528b, #2c728e, #21918c, #28ae80, #5ec962, #addc30, #fde725)"></span> 0 to 1 % off.</p>
+<dl class="rows">
+<div><dt>Mean distance from the model to the exact surface</dt><dd>0.07 %</dd></div>
+<div><dt>Nine tenths of the model lie within</dt><dd>0.13 %</dd></div>
+<div><dt>Mean distance from the exact surface to the model</dt><dd>0.11 %</dd></div>
+<div><dt>Overlap of the outlines in 12 further pictures</dt><dd>98.9 %</dd></div>
+<div><dt>Likeness to those pictures (SSIM, 1 is the same)</dt><dd>0.81</dd></div>
+</dl>
+</section>
+<section class="way">
+<h2>Step by step</h2>
+<ol>
+<li><img src="https://assets.hummat.com/mini-mesh/gothic-statue-stage-1.fb93e00185.webp" alt="" loading="lazy"><h3>Pictures</h3><p>84 pictures from all round.</p></li>
+<li><img src="https://assets.hummat.com/mini-mesh/gothic-statue-stage-2.67105356a4.webp" alt="" loading="lazy"><h3>Camera positions</h3><p>Points found in several pictures tell where each one was taken (orange) and give a first, sparse shape.</p></li>
+<li><img src="https://assets.hummat.com/mini-mesh/gothic-statue-stage-3.5ccb0f7eca.webp" alt="" loading="lazy"><h3>Masks</h3><p>The object is cut out of each one, so that the room around it is not modelled.</p></li>
+</ol>
+</section>
+<div class="about">
 <h2>How it was made</h2>
 <div class="code"><pre><code id="command">docker/run.sh renders/ sfm process --mask rembg \
   train --preset object-best --normal-prior moge3 \
   --pipeline.model.sdf-field.appearance radiance</code></pre><button type="button" data-copy="#command">Copy</button></div>
 <h2>Put it on your page</h2>
 <div class="code"><pre><code id="embed">&lt;iframe src=&quot;https://hummat.github.io/mini-mesh/gallery/gothic-statue/?embed&quot; title=&quot;Gothic statue, 3D model&quot; width=&quot;640&quot; height=&quot;480&quot; style=&quot;border: 0&quot; loading=&quot;lazy&quot; allowfullscreen&gt;&lt;/iframe&gt;</code></pre><button type="button" data-copy="#embed">Copy</button></div>
+</div>
 </main>
 <footer>
 <p>mini-mesh is <a href="https://github.com/hummat/mini-mesh/blob/main/LICENSE">MIT licensed</a>; the parts it runs have <a href="https://github.com/hummat/mini-mesh/blob/main/docs/licences.md">their own terms</a>.
